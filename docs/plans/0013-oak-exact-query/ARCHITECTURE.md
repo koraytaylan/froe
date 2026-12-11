@@ -1,0 +1,371 @@
+# Architecture — Plan 0013
+
+## Invariants
+
+1. **Oak is the oracle.** For a store and a statement, `froe query` returns the rows, order, columns, values, plan text and exception text Oak 1.90.0 returns to an admin session in the pinned image restarted on that store (SCOPE § Decisions). Every behaviour is implemented from a specification section and cited at its site; a behaviour no specification covers is specified first (CONTRIBUTING), never guessed.
+2. **Read-only.** No lock, no file created or modified, no store mutation; safe against a running Oak.
+3. **Java order and arithmetic are replayed, not approximated.** Map-record child order, Java `HashMap`/`HashSet`/`LinkedHashSet` iteration order (through `java_hash`), Lucene document order, and Java `float`/`double` evaluation in source order (QI §1, §5 preamble). A unit test that compares floats compares bits against Java-generated vectors.
+4. **Errors where Oak raises them.** An exception Oak raises while iterating is raised after the same rows (QL §1.3, §13.1); an exception Oak raises before is raised before any row.
+5. **Corrupt input returns errors.** No statement and no store bytes may cause a panic, an unbounded allocation, unbounded recursion or an infinite loop; nesting is bounded below the image JVM's observed overflow (`R-query-stack-depth`).
+6. **One owner per file at a time.** No two tasks that can run concurrently touch the same file, and no task touches more than six. Module trees are created by small layout tasks (empty, documented modules); a file is created empty by a prerequisite only where its owner is that prerequisite's dependant. A task calls only code that exists when it starts: every cross-task call is a dependency edge.
+
+## State
+
+- **Durable:** none. The command reads the head (or nothing else) and writes only to standard output and standard error.
+- **Transient:** the parsed statement and its alternative, per-selector filters and plans, cursors, the distinct set and sort buffer (bounded by `limitInMemory`), Lucene readers over `:data` (and `:suggest-data`), the read counter.
+
+## Untrusted inputs
+
+The statement (length ≤ 100 MiB as Oak, nesting ≤ the frozen depth, bind values), the store's content and index data (definitions, `:index` trees, counters, node-type registry, Lucene files — every size and count from a file is validated before allocation, every walk bounded), query-validator patterns (compiled by `regex` under its step and depth budgets), and FileDataStore directories (no symlink followed outside the root).
+
+## Data flow
+
+```
+statement ─► [xpath::convert] ─► sql2::parse ─► engine::normalise (alternative) ─► init
+   ─► per candidate: selector filters (model::filter, indexes::type_registry) ─► engine::selection
+        over indexes::offered_indexes + traversal ─► cost ─► cheapest candidate
+   ─► source rows: Cursor (traversal | property | node type | reference | lucene)
+        ─► selector checks ─► join ─► engine::evaluate (whole WHERE)
+   ─► engine::results (distinct, sort, offset, limit) | engine::union
+   ─► engine::columns ─► RowSink (CLI text / JSON)            [EXPLAIN/MEASURE: engine::explain]
+lucene cursor: lucene::request | lucene::fulltext (◄ search::text::standard_parser) ─► search::scoring
+   (similarity, multi_term, basic, boolean, searcher: batches, searchAfter) ─► stored :path
+   ─► LuceneFeature hooks (excerpt, facets, spellcheck, suggest, similar, native, explanation)
+```
+
+## Interfaces
+
+Four tasks write these and freeze them: `lay-out-the-query-module` (1301, the public API in `query/mod.rs`), `define-the-query-model` (1306, `query/model/`), `lay-out-the-search-module` (1305, `search/api.rs`) and `lay-out-the-lucene-query-modules` (1310, `LuceneFeature`). Later owners of `model/values.rs`, `model/ast.rs` and `model/filter.rs` add behaviour (`impl` blocks, child modules) but do not change the frozen types. A task that finds a frozen type insufficient adds what it needs in a file it owns and records the gap for the review of `run-the-chain-review-and-record`; it never edits another task's file. Paths are below `crates/froe/src/`.
+
+```rust
+// query/mod.rs — the public library API (1301); `run` returns not_built until `wire-the-query-api`
+pub enum Language { Sql2, Sql, XPath }
+pub struct QueryRequest {
+    pub statement: String, pub language: Language, pub no_literals: bool,
+    pub limit: Option<i64>, pub offset: Option<i64>,
+    pub bindings: Vec<(String, PropertyValue)>, pub data_store: Option<std::path::PathBuf>,
+}
+pub struct QueryColumns { pub column_names: Vec<String>, pub selector_names: Vec<String>,
+                          pub column_selector_names: Vec<String> }
+pub struct QueryRow { pub path: Option<String>, pub values: Vec<Option<PropertyValue>> }
+pub trait RowSink { fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()>;
+                    fn row(&mut self, row: &QueryRow) -> std::io::Result<()>; }
+pub struct QueryOutcome { pub rows: u64 }
+pub fn run(provider: &dyn SegmentProvider, super_root: &NodeState<'_>, request: &QueryRequest,
+           sink: &mut dyn RowSink) -> Result<QueryOutcome, QueryError>;
+
+// query/mod.rs (continued)
+pub enum ErrorPhase { BeforeRows, WhileIterating }
+pub struct QueryError { pub java_class: String, pub message: String,
+                        pub phase: ErrorPhase, pub cause: Option<Box<QueryError>>,
+                        pub refusal: Option<&'static str> /* "R-query-…" or "not-built:13NN" */ }
+impl QueryError { pub(crate) fn not_built(task: &'static str) -> Self; /* … */ }
+impl std::fmt::Display for QueryError // the JCR caller's text, QL §1.3
+
+// query/model/settings.rs — QL §2.2, QE §1.2–§1.3: constants of the pinned image
+pub(crate) struct Settings { limit_reads: u64, limit_in_memory: u64, fail_traversal: bool,
+    full_text_comparison_without_index: bool, sql2_optimisation: bool, sql2_optimisation_2: bool,
+    max_union: usize, boolean_clause_limit: usize, query_length_error_limit: usize,
+    nesting_depth_limit: usize /* R-query-stack-depth */, /* every FT_OAK toggle false */ }
+
+// query/model/values.rs
+pub enum PropertyType { String, Binary, Long, Double, Date, Boolean, Name, Path,
+                        Reference, WeakReference, Uri, Decimal }
+pub enum Value { String(String), Long(i64), Double(f64), Decimal(JavaBigDecimal),
+                 Boolean(bool), Date(String), Binary(BinaryReference), /* name/path/… as String */ }
+pub struct PropertyValue { pub property_type: PropertyType, pub values: Vec<Value>, pub is_array: bool }
+
+// query/model/ast.rs — QL §4, §8.2: plain data; Display added by render-the-ast-text
+pub(crate) enum Statement { Query(Query), Union(Box<Union>) }  // + explain/measure flags
+pub(crate) struct Query { columns, source: Source, constraint: Option<Constraint>,
+                          orderings, distinct, options: QueryOptions, statement: String, … }
+pub(crate) enum Source { Selector(Selector), Join(Box<Join>) }
+pub(crate) enum Constraint { And(Vec<_>), Or(Vec<_>), Not(Box<_>), Comparison{…}, In{…},
+    PropertyExistence{…}, PropertyInexistence{…}, FullTextSearch{…}, SameNode{…},
+    ChildNode{…}, DescendantNode{…}, Spellcheck{…}, Suggest{…}, Similar{…}, Native{…} }
+pub(crate) enum DynamicOperand { PropertyValue{…}, Length(..), NodeName(..), NodeLocalName(..),
+    Path(..), Score(..), LowerCase(..), UpperCase(..), Coalesce(..), First(..) }
+pub(crate) enum StaticOperand { Literal(PropertyValue), BindVariable(String), Cast{…} }
+pub(crate) enum FullTextExpression { And(Vec<_>), Or(Vec<_>), Term{ property: Option<String>,
+    text: String, not: bool, boost: Option<String> }, Contains{ property: Option<String>, base: Box<_> } }
+
+// query/model/index_api.rs — NodeTypeInfo, implemented by read-node-type-sets
+pub(crate) trait NodeTypeInfo { fn exists(&self, name: &str) -> bool; fn is_mixin(&self, name: &str) -> bool;
+    fn supertypes(&self, name: &str) -> GenericJavaHashSet<String>;
+    fn primary_subtypes(&self, name: &str) -> GenericJavaHashSet<String>;
+    fn mixin_subtypes(&self, name: &str) -> GenericJavaHashSet<String>;
+    fn named_single_valued_properties(&self, name: &str) -> Vec<String>; }
+
+// query/model/filter.rs — QE §4.3 fields; behaviour added by build-selector-filters
+pub(crate) enum PathRestriction { NoRestriction, Exact, Parent, DirectChildren, AllChildren }
+pub(crate) struct PropertyRestriction { property_name: String, first: Option<PropertyValue>,
+    first_including: bool, last: Option<PropertyValue>, last_including: bool, is_like: bool,
+    list: Option<Vec<PropertyValue>>, property_type: Option<PropertyType> }
+pub(crate) struct Filter { selector_name: String, node_type_name: String, matches_all_types: bool,
+    primary_types: GenericJavaHashSet<String>, mixin_types: GenericJavaHashSet<String>,
+    path: String, path_restriction: PathRestriction,
+    property_restrictions: JavaListValuedHashMap<String, PropertyRestriction>,
+    full_text_constraint: Option<FullTextExpression>, always_false: bool,
+    query_statement: String, query_options: QueryOptions, preparing: bool, … }
+
+// query/model/index_api.rs — what evaluate/columns/results see of a row
+pub(crate) trait RowView { fn selector_path(&self, selector: usize) -> Option<&str>;
+    fn property(&self, selector: usize, relative_path: &str) -> Result<Option<PropertyValue>, QueryError>;
+    fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue>;
+    fn uses_full_text_index(&self, selector: usize) -> bool; fn node_types(&self) -> &dyn NodeTypeInfo; }
+
+// query/model/index_api.rs — QE §5, QI §1
+pub(crate) struct QueryContext<'a> { provider: &'a dyn SegmentProvider, root: NodeState<'a>,
+    settings: &'a Settings, node_types: &'a dyn NodeTypeInfo, data_store: Option<&'a Path> }
+pub(crate) struct OrderEntry { property_name: String, property_type: PropertyType, descending: bool }
+pub(crate) struct IndexPlan { simple_cost: Option<f64> /* simple QueryIndex */,
+    cost_per_execution: f64, cost_per_entry: f64, estimated_entry_count: i64,
+    sort_order: Option<Vec<OrderEntry>>, plan_name: String, path_prefix: String,
+    supports_path_restriction: bool, is_fulltext_index: bool, filter: Filter,
+    private_data: Option<Box<dyn std::any::Any>> }
+pub(crate) struct IndexRow { path: String, columns: Vec<(String, Option<PropertyValue>)> }
+pub(crate) trait Cursor { fn next_row(&mut self) -> Result<Option<IndexRow>, QueryError>;
+                          fn read_count(&self) -> u64; }
+pub(crate) trait QueryIndex {
+    fn index_name(&self) -> &'static str; fn minimum_cost(&self) -> f64;
+    fn plans(&self, filter: &Filter, sort: &[OrderEntry], cx: &QueryContext<'_>) -> Result<Vec<IndexPlan>, QueryError>;
+    fn plan_description(&self, plan: &IndexPlan, cx: &QueryContext<'_>) -> Result<String, QueryError>;
+    fn cost_info(&self, plan: &IndexPlan) -> String;
+    fn query<'a>(&self, plan: &IndexPlan, cx: &QueryContext<'a>) -> Result<Box<dyn Cursor + 'a>, QueryError>; }
+
+// index/lucene/search/api.rs — the Lucene 4.7.2 query tree Oak builds
+pub(crate) enum Query { Term{ term: Term, boost: f32 }, Boolean{ clauses: Vec<(Query, Occur)>,
+    disable_coord: bool, minimum_should_match: i32, boost: f32 }, Phrase{…}, MultiPhrase{…},
+    Prefix{…}, Wildcard{…}, TermRange{…}, NumericRange{…}, Fuzzy{…}, MatchAll{ boost: f32 },
+    ConstantScore{…}, MoreLikeThis{…} /* resolved before weighting */ }
+
+// index/lucene/search/api.rs (continued)
+pub(crate) enum SearchError { Corrupt(String), TooManyClauses, TypeMismatch(String),
+    NoPositions(String), Parse(String), NotBuilt(&'static str), Io(std::io::Error) }
+pub(crate) trait LeafReaderView { fn max_doc(&self) -> i32; fn doc_base(&self) -> i32;
+    fn is_live(&self, doc: i32) -> bool; fn field(&self, name: &str) -> Option<&FieldInfo>;
+    fn terms(&self, field: &str) -> Result<Option<Box<dyn TermsEnum + '_>>, SearchError>;
+    fn norms(&self, field: &str) -> Result<Option<Box<dyn NumericValues + '_>>, SearchError>;
+    fn numeric_doc_values(…); fn binary_doc_values(…); fn sorted_doc_values(…);
+    fn sorted_set_doc_values(…); fn document(&self, doc: i32) -> Result<StoredDocument, SearchError>; }
+pub(crate) trait TermsEnum { fn seek_exact(&mut self, term: &[u8]) -> Result<bool, SearchError>;
+    fn seek_ceil(&mut self, term: &[u8]) -> Result<SeekStatus, SearchError>;
+    fn next(&mut self) -> Result<Option<&[u8]>, SearchError>; fn doc_freq(&self) -> i32;
+    fn total_term_freq(&self) -> i64; fn postings(&self, flags: PostingsFlags) -> Result<Box<dyn Postings + '_>, SearchError>; }
+pub(crate) trait DocIdSetIterator { fn doc_id(&self) -> i32; fn next_doc(&mut self) -> Result<i32, SearchError>;
+    fn advance(&mut self, target: i32) -> Result<i32, SearchError>; fn cost(&self) -> i64; }
+pub(crate) trait Postings: DocIdSetIterator { fn freq(&self) -> i32; fn next_position(&mut self) -> Result<i32, SearchError>;
+    fn start_offset(&self) -> i32; fn end_offset(&self) -> i32; }
+pub(crate) trait Scorer: DocIdSetIterator { fn score(&mut self) -> Result<f32, SearchError>; fn freq(&self) -> i32; }
+pub(crate) trait Weight { fn value_for_normalization(&self) -> f32; fn normalize(&mut self, norm: f32, top_level_boost: f32);
+    fn scorer(&self, leaf: &dyn LeafReaderView, in_order: bool, top_scorer: bool) -> Result<Option<Box<dyn Scorer + '_>>, SearchError>;
+    fn scores_out_of_order(&self) -> bool; fn explain(&self, leaf: &dyn LeafReaderView, doc: i32) -> Result<Explanation, SearchError>; }
+pub(crate) trait Collector { fn set_next_reader(&mut self, leaf: &dyn LeafReaderView) -> Result<(), SearchError>;
+    fn set_scorer(&mut self, scorer: &mut dyn Scorer); fn collect(&mut self, doc: i32) -> Result<(), SearchError>;
+    fn accepts_docs_out_of_order(&self) -> bool; }
+
+// query/indexes/lucene/mod.rs (1310) — how the cursor reaches the auxiliary features
+pub(crate) struct LuceneHit { leaf: usize, doc: i32, score: f32 }
+pub(crate) trait LuceneFeature {
+    fn wants(&self, filter: &Filter) -> bool;
+    fn query(&self, filter: &Filter, plan: &IndexPlan, reader: &dyn LeafReaderView) -> Result<Option<Query>, QueryError>;      // similar, native
+    fn virtual_rows(&self, filter: &Filter, plan: &IndexPlan, cx: &QueryContext<'_>) -> Result<Option<Vec<IndexRow>>, QueryError>; // spellcheck, suggest
+    fn decorate(&self, hit: &LuceneHit, query: &Query, row: &mut IndexRow, cx: &QueryContext<'_>) -> Result<(), QueryError>;  // excerpts
+    fn summarize(&self, hits: &[LuceneHit], row: &mut IndexRow) -> Result<(), QueryError>;  // facets over all matches
+}
+```
+
+## Modules
+
+Each file under `crates/froe/src/query/` and `crates/froe/src/index/lucene/search/` and the task that owns it. A file appearing under two tasks is created empty by the first, which is a prerequisite of the second (`sql1.rs`, `optimise.rs`, `fulltext/excerpt.rs`, `property/plan.rs`, `selection/explain.rs`, `request/native.rs`, `cursor/compat.rs`, `searcher/explanation.rs`, the layout tasks' children, and the three model files that gain behaviour).
+
+| Task | Files under `crates/froe/src/` it creates or owns |
+| --- | --- |
+| 1301 `lay-out-the-query-module` | `query/mod.rs`, `query/model/mod.rs`, `query/language/mod.rs`, `query/engine/mod.rs`, `query/indexes/mod.rs` |
+| 1305 `lay-out-the-search-module` | `index/lucene/search/mod.rs`, `index/lucene/search/api.rs`, `index/lucene/search/reader/mod.rs`, `index/lucene/search/scoring/mod.rs`, `index/lucene/search/text/mod.rs` |
+| 1306 `define-the-query-model` | `query/model/mod.rs`, `query/model/settings.rs`, `query/model/values.rs`, `query/model/ast.rs`, `query/model/filter.rs`, `query/model/index_api.rs` |
+| 1307 `lay-out-the-language-modules` | `query/language/mod.rs`, `query/language/sql2/mod.rs`, `query/language/xpath/mod.rs`, `query/language/fulltext/mod.rs` |
+| 1308 `lay-out-the-engine-modules` | `query/engine/mod.rs`, `query/engine/evaluate/mod.rs`, `query/engine/normalise/mod.rs`, `query/engine/selection/mod.rs`, `query/engine/results/mod.rs`, `query/engine/driver/mod.rs` |
+| 1309 `lay-out-the-index-modules` | `query/indexes/mod.rs`, `query/indexes/type_registry/mod.rs`, `query/indexes/traversal/mod.rs`, `query/indexes/property/mod.rs`, `query/indexes/node_type/mod.rs`, `query/indexes/lucene/mod.rs` |
+| 1310 `lay-out-the-lucene-query-modules` | `query/indexes/lucene/mod.rs`, `query/indexes/lucene/planner/mod.rs`, `query/indexes/lucene/request/mod.rs`, `query/indexes/lucene/fulltext/mod.rs`, `query/indexes/lucene/cursor/mod.rs`, `query/indexes/lucene/auxiliary/mod.rs` |
+| 1311 `lay-out-the-lucene-auxiliary-modules` | `query/indexes/lucene/auxiliary/mod.rs`, `query/indexes/lucene/auxiliary/excerpt.rs`, `query/indexes/lucene/auxiliary/facets.rs`, `query/indexes/lucene/auxiliary/spellcheck.rs`, `query/indexes/lucene/auxiliary/suggest.rs`, `query/indexes/lucene/auxiliary/similar/mod.rs` |
+| 1312 `lay-out-the-reader-modules` | `index/lucene/search/reader/mod.rs`, `index/lucene/search/reader/segment/mod.rs`, `index/lucene/search/reader/terms/mod.rs`, `index/lucene/search/reader/doc_values/mod.rs`, `index/lucene/search/reader/view.rs` |
+| 1313 `lay-out-the-scoring-modules` | `index/lucene/search/scoring/mod.rs`, `index/lucene/search/scoring/similarity/mod.rs`, `index/lucene/search/scoring/multi_term/mod.rs`, `index/lucene/search/scoring/basic/mod.rs`, `index/lucene/search/scoring/boolean/mod.rs`, `index/lucene/search/scoring/searcher/mod.rs` |
+| 1314 `lay-out-the-text-modules` | `index/lucene/search/text/mod.rs`, `index/lucene/search/text/query_text/mod.rs`, `index/lucene/search/text/standard_parser/mod.rs`, `index/lucene/search/text/classic_parser/mod.rs`, `index/lucene/search/text/postings_highlight/mod.rs`, `index/lucene/search/text/fallback_highlight/mod.rs` |
+| 1319 `convert-and-compare-values` | `query/model/values.rs`, `query/model/values/conversion.rs`, `query/model/values/compare.rs`, `query/model/values/decimal.rs` |
+| 1320 `render-the-ast-text` | `query/model/ast.rs`, `query/model/ast/text.rs` |
+| 1321 `build-selector-filters` | `query/model/filter.rs`, `query/model/filter/restrict.rs`, `query/model/filter/text.rs` |
+| 1322 `parse-sql2` | `query/language/sql2/mod.rs`, `query/language/sql2/lexer.rs`, `query/language/sql2/parser.rs`, `query/language/sql2/operands.rs`, `query/language/sql2/sql1.rs` |
+| 1323 `parse-sql1` | `query/language/sql2/sql1.rs` |
+| 1324 `convert-xpath-to-sql2` | `query/language/xpath/mod.rs`, `query/language/xpath/tokenizer.rs`, `query/language/xpath/parser.rs`, `query/language/xpath/render.rs`, `query/language/xpath/iso9075.rs`, `query/language/xpath/optimise.rs` |
+| 1325 `optimise-xpath-statements` | `query/language/xpath/optimise.rs` |
+| 1326 `parse-full-text-and-like` | `query/language/fulltext/mod.rs`, `query/language/fulltext/parser.rs`, `query/language/fulltext/like.rs`, `query/language/fulltext/excerpt.rs` |
+| 1327 `provide-simple-excerpts` | `query/language/fulltext/excerpt.rs` |
+| 1328 `read-node-type-sets` | `query/indexes/type_registry/mod.rs` |
+| 1329 `evaluate-constraints-per-row` | `query/engine/evaluate/mod.rs`, `query/engine/evaluate/operands.rs`, `query/engine/evaluate/joins.rs` |
+| 1330 `normalise-and-build-alternatives` | `query/engine/normalise/mod.rs`, `query/engine/normalise/union_conversion.rs` |
+| 1331 `traverse-the-tree` | `query/indexes/traversal/mod.rs`, `query/indexes/traversal/cursor.rs` |
+| 1332 `select-plans-and-order-joins` | `query/engine/selection/mod.rs`, `query/engine/selection/join.rs`, `query/engine/selection/explain.rs` |
+| 1333 `sort-distinct-page-and-merge-unions` | `query/engine/results/mod.rs`, `query/engine/results/sort.rs`, `query/engine/results/distinct.rs`, `query/engine/results/union.rs`, `query/engine/results/facet_merge.rs` |
+| 1334 `explain-and-measure` | `query/engine/selection/explain.rs` |
+| 1335 `walk-property-index-entries` | `query/indexes/property/mod.rs`, `query/indexes/property/mirror.rs`, `query/indexes/property/unique.rs`, `query/indexes/property/counting.rs`, `query/indexes/property/plan.rs` |
+| 1336 `plan-the-property-index` | `query/indexes/property/plan.rs`, `query/indexes/property/plan/text.rs` |
+| 1337 `answer-node-type-and-reference-indexes` | `query/indexes/node_type/mod.rs`, `query/indexes/node_type/reference.rs` |
+| 1338 `run-the-engine` | `query/engine/driver/mod.rs`, `query/engine/driver/selector.rs`, `query/engine/driver/columns.rs`, `query/engine/driver/validator.rs`, `query/engine/driver/tests.rs` |
+| 1339 `open-lucene-segments-for-search` | `index/lucene/search/reader/segment/mod.rs`, `index/lucene/search/reader/segment/field_infos.rs`, `index/lucene/search/reader/segment/live_documents.rs`, `index/lucene/search/reader/segment/stored_fields.rs` |
+| 1340 `read-terms-and-postings` | `index/lucene/search/reader/terms/mod.rs`, `index/lucene/search/reader/terms/block_tree.rs`, `index/lucene/search/reader/terms/postings.rs`, `index/lucene/search/reader/terms/tests.rs` |
+| 1341 `read-norms-and-doc-values` | `index/lucene/search/reader/doc_values/mod.rs`, `index/lucene/search/reader/doc_values/norms.rs`, `index/lucene/search/reader/doc_values/numeric.rs`, `index/lucene/search/reader/doc_values/sorted.rs`, `index/lucene/search/reader/doc_values/tests.rs` |
+| 1342 `assemble-the-leaf-reader` | `index/lucene/search/reader/view.rs`, `index/lucene/search/reader/view/tests.rs` |
+| 1343 `render-and-rewrite-lucene-queries` | `index/lucene/search/text/query_text/mod.rs`, `index/lucene/search/text/query_text/to_string.rs`, `index/lucene/search/text/query_text/rewrite.rs` |
+| 1344 `compute-default-similarity` | `index/lucene/search/scoring/similarity/mod.rs`, `index/lucene/search/scoring/similarity/normalization.rs` |
+| 1345 `rewrite-multi-term-queries` | `index/lucene/search/scoring/multi_term/mod.rs`, `index/lucene/search/scoring/multi_term/automaton.rs`, `index/lucene/search/scoring/multi_term/levenshtein.rs`, `index/lucene/search/scoring/multi_term/numeric_range.rs`, `index/lucene/search/scoring/multi_term/rewrite.rs` |
+| 1346 `score-terms-phrases-and-conjunctions` | `index/lucene/search/scoring/basic/mod.rs`, `index/lucene/search/scoring/basic/term.rs`, `index/lucene/search/scoring/basic/phrase.rs`, `index/lucene/search/scoring/basic/conjunction.rs`, `index/lucene/search/scoring/basic/constant.rs` |
+| 1347 `score-boolean-queries` | `index/lucene/search/scoring/boolean/mod.rs`, `index/lucene/search/scoring/boolean/bs1.rs`, `index/lucene/search/scoring/boolean/bs2.rs`, `index/lucene/search/scoring/boolean/disjunction.rs`, `index/lucene/search/scoring/boolean/required.rs` |
+| 1348 `collect-sort-and-page-hits` | `index/lucene/search/scoring/searcher/mod.rs`, `index/lucene/search/scoring/searcher/collector.rs`, `index/lucene/search/scoring/searcher/comparator.rs`, `index/lucene/search/scoring/searcher/explanation.rs` |
+| 1349 `explain-lucene-scores` | `index/lucene/search/scoring/searcher/explanation.rs` |
+| 1350 `port-the-standard-query-parser` | `index/lucene/search/text/standard_parser/mod.rs`, `index/lucene/search/text/standard_parser/syntax.rs`, `index/lucene/search/text/standard_parser/processors.rs`, `index/lucene/search/text/standard_parser/builders.rs` |
+| 1351 `port-the-classic-query-parser` | `index/lucene/search/text/classic_parser/mod.rs`, `index/lucene/search/text/classic_parser/grammar.rs`, `index/lucene/search/text/classic_parser/build.rs` |
+| 1352 `highlight-with-postings` | `index/lucene/search/text/postings_highlight/mod.rs`, `index/lucene/search/text/postings_highlight/break_iterator.rs`, `index/lucene/search/text/postings_highlight/passage_scorer.rs` |
+| 1353 `highlight-with-weighted-spans` | `index/lucene/search/text/fallback_highlight/mod.rs`, `index/lucene/search/text/fallback_highlight/span_extractor.rs`, `index/lucene/search/text/fallback_highlight/memory_index.rs` |
+| 1354 `plan-lucene-indexes` | `query/indexes/lucene/planner/mod.rs`, `query/indexes/lucene/planner/statistics.rs`, `query/indexes/lucene/planner/cost.rs`, `query/indexes/lucene/planner/text.rs` |
+| 1355 `build-lucene-property-queries` | `query/indexes/lucene/request/mod.rs`, `query/indexes/lucene/request/clauses.rs`, `query/indexes/lucene/request/sort.rs`, `query/indexes/lucene/request/native.rs` |
+| 1356 `build-full-text-lucene-queries` | `query/indexes/lucene/fulltext/mod.rs`, `query/indexes/lucene/fulltext/field_names.rs`, `query/indexes/lucene/fulltext/token_to_query.rs` |
+| 1357 `page-lucene-results` | `query/indexes/lucene/cursor/mod.rs`, `query/indexes/lucene/cursor/batches.rs`, `query/indexes/lucene/cursor/hybrid.rs`, `query/indexes/lucene/cursor/compat.rs` |
+| 1358 `answer-compatibility-version-one` | `query/indexes/lucene/cursor/compat.rs` |
+| 1359 `return-lucene-excerpts` | `query/indexes/lucene/auxiliary/excerpt.rs` |
+| 1360 `count-facets` | `query/indexes/lucene/auxiliary/facets.rs` |
+| 1361 `answer-spellcheck` | `query/indexes/lucene/auxiliary/spellcheck.rs` |
+| 1362 `answer-suggest` | `query/indexes/lucene/auxiliary/suggest.rs` |
+| 1363 `find-similar-nodes` | `query/indexes/lucene/auxiliary/similar/mod.rs`, `query/indexes/lucene/auxiliary/similar/vectors.rs` |
+| 1364 `answer-native-queries` | `query/indexes/lucene/request/native.rs` |
+| 1365 `wire-the-query-api` | `query/mod.rs`, `query/indexes/mod.rs` |
+
+Outside the tree: `java_hash` (1302); `index/{path_filter, value_pattern, definition}.rs` and `index/counter/mod.rs` (1303); `index/lucene/directory.rs` (`read-index-files-from-a-data-store`); `index/lucene/term_lookup*` (1339); the CLI (1366) and its docs (1367); Java vector generators under `crates/froe-cli/tests/interop/judge/` and their fixtures (1344, 1348, 1349, 1352); the interop `query/` module (1315 probe, 1316 fixtures, 1317 phase layout, 1318 open questions, 1368–1372 phases); the chain, script and `docs/interop.md` (1373).
+
+## Task graph
+
+Waves are the longest-path depth from a task with no prerequisites; a wave is a lower bound on when a task can start, not a barrier — a task starts when its own prerequisites land. `◄` lists a task's direct prerequisites.
+
+| Wave | Width | Tasks (number: prerequisites) |
+| --- | --- | --- |
+| 0 | 6 | 1301; 1302; 1303; 1304; 1305; 1315 |
+| 1 | 10 | 1306 ◄ 1301,1302; 1307 ◄ 1301; 1308 ◄ 1301; 1309 ◄ 1301; 1312 ◄ 1305; 1313 ◄ 1305; 1314 ◄ 1305; 1316 ◄ 1315; 1317 ◄ 1315; 1366 ◄ 1301 |
+| 2 | 10 | 1310 ◄ 1309,1306,1305; 1318 ◄ 1316; 1324 ◄ 1307,1306; 1326 ◄ 1307,1306; 1328 ◄ 1309,1306; 1335 ◄ 1309,1306,1303; 1339 ◄ 1312; 1343 ◄ 1314; 1344 ◄ 1313; 1367 ◄ 1366 |
+| 3 | 10 | 1311 ◄ 1310; 1319 ◄ 1306,1318; 1325 ◄ 1324; 1327 ◄ 1326,1318; 1340 ◄ 1339; 1341 ◄ 1339; 1347 ◄ 1344; 1350 ◄ 1343; 1351 ◄ 1343,1318; 1353 ◄ 1343 |
+| 4 | 6 | 1320 ◄ 1319; 1321 ◄ 1319; 1329 ◄ 1308,1319,1326; 1333 ◄ 1308,1319; 1342 ◄ 1340,1341; 1345 ◄ 1313,1340 |
+| 5 | 9 | 1322 ◄ 1307,1320; 1331 ◄ 1309,1303,1321; 1336 ◄ 1335,1321; 1337 ◄ 1335,1321,1328; 1346 ◄ 1344,1342; 1352 ◄ 1314,1342; 1354 ◄ 1310,1303,1321,1342; 1355 ◄ 1310,1321,1343; 1362 ◄ 1311,1342 |
+| 6 | 7 | 1323 ◄ 1322; 1330 ◄ 1308,1322; 1332 ◄ 1329,1331; 1348 ◄ 1345,1346,1347; 1356 ◄ 1326,1350,1355; 1359 ◄ 1311,1352,1353; 1364 ◄ 1351,1355 |
+| 7 | 5 | 1334 ◄ 1332,1320; 1349 ◄ 1348; 1360 ◄ 1311,1348; 1361 ◄ 1311,1348; 1363 ◄ 1311,1348 |
+| 8 | 2 | 1338 ◄ 1325,1323,1330,1334,1333,1336,1337,1327; 1357 ◄ 1335,1349,1354,1356 |
+| 9 | 1 | 1358 ◄ 1357 |
+| 10 | 1 | 1365 ◄ 1338,1358,1359,1360,1361,1362,1363,1364,1304 |
+| 11 | 5 | 1368 ◄ 1365,1366,1317; 1369 ◄ 1365,1366,1317; 1370 ◄ 1365,1366,1317; 1371 ◄ 1365,1366,1317; 1372 ◄ 1365,1366,1317 |
+| 12 | 1 | 1373 ◄ 1368,1369,1370,1371,1372 |
+| 13 | 1 | 1374 ◄ 1373 |
+| 14 | 1 | 1375 ◄ 1374 |
+
+The critical path runs through the Lucene search stack: 1305 → 1312 → 1339 → 1340 → 1342 → 1346 → 1348 → 1349 → 1357 → 1358 → 1365 → phases → 1373 → 1374 → 1375. The language, engine and property-index tracks finish by wave 8 (`run-the-engine`), and the interop probe, fixtures and open questions (1315–1318) run beside the foundation so every implementing task that needs an observed answer has it by wave 2.
+
+## Feasibility
+
+Every task's preflight check is the plan's `baseline-build` (`cargo +stable build --workspace --all-features` at the base revision); the witnesses are the existing sources a task extends and the prerequisites it builds on. Tasks marked "hand-run generator" in their steps (1344, 1348, 1349, 1352) and every interop task (1315–1318, 1368–1373) need podman and the pinned image, as plans 0009 and 0010's generators did.
+
+| task | constraints and sources | compatibility witness | preflight check |
+| --- | --- | --- | --- |
+| lay-out-the-query-module | QL §1.3, QL §1.3.; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/lib.rs` | baseline-build |
+| hash-any-key-in-java-order | QL §15, QE §2.2; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/java_hash.rs` | baseline-build |
+| expose-index-planning-helpers | QI §9.1, QI §2.2, QE §5.6, QI §2.7, QI §2; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/index/path_filter.rs`, `crates/froe/src/index/value_pattern.rs`, `crates/froe/src/index/counter/mod.rs`, `crates/froe/src/index/definition.rs` | baseline-build |
+| read-index-files-from-a-data-store | ARCHITECTURE.md § Interfaces and § Modules; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/index/lucene/directory.rs` | baseline-build |
+| lay-out-the-search-module | QI §4.7; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/index/lucene/mod.rs` | baseline-build |
+| define-the-query-model | QL §2.2, QE §1.2–§1.3, QL §4, QL §8.2, QE §4.3; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-query-module`, `hash-any-key-in-java-order` | baseline-build |
+| lay-out-the-language-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-query-module` | baseline-build |
+| lay-out-the-engine-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-query-module` | baseline-build |
+| lay-out-the-index-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-query-module` | baseline-build |
+| lay-out-the-lucene-query-modules | QI §6.1; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-index-modules`, `define-the-query-model`, `lay-out-the-search-module` | baseline-build |
+| lay-out-the-lucene-auxiliary-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-query-modules` | baseline-build |
+| lay-out-the-reader-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-search-module` | baseline-build |
+| lay-out-the-scoring-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-search-module` | baseline-build |
+| lay-out-the-text-modules | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-search-module` | baseline-build |
+| extend-the-query-probe | QL §14; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe-cli/tests/interop/main.rs` | baseline-build |
+| build-the-query-fixtures | QL §14, QE §14, QI §8.1–§8.5, QI §8.4; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `extend-the-query-probe` | baseline-build |
+| lay-out-the-query-phases | ARCHITECTURE.md § Interfaces and § Modules; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `extend-the-query-probe` | baseline-build |
+| settle-the-open-questions-against-oak | QI §7; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `docs/analysis/query-languages.md`, `docs/analysis/query-engine.md`, `docs/analysis/query-indexes.md`; builds on `build-the-query-fixtures` | baseline-build |
+| convert-and-compare-values | QL §11.2–§11.3, QL §4.9, QL §11.2, QE §7.2, QL §14; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `define-the-query-model`, `settle-the-open-questions-against-oak` | baseline-build |
+| render-the-ast-text | QL §9, QE §2.2; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `convert-and-compare-values` | baseline-build |
+| build-selector-filters | QE §4.3, QI §6.1, QE §4.3.; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `convert-and-compare-values` | baseline-build |
+| parse-sql2 | QL §3–§5, QL §3, QL §4, QL §1.2, QL §5; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-language-modules`, `render-the-ast-text` | baseline-build |
+| parse-sql1 | QL §6; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `parse-sql2` | baseline-build |
+| convert-xpath-to-sql2 | QL §7.1–§7.7, QL §15, QL §7.1–§7.2, QL §7.3–§7.7, QL §7.9; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-language-modules`, `define-the-query-model` | baseline-build |
+| optimise-xpath-statements | QL §7.8, QL §7.8.1–§7.8.4.; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `convert-xpath-to-sql2` | baseline-build |
+| parse-full-text-and-like | QL §8, QI §4.2, QL §8.2, QL §8.5, QL §8.3; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-language-modules`, `define-the-query-model` | baseline-build |
+| provide-simple-excerpts | QL §12.8; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `parse-full-text-and-like`, `settle-the-open-questions-against-oak` | baseline-build |
+| read-node-type-sets | QE §4.1, QI §2.5, QL §4.3; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-index-modules`, `define-the-query-model` | baseline-build |
+| evaluate-constraints-per-row | QL §11.4, QE §3.3, QE §8.2, QL §14; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-engine-modules`, `convert-and-compare-values`, `parse-full-text-and-like` | baseline-build |
+| normalise-and-build-alternatives | QL §10, QE §2.2, QL §10.2; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-engine-modules`, `parse-sql2` | baseline-build |
+| traverse-the-tree | QE §6.1, QL §13.2, QE §5.6, QE §14; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-index-modules`, `expose-index-planning-helpers`, `build-selector-filters` | baseline-build |
+| select-plans-and-order-joins | QE §5, QE §3.2, QE §5.1–§5.5, QE §8.1, QE §14; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `evaluate-constraints-per-row`, `traverse-the-tree` | baseline-build |
+| sort-distinct-page-and-merge-unions | QE §7, QL §12.1–§12.4, QE §7.5–§7.6, QL §12.4, QI §8.5; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-engine-modules`, `convert-and-compare-values` | baseline-build |
+| explain-and-measure | QE §10, QL §12.5, QE §10.1–§10.2, QE §10.1; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `select-plans-and-order-joins`, `render-the-ast-text` | baseline-build |
+| walk-property-index-entries | QI §2.3–§2.4, QI §2.3.1–§2.3.2, QI §2.3.3, QI §2.4, QI §8.1; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-index-modules`, `define-the-query-model`, `expose-index-planning-helpers` | baseline-build |
+| plan-the-property-index | QI §2.2, QE §6.2, QI §2.2.1–§2.2.2, QI §2.2.3, QI §2.2.5; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `walk-property-index-entries`, `build-selector-filters` | baseline-build |
+| answer-node-type-and-reference-indexes | QI §2.5, QE §6.3, QI §2.6, QE §6.4, QI §8.1; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `walk-property-index-entries`, `build-selector-filters`, `read-node-type-sets` | baseline-build |
+| run-the-engine | QL §1–§2, QE §0–§4.5, QE §2, QE §4.1–§4.5, QL §12.2; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `optimise-xpath-statements`, `parse-sql1`, `normalise-and-build-alternatives`, `explain-and-measure`, `sort-distinct-page-and-merge-unions`, `plan-the-property-index`, `answer-node-type-and-reference-indexes`, `provide-simple-excerpts` | baseline-build |
+| open-lucene-segments-for-search | QI §5.13, QI §5.1; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe/src/index/lucene/term_lookup.rs`, `crates/froe/src/index/lucene/term_lookup/compressed.rs`; builds on `lay-out-the-reader-modules` | baseline-build |
+| read-terms-and-postings | QI §5.13; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `open-lucene-segments-for-search` | baseline-build |
+| read-norms-and-doc-values | QI §5.13; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `open-lucene-segments-for-search` | baseline-build |
+| assemble-the-leaf-reader | ARCHITECTURE.md § Interfaces and § Modules; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `read-terms-and-postings`, `read-norms-and-doc-values` | baseline-build |
+| render-and-rewrite-lucene-queries | QI §4.7, QI §5.3.1, QI §4.7–§4.8.; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-text-modules` | baseline-build |
+| compute-default-similarity | QI §5.3–§5.4, QI §5.3.2; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-scoring-modules` | baseline-build |
+| rewrite-multi-term-queries | QI §5.6, QI §8.4; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-scoring-modules`, `read-terms-and-postings` | baseline-build |
+| score-terms-phrases-and-conjunctions | QI §5.5.1; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `compute-default-similarity`, `assemble-the-leaf-reader` | baseline-build |
+| score-boolean-queries | QI §5.5.2; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `compute-default-similarity` | baseline-build |
+| collect-sort-and-page-hits | QI §5.1–§5.3, QI §5.7.3; ≤ 6 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `rewrite-multi-term-queries`, `score-terms-phrases-and-conjunctions`, `score-boolean-queries` | baseline-build |
+| explain-lucene-scores | QI §5.8; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `collect-sort-and-page-hits` | baseline-build |
+| port-the-standard-query-parser | QI §4.5.2, QI §4.8, QI §8.3; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `render-and-rewrite-lucene-queries` | baseline-build |
+| port-the-classic-query-parser | QI §6.7; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `render-and-rewrite-lucene-queries`, `settle-the-open-questions-against-oak` | baseline-build |
+| highlight-with-postings | QI §6.2.2, QI §8.5; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-text-modules`, `assemble-the-leaf-reader` | baseline-build |
+| highlight-with-weighted-spans | QI §6.2.2, QI §8.5; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `render-and-rewrite-lucene-queries` | baseline-build |
+| plan-lucene-indexes | QI §3.1–§3.4, QE §6.5.1–§6.5.3, QI §8.2; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-query-modules`, `expose-index-planning-helpers`, `build-selector-filters`, `assemble-the-leaf-reader` | baseline-build |
+| build-lucene-property-queries | QI §3.5, QI §3.5.1, QI §3.5.2–§3.5.4, QI §3.6.1, QI §8.2; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-query-modules`, `build-selector-filters`, `render-and-rewrite-lucene-queries` | baseline-build |
+| build-full-text-lucene-queries | QI §4.3–§4.5.4, QI §4.3, QI §4.4, QI §4.5.1–§4.5.4, QI §8.3; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `parse-full-text-and-like`, `port-the-standard-query-parser`, `build-lucene-property-queries` | baseline-build |
+| page-lucene-results | QI §3.6–§3.7, QE §6.5.5, QI §3.7, QI §3.6.2–§3.6.3, QI §8.2; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `walk-property-index-entries`, `explain-lucene-scores`, `plan-lucene-indexes`, `build-full-text-lucene-queries` | baseline-build |
+| answer-compatibility-version-one | QI §3.9, QE §6.6, QI §8.2; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `page-lucene-results` | baseline-build |
+| return-lucene-excerpts | QI §6.2, QI §6.2.2, QI §8.5; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-auxiliary-modules`, `highlight-with-postings`, `highlight-with-weighted-spans` | baseline-build |
+| count-facets | QI §6.3, QI §6.3.1, QI §6.3.2–§6.3.3, QI §8.5; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-auxiliary-modules`, `collect-sort-and-page-hits` | baseline-build |
+| answer-spellcheck | QI §6.4, QI §8.5, QE §14; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-auxiliary-modules`, `collect-sort-and-page-hits` | baseline-build |
+| answer-suggest | QI §6.5, QI §8.5; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-auxiliary-modules`, `assemble-the-leaf-reader` | baseline-build |
+| find-similar-nodes | QI §6.6, QI §6.6.1, QI §6.6.2, QI §8.5; ≤ 2 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `lay-out-the-lucene-auxiliary-modules`, `collect-sort-and-page-hits` | baseline-build |
+| answer-native-queries | QI §6.7, QI §8.5; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `port-the-classic-query-parser`, `build-lucene-property-queries` | baseline-build |
+| wire-the-query-api | QE §1.1, QL §14, QE §14; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `run-the-engine`, `answer-compatibility-version-one`, `return-lucene-excerpts`, `count-facets`, `answer-spellcheck`, `answer-suggest`, `find-similar-nodes`, `answer-native-queries`, `read-index-files-from-a-data-store` | baseline-build |
+| expose-the-query-command | ARCHITECTURE.md § Interfaces and § Modules; ≤ 5 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe-cli/src/command_line.rs`, `crates/froe-cli/src/main.rs`; builds on `lay-out-the-query-module` | baseline-build |
+| document-the-query-command | ARCHITECTURE.md § Interfaces and § Modules; ≤ 4 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `docs/cli-output.md`, `docs/oak-segment-tar-feature-map.md`, `README.md`; builds on `expose-the-query-command` | baseline-build |
+| prove-the-languages-against-oak | QL §14; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `wire-the-query-api`, `expose-the-query-command`, `lay-out-the-query-phases` | baseline-build |
+| prove-the-engine-and-property-indexes | QE §14, QI §8.1; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `wire-the-query-api`, `expose-the-query-command`, `lay-out-the-query-phases` | baseline-build |
+| prove-lucene-planning-and-full-text | QI §8.2; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `wire-the-query-api`, `expose-the-query-command`, `lay-out-the-query-phases` | baseline-build |
+| prove-lucene-scoring | QI §8.4; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `wire-the-query-api`, `expose-the-query-command`, `lay-out-the-query-phases` | baseline-build |
+| prove-the-auxiliary-features | QI §8.5; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | builds on `wire-the-query-api`, `expose-the-query-command`, `lay-out-the-query-phases` | baseline-build |
+| chain-the-query-phases | ARCHITECTURE.md § Interfaces and § Modules; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `crates/froe-cli/tests/interop/phase_recovery.rs`, `scripts/interop-fixture.sh`, `docs/interop.md`; builds on `prove-the-languages-against-oak`, `prove-the-engine-and-property-indexes`, `prove-lucene-planning-and-full-text`, `prove-lucene-scoring`, `prove-the-auxiliary-features` | baseline-build |
+| neutralize-every-query-guard | ARCHITECTURE.md § Interfaces and § Modules; ≤ 1 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `docs/plans/0013-oak-exact-query/ARCHITECTURE.md`; builds on `chain-the-query-phases` | baseline-build |
+| run-the-chain-review-and-record | ARCHITECTURE.md § Interfaces and § Modules; ≤ 3 owned files; Rust 2024, workspace lints, 1000-line file gate | extends existing `docs/plans/STATUS.md`, `docs/plans/0013-oak-exact-query/STATUS.md`, `docs/plans/0013-oak-exact-query/ARCHITECTURE.md`; builds on `neutralize-every-query-guard` | baseline-build |
+
+## Safety case
+
+The command is read-only: it opens the store as `froe summary` does (no lock, no manifest, no file created) and its only outputs are standard output and standard error, so no mutation table, cutpoint or recovery argument applies (CONTRIBUTING's "read-only format interpretation" path: Oak evidence, independent fixtures, portability). What remains is bounded behaviour on hostile input and fidelity, held by these guards; task 1356 neutralizes each once and records the observed failure.
+
+### Guards
+
+| Guard and production callers | Named regression | Neutralization | Observed failing result |
+| --- | --- | --- | --- |
+| `froe query` opens read-only and takes no lock (`froe-cli` `query.rs`) | `query_cli_tests::a_query_creates_no_file_and_takes_no_lock` (`expose-the-query-command`) | | |
+| Statement length limit, QL §1.2 (`engine::driver`) | `query::engine::driver::an_overlong_statement_is_refused_as_oak_refuses_it` (`run-the-engine`) | | |
+| Nesting bound `R-query-stack-depth` (`language::sql2`, `language::xpath`, `language::fulltext`, `text::standard_parser`, `text::classic_parser`) | one `deep_nesting_is_refused_by_name` per parser (`parse-sql2`, `convert-xpath-to-sql2`, `parse-full-text-and-like`, `port-the-standard-query-parser`, `port-the-classic-query-parser`) | | |
+| Read limit at Oak's row, QL §13.1 (`indexes::traversal`, `indexes::property::mirror`, `indexes::lucene::cursor`, `engine::driver`) | `…::the_read_limit_fires_after_the_same_rows` (`traverse-the-tree`, `walk-property-index-entries`, `page-lucene-results`, `run-the-engine`) | | |
+| Memory limit, QL §13.1 (`engine::results`) | `query::engine::results::the_memory_limit_fires_at_oaks_count` (`sort-distinct-page-and-merge-unions`) | | |
+| Lucene reader bounds on file-supplied sizes (`search::reader::*`) | `…::corrupt_input_is_an_error_not_a_panic` (`open-lucene-segments-for-search`, `read-terms-and-postings`, `read-norms-and-doc-values`) | | |
+| `R-query-external-blob` (`index::lucene::directory`) | `index::lucene::directory::tests::an_s3_or_azure_index_file_is_refused_by_name` (`read-index-files-from-a-data-store`) | | |
+| Validator pattern budget (`engine::validator`) | `query::engine::driver::validator::a_runaway_pattern_is_bounded` (`run-the-engine`) | | |
+| `booleanClauseLimit` / `TooManyClauses` (`scoring::multi_term::rewrite`) | `…::too_many_clauses_is_raised_at_1025` (`rewrite-multi-term-queries`) | | |
+
+### Verification report
+
+### Review
