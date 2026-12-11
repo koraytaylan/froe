@@ -3427,6 +3427,11 @@ values (column names). For each column name (`getExcerpt`, first lambda):
 * `"rep:excerpt"` → field name `"."` (`FulltextIndexConstants.EXCERPT_NODE_FIELD_NAME`);
 * otherwise `fieldName = columnName.substring("rep:excerpt".length() + 1, columnName.length() - 1)`
   — so `rep:excerpt(.)` → `"."`, `rep:excerpt(jcr:title)` → `"jcr:title"`.
+  A column one character longer than `rep:excerpt` (`rep:excerptX`, which
+  `SelectorImpl` also restricts, since it only tests the prefix) throws
+  `StringIndexOutOfBoundsException: Range [12, 11) out of bounds for length 12`
+  inside `loadDocs`, which swallows it: the query answers no rows (probed:
+  `tests/fixtures/query-lucene-excerpts/`, task 1359).
 * `"."` columns go to `nodeExcerptColumns`; all others go to
   `excerptFieldNames` and `fieldNameToColumnNameMap` (field → column).
 * `requireNodeLevelExcerpt = !nodeExcerptColumns.isEmpty()`.

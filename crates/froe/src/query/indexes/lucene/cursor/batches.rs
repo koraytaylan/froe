@@ -35,6 +35,7 @@ use crate::index::lucene::search::scoring::searcher::{
 };
 use crate::index::lucene::writer::StoredValue;
 use crate::query::QueryError;
+use crate::query::indexes::lucene::auxiliary::excerpt::{LuceneExcerpts, excerpt_analyzer};
 use crate::query::indexes::lucene::auxiliary::facets::Facets;
 use crate::query::indexes::lucene::auxiliary::similar::Similar;
 use crate::query::indexes::lucene::auxiliary::spellcheck::Spellcheck;
@@ -324,9 +325,20 @@ impl<'a> Pager<'a> {
             .map(|leaf| leaf as &dyn LeafReaderView)
             .collect();
         let paging = &mut self.paging;
+        // `getExcerpt`'s setup, when the filter asks for one (QI §6.2.2).
+        let lucene = &self.definition.lucene;
+        let analyzer = excerpt_analyzer(&self.plan.filter, &lucene.rules, &lucene.path)?;
+        let limit = self.cx.settings.boolean_clause_limit;
+        let excerpts = analyzer
+            .as_ref()
+            .and_then(|analyzer| LuceneExcerpts::new(&self.plan.filter, &reader, analyzer, limit));
+        let excerpts = excerpts
+            .as_ref()
+            .map(|feature| feature as &dyn LuceneFeature);
         let decorators: Vec<&dyn LuceneFeature> =
             [&self.native as &dyn LuceneFeature, &self.similar]
                 .into_iter()
+                .chain(excerpts)
                 .filter(|feature| feature.wants(&self.plan.filter))
                 .collect();
         loop {

@@ -476,6 +476,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       8. tests for QL §14 #24, #26 and the QE §14 #1–27, #35–45 cases;
       9. the null plan-name tie-break NPE (1358).
     - **UTF-16 model follow-up:** the `LIKE` equality bound.
+  - **From 1359 (`3a6a3e83`):** Lucene excerpts (`getExcerpt`: postings, then fallback, then node columns) landed and are wired into the cursor's decorators. They match an Oak oracle over 19 queries (`fixtures/query-lucene-excerpts/`). QI §6.2.2 now records the `rep:excerptX` SIOOBE, which gives no rows.
+    - **Engine follow-up:** the null excerpt map NPE.
+      - **Where Oak throws:** Lucene rows without a `rep:excerpt` restriction, and spellcheck or suggest rows.
+      - **Hook:** `selection/row.rs` `RowView::index_column` and `driver/columns.rs`.
+      - **Still to do:** probe the NPE text.
+    - **UTF-16 model follow-up:** excerpts enter `IndexRow` lossily.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
