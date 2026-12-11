@@ -295,6 +295,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
         - checked vs unchecked exceptions in `QueryBuilder` (1356, 1362).
         - a custom analyzer whose first token has position increment 0 (1351).
         - This runs after the `equalsIgnoreCase` fix lands (shared `analysis/custom`).
+  - **From 1320 (`a8b90647`):** AST `Display` text (every `toString` of QL §9) and `JavaHashed` for `Constraint`/`DynamicOperand` landed, including Oak's asymmetric equality. QL §9 is corrected: selectors print `jcr:nodeTypeName`; a one-child AND prints bare; `similar` prints its property unquoted.
+    - **1322:** a named `SIMILAR(a.b, …)` builds a `fullTextSearch` in Oak's parser.
+    - **1321:** the `cast('10' as string)` in `sql2_explain` filter text is `FilterImpl`'s own rendering.
+    - **1375:** record in § Interfaces that `Display` is the AST text.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
