@@ -115,6 +115,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1322:** use `TypeRegistry::node_type_info`/`TypeNode`.
     - **1321/1329/1330:** use `selector_type_sets(&TypeNode)`, and refuse on `Ok(None)` (no single-NAME `jcr:nodeTypeName`; Oak-written registries always have one).
     - **1365:** map store errors (`crate::error::Error`, e.g. `SegmentNotFound`) to the exception Oak's caller sees.
+  - **From 1367 (`6ba96f0b`):** `docs/query.md` landed, with README, feature-map and `cli-output.md` rows marked planned.
+    - **1365:** update the status callout, the "Until the plan closes" section, the README paragraph and both feature-map rows; reproduce the unknown-bind and unset-bind texts quoted from QL §1.3/§13.4.
+    - **1349:** name the image's exact default locale and time zone in `docs/query.md` § "What is assumed about the JVM".
+    - SCOPE's text-escaping list is narrower than the code's (`\r`, `\uXXXX`); the docs follow the code.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
