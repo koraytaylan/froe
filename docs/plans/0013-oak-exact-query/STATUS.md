@@ -186,6 +186,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1351:** reuse `regexp::parse`, whose `RegexpError` keeps the Java class and message.
   - **From 1325 (`d7bf2477`):** XPath statement optimisation landed; all 203 `xpath2sql` vectors and 17 `invalid:` lines hold. QL §7.8 is corrected: a split happens up to 1001 members, the node type is the literal's raw text, and branch re-optimisation is described.
     - **1318:** measure the `UnionStatement.toString` overflow depth for unions after a split, which `Limits::tree_depth` bounds.
+  - **From 1346 (`cad555ba`):** term, phrase (exact and sloppy), match-all and constant-score weights landed. All 20 `search` vector rows match bit for bit, and 24 phrase-frequency rows from `PhraseFreqVectors.java` match in the image. `ConjunctionScorer` now lives in `basic/conjunction.rs` (single implementation).
+    - **Interface extension:** `LeafReaderView::term_postings` (provided method), so scorers can own postings.
+    - **Identity-hash decision:** repetition-group `HashSet` order uses the order gathered.
+    - **1348:**
+      - build the `create_weight` factory for every query class (template in `basic/tests.rs`), with the phrase rewrites for one term or one array;
+      - wire `multi_term_doc_id_set`'s `next_accepted` to 1345's `AcceptedTerms::visit`.
+    - **1349:** check explain for term, phrase, constant and match-all.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
