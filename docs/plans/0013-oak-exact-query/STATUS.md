@@ -18,7 +18,6 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - No `Regexp` query variant, though both parsers accept `/regex/` (1350, 1351).
     - `getIndexedFields` for the reference constraint (1342, 1355).
     - The `Collector::set_scorer` lifetime (1348).
-    - A `RowSink` I/O error has no path back through `run` (1365, 1366).
     - Which `IllegalArgumentException` subclasses QL §1.3 wraps beyond `NumberFormatException` (1318).
   - **From 1301 (`ca4c5b66`):**
     - `query::model::values::PropertyValue` is a placeholder; 1306 replaces it with `values.rs`, keeping `Debug`, `Clone` and `PartialEq`.
@@ -91,6 +90,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - resolves `mlt?` before highlighting;
       - settles how `TooManyClauses` propagates.
     - **Lossy tokens:** `analysis::Token.term` drops unpaired surrogates to U+FFFD (`units_to_string`, `custom_tokens`, `word_delimiter`, `similarity`). A separate fix keeps the UTF-16 units for comparisons.
+  - **From 1366 (`2aacf4c7`):** `froe query` has landed.
+    - **Exit codes:** 0 answered, 1 failure, 2 usage, 3 exception, 4 refusal.
+    - **Output:** text and JSON, as 1317 expects. There is no archive-scan progress output, which 1367 documents.
+    - **Sink errors:** the sink keeps the first I/O error. 1365 must stop promptly when a sink method returns `Err`.
+    - **For 1365:**
+      - `bindValue` with an unknown name throws an unmapped `IllegalArgumentException`.
+      - **Gap:** Name, Path, Reference, WeakReference and URI binds must pass `ValueFactory`'s checks (`JcrNameParser`/`JcrPathParser`, `UUID.fromString`, `java.net.URI`) with Oak's `ValueFormatException` texts. froe's validators are crate-private, so expose them.
+      - **Gap:** a binary column held in a FileDataStore must be read through `--data-store`, not refused. Only S3/Azure stays `R-query-external-blob`.
+    - **For 1338:** for EXPLAIN, deliver the explained query's columns plus `[plan, statement]`. Deliver `jcr:path` as `String`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
