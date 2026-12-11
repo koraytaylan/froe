@@ -54,21 +54,17 @@ pub(crate) struct Limits {
     pub(crate) converted_units: usize,
 }
 
-/// The tree-depth bound of [`Limits::tree_depth`].
-///
-/// A **placeholder**, for `settle-the-open-questions-against-oak` (1318) to
-/// measure: the chain length at which the image's JVM overflows in
-/// `OrCondition.optimize` / `Condition.toString`. It must not lie below
-/// that overflow; it starts deliberately high (a 1–8 MiB thread stack at
-/// 80 or more bytes per frame overflows well before it).
-pub(crate) const TREE_DEPTH_LIMIT: usize = 100_000;
+/// The tree-depth bound of [`Limits::tree_depth`], measured in the image
+/// (task 1318, QL §13.5) on its default 1 MiB request stack: an `or` chain
+/// over distinct properties and a `|` list answered at 500 and overflowed
+/// at 1000, an `and` chain at 1000 / 2000, nested path unions at 256 / 1024
+/// statements. 250 stays safely below each.
+pub(crate) const TREE_DEPTH_LIMIT: usize = 250;
 
-/// The converted-text bound of [`Limits::converted_units`].
-///
-/// A **placeholder**, for 1318 to measure: the size at which the image's
-/// JVM fails the conversion (`OutOfMemoryError`). It starts at Java's
-/// practical array limit, `Integer.MAX_VALUE - 8` chars, which no
-/// `String` can exceed.
+/// The converted-text bound of [`Limits::converted_units`]: Java's array
+/// limit, `Integer.MAX_VALUE - 8` chars. The image overflows its stack on
+/// nested path unions (1024 statements) before its heap runs out (1318),
+/// so under [`TREE_DEPTH_LIMIT`] this bound never binds.
 pub(crate) const CONVERTED_UNITS_LIMIT: usize = 0x7FFF_FFF7;
 
 impl Limits {
@@ -937,29 +933,38 @@ Query: //element(*, my:type)[@my:value >= %(*)]; expected: @, true, false, $, -,
     }
 
     #[test]
-    fn long_chains_and_lists_convert_without_overflowing() {
-        // Oak recurses once per term over these; froe's stack is sized for
-        // the tree-depth bound.
-        let terms: Vec<String> = (0..20_000).map(|i| format!("@p{i}")).collect();
+    fn long_chains_and_lists_convert_up_to_the_measured_bound() {
+        // Oak recurses once per term over these and overflows the image's
+        // stack past a few hundred (1318); froe converts up to the bound.
+        let limit = TREE_DEPTH_LIMIT;
+        let terms: Vec<String> = (0..limit - 2).map(|i| format!("@p{i}")).collect();
         let text = sql(&format!("//*[{}]", terms.join(" and ")));
         assert!(text.contains("[p0] is not null and [p1] is not null"));
-        assert!(text.contains("and [p19999] is not null /* xpath"));
-        let terms: Vec<String> = (0..2_000).map(|i| format!("@p{i}")).collect();
-        assert!(sql(&format!("//*[{}]", terms.join(" or "))).contains(" or [p1999] is not null"));
-        let parts: Vec<String> = (0..20_000).map(|i| format!("a{i}")).collect();
+        assert!(text.contains(&format!("and [p{}] is not null /* xpath", limit - 3)));
+        let text = sql(&format!("//*[{}]", terms.join(" or ")));
+        assert!(text.contains(&format!(" or [p{}] is not null", limit - 3)));
+        let parts: Vec<String> = (0..limit).map(|i| format!("a{i}")).collect();
         let text = sql(&format!("/jcr:root/({})", parts.join("|")));
-        assert_eq!(text.matches(" union ").count(), 19_999);
-        assert!(text.ends_with("where issamenode(a, '/a19999') /* xpath: /jcr:root/a19999 */"));
+        assert_eq!(text.matches(" union ").count(), limit - 1);
+        let parts: Vec<String> = (0..1000).map(|i| format!("a{i}")).collect();
+        let refused = error(&format!("/jcr:root/({})", parts.join("|")));
+        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
+        let terms: Vec<String> = (0..1000).map(|i| format!("@p{i}")).collect();
+        let refused = error(&format!("//*[{}]", terms.join(" or ")));
+        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
     }
 
     #[test]
-    fn path_unions_are_not_capped_by_count() {
-        // Twelve unions in a row convert 4096 statements.
-        let text = sql(&format!("/jcr:root{}", "/(a|b)".repeat(12)));
-        assert_eq!(text.matches(" union ").count(), 4095);
+    fn path_unions_are_capped_by_count() {
+        // Seven unions in a row convert 128 statements, within the bound.
+        let text = sql(&format!("/jcr:root{}", "/(a|b)".repeat(7)));
+        assert_eq!(text.matches(" union ").count(), 127);
         assert!(text.starts_with(
-            "select [jcr:path], [jcr:score], * from [nt:base] as a where issamenode(a, '/a/a/a/a/a/a/a/a/a/a/a/a')"
+            "select [jcr:path], [jcr:score], * from [nt:base] as a where issamenode(a, '/a/a/a/a/a/a/a')"
         ));
+        // Ten overflow the image (1024 statements); froe refuses them.
+        let refused = error(&format!("/jcr:root{}", "/(a|b)".repeat(10)));
+        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
     }
 
     #[test]

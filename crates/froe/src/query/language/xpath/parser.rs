@@ -142,7 +142,7 @@ impl<'a> Converter<'a> {
 
     /// `statement`, refused past the union-depth or size bound.
     fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
-        if statement.union_depth > self.limits.tree_depth {
+        if statement.union_depth.max(statement.unions) > self.limits.tree_depth {
             return Err(self.too_deep_tree());
         }
         if statement.units > self.limits.converted_units {

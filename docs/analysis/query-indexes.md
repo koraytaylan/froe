@@ -1865,6 +1865,18 @@ the image's `en_US` (verified in the image, task 1350 of plan 0013,
   an escaped text that grows (§4.5.6 step 8) throws
   `java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 5 out of bounds for boolean[4]`
   (for `İst*`), and a custom analyzer's runtime exception propagates as it is.
+* the `TOO_MANY_BOOLEAN_CLAUSES` text quotes the node's `toQueryString`,
+  whose `EscapeQuerySyntaxImpl.escape` finds special characters in the
+  text lower-cased with the default locale and cuts the **original** text
+  at those indices (`replaceIgnoreCase`). A text that lower-casing
+  lengthens (U+0130 → `i` U+0307) shifts the indices: observed in the image
+  (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `escape_texts`), `escape("aİİ\"b")`
+  (`STRING` and `NORMAL`) throws
+  `java.lang.StringIndexOutOfBoundsException: Range [5, 6) out of bounds for length 5`,
+  `escape("İİİ:x", NORMAL)` throws `… Range [0, 6) out of bounds for length 5`,
+  and `escape("İ İ*", NORMAL)` answers `İ \İ*` (the escape lands before the
+  wrong character). The exception is not a `QueryNodeException`, so it
+  escapes unwrapped like the one above.
 
 #### 4.5.3 Which analyzer
 
@@ -2762,6 +2774,9 @@ from the OSGi property `booleanClauseLimit`
 (`LuceneIndexProviderService`, default
 `PROP_BOOLEAN_CLAUSE_LIMIT_DEFAULT = 1024`). Exceeding it while building
 (`BooleanQuery.add` → `TooManyClauses`) fails the query → empty (§5.2).
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `image_facts`): the limit
+reads 1024, a full-text `OR` of 1024 terms answers, and one of 1025 answers
+no rows and no exception (the log shows `maxClauseCount is set to 1024`).
 
 #### 5.6.2 Which terms each accepts
 
@@ -3497,6 +3512,18 @@ a sorted-set doc-values field whose terms are
 ([`lucene-oak-documents.md`](lucene-oak-documents.md) §5.2). Only STRING
 properties produce facet values (§5.1 there).
 
+#### 6.3.1a The definition's `facets` nodes
+
+Indexing a facet property writes into the **definition**, visibly:
+`NodeStateFacetsConfig` (`oak-lucene` `util/NodeStateFacetsConfig`) creates a
+`facets` child (`jcr:primaryType` `nt:unstructured`) of the index
+definition, and `LuceneDocumentMaker` calls `setMultiValued(dim, true)` for
+a multi-valued facet property, which creates `facets/<dim>` (`jcr:primaryType`
+`nt:unstructured`, `multivalued` = `true`; a relative dimension `a/b` makes
+nested nodes) in the same indexing commit. A store read after Oak indexed a
+multi-valued facet property therefore carries those nodes (seen in task
+1316's fixtures); a query only reads the store, so froe never writes them.
+
 #### 6.3.2 Counting (`lucene/util/FacetHelper.getFacets`)
 
 Lazily, on the first `getValue("rep:facet(…)")` of any row
@@ -3901,6 +3928,21 @@ assumption froe makes and how the interop suite pins it:
 | `Math.log` (idf) and `Math.pow` (counter cost) results on the image's JVM | §5.4.2, §2.3.3 | the correctly rounded results | idf and cost test cases in §8 |
 | A registered `FulltextQueryTermsProvider` / `IndexAugmentorFactory` | §4 | none in the stock image | EXPLAIN `luceneQuery` of a full-text query |
 | JDK sentence `BreakIterator` rules (postings highlighter) | §6.2 | a port of the JDK 21 rules | excerpt test cases |
+
+Observed in the pinned image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `image_facts`;
+the full list is QE §1.4):
+
+| Input | In the image |
+| --- | --- |
+| JVM arguments | no `-D` for any `oak.*` or `oak.lucene.*` property, no `-Xss`/`-Xmx`: every property above has its code default |
+| `user.language` / `user.country` / `user.timezone` | `en` / `US` / `Etc/UTC` (`Locale.getDefault()` = `en-US`) |
+| `booleanClauseLimit` | 1024 (§5.6.1) |
+| `Math.log`, `Math.pow(1.1, k)` | correctly rounded at every sampled point (QE §1.4 lists them) |
+| JDK | Temurin `21.0.10+7-LTS`: the `BreakIterator` rules froe ports are JDK 21's |
+| `getValue(Type.LONG)` of an index property (§2.3.3) | a multi-valued or empty multi-valued property: `IllegalStateException` with a **null** message; `STRING` `x` / `""`, `NAME` `a:b`, `BOOLEAN` `true`: `NumberFormatException: For input string: "<text>"`; `DOUBLE` NaN: 0; `DECIMAL` 12.7: 12, 1e400: 0; a `DATE` `ISO8601.parse` rejects: `NullPointerException: Cannot invoke "java.util.Calendar.getTimeInMillis()" because the return value of "org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()" is null` (`property_conversions`) |
+| a unique key without `entry` (§2.4) | `= 'v'`: `NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyState.count()" because the return value of "org.apache.jackrabbit.oak.spi.state.NodeState.getProperty(String)" is null`; `IN (…)`: `… because "s" is null` (`unique_key_without_entry`) |
+| Jackrabbit `XMLChar.isNameStart`/`isName` (jcr-commons 2.22.3) | agree with froe's `xml-chars.txt` on all 65536 BMP units (`xml_chars`) |
+| commons-collections4 | 4.5.0, wired to oak-core |
 
 Nothing else read here depends on wall-clock time or randomness: facet
 sampling is randomized only in a mode an admin session never reaches (§6.3),

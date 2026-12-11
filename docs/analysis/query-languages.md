@@ -158,6 +158,24 @@ wrap an `IllegalArgumentException` as `RepositoryException(e)` (message
 `IllegalArgumentException("Limit may not be negative, is: " + n)` /
 `("Offset may not be negative, is: " + n)`.
 
+Which `IllegalArgumentException` subclasses reach this mapping is settled
+against the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `exception_texts`):
+only `IllegalArgumentException` itself and `NumberFormatException` are
+thrown on the query paths, and both are wrapped, with the cause chained, at
+the **execute** stage — `CAST('x' AS LONG)` and `AS DOUBLE` give
+`javax.jcr.query.InvalidQueryException: java.lang.NumberFormatException: For input string: "x"`,
+`AS DECIMAL` the `BigDecimal` text
+`Character x is neither a decimal digit number, decimal point, nor "e" notation exponential mark.`,
+`AS DATE` `java.lang.IllegalArgumentException: Not a date string: x`, and
+`OPTION(TRAVERSAL foo)` (SQL-2 and XPath alike)
+`java.lang.IllegalArgumentException: No enum constant org.apache.jackrabbit.oak.query.QueryOptions.Traversal.FOO`.
+Native Lucene query syntax errors never get here: the cursor swallows them
+and answers no rows.
+
+Also observed by the probe (task 1315): a statement's `ParseException`
+surfaces from `execute()`, never from `createQuery` (which only records the
+statement), so the probe's stage for every syntax error is **execute**.
+
 For froe the JCR caller is the CLI; §14 fixes which of these texts froe
 prints.
 
@@ -1475,7 +1493,13 @@ keep the input order.
 offset `0`. Without `ORDER BY` (and with `sortUnionByScore` off) the rows are
 **left side first, then right side**; with `ORDER BY`,
 `IteratorUtils.mergeSorted(left, right, comparator)` — a priority queue of
-the two iterators; on equal heads the order follows the queue's tie-breaking.
+the two iterators. On equal heads the side that did **not** supply the
+previous row goes next; at the start (nothing supplied yet) the left side
+goes first. Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `union_ties`), sides
+`l` = a4 (k 0), a2, a3, a1 (k 1) and `r` = b2, b3, b1 (k 1), b4 (k 2), each in
+its own order: `ORDER BY [k]` gives a4, b2, a2, b3, a3, b1, a1, b4; with
+only the k = 1 rows, a2, b2, a3, b3, a1, b1; `ORDER BY [k] DESC` gives b4,
+a2, b2, a3, b3, a1, b1, a4.
 Unless `UNION ALL`, a `DistinctIterator` over the union removes rows whose
 paths and distinct columns (§10.1) were already returned. Then offset and
 limit. Facet columns are merged (`FacetMerger`). Cost:
@@ -1508,6 +1532,20 @@ columns `selector` and `scanCount`: first `query` with the total read count,
 then one row per selector from a `HashMap<String, Long>` (so **Java HashMap
 order** of selector names).
 
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `measure_counts`; and, for
+`EXPLAIN`, task 1315's probe):
+
+* JCR `getColumnNames()` of an `EXPLAIN` or `MEASURE` statement returns the
+  **explained or measured query's** columns, not `plan`/`statement` or
+  `selector`/`scanCount`; `Row.getValue("plan")`, `("statement")`,
+  `("selector")` and `("scanCount")` still answer by name.
+* `query` counts the rows that passed the constraint, and each selector's
+  count is every `cursor.next()` of that selector (`SelectorImpl.nextInternal`,
+  before the constraint is evaluated): children of `/content/o/u/l` give
+  `query` 4, `s` 4; adding `[k] = 1` gives `query` 3, `s` 4.
+* `EXPLAIN MEASURE` appends the index cost of each selector, e.g.
+  ` cost: { "s": { perEntry: 1.0, perExecution: 1.0, count: 67 } }`.
+
 ### 12.6 What an index row contributes
 
 An `IndexRow` supplies the path and optionally `jcr:score`, `rep:excerpt…`,
@@ -1531,6 +1569,25 @@ returns `<div><span>…</span></div>` built from the node's string properties
 the query's full-text terms highlighted as `<strong>term</strong>` (case
 insensitive unless `oak.query.caseSensitiveHighlight`).
 
+Observed in the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `excerpts`), through
+`Row.getValue` of a column the statement did not select, for a node with
+`text` = `alpha`, `html` = `x <b>Alpha</b> & 'alphas' "q" alpha-beta ALPHA`
+and `CONTAINS(s.*, 'alpha')`:
+
+* `rep:excerpt(.)`: every `STRING` property in the node's property order,
+  joined with `" "`, escaped `&lt;` `&gt;` `&amp;` `&apos;` `&quot;`, each
+  whole-word occurrence wrapped case-insensitively: `alpha-beta` is marked
+  (`<strong>alpha</strong>-beta`), `alphas` is not.
+* `rep:excerpt(html)` matches the property name case-insensitively
+  (`rep:excerpt(HTML)` answers the same).
+* `rep:excerpt(<missing property>)` answers the row's path.
+* Bare `rep:excerpt` throws
+  `java.lang.StringIndexOutOfBoundsException: Range [0, -1) out of bounds for length 11`
+  (`"rep:excerpt".length()` is 11: the column has no `(`).
+* Selected in the statement and answered by a Lucene index whose properties
+  are not `useInExcerpt`, `[rep:excerpt]` is the empty string and
+  `[rep:excerpt(text)]` is null (QI §6.2).
+
 ### 12.9 JCR rows
 
 `oak-jcr` `jcr/query/QueryResultImpl`/`RowImpl`:
@@ -1549,6 +1606,10 @@ insensitive unless `oak.query.caseSensitiveHighlight`).
 * `getNodes()` with more than one selector:
   `RepositoryException("Query contains more than one selector: " + list)`.
 * Paths and names are returned in JCR form (`NamePathMapper.getJcrPath`).
+* `jcr:path` reaches `Row.getValues()` as a `STRING` value (observed,
+  task 1315), not a `PATH`.
+* A fixture or probe posting through Sling must send `_charset_=UTF-8`, or
+  Sling decodes non-ASCII parameter values as ISO-8859-1 (observed, 1315).
 
 ---
 
@@ -1606,6 +1667,52 @@ loaded the same ones depends on when they were written (§16).
 | `The query read or traversed more than N nodes. …` / `The query read more than N nodes in memory. …` | §13.1 |
 | `Query is blacklisted: statement=… pattern=…` | §13.3 |
 | `Query length N is larger than max supported query length: L` | §1.2 |
+
+### 13.5 Recursion depth in the image (`R-query-stack-depth`)
+
+Oak has no nesting limit: past the request thread's stack it throws
+`StackOverflowError` (an `Error`, not wrapped by §1.3). froe refuses
+deeper statements by name instead, with bounds set safely below the
+shallowest overflow observed in the pinned image (task 1318). The image's
+request threads have the JVM's default 1 MiB stack (`ThreadStackSize`
+1024, no `-Xss`; QE §1.4). Each shape was run at ascending depths on a
+freshly started JVM until the first failure; a JIT-warmed JVM reaches
+several times deeper (SQL-2 parentheses answered at 14551 after warm-up),
+so the cold figures are the binding ones:
+
+| Shape | Answered at | `StackOverflowError` at |
+| --- | --- | --- |
+| SQL-2 parentheses `((…s.[x] = 1…))` | 2000 | 2250 |
+| SQL-2 `NOT NOT …` | 8000 | — |
+| SQL-2 nested functions `LOWER(LOWER(…NAME(s)…))` | 1250 | 1500 |
+| SQL-1 parentheses | 8000 | — |
+| XPath parentheses | 1750 | 2000 |
+| XPath `not(not(…))` | 1750 | 2000 |
+| XPath nested functions `fn:lower-case(…)` | 750 (700 as a cold JVM's first query) | 1000 |
+| full-text parentheses in `CONTAINS` | 4000 | 5000 |
+| full-text `OR` chain, implicit `AND` chain | 4000 | — |
+| native Lucene parentheses (with and without `+`) | 2000 | 2250 |
+| inference configuration JSON nesting `?{"a":[[…]]}?` | 8000 | — |
+| XPath `and` chain over one property | 1000 | 2000 |
+| XPath `or` chain over distinct properties | 500 | 1000 |
+| XPath `or` chain over one property (folded into `in(…)`) | 32000 | — |
+| XPath path list `(a0\|a1\|…)` | 500 | 1000 |
+| XPath nested path unions `/(a\|b)` × n | n = 8 (256 statements) | n = 10 (1024) |
+| SQL-2 `UNION` chain | 500 | 1000 |
+| SQL-2 `OR` chain over distinct properties | 4000 (285 s: `OrImpl.simplify` is super-linear) | — |
+| SQL-2 `AND` chain | not measured: `AndImpl.convertToUnion`/`getAllAndConditions` is super-linear and held a request thread for over ten minutes at a few hundred terms | — |
+
+froe's bounds, from these: `Settings::nesting_depth_limit` = **500** for
+parser recursion (below the XPath functions' 700), and the XPath
+converter's `TREE_DEPTH_LIMIT` = **250** for chains, `|` lists and the
+number of union statements (below 500). The image never exhausted its
+heap on the converter's one exponential shape, nested path unions: it
+overflows the stack at 1024 statements first, so `CONVERTED_UNITS_LIMIT`
+(`R-query-heap`) keeps Java's array limit and never binds under the tree
+bound. The SQL-2 `UNION` chain and the super-linear SQL-2 `AND`/`OR`
+chains belong to the SQL-2 parser's and the normaliser's own bounds
+(tasks 1322 and 1325). `crates/froe-cli/tests/interop/query/oracle.rs` `nesting_bounds`
+re-checks every shape at froe's bounds in the image.
 
 ---
 
@@ -1697,7 +1804,7 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
 * **JVM default locale** — `toLowerCase()`/`toUpperCase()` in `LOWER`/`UPPER`
   evaluation and `FullTextTerm` filtering (Turkish dotless `i` is the classic
   divergence). The pinned image's JVM reports `en_US` (`LANG`/`LC_ALL=
-  en_US.UTF-8`; probed as the `sling` user, task 1349 of plan 0013), whose
+  en_US.UTF-8`; probed as the `sling` user, task 1349 of plan 0013; also QE §1.4), whose
   case mappings are the locale-independent ones `Locale.ROOT` uses (the JDK
   documents locale-specific mappings only for Turkish, Azeri and
   Lithuanian); froe assumes it. The default time zone is `Etc/UTC`.
@@ -1706,7 +1813,9 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
   (JMX) can change `limitReads`, `limitInMemory`, `failTraversal`,
   `fastQuerySize` and the automatic option mapping; froe assumes the defaults.
 * **System properties** — every `oak.*` property of §2.2; none is set in the
-  image, but a differently launched instance may.
+  image (its JVM arguments carry no `-Doak.*`; the only `oak.*` system
+  property at run time is `oak.fastQuerySize=false`, QE §1.4), but a
+  differently launched instance may.
 * **Query validator state** — Oak loads `/oak:index/queryValidator` once at
   start (§13.3); froe reads the store's current patterns.
 * **Session state** — session-local namespace remappings and non-admin access
@@ -1718,21 +1827,40 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
   of queries answered by an async index depend on the last indexing cycle.
 * **JDK texts** — messages of `NumberFormatException`, `BigDecimal` and enum
   `valueOf` exceptions come from the image's JDK and can change between JDK
-  versions; froe must copy the image JDK's texts (open question 4).
+  versions; froe copies the image JDK's texts. The image runs Temurin
+  `21.0.10+7-LTS` (QE §1.4); the texts observed there (task 1318):
+  `Long.parseLong`, `Integer.parseInt`, `Double.parseDouble` →
+  `For input string: "<s>"` (`Double.parseDouble("")` → `empty String`);
+  `new BigDecimal(s)` → `Character <c> is neither a decimal digit number, decimal point, nor "e" notation exponential mark.`,
+  `No digits found.` (`"-"`, `"."`),
+  `Character array contains more than one decimal point.` (`"1.2.3"`), and a
+  **null** message for `""` and `"1e"`; `String.substring` →
+  `StringIndexOutOfBoundsException: Range [b, e) out of bounds for length n`
+  (the one-argument form reports `e` = length, e.g. `Range [4, 3) …`);
+  enum `valueOf` → `No enum constant <class>.<NAME>`.
 
 ---
 
 ## 17. Open questions
 
-1. `SimpleExcerptProvider` details (exact fragment selection, HTML escaping)
-   were summarised, not specified byte-for-byte; a dedicated pass is needed
-   before excerpts can be compared (§12.8).
-2. The exact `IteratorUtils.mergeSorted` tie-breaking (which side wins on equal
-   sort keys) needs a test (§12.4, case 5/6 variants with equal keys).
-3. Whether the interop probe should be extended for **(L)**, **(C)**, **(E)**
-   (§14) — that changes `sling.rs`, which is outside this document's remit.
-4. The JDK version in the image and its exact `NumberFormatException` /
-   `BigDecimal` texts were not pinned here (§16).
-5. `MEASURE` read counts depend on how many entries each cursor touches; they
-   are reproducible only if froe's cursors read in Oak's order and batch
-   sizes.
+All five are settled against the pinned image (task 1318; the observations
+are asserted by `crates/froe-cli/tests/interop/query/oracle.rs` `open_questions_settle_against_oak`):
+
+1. **Settled.** `SimpleExcerptProvider`'s output for unselected excerpt
+   columns is pinned by the cases of §12.8 (property order, escaping,
+   whole-word case-insensitive highlighting, the path for a missing
+   property, the `StringIndexOutOfBoundsException` of a bare
+   `rep:excerpt`); fragment cutting beyond 150 units follows the source of
+   §12.8. Index-answered excerpts belong to QI §6.2.
+2. **Settled.** `mergeSorted` ties alternate sides, starting with the left
+   (§12.4, `union_ties`).
+3. **Settled.** The probe was extended by task 1315 (`query/mod.rs`,
+   `probe/query_probe.jsp`) to every language **(L)**, every column with an
+   explicit null **(C)** and the exception chain **(E)**; task 1318 adds the
+   oracle probe (`probe/oracle_probe.jsp`) for what only Oak's own objects
+   reach.
+4. **Settled.** The image runs Temurin `21.0.10+7-LTS`; its texts are listed
+   in §16 and asserted by `exception_texts`.
+5. **Settled.** `MEASURE` counts every cursor `next()` per selector and the
+   rows passing the constraint for `query` (§12.5, `measure_counts`); froe
+   reproduces them only by reading in Oak's cursor order, as §12.5 says.
