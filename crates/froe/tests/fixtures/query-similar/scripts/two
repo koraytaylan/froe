@@ -1,0 +1,18 @@
+# Two similarity properties in tree order, only the first reranked; four
+# values (fewer than a shingle) give an empty LSH clause; a hit whose
+# vector is shorter than the input makes the rerank throw.
+prop fv useInSimilarity nodeScopeIndex
+prop fw useInSimilarity nodeScopeIndex !similarityRerank
+open reindex
+node /s fv=0.11,0.21,0.31,0.41,0.51,0.61 fw=0.5,0.5,0.5,0.5,0.5,0.5
+node /a fv=0.12,0.22,0.32,0.42,0.52,0.62 fw=0.5,0.5,0.5,0.5,0.5,0.6
+node /b fv=0.13,0.21,0.31,0.41,0.51,0.61
+node /c fw=0.5,0.5,0.5,0.5,0.5,0.7
+node /short fv=0.1,0.2,0.3,0.4
+node /longer fv=0.11,0.21,0.31,0.41,0.51,0.61,0.71,0.81
+close 1000
+dump
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/s
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/short
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/longer
+mlt mlt?mlt.fl=:path&mlt.mindf=0&stream.body=/c

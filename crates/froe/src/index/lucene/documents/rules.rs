@@ -162,6 +162,11 @@ pub struct IndexingRule {
     /// `functionRestrictions`: the `function` definitions, in tree order,
     /// which `collectPropConfigs` keeps out of every other list.
     pub function_restrictions: Vec<PropertyDefinition>,
+    /// `getSimilarityProperties()`: every definition `collectPropConfigs`
+    /// created with `useInSimilarity`, in tree order — one a later `put`
+    /// replaced in [`Self::properties`] included — which the query's
+    /// `rep:similar` reads (plan 0013, task 1363).
+    pub similarity_properties: Vec<PropertyDefinition>,
     /// `aggregate.hasNodeAggregates() || hasAnyFullTextEnabledProperty()`,
     /// which is what selects `oakCodec`.
     pub fulltext_enabled: bool,
@@ -477,7 +482,7 @@ impl IndexingRule {
                 .values()
                 .chain(patterns.iter().map(|(_, definition)| definition))
                 .any(|definition| definition.node_scope_index);
-        let (null_checked, not_null_checked) = null_checks(created);
+        let (null_checked, not_null_checked, similarity_properties) = created_lists(created);
         let node_name_indexed = reader.boolean(node, "indexNodeName", false)?
             || properties
                 .values()
@@ -499,6 +504,7 @@ impl IndexingRule {
             null_checked,
             not_null_checked,
             function_restrictions,
+            similarity_properties,
             fulltext_enabled,
             node_fulltext_indexed,
             indexes_all_nodes_of_matching_type: false,
@@ -548,11 +554,20 @@ impl IndexingRule {
     }
 }
 
-/// `nullCheckEnabledProperties` and `notNullCheckEnabledProperties`, each
-/// in the order the definitions were created.
-fn null_checks(
+/// `nullCheckEnabledProperties`, `notNullCheckEnabledProperties` and
+/// `similarityProperties`, each in the order the definitions were created.
+fn created_lists(
     created: Vec<PropertyDefinition>,
-) -> (Vec<PropertyDefinition>, Vec<PropertyDefinition>) {
+) -> (
+    Vec<PropertyDefinition>,
+    Vec<PropertyDefinition>,
+    Vec<PropertyDefinition>,
+) {
+    let similarity_properties = created
+        .iter()
+        .filter(|definition| definition.use_in_similarity)
+        .cloned()
+        .collect();
     let null_checked = created
         .iter()
         .filter(|definition| definition.null_check_enabled)
@@ -562,7 +577,7 @@ fn null_checks(
         .into_iter()
         .filter(|definition| definition.not_null_check_enabled)
         .collect();
-    (null_checked, not_null_checked)
+    (null_checked, not_null_checked, similarity_properties)
 }
 
 impl IndexingRules {

@@ -435,6 +435,25 @@ pub(crate) trait LeafReaderView {
             postings: Box::new(buffered),
         }))
     }
+
+    /// `getFieldInfos().fieldInfo(number)`: the field a
+    /// [`StoredDocument`] entry's number names, as `StoredFieldVisitor`
+    /// hands it on. Added by task 1363, whose `MoreLikeThis` reads a
+    /// document's stored fields by name; the default knows no field, and a
+    /// reader overrides it.
+    fn field_by_number(&self, number: i32) -> Option<&FieldInfo> {
+        let _ = number;
+        None
+    }
+
+    /// `numDocs()`: the live documents. Added by task 1363, for
+    /// `MoreLikeThis`'s `ir.numDocs()`. The default counts
+    /// [`Self::is_live`]; a reader overrides it with Lucene's own
+    /// `maxDoc - delCount`.
+    fn num_docs(&self) -> i32 {
+        let live = (0..self.max_doc()).filter(|&doc| self.is_live(doc)).count();
+        i32::try_from(live).unwrap_or(i32::MAX)
+    }
 }
 
 /// What [`LeafReaderView::term_postings`] answers.
