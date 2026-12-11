@@ -272,6 +272,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - Above oak-lucene's `MAX_ARRAY_LENGTH` (2147483391), Oak catches the IAE and the column is null; froe reproduces this.
       - Between the heap failure point (516947964 in an empty 2 GiB ergonomic heap, `OutOfMemoryError`) and that limit, the outcome depends on heap, so `R-query-heap` stays at `1 << 26`.
     - **1373:** confirm the `1 << 26` margin against the live Sling heap.
+  - **From 1319 (`d56f5096`):** value conversion, comparison, hashing and `CAST` landed, covering every QL §11.2 pair and the image's exception texts.
+    - **Extension:** an `Origin` argument (segment or memory read), because Oak reads differently and the frozen `PropertyValue` cannot record it.
+      - **1321/1329/1333:** pass `Origin::Segment` for row properties, and `Origin::Memory` for literals, binds, converted values and `*`.
+    - **1329/1365:** implement `BinaryContent` (`SegmentReader.readString` semantics) and `OakPathMapper` (`Not a valid JCR path: …`). The external-blob `readString` case is still open.
+    - **1329:** only `IllegalArgumentException` is caught in `convertValueToType`/`convertToType`; ISE/NPE propagate.
+    - **1365:** `ValueError::into_query_error` carries the null-message marker.
+    - **1375:** record `Origin` in § Interfaces.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
