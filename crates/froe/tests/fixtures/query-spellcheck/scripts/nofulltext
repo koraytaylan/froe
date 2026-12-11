@@ -1,0 +1,16 @@
+# Not full-text enabled: the re-check runs on :spellcheck, through the
+# definition's analyzer (not the writer's shingles).
+set functionName lucene
+prop propertyIndex true
+prop useInSpellcheck true
+open reindex
+upd /a apple_pie
+upd /b apply
+upd /c pie_apple_tart
+close 1000000000000
+dump
+lookup spellcheck?term=appel
+lookup spellcheck?term=appel_pie
+lookup spellcheck?term=pie_appel
+lookup spellcheck?term=appel_tart
+lookup spellcheck?term=pie_appel_tart

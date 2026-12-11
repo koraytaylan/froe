@@ -1,0 +1,18 @@
+# A custom default analyzer: :fulltext drops stop words and stems, while
+# :spellcheck keeps Oak's own analyzer under shingles. A stop word's
+# phrase query is null, and the search throws after the rows before it.
+analyzer org.apache.lucene.analysis.en.EnglishAnalyzer
+prop analyzed true
+prop useInSpellcheck true
+open reindex
+upd /a thins
+upd /b this
+upd /c these
+upd /d running
+upd /e the
+close 1000000000000
+dump
+lookup spellcheck?term=thiss
+lookup spellcheck?term=thes
+lookup spellcheck?term=runing
+lookup spellcheck?term=thinss

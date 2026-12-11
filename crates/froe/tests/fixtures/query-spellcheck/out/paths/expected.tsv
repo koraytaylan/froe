@@ -1,0 +1,6 @@
+spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:apply	apple|appeal|apply	-
+/content spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	+:fulltext:apple +:ancestors:/content|+:fulltext:appeal +:ancestors:/content|+:fulltext:apply +:ancestors:/content	apple|apply	-
+/content/a spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	+:fulltext:apple +:ancestors:/content/a|+:fulltext:appeal +:ancestors:/content/a|+:fulltext:apply +:ancestors:/content/a	apple	-
+/other spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	+:fulltext:apple +:ancestors:/other|+:fulltext:appeal +:ancestors:/other|+:fulltext:apply +:ancestors:/other	apple|appeal	-
+/nowhere spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	+:fulltext:apple +:ancestors:/nowhere|+:fulltext:appeal +:ancestors:/nowhere|+:fulltext:apply +:ancestors:/nowhere		-
+/ spellcheck?term=appel	apple=3f4ccccd=2|appeal=3f4ccccd=1|apply=3f19999a=1	:fulltext:apple|:fulltext:appeal|:fulltext:apply	apple|appeal|apply	-

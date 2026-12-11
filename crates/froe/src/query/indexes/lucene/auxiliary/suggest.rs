@@ -351,7 +351,7 @@ fn best_restriction<'f>(filter: &'f Filter, name: &str) -> Option<&'f PropertyRe
 /// `String.valueOf(pr.first.getValue(pr.first.getType()))` of the function
 /// restriction. Only a `STRING` value can start with `suggest?`, so a
 /// value of another type, or none, is `None`.
-fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
+pub(super) fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
     let restriction = best_restriction(filter, function_name)?;
     match restriction.first.as_ref()?.values.first()? {
         Value::String(text) => Some(text.clone()),
@@ -361,7 +361,7 @@ fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
 
 /// `String.split` with a one-character delimiter: no match gives the
 /// whole string, and trailing empty strings are dropped.
-fn java_split(text: &str, delimiter: char) -> Vec<&str> {
+pub(super) fn java_split(text: &str, delimiter: char) -> Vec<&str> {
     if !text.contains(delimiter) {
         return vec![text];
     }
@@ -624,7 +624,7 @@ fn missing(field: &str) -> SearchError {
 ///
 /// A sequence cut by the end of the value: Java reads past it into the
 /// shared buffer, which froe does not reproduce.
-fn utf8_to_utf16(bytes: &[u8]) -> Result<Vec<u16>, SearchError> {
+pub(super) fn utf8_to_utf16(bytes: &[u8]) -> Result<Vec<u16>, SearchError> {
     let mut units = Vec::with_capacity(bytes.len());
     let mut at = 0;
     let continuation = |at: usize| -> Result<u32, SearchError> {
@@ -859,7 +859,7 @@ fn term_positions(
 /// `FulltextIndex.getPathRestriction(plan)`: the filter's path, relative to
 /// a non-empty `pathPrefix` (`PathUtils.relativize`) and made absolute
 /// again.
-fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
+pub(super) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
     let path = &plan.filter.path;
     let prefix = &plan.path_prefix;
     if prefix.is_empty() {
@@ -915,7 +915,7 @@ fn suggestion_row(result: &LookupResult) -> IndexRow {
 }
 
 /// An exception `loadDocs` catches.
-fn runtime(message: String) -> QueryError {
+pub(super) fn runtime(message: String) -> QueryError {
     QueryError::new(RUNTIME_EXCEPTION, message)
 }
 

@@ -1,0 +1,60 @@
+# Full-text enabled (title analyzed): the re-check runs on :fulltext.
+prop analyzed true
+prop useInSpellcheck true
+open reindex
+upd /a apple
+upd /b apply
+upd /c apple_pie
+upd /d apples
+upd /e ample
+upd /f maple
+upd /g Apple_tree
+upd /h café_crème
+upd /i cafe
+upd /j banana
+upd /k bananas
+upd /l bandana
+upd /n pie_apple
+upd /o apple
+upd /p 𝔸pple
+# Text only :spellcheck holds: suggested, but the :fulltext phrase misses.
+upd /q orange zzz
+close 1000000000000
+# Deleted after the build: its terms keep their document frequency until
+# a merge, and the re-check finds no live document.
+open update
+del /l
+upd /m appeal
+close 1000000060000
+dump
+lookup spellcheck?term=appel
+lookup spellcheck?term=apple
+lookup spellcheck?term=app
+lookup spellcheck?term=appl
+lookup spellcheck?term=APPEL
+lookup spellcheck?term=Appel
+lookup spellcheck?term=appel_pie
+lookup spellcheck?term=pie_appel
+lookup spellcheck?term=apple_tre
+lookup spellcheck?term=bananna
+lookup spellcheck?term=bandanas
+lookup spellcheck?term=bandana
+lookup spellcheck?term=cafe
+lookup spellcheck?term=cafè
+lookup spellcheck?term=crem
+lookup spellcheck?term=crème
+lookup spellcheck?term=𝔸ppl
+lookup spellcheck?term=𝔸pplx
+lookup spellcheck?term=orangee
+lookup spellcheck?term=zzzzzz
+lookup spellcheck?term=
+lookup spellcheck?
+lookup spellcheck?x=1
+lookup spellcheck?term=a=b
+lookup spellcheck?term=x&term=appel
+lookup spellcheck?term=appel&x=y
+lookup spellcheck?term=appel&&
+lookup spellcheck?&term=appel
+lookup spellcheck?&&
+lookup spellcheck?term=spellcheck?appel
+lookup spellcheck?term=-appel

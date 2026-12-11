@@ -1,0 +1,5 @@
+spellcheck?term=appel	apple=3f4ccccd=2|apply=3f19999a=1	:spellcheck:apple|:spellcheck:apply	apple|apply	-
+spellcheck?term=appel pie	apple pie=3f638e39=1	:spellcheck:"apple pie"	apple pie	-
+spellcheck?term=pie appel	pie apple=3f638e39=1	:spellcheck:"pie apple"	pie apple	-
+spellcheck?term=appel tart	apple tart=3f666666=1	:spellcheck:"apple tart"	apple tart	-
+spellcheck?term=pie appel tart	pie apple tart=3f6db6db=1	:spellcheck:"pie apple tart"	pie apple tart	-
