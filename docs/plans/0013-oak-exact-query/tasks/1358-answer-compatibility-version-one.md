@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::indexes::lucene::cursor::compat'
-status: planned
-merged_as: ""
+status: done
+merged_as: "ec973809"
 ---
 # Answer Compatibility Version One
 
