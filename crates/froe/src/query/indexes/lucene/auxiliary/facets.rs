@@ -37,8 +37,10 @@
 //! ordered term space of the leaves).
 //!
 //! `getTopChildren(topChildren, dim)` answers `null` for a field without
-//! facets, a dimension without terms, no counted label, or `topN <= 0`
-//! (`IllegalArgumentException`, caught). Otherwise the labels by count
+//! facets, a dimension without terms, no counted label, `topN <= 0` or,
+//! once a label is counted, `topN` past `MAX_ARRAY_LENGTH`
+//! (`IllegalArgumentException`, caught). A `topN` whose queue would
+//! exhaust the image's heap is refused (`R-query-heap`). Otherwise the labels by count
 //! descending, then ordinal (label byte order) ascending, cut at `topN`.
 //!
 //! The mode (`facets/secure`, default SECURE) changes nothing for the
@@ -114,11 +116,25 @@ const PATH_FIELD: &str = ":path";
 /// words it (`tests/fixtures/query-facets`, case `nopath`).
 const NO_PATH_MESSAGE: &str = "Cannot invoke \"org.apache.lucene.index.IndexableField.stringValue()\" because the return value of \"org.apache.lucene.document.Document.getField(String)\" is null";
 
-/// `topN` above which froe refuses rather than allocate Lucene's
-/// `TopOrdAndIntQueue` heap (`new Object[topN + 1]`), whose
-/// `OutOfMemoryError` point depends on the image JVM's heap. A placeholder
-/// below any heap the image runs with; task 1318 measures the real point.
-const TOP_N_HEAP_LIMIT: i32 = 1 << 24;
+/// oak-lucene's `ArrayUtil.MAX_ARRAY_LENGTH` (`Integer.MAX_VALUE - 256`,
+/// not Lucene 4.7.2's): `PriorityQueue(maxSize)` past it throws
+/// `IllegalArgumentException("maxSize must be <= 2147483391; got: …")`
+/// rather than allocate, whatever the heap.
+const MAX_ARRAY_LENGTH: i32 = i32::MAX - 256;
+
+/// `topN` above which froe refuses (`R-query-heap`) rather than answer:
+/// Lucene's `TopOrdAndIntQueue` is `new Object[topN + 1]`, and the point
+/// where that throws `OutOfMemoryError: Java heap space` (an `Error`, which
+/// `IndexResultRow.getValue` does not catch, so the query fails) depends
+/// on the JVM's ergonomic heap. The probe `tests/fixtures/query-facets/heap`
+/// (`run.sh`, `out.txt`) measured the pinned image on an 8 GiB podman
+/// machine: `MaxHeapSize` 2 074 083 328 bytes, compressed oops, G1; in an
+/// otherwise empty heap `topN` 516 947 963 allocates and 516 947 964 runs
+/// out of heap, every `topN` up to `MAX_ARRAY_LENGTH` failing the same way
+/// and none reaching the VM's array-size limit. A running Sling holds part
+/// of that heap, so the bound is 2^26 (a 256 MiB array), an eighth of the
+/// empty-heap failure point.
+const TOP_N_HEAP_LIMIT: i32 = 1 << 26;
 
 /// `SecureFacetConfiguration.MODE`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -704,7 +720,7 @@ impl MultiFacets {
     /// `getTopChildren(topN, dim)` through `MultiFacets` and the
     /// provider's `IllegalArgumentException` catch: `None` for a field
     /// without facets, `topN <= 0`, a dimension without terms or without
-    /// a counted label.
+    /// a counted label, and a `topN` past `MAX_ARRAY_LENGTH`.
     ///
     /// # Errors
     ///
@@ -735,6 +751,12 @@ impl MultiFacets {
             .map(|ord| (field.counts[ord], ord))
             .collect();
         if counted.is_empty() {
+            return Ok(None);
+        }
+        // `new TopOrdAndIntQueue(topN)`, created once a label is counted:
+        // past `MAX_ARRAY_LENGTH` an `IllegalArgumentException`, caught
+        // like `topN <= 0`, before any stored field is read.
+        if top_n > MAX_ARRAY_LENGTH {
             return Ok(None);
         }
         if top_n > TOP_N_HEAP_LIMIT {

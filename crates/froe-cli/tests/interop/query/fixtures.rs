@@ -850,7 +850,7 @@ const AUX_DEFINITIONS: &str = "
     index auxSimilar; async=async; includedPaths=String[]:/content/aux/similar
     nt:unstructured: text; analyzed; useInExcerpt; nodeScopeIndex
     index auxVectors; async=async; includedPaths=String[]:/content/aux/vectors
-    nt:unstructured: fv; useInSimilarity; similarityRerank
+    nt:unstructured: fv; useInSimilarity; similarityRerank; nodeScopeIndex
     index auxHybrid; async=String[]:async|nrt; includedPaths=String[]:/content/aux/hybrid
     nt:unstructured: title; name=jcr:title; propertyIndex";
 
@@ -867,7 +867,7 @@ const AUX_CONTENT: &str = "
     spell jcr:title apple|apply|apricot pie
     suggest jcr:title quick brown fox|quiet bronze|brown quail
     similar text red apples and green pears|green pears and yellow bananas|red apples, red cherries|blue whales in deep water
-    vectors fv 0.1,0.2,0.3,0.4|0.1,0.2,0.3,0.5|0.9,0.1,0.0,0.2|0.4,0.3,0.2,0.1
+    vectors fv 0.11,0.21,0.31,0.41,0.51,0.61|0.12,0.22,0.32,0.42,0.52,0.62|0.13,0.21,0.31,0.41,0.51,0.61|0.91,0.81,0.71,0.61,0.51,0.41|0.11,0.21,0.31,0.41,0.51,0.69
     hybrid jcr:title fox|hound";
 
 /// QI §8.5's content: E1's text `nt:file` (over 300 characters),
@@ -988,8 +988,8 @@ fn query_fixtures_build() {
     check(PORT, &qi_scoring_second_segment(PORT), 10 + 146);
     check(PORT, &qi_scoring_delete(PORT), 10 + 145);
     // Definitions 52 (nine of 5, auxPlain's aggregate 3, suggestion, facets,
-    // auxFacets' two more), Oak's facet nodes 3, content 3 + 12 + 33 + 51 + 13.
-    check(PORT, &qi_auxiliary(PORT), 52 + 3 + 112);
+    // auxFacets' two more), Oak's facet nodes 3, content 3 + 12 + 33 + 51 + 14.
+    check(PORT, &qi_auxiliary(PORT), 52 + 3 + 113);
 
     drop(sling);
     drop(volume);

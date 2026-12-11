@@ -1,0 +1,17 @@
+   size_t MaxHeapSize                              = 2074083328                                {product} {ergonomic}
+     bool UseG1GC                                  = true                                      {product} {ergonomic}
+MemTotal:        8095808 kB
+maxMemory=2074083328
+ArrayUtil from file:/opt/sling/artifacts/org/apache/jackrabbit/oak-lucene/1.90.0/oak-lucene-1.90.0.jar MAX_ARRAY_LENGTH=2147483391
+TopOrdAndIntQueue from file:/opt/sling/artifacts/org/apache/jackrabbit/oak-lucene/1.90.0/oak-lucene-1.90.0.jar
+topN=16777216 -> ok
+topN=67108864 -> ok
+topN=134217728 -> ok
+topN=268435456 -> ok
+topN=536870912 -> java.lang.OutOfMemoryError: Java heap space
+topN=1073741824 -> java.lang.OutOfMemoryError: Java heap space
+topN=2147483390 -> java.lang.OutOfMemoryError: Java heap space
+topN=2147483391 -> java.lang.OutOfMemoryError: Java heap space
+topN=2147483392 -> java.lang.IllegalArgumentException: maxSize must be <= 2147483391; got: 2147483392
+topN=2147483647 -> java.lang.IllegalArgumentException: maxSize must be <= 2147483391; got: 2147483647
+largest topN allocated=516947963; topN=516947964 -> java.lang.OutOfMemoryError: Java heap space

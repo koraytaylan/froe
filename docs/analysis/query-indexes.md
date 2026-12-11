@@ -3539,7 +3539,7 @@ Per facet property:
 1. `state = new DefaultSortedSetDocValuesReaderState(reader, prop + "_facet")`
    — throws `IllegalArgumentException` if no segment has that doc-values
    field; caught, warned "facets for … not yet indexed", that property simply
-   has no facets.
+   has no facets (its column is `null`, §6.3.3).
 2. `FacetsCollector.search(searcher, query, null, 1, Sort.INDEXORDER, fc)` —
    collects the **set of all documents matching the Lucene query** (live docs
    only). It is *not* the set of rows the query engine finally returns: path
@@ -3556,12 +3556,43 @@ Per facet property:
      `filter.isAccessible(storedPath + "/" + dim)` is false, decrements each
      label of that doc's ords that is in the top-N; zeroed labels are removed;
      the result's total is re-summed.
-   * STATISTICAL: if total hits `< sampleSize` behaves as SECURE; else samples
+   * SECURE reads the stored `:path` of **every** matching document
+     (`reader.document(doc).getField(":path").stringValue()`), whatever the
+     session. A matching document without a stored `:path` (Oak never writes
+     one, but a damaged or foreign index can hold one) makes the count throw
+     a `NullPointerException`, which `FulltextIndex.IndexResultRow.getValue`
+     wraps (`catch (IOException | RuntimeException e) { throw new RuntimeException(e); }`),
+     so reading the column throws
+     `java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "org.apache.lucene.index.IndexableField.stringValue()" because the return value of "org.apache.lucene.document.Document.getField(String)" is null`
+     (probes `query-facets/scripts/nopath`, and `modes` for INSECURE, which
+     reads no stored field).
+   * STATISTICAL: if total hits `< sampleSize` behaves as SECURE (including
+     the stored `:path` read above, probe `sampled`); else samples
      `sampleSize` docs with `TapeSampling(new Random(seed), …)` and scales
      each count by `accessible / sampleSize` (integer `long` arithmetic,
      zeros dropped). `sampleSize`: definition `facets/sampleSize` if > 0, else
      JVM `oak.facet.statistical.sampleSize`, default **1000**.
 4. `MultiFacets(facetsMap, NULL_FACETS)`; `getTopChildren(numberOfFacets, prop)`.
+   `topN <= 0` (`facets/topChildren` 0 or negative) and a dimension that was
+   not indexed (`NULL_FACETS`) throw `IllegalArgumentException`, which
+   `DelayedLuceneFacetProvider.getFacetsUncached` catches (returning
+   `null`): the column is `null` (probes
+   `topzero`, and `edges` for `rep:facet(none)`). When nothing is counted
+   (no matching document carries the dimension), `getDim` returns `null`,
+   so the column is `null` too (probes `aux` `term:a=9`, `edges` `term:k=9`).
+   Each count is an `int` (`LabelAndValue.value.intValue()` into
+   `FulltextIndex.Facet(String, int)`).
+   Once a label is counted, `getDim` creates its `TopOrdAndIntQueue(topN)`
+   lazily: oak-lucene's `PriorityQueue` throws `IllegalArgumentException`
+   (`maxSize must be <= 2147483391; got: …`, caught: column `null`) for
+   `topN > ArrayUtil.MAX_ARRAY_LENGTH` = `Integer.MAX_VALUE - 256`, and
+   otherwise allocates `new Object[topN + 1]`. That allocation fails with
+   `java.lang.OutOfMemoryError: Java heap space` — an `Error`, which
+   `IndexResultRow.getValue` does not catch — at a point set by the JVM's
+   ergonomic heap (probe `query-facets/heap`: `MaxHeapSize` 2 074 083 328
+   on an 8 GiB podman machine; `topN` 516 947 963 allocates in an empty
+   heap, 516 947 964 does not; the VM's array-size limit is never reached).
+   froe refuses `topN` above 2^26 as `R-query-heap`.
 
 `numberOfFacets = IndexDefinition.getNumberOfTopFacets()` = `facets/topChildren`,
 default `DEFAULT_FACET_COUNT = 10`.
@@ -3592,8 +3623,11 @@ value): `null` if the provider returns `null`; else
 `JSON_NEWLINES = false`) emits no whitespace: `{"a":3,"b":1}`. Key encoding
 (`encode`/`escape`): `"`→`\"`, `\`→`\\`, `\b \f \n \r \t` as such, other
 chars `< 0x20` as `\u%04x` (lowercase hex), an unpaired surrogate as
-`\u%04x`, everything else (including non-ASCII) verbatim. An empty facet list
-yields `{}`.
+`\u%04x`, everything else (including non-ASCII) verbatim. For an
+administrative session the facet list is never empty: when nothing is
+counted the provider returns `null` (§6.3.2 step 4), so the column never
+reads `{}`; `IndexResultRow.getValue` then falls back to the row's own
+value for that column, which for `rep:facet(…)` is `null`.
 
 **Union queries** merge facets across branches
 (`query/UnionQueryImpl.FacetMerger`, `oak-query-spi/…/query/facet/FacetResult`):
@@ -3730,14 +3764,25 @@ used; otherwise MoreLikeThis.
 
 **Parameters** (`search/MoreLikeThisHelperUtil.getParamMapFromMltQuery`):
 split on `&` then `=`; not exactly two parts → `RuntimeException` (a path
-containing `&` or `=` makes the query fail → no rows). Keys: `mlt.fl`,
+containing `&` or `=` makes the query fail → no rows).
+
+**Errors.** Each helper catches every exception it meets and throws a new
+`RuntimeException` with its own message and **no cause**:
+`could not handle MLT query <q>` (`MoreLikeThisHelper`) and
+`could not handle similarity query <q>` (`SimSearchUtils`), `<q>` being the
+string after `mlt?` was removed (probes `query-similar/out/text`,
+`out/vectors`: e.g. `mlt?` alone gives `could not handle similarity query `
+with a trailing space). No inner exception text reaches the caller. Keys: `mlt.fl`,
 `mlt.mindf`, `mlt.maxdf`, `mlt.mintf`, `mlt.boost`, `mlt.qf`, `mlt.maxdfp`,
 `mlt.maxntp`, `mlt.maxqt`, `mlt.maxwl`, `mlt.minwl`, `stream.body`.
 `rep:similar` always sends `mlt.fl=:path&mlt.mindf=0&stream.body=<path>`.
 
 #### 6.6.1 MoreLikeThis (`lucene/util/MoreLikeThisHelper.getMoreLikeThis`)
 
-`new MoreLikeThis(reader)` (DefaultSimilarity) with `setAnalyzer(definition analyzer)`;
+`new MoreLikeThis(reader)` (DefaultSimilarity) with `setAnalyzer(analyzer)`,
+`analyzer` being `getLuceneRequest`'s `defn.getAnalyzer()` — the
+definition's analyzer as queries use it, **without** the writer's routing
+of `:suggest` to the suggest analyzer;
 defaults (`L:queries/…/mlt/MoreLikeThis.java`): `minTermFreq = 2`,
 `minDocFreq = 5`, `maxDocFreq = Integer.MAX_VALUE`, `boost = false`,
 `boostFactor = 1`, `maxQueryTerms = 25`, `maxNumTokensParsed = 5000`,
@@ -3746,12 +3791,15 @@ defaults (`L:queries/…/mlt/MoreLikeThis.java`): `minTermFreq = 2`,
 
 If `fields[0]` is `:path`: `TermQuery(:path, text)` top 1. Not found → `like(new StringReader(text), ":path")`
 (analyzes the path string as text). Found → field names = the names of the
-document's **stored** fields except `:path`, one entry per stored value
+document's **stored** fields except `:path` (`doc.getFields()`, binary stored
+fields such as `simbin:*` included), one entry per stored value
 (duplicates kept), then `like(docNum)`:
 
 * `retrieveTerms(docNum)`: for each field name (duplicates repeat the work):
   term vectors are absent in Oak documents, so the stored values of that field
-  are analyzed with the definition analyzer (`addTermFrequencies(Reader…)`:
+  are analyzed with the definition analyzer — each value's
+  `Field.stringValue()`: a string, a stored number's `toString`, while a
+  binary value has none and adds nothing — (`addTermFrequencies(Reader…)`:
   first occurrence counts 1, later `++`, stop after `maxNumTokensParsed`
   tokens per value) into one `HashMap<String,Int>` shared across fields.
 * `createQueue`: for each word **in `HashMap` key iteration order**: skip if
@@ -3779,15 +3827,24 @@ does not exclude it).
 
 #### 6.6.2 Feature-vector similarity (`lucene/util/fv/SimSearchUtils`)
 
-`getSimilarityQuery(sp, reader, mltQueryString)`: takes `stream.body` only;
+`getSimilarityQuery(sp, reader, mltQueryString)`: splits on `&` and `=` like
+`MoreLikeThisHelperUtil`, but **stops at the first `stream.body`**: a
+malformed part before it throws, one after it is never read (probe
+`vectors`: `mlt?stream.body=/s&broken` builds the query,
+`mlt?broken&stream.body=/s` fails). It takes that `stream.body` only;
 finds the doc by `TermQuery(:path, text)`; for each similarity property
-definition `pd` in rule order, reads the stored `sim:<pd.name>` string
-(space-separated `Double.toString` values) and builds
+definition `pd` in rule order, reads `doc.get("sim:" + pd.name)` — the
+field's **first string value**; for a string vector that is the original
+property text (`FieldFactory.newSimilarityField` stores the value as given,
+commas included), for a binary vector the space-separated
+`Double.toString` values — and, if it is not blank after `trim()`, builds
 `createLSHQuery(field, minhashTokens(LSHAnalyzer, value), 1f, 1f)`:
 `bandSize = 1`, so a `BooleanQuery` of `SHOULD ConstantScoreQuery(TermQuery(sim:<p>, minhash))`
 per token (no `minimumNumberShouldMatch`, since `similarity < 1` is false).
 If the doc has stored `simtags` values, a `BooleanQuery` of `SHOULD TermQuery(simtags, tag)`
-with boost `0.5f` is added too. The outer query is `new BooleanQuery(true)`
+over the **raw** stored tag strings (`doc.getValues`, not analyzed) with
+boost `0.5f` is added too — inside the per-property loop, so once **per
+vector property** that produced a clause. The outer query is `new BooleanQuery(true)`
 (**coord disabled**). No source doc, or no non-empty vector → `null` → no
 query added → if nothing else, `getLuceneRequest` throws `IllegalStateException`
 ("No query created") → caught → no rows.
@@ -3807,7 +3864,10 @@ the first hit is taken as the input vector (from stored `simbin:<p>`, decoded
 as big-endian doubles); each hit with a vector gets
 `distance = sqrt(Σ (y_i - x_i)^2) + 1e-10` (Java `Math.pow(·,2)`, `Math.sqrt`,
 double), NaN/∞ hits discarded, `score = (float)(1d / distance)`; hits with
-`distance >= 10 * distSum / counter` (or no distance) are dropped;
+`distance >= 10 * distSum / counter` (or no distance) are dropped — with no
+distance at all, `0d / 0d` makes the threshold NaN and **every** hit is
+dropped (probes `vectors` `/n20`, a NaN source vector, and `two` `/c`,
+whose first hit has no rerank vector: empty rerank, no rows);
 `Arrays.parallelSort` by score descending (stable for ≤ 8192 elements, which
 delegates to TimSort); top `k = 15` kept. The rows are emitted in that order
 and the cursor ends.
