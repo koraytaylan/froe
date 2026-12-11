@@ -26,9 +26,10 @@ use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::compound::strip_segment_name;
 use crate::index::lucene::segments::SegmentEntry;
 
-pub(crate) use bytes::ByteInput;
+pub(crate) use bytes::{ByteInput, packed_length, unpack, zig_zag_decode};
 pub use postings::{DecodedPosition, DecodedPosting, DecodedTerm};
 pub use stored::{StoredChunk, StoredDocument};
+pub(crate) use stored::{read_compressed_record, read_lucene40_record};
 pub use values::DecodedDocValues;
 
 /// Where a segment's files are read from.
@@ -186,7 +187,7 @@ impl SegmentFiles {
 }
 
 /// `Lucene46FieldInfosReader`.
-fn read_field_infos(name: &str, bytes: &[u8]) -> Result<Vec<ReadFieldInfo>> {
+pub(crate) fn read_field_infos(name: &str, bytes: &[u8]) -> Result<Vec<ReadFieldInfo>> {
     let mut input = ByteInput::new(name, bytes);
     input.header("Lucene46FieldInfos", 0, 0)?;
     let count = input.length_vint()?;
@@ -245,6 +246,21 @@ fn doc_values_type(input: &ByteInput<'_>, code: u8) -> Result<Option<DocValuesTy
 
 /// `Lucene40LiveDocsFormat`'s `BitVector`: dense, or cleared d-gaps.
 fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<Vec<bool>> {
+    let raw = read_live_bits(name, bytes, document_count)?;
+    let count = usize::try_from(document_count).unwrap_or(0);
+    Ok((0..count)
+        .map(|document| {
+            raw.get(document / 8)
+                .is_some_and(|byte| byte & (1 << (document % 8)) != 0)
+        })
+        .collect())
+}
+
+/// The `BitVector`'s bytes, document `n` at bit `n % 8` of byte `n / 8`.
+///
+/// A sparse vector's size is refused above `document_count` before its
+/// bits are allocated: Lucene asserts the two are equal.
+pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> Result<Vec<u8>> {
     let mut input = ByteInput::new(name, bytes);
     let first = input.int()?;
     let size = if first == -2 {
@@ -255,6 +271,9 @@ fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<
     };
     let raw = if size == -1 {
         let size = usize::try_from(input.int()?).map_err(|_| input.malformed("a negative size"))?;
+        if size > usize::try_from(document_count).unwrap_or(0) {
+            return Err(input.malformed(format!("{size} bits for {document_count} documents")));
+        }
         let count =
             usize::try_from(input.int()?).map_err(|_| input.malformed("a negative count"))?;
         let mut bits = vec![0xffu8; size.div_ceil(8)];
@@ -274,11 +293,5 @@ fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<
         let _count = input.int()?;
         input.take(size.div_ceil(8))?.to_vec()
     };
-    let count = usize::try_from(document_count).unwrap_or(0);
-    Ok((0..count)
-        .map(|document| {
-            raw.get(document / 8)
-                .is_some_and(|byte| byte & (1 << (document % 8)) != 0)
-        })
-        .collect())
+    Ok(raw)
 }
