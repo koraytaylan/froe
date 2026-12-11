@@ -16,7 +16,6 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - Postings skip deleted documents, because `Weight::scorer` takes no `acceptDocs`.
   - **Open, owned by the named task:**
     - No `Regexp` query variant, though both parsers accept `/regex/` (1350, 1351).
-    - A `null` boolean clause that QI §4.7 can print (1343).
     - `getIndexedFields` for the reference constraint (1342, 1355).
     - The `Collector::set_scorer` lifetime (1348).
     - A `RowSink` I/O error has no path back through `run` (1365, 1366).
@@ -37,6 +36,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - reproduce Oak's lazy NullPointerException for a single non-STRING prefix value, if the planner can ever see one;
       - `approximate_count_sync` and `combined_count` treat an unconvertible value as 0 or absent where Oak's `getValue(LONG)` throws, so the query path must throw as Oak does.
     - **For 1337:** confirm that the node-type and reference planners enumerate `/oak:index` in raw stored order too.
+  - **From 1343 (`c8823147`):**
+    - No Oak 1.90.0 path builds a `null` boolean clause; the evidence is in QI §4.7, so the frozen `clauses` stands.
+    - **Owners:**
+      - 1345/1348 supply the real multi-term rewrite hook.
+      - 1355/1356 never leave a `MoreLikeThis` placeholder in an EXPLAIN tree.
+      - 1358 re-checks the `null`-clause argument for compatVersion 1 (`LuceneIndex`). 1343 relied on QI §3.9 calling that path refused, but the plan's scope answers it.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
