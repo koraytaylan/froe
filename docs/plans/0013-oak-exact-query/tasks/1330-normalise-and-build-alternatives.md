@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::engine::normalise'
-status: planned
-merged_as: ""
+status: done
+merged_as: "760df23f"
 ---
 # Normalise And Build Alternatives
 
