@@ -14,8 +14,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::text'
-status: planned
-merged_as: ""
+status: done
+merged_as: "0670e24e"
 ---
 # Highlight With Postings
 
