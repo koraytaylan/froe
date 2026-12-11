@@ -561,3 +561,78 @@ fn a_lone_surrogate_bound_is_encoded_as_java_encodes_it() {
         assert_eq!(lone.rows.expect("rows"), ["/content/s"]);
     });
 }
+
+/// `PropertyIndex.wrongIndex` reads `tags` with `getValue(Type.STRINGS)`:
+/// an inline `BINARY` tag is its text, an external one throws
+/// `readString`'s `IllegalStateException`; a `BINARY` `type` is no
+/// `getString("type")`, so the definition is skipped (the image's
+/// `binary/tags/*` and `binary/type/property-index`).
+#[test]
+fn binary_definition_properties_read_as_the_image_reads_them() {
+    let external = "010080fa0120dc6af933f12f5f9068b32e17c6974f8bb4040687f099783531a0c7665aa861ec";
+    let tagged = || {
+        restricted(&[
+            ("foo", Operator::Equal, Some("x")),
+            (":indexTag", Operator::Equal, Some("x")),
+        ])
+    };
+    let inline = repository(vec![(
+        "foo",
+        foo_index().prop("tags", StoredType::Binary, "x"),
+    )]);
+    with_root(&inline, |root| {
+        let plan = answer(root, &tagged()).expect("planned").plan;
+        assert_eq!(plan, plan_text("foo", "'x'", "5.0"));
+    });
+    let unreadable = repository(vec![(
+        "foo",
+        foo_index().external("tags", &[external], false),
+    )]);
+    with_root(&unreadable, |root| {
+        let error = answer(root, &tagged()).expect_err("throws");
+        assert_eq!(error.java_class, "java.lang.IllegalStateException");
+        assert_eq!(
+            error.message,
+            "String is too long: 2327288095263717552; possibly trying to read a BLOB using \
+             getString; can not convert BLOB to String"
+        );
+    });
+    let binary_type = repository(vec![(
+        "foo",
+        Node::typed("oak:QueryIndexDefinition")
+            .prop("type", StoredType::Binary, "property")
+            .names("propertyNames", &["foo"])
+            .child(":index", Node::default().child("x", mirror_key(&X))),
+    )]);
+    with_root(&binary_type, |root| {
+        let plan = answer(root, &equal("foo", "x")).expect("planned").plan;
+        assert_eq!(plan, text::NOT_APPLICABLE);
+    });
+}
+
+/// The mirror's `ALL_CHILDREN` scaling reads the counter as
+/// `NodeCounter` does, `/` first: a count stored as text that is no
+/// `long` throws `Long.parseLong`'s exception, at the root or at the
+/// filter's path (the image's `counter/root/*/1` and `counter/content/*/1`
+/// cases).
+#[test]
+fn the_descendant_scaling_throws_what_the_node_counter_throws() {
+    let below_content = Node::default()
+        .prop(":cnt", StoredType::Long, "5000")
+        .child("content", Node::default().string(":cnt", "abc"));
+    let at_root = Node::default().string(":cnt", "abc");
+    for data in [below_content, at_root] {
+        let counter = Node::typed("oak:QueryIndexDefinition")
+            .string("type", "counter")
+            .child(":index", data);
+        let store = repository(vec![("foo", foo_index()), ("counter", counter)])
+            .child("content", Node::typed("nt:unstructured"));
+        with_root(&store, |root| {
+            let mut filter = equal("foo", "x");
+            filter.restrict_path(Some("/content"), PathRestriction::AllChildren);
+            let error = answer(root, &filter).expect_err("throws");
+            assert_eq!(error.java_class, "java.lang.NumberFormatException");
+            assert_eq!(error.message, "For input string: \"abc\"");
+        });
+    }
+}

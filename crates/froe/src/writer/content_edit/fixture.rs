@@ -33,6 +33,9 @@ pub(crate) struct Prop {
     pub(crate) property_type: PropertyType,
     pub(crate) values: Vec<String>,
     pub(crate) multiple: bool,
+    /// Binary values held in an external blob store: each value is its
+    /// blob identifier.
+    pub(crate) external: bool,
 }
 
 /// A node to write.
@@ -63,6 +66,7 @@ impl Node {
             property_type,
             values: vec![value.to_owned()],
             multiple: false,
+            external: false,
         });
         self
     }
@@ -85,6 +89,7 @@ impl Node {
             property_type: PropertyType::Name,
             values: values.iter().map(|value| (*value).to_owned()).collect(),
             multiple: true,
+            external: false,
         });
         self
     }
@@ -100,6 +105,28 @@ impl Node {
             property_type,
             values: values.iter().map(|value| (*value).to_owned()).collect(),
             multiple: true,
+            external: false,
+        });
+        self
+    }
+
+    /// A `BINARY` property whose values live in an external blob store,
+    /// each given by its blob identifier.
+    pub(crate) fn external(
+        mut self,
+        name: &str,
+        blob_identifiers: &[&str],
+        multiple: bool,
+    ) -> Self {
+        self.properties.push(Prop {
+            name: name.to_owned(),
+            property_type: PropertyType::Binary,
+            values: blob_identifiers
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect(),
+            multiple,
+            external: true,
         });
         self
     }
@@ -127,7 +154,13 @@ pub(crate) fn write<Sink: crate::writer::record_writer::SegmentSink>(
         let records: Vec<RecordIdentifier> = property
             .values
             .iter()
-            .map(|value| writer.write_string(value).unwrap())
+            .map(|value| {
+                if property.external {
+                    writer.write_external_binary_identifier(value).unwrap()
+                } else {
+                    writer.write_string(value).unwrap()
+                }
+            })
             .collect();
         properties.push(PropertyToWrite {
             name: property.name.clone(),

@@ -12,7 +12,9 @@
 //! * [`unique`] — `UniqueEntryStoreStrategy.query` and `count`;
 //! * [`counting`] — `CountingNodeVisitor`, `ApproximateCounter.getCountSync`
 //!   and the `getValue(Type.LONG)` reads the counts make;
-//! * `plan` — `PropertyIndex` and `PropertyIndexPlan` (task 1336).
+//! * `plan` — `PropertyIndex` and `PropertyIndexPlan` (task 1336);
+//! * [`stored`] — `SegmentPropertyState.getValue(STRING|STRINGS)` of a
+//!   definition's stored properties, binaries included.
 //!
 //! This module holds what the strategies share with every caller that
 //! runs them — the property index, the node-type and reference indexes
@@ -37,6 +39,7 @@ use crate::query::model::settings::Settings;
 pub(crate) mod counting;
 pub(crate) mod mirror;
 pub(crate) mod plan;
+pub(crate) mod stored;
 pub(crate) mod unique;
 
 /// `IndexConstants.INDEX_CONTENT_NODE_NAME`: the storage child both
@@ -483,6 +486,67 @@ pub(crate) mod test_support {
         for (name, child) in node.child_node_entries().expect("readable") {
             if !name.starts_with(':') {
                 depth_first(&child, &format!("{path}/{name}"), into);
+            }
+        }
+    }
+
+    /// What the pinned image answered for one case of
+    /// `tests/fixtures/query-exact/out/cases.tsv` (`ExactProbe`).
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum ImageOutcome {
+        /// The innermost exception of the chain: its class and message
+        /// (`null` read as empty).
+        Thrown(String, String),
+        /// The rows: `EXPLAIN`'s plan text, newlines kept.
+        Rows(String),
+    }
+
+    /// The image's outcome for the case `id`.
+    pub(crate) fn image_outcome(id: &str) -> ImageOutcome {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/query-exact/out/cases.tsv"
+        );
+        let text = std::fs::read_to_string(path).expect("the probe output");
+        let line = text
+            .lines()
+            .find(|line| line.split('\t').next() == Some(id))
+            .unwrap_or_else(|| panic!("no case {id}"));
+        let fields: Vec<&str> = line.splitn(3, '\t').collect();
+        let outcome = unescape(fields[2].split_once(" => ").expect("an outcome").1);
+        if fields[1] == "rows" {
+            return ImageOutcome::Rows(outcome);
+        }
+        let innermost = outcome.rsplit(" <- ").next().expect("an exception");
+        let (class, message) = innermost.split_once(": ").expect("class: message");
+        let message = if message == "null" { "" } else { message };
+        ImageOutcome::Thrown(class.to_owned(), message.to_owned())
+    }
+
+    /// The probe's escaping undone: `\uXXXX` is one UTF-16 unit.
+    fn unescape(text: &str) -> String {
+        let mut units = Vec::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("\\u") {
+            units.extend(rest[..at].encode_utf16());
+            let unit = u16::from_str_radix(&rest[at + 2..at + 6], 16).expect("hex");
+            units.push(unit);
+            rest = &rest[at + 6..];
+        }
+        units.extend(rest.encode_utf16());
+        String::from_utf16(&units).expect("no lone surrogate")
+    }
+
+    /// The image's outcome as froe reports it, for comparison.
+    pub(crate) fn as_outcome<T>(
+        result: &Result<T, crate::query::QueryError>,
+        rows: impl FnOnce(&T) -> String,
+    ) -> ImageOutcome {
+        match result {
+            Ok(value) => ImageOutcome::Rows(rows(value)),
+            Err(error) => {
+                assert!(error.refusal.is_none(), "refused: {error}");
+                ImageOutcome::Thrown(error.java_class.clone(), error.message.clone())
             }
         }
     }

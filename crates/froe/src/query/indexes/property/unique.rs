@@ -12,16 +12,16 @@
 //! the property name is that reader's
 //! [`ENTRY_PROPERTY_NAME`](crate::index::property::unique::ENTRY_PROPERTY_NAME).
 
+use crate::content::NodeState;
 use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue;
-use crate::content::{BinaryValue, NodeState};
 use crate::index::property::unique::ENTRY_PROPERTY_NAME;
 use crate::query::QueryError;
 
 use super::counting::{count_sync, long_value};
 use super::{
-    ENTRY_COUNT_PROPERTY_NAME, ILLEGAL_STATE_EXCEPTION, INDEX_OUT_OF_BOUNDS_EXCEPTION, IndexPaths,
-    ListPaths, NO_SUCH_ELEMENT_EXCEPTION, NULL_POINTER_EXCEPTION, PathIterable, unreadable,
+    ENTRY_COUNT_PROPERTY_NAME, INDEX_OUT_OF_BOUNDS_EXCEPTION, IndexPaths, ListPaths,
+    NO_SUCH_ELEMENT_EXCEPTION, NULL_POINTER_EXCEPTION, PathIterable, stored, unreadable,
 };
 
 /// The helpful `NullPointerException` text of `produce` on a key node
@@ -141,21 +141,11 @@ fn produce(key: &NodeState<'_>) -> Result<String, QueryError> {
     Ok(joined)
 }
 
-/// `getValue(Type.STRING, i)` of a segment-store value: the stored text,
-/// an inline binary's bytes as UTF-8, and the `IllegalStateException` of
-/// an external binary.
+/// `getValue(Type.STRING, i)` of a segment-store value: `readString`
+/// ([`stored::stored_text`]) — the stored text, an inline binary's bytes as
+/// UTF-8 with replacement, an external binary's `IllegalStateException`.
 fn string_value(key: &NodeState<'_>, value: &PropertyValue) -> Result<String, QueryError> {
-    match value {
-        PropertyValue::Binary(BinaryValue::Inline {
-            record_identifier, ..
-        }) => crate::content::value::read_binary_content(key.provider(), *record_identifier)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|error| unreadable(&error)),
-        PropertyValue::Binary(BinaryValue::External { .. }) => {
-            Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, String::new()))
-        }
-        other => Ok(other.as_text().unwrap_or_default()),
-    }
+    stored::stored_text(key, value)
 }
 
 /// `UniqueEntryStoreStrategy.count(root, indexMeta, values, max)`

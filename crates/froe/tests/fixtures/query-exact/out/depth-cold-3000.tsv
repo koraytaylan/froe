@@ -1,0 +1,3 @@
+#	nodetype	jcr:primaryType=NAME:oak:QueryIndexDefinition declaringNodeTypes=NAMES:[nt:file] propertyNames=NAMES:[jcr:primaryType, jcr:mixinTypes] info=STRING:Oak index for queries with node type, and possibly path restrictions, for example "/jcr:root/content//element(*, mix:language)". type=STRING:property reindex=BOOLEAN:false reindexCount=LONG:1 
+#	counter	jcr:primaryType=NAME:oak:QueryIndexDefinition info=STRING:Oak index that allows to estimate how many nodes are stored below a given path, to decide whether traversing or using an index is faster. type=STRING:counter async=STRING:async 
+3000	rows=0	3485 ms
