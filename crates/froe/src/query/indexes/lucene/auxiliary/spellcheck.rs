@@ -359,8 +359,12 @@ impl LuceneFeature for Spellcheck<'_> {
                 Ok(true) => rows.push(suggestion_row(&word.string)),
                 Ok(false) => {}
                 Err(error) => {
-                    // `loadDocs` keeps what it queued before the exception.
-                    if error.refusal.is_some() || rows.is_empty() {
+                    // `loadDocs` keeps what it queued before an exception;
+                    // a `java.lang.Error` escapes it, rows and all.
+                    if error.refusal.is_some()
+                        || rows.is_empty()
+                        || error.java_class.ends_with("Error")
+                    {
                         return Err(error);
                     }
                     return Ok(Some(rows));
@@ -642,7 +646,7 @@ fn recheck_phrase(stream: &TokenStreamResult, field: &str) -> Result<Option<Quer
 }
 
 /// A Java exception and its causes as the query error they are.
-fn java_error(exception: &JavaException) -> QueryError {
+pub(super) fn java_error(exception: &JavaException) -> QueryError {
     let error = QueryError::new(
         exception.class_name.clone(),
         exception.message.clone().unwrap_or_default(),

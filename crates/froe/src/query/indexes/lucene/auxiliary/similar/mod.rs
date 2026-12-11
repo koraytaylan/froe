@@ -271,7 +271,10 @@ impl LuceneFeature for Similar {
 /// suggest helper's analyzer is the writer's, not the definition's.
 /// `:spellcheck`'s writer routing cannot be turned off, but Oak never
 /// stores that field, so `MoreLikeThis` never analyzes it.
-fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, QueryError> {
+pub(crate) fn definition_analyzer(
+    rules: &IndexingRules,
+    path: &str,
+) -> Result<Analyzer, QueryError> {
     let analyzer = Analyzer::new(AnalyzerSettings {
         maximum_field_length: rules.maximum_field_length.map_or_else(
             || Some(DEFAULT_MAXIMUM_FIELD_LENGTH),
