@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::reader::view'
-status: planned
-merged_as: ""
+status: done
+merged_as: "68348e62"
 ---
 # Assemble The Leaf Reader
 
