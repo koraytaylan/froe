@@ -111,6 +111,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **For 1329:** builds QL §8.6's evaluation text (`appendString`) for `FullTextSearchImpl.evaluate`.
     - **For 1356:** reuse `vector_query_text`.
     - **For 1373:** the `language::fulltext` guard row bounds the inference-configuration JSON nesting.
+  - **From 1328 (`6b7251ac`, `f8b2b3ed`):** the node-type registry reads lazily, as Oak's provider does. A wrongly typed property reads as absent; only a missing segment fails, and only on the reads that touch it.
+    - **1322:** use `TypeRegistry::node_type_info`/`TypeNode`.
+    - **1321/1329/1330:** use `selector_type_sets(&TypeNode)`, and refuse on `Ok(None)` (no single-NAME `jcr:nodeTypeName`; Oak-written registries always have one).
+    - **1365:** map store errors (`crate::error::Error`, e.g. `SegmentNotFound`) to the exception Oak's caller sees.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
