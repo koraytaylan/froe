@@ -395,6 +395,17 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - `IndexingRule.sync_properties` is Oak's `syncProps`.
     - Binary restriction values are read as segment text.
     - **New refusal `R-query-file-persistence`:** a deployment fact, recorded in SCOPE Decisions. 1375 confirms the name.
+  - **From 1334 (`4fa62819`):** EXPLAIN and MEASURE landed, covering all 12 `sql2_explain.txt` plan columns and all 11 `sql2_measure.txt` cases over the real parser and `JoinTree`.
+    - **1338:**
+      - implement `PlannedSelectors` (with `create_filter` exactly Oak's `createFilter(true)`) beside `Selectors`;
+      - feed `Measure::query` with each selector's cumulative `read_count()` and the `RowIterator` count;
+      - compose `union_plan` and `Measure::union` recursively.
+    - **QE §10.1 additions (owner 1338, when it wires them):**
+      - a simple index is re-planned and costed with the fresh `createFilter(true)` at EXPLAIN time;
+      - the advanced cost is formatted by the engine;
+      - MEASURE rows come in `query`-then-`HashMap` order;
+      - union sums wrap.
+    - **UTF-16 model follow-up:** plan text holds `String`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
