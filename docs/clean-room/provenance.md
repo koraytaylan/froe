@@ -26,9 +26,10 @@ wait for the package to land.
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
-| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
-| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
-| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
+| WP6 follow-up | The WP6 agent session, the zip stream under the image's callers and past 4 GiB | 2026-12-11 | Yes (see "WP6 follow-up" below) | None asked; 4 points settled by probe in `questions/wp6.md` | `wp6-zip/` (`TikaZipProbe.java`) | Pending |
+| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
+| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11) |
+| WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Pending |
 | WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 3 corrections and known divergences in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
 
 ## Detail template
@@ -2313,13 +2314,11 @@ Copy this section for each work package.
   consumer calls it (spec §1), and the new drivers do not offer it. The
   inflater reports `needsDictionary` and the dictionary id, and that is
   probed.
-- **Residual risk:** these points are not probed directly; the fixture
-  corpora exercise them indirectly:
-  - the `BufferedEntry` fill model of the real `TikaInputStream` stack (it
-    is probed only against the recording source);
-  - `ZipInputStream::position`/`watch_end` as the ODF reader uses them;
-  - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
-    probed only through declared sizes).
+- **Residual risk:** the three points this section left to indirect
+  coverage (`BufferedEntry` under the real `TikaInputStream` stack,
+  `ZipInputStream::position`/`watch_end` as the ODF reader uses them, and
+  ZIP64 data descriptors on entries past 4 GiB) are now probed directly;
+  see "WP6 follow-up" below.
 - **Contamination incidents:** none.
 - **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
   dirty-room analyst session.
@@ -2337,6 +2336,92 @@ Copy this section for each work package.
 - **Spec follow-up (dirty-room analyst, 2026-12-11):** the three
   corrections in `questions/wp6.md` folded into spec-java-zip §2.3, §3.3
   and §5.
+
+## WP6 follow-up — the zip stream under the image's callers and past 4 GiB
+
+- **Why:** the lead asked for direct black-box probes of the three points
+  the WP6 residual-risk note left to indirect coverage, and of the
+  8,192-byte `read_to_end` read size.
+- **Implementer session and date:** the WP6 agent session, 2026-12-11,
+  branched from develop `711a951e`.
+- **Attestation:** the WP6 attestation holds for this session.
+  - No OpenJDK source, quarantined document or git history of the
+    replaced files was opened.
+  - Caller files were opened by explicit path:
+    - `tika/odf/support.rs` and `tika/odf/picture.rs`;
+    - `tika/anpa/mod.rs` and `tika/anpa/section.rs`;
+    - `tika/registry/entry.rs`.
+    No recursive search ran over `crates/froe/src`: one attempt under
+    `src/tika` was refused by the permission check before it ran.
+- **Inputs consulted:**
+  - The Apache-2.0 jars in the pinned image:
+    - `tika-core-1.28.5.jar` and `tika-parsers-1.28.5.jar`;
+    - `commons-io-2.21.0.jar`.
+    They were used as black boxes. `javap` (signatures and bytecode
+    listing) of the Tika classes on the ODF path showed which calls the
+    reader makes: `OpenDocumentParser`, `TikaInputStream`,
+    `EmbeddedDocumentUtil`, `XMLReaderUtils`, `MimeTypes` and
+    `CloseShieldInputStream`. Tika is a permitted upstream source
+    (process.md §2.2(3)).
+  - The public Javadoc contracts of `TikaInputStream`, `IOUtils` and
+    `InputStream.readAllBytes`, from the implementer's knowledge. No web
+    page was fetched.
+- **Probe program:** `wp6-zip/TikaZipProbe.java`. It loads the jars with a
+  `URLClassLoader` and calls only public methods (the WP0 lint passes). A
+  recording source under `ZipInputStream` logs every request the callers
+  make, with its result, its position and the first read past the end.
+  Each case runs several callers in turn over fresh streams:
+  - `IOUtils.toString` (the mimetype entry);
+  - `XMLReaderUtils.parseSAX` over `CloseShieldInputStream` (content and
+    styles);
+  - `TikaInputStream.get` with `MimeTypes.detect` and a drain (pictures);
+  - a 65,536-byte drain;
+  - `TikaInputStream` scripts of reads, skips, marks, resets and
+    `available` (the `BufferedEntry` model).
+
+  The Rust replay (`tika/zip/caller_tests.rs`) checks this in two passes:
+  - it replays Java's requests against froe's `ZipInputStream`, checking
+    each result, `position` and the `watch_end` past-end point;
+  - it runs froe's own consumers (`Entry::read_all`,
+    `Entry::read_as_tika_stream`, the drains and `BufferedEntry`) and
+    compares what they return.
+- **Vector files** (in `wp6-zip/vectors.manifest`; all conform):
+  - `callers.tsv.gz`: 575 hand-picked archives:
+    - STORED and DEFLATED entries;
+    - descriptors;
+    - bad CRCs and sizes;
+    - truncation;
+    - entries of 0 to 600,000 bytes;
+    - every caller and script kind.
+  - `callers-fuzz-seed-20261211.tsv.gz`: 900 seeded random cases.
+  - `large.tsv.gz`: 16 streamed archives with one entry of 4 GiB + 1000
+    zero bytes, generated without materialising them:
+    - STORED from a sparse source;
+    - DEFLATED at level 1;
+    - the 24-byte descriptor with and without its signature;
+    - ZIP64 extras;
+    - damaged size, compressed size and CRC, and a 16-byte descriptor in
+      the 24-byte place.
+
+    The probe run takes about 20 minutes. The Rust replay is the ignored
+    test `tika::zip::caller_tests::entries_past_four_gibibytes_read_as_in_the_image`
+    (run it in a release build).
+- **Full local corpus (not committed):** `callers-fuzz` seeds 5001–5004, 25,000 cases each, plus 300 cases of seed 1 from an earlier run. All 100,300 cases conform. At most two probe JVMs ran at once, and every run exited 0. Rerun with the ignored test `tika::zip::caller_tests::the_local_caller_corpus_matches_the_image` and `FROE_WP6_CALLERS_DIRECTORY`.
+- **Divergences found and fixed:**
+  - `BufferedEntry::detect` did not reset after a read threw. Tika's
+    `MimeTypes.detect` resets in a `finally`, so it now resets either way.
+  - A STORED entry whose CRC fails throws once, then reads -1 (spec §3.4).
+    The bytes the throwing read copied are lost, and how many depends on
+    that read's request size. froe's Tika-stream model assumed every
+    failure repeats. Now:
+    - `ZipInputStream` reports `failure_repeats` and `lost`;
+    - `BufferedEntry` takes a `DataEnd` (`Ends`, `Throws`, `ThrowsOnce`);
+    - the ANPA and picture paths pass it through.
+  - No change was needed for the 8,192-byte `read_to_end`. The callers'
+    request sizes are recorded in `questions/wp6.md`, and froe's reads
+    give the same bytes, end and position.
+  - No change was needed past 4 GiB.
+- **Contamination incidents:** none.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 
@@ -2436,6 +2521,23 @@ Copy this section for each work package.
   `\uXXXX` as froe's own `InvalidFormat` error. The test maps it to
   Java's `IllegalArgumentException: Malformed \uxxxx encoding.`
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `java/properties.rs` `split_java_property`, plus the
+    changes to the kept `java_property_logical_lines`, which was itself
+    checked for JDK-derived code; `java/random.rs` `JavaRandom::next_int`;
+    the bidi test's switch to `JavaRandom`; and `mapping_rules.rs`
+    `parse_hexadecimal`.
+  - **Compared against:** the bodies as of `021958f8^`, and the OpenJDK
+    `jdk-21.0.10+7` sources of the classes in the R57, R58 and R29b rows.
+  - **Result:** no region needs an independent rewrite. Each body follows
+    the published Javadoc procedure or delegates to a clean-room module.
+    The kept line splitter is froe's own design.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the two
+  probe-settled points in `questions/kept-audit-r57-r58-r29b.md` folded
+  into spec-java-io-text §2.1 item 3.
 
 ## WP11 — Legacy `java.util` date/time (R31–R34)
 
@@ -2552,18 +2654,159 @@ Copy this section for each work package.
   every zone by the ignored test
   `zone_offsets_match_on_the_dense_grids_in_every_zone`: every zone
   conforms (release build, 137 s). At most two probe JVMs ran at once.
-- **Divergences handled in the tests, not the code:** `compute` sequences
-  that set `DAY_OF_WEEK` without `DAY_OF_MONTH` are skipped (week-based
-  resolution; froe's patterns never produce it): 4,146 of the 20,000
-  committed `compute-fuzz` cases and 62,574 of the 300,000 local ones.
-- **Not modelled:** a `TimeZone` instance's state after it answered for
-  the last year of the `long` range (`questions/wp11.md`); froe answers as
-  a fresh instance does, which is what `getTimeZone` hands out.
+- **Divergences handled in the tests, not the code:** none since the
+  follow-up below (the `DAY_OF_WEEK`-without-`DAY_OF_MONTH` skip is gone).
+- **Accepted JVM history (not modelled, lead decision):** a `TimeZone`
+  instance's state after it answered for the last year of the `long`
+  range (`questions/wp11.md`); froe answers as a fresh instance does,
+  which is what `getTimeZone` hands out and what froe always uses.
 - **Existing fixtures:** the PDFBox and jempbox date fixtures
   (`dates_follow_the_images_pdfbox`, `dates_follow_the_images_jempbox`)
   and the FLV AMF date tests pass unchanged; the deleted modules' own unit
   tests could not be moved (deleted unopened) and are replaced by the
   vector comparisons.
+- **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `tika/javatime/{gregorian,date_format,time_zone,mod}.rs`,
+    the data files `zones.tsv` and `zone-names.tsv`, the probe
+    `LegacyDateTimeProbe.java` (public API only), and the call-site edits
+    in `tika/jlang/mod.rs`, `tika/pdf/extract/dates.rs` and
+    `tika/pdf/extract/xmp/date.rs`.
+  - **Compared against:** the deleted port and its generators as of
+    `5b9c1a79^`, and the OpenJDK `jdk-21.0.10+7` sources of the classes in
+    the R31–R34 rows.
+  - **Result:** no region needs an independent rewrite. The calendar,
+    parser and zone model are the session's own design. Behaviour shared
+    with the reference follows the spec, the probes or the Javadoc. The
+    zone tables are public-API dumps in a new layout.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the probe-settled
+  points and the 10 corrections in `questions/wp11.md` folded into
+  spec-java-legacy-datetime §2, §3.1–§3.3, §4.2–§4.4 and §5.2–§5.6, and
+  the paths to the deleted files updated.
+
+### WP11 follow-up — week-based `DAY_OF_WEEK` resolution (2026-12-11)
+
+- **Sources:** the same WP0 harness and pinned image; the probe
+  `LegacyDateTimeProbe.java` (public API only) gained a `week-grid` mode;
+  no other source was opened. The deleted R31–R34 files and their history
+  stayed unopened.
+- **Rule fitted by black-box grids:** a `DAY_OF_WEEK` set without
+  `DAY_OF_MONTH` names its first occurrence in the month (on or before the
+  7th) in the probe's default `en_US` calendar; details and the October
+  1582 strict case in `questions/wp11.md`. Fitted from the committed
+  `compute` fuzz, then a scratch per-case grid over October 1582 (not
+  committed; its digest is in `week-grid.tsv`).
+- **Vectors:** `week-grid.tsv` (988 digests: lenient/strict × 13 years
+  from −5 to 292278994 × months −13…24, each over 25 weekdays including
+  the `int` extremes × 7 hours × both set orders).
+- **Parity:** the 4,146 committed and 62,574 local `compute-fuzz` cases
+  formerly skipped now conform; nothing is skipped. The full local corpus
+  (`date-fuzz` 400,000, `compute-fuzz` 300,000, `parse-fuzz` 400,000)
+  conforms.
+- **Also:** pure renames requested in review (`Calendar` set-order
+  counters; `CenturyPending`, `point_position` in `date_format.rs`).
+- **Contamination incidents:** none.
+
+## WP10 — `java.text.Bidi` as `PDFBox` uses it (R30)
+
+- **Spec:** spec-java-bidi.md; WP1's `unicode-foundation.md` (the WP10
+  note: `Character.getDirectionality` is not `Bidi`'s class).
+- **Implementer session and dates:** one clean-room agent session,
+  2026-12-11, on base `8243456f` (develop).
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK or ICU source (web or local),
+  no froe port of it or its history, no quarantined document, no
+  dirty-room tool (`PdfBidiVectors.java`, `pdf_bidi_vectors.py` were not
+  opened), and no reflection into JDK internals in probes. No recalled
+  knowledge of the ICU or JDK engine was used; every deviation from
+  UAX #9 below was found by probe. `provenance.md` was read in its current
+  form only; no history of the R30 files was viewed.
+- **Cut (R30):** commit `1f0d59fa` (`chore(bidi): cut over R30, deleting
+  the bidi engine and its class tables unread`) removed
+  `tika/pdf/text/bidi/{mod,explicit,implicit,brackets,tables,tests}.rs`
+  and `tika/pdf/font_data/unicode/directionality.rs` (the ICU class table
+  WP1 left) with `git rm`, unopened, 2,407 lines. The API was then learned
+  from the compiler errors and the callers they named, opened by explicit
+  path (in `tika/pdf/text/` and `tika/pdf/font_data/unicode/mod.rs`).
+- **Inputs read besides the spec:** UAX #9 revision 46; the Unicode 15.0
+  UCD files `extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`,
+  `BidiMirroring.txt`, `BidiTest.txt`, `BidiCharacterTest.txt`
+  (unicode.org, sha256-pinned in `make-bidi-tables.sh` where used as
+  data); the Java SE 21 Javadoc of `java.text.Bidi` and
+  `Character.getDirectionality`/`isMirrored`; `PDFBox` 2.0.35
+  `PDFTextStripper.handleDirection`, `TextPosition.getVisuallyOrderedUnicode`
+  and its `BidiMirroring.txt` resource (Apache-2.0,
+  `pdfbox-2.0.35-sources.jar` from Maven Central); the WP0 harness docs;
+  the full `LINE` samples of `tika/pdf-text/bidi-vectors.txt` (image
+  output, as data).
+- **`unicode-bidi` evaluation:** not adopted. Its licence (MIT or
+  Apache-2.0) would do, and a data source could pin the classes, but the
+  image departs from UAX #9 in ways a conformant engine does not offer as
+  options (the overall-direction shortcut that skips resolution, the
+  previous paragraph leaking into the next, brackets under overrides, the
+  NSM-after-bracket rule, the U+2329/U+3008 stay-open rule, X9-removed
+  levels; `questions/wp10.md`); matching them would mean forking it. The
+  crate's source was not read. froe has its own UAX #9 implementation
+  instead: `crates/froe/src/java/bidi/` (`paragraph.rs` P2–X8, `line.rs`
+  X9–X10 and L1, `sequence.rs` W1–I2, `mod.rs` the API and
+  `reorderVisually`), with `PDFBox`'s adapter in
+  `crates/froe/src/tika/pdf/text/bidi.rs`.
+- **Data:** `java/bidi/classes.txt` and `brackets.txt` from the UCD and
+  `tika/pdf/text/bidi-mirroring.txt` from `PDFBox`'s resource, all written
+  by `wp10-bidi/make-bidi-tables.sh`; the `classes` and `brackets` sweeps
+  hold them to the image.
+- **Questions asked:** none; points settled by probe, 8 corrections and one open point (closed by the `fsigrid` follow-up) in
+  `questions/wp10.md`.
+- **Probe program:** `crates/froe/tests/fixtures/clean-room/wp10-bidi/BidiProbe.java`
+  (public API only; modes `hand`, `pairs`, `triples`, `fuzz`, `pdfbox`,
+  `deep`, `reorder`, `classes`, `brackets`, `ucd FILE`, `texts TEXT...`).
+- **Vector files** (`wp10-bidi/vectors.manifest`; text cases carry one of
+  the four paragraph flags):
+  - `bidi-hand.tsv`: 815 cases — hand texts under all four flags
+    (paragraph stitching, X9-removed levels, overflow past depth 125,
+    300-deep brackets, the angle-bracket and override cases);
+  - `bidi-pairs.tsv.gz`: 3,600 — every pair of a 30-class alphabet, four
+    flags;
+  - `bidi-triples.tsv.gz`: 54,000 — every triple, two flags;
+  - `bidi-classes.tsv.gz`: 1,199 — every code point's level signature, as
+    runs;
+  - `bidi-brackets.tsv`: 72 — bracket pairs;
+  - `bidi-fuzz-seed-20261213.tsv.gz`: 10,000 seeded class-mix texts;
+  - `bidi-pdfbox-seed-20261213.tsv.gz`: 10,000 seeded PDF-word-shaped
+    mixed texts;
+  - `bidi-deep-seed-20261213.tsv.gz`: 2,000 seeded deep embeddings,
+    brackets and paragraphs;
+  - `bidi-reorder-seed-20261213.tsv.gz`: 5,000 seeded `reorderVisually`
+    calls;
+  - `bidi-fsigrid-step19.tsv.gz`: 18,040 — every 19th text of the
+    pending-isolate grid (`fsigrid 19`), all four flags.
+  The `reorder` and `deep` files were regenerated after the probe's last
+  edit and are byte-identical.
+- **Local parity corpora (not committed):**
+  - BidiCharacterTest.txt 15.0 through the image (`ucd` mode, file mounted
+    read-only in a manual `podman run` with the harness's flags: pinned
+    digest, `--pull=never`, `--network none`, `--rm`): 91,707 cases, 0
+    divergent after the bracket findings (25 before them);
+  - `fuzz 20261214 1000000`: 80 divergent at first; after the rules it
+    showed (separator parity, number rules and leading marks across
+    paragraphs, pending-FSI parities) 3 were left, all a pending FSI
+    with nothing strong after it; the `fsigrid` follow-up closed them:
+    **0 divergent of 1,000,000**;
+  - `fsigrid` (the full grid, follow-up of the same session): 342,720
+    cases, 2,432 divergent before its two rules, 0 after
+    (`questions/wp10.md`, "Follow-up");
+  - hold-out `fuzz 20261215 1000000`, generated after the last rule was
+    fixed: **0 divergent of 1,000,000**.
+  - The ad-hoc `texts` runs used while bisecting (about 30 files) all match.
+- **Existing vectors:** the 541 full `LINE` samples of `bidi-vectors.txt`
+  (base level, `isMixed`, levels, runs, `handleDirection`,
+  `getVisuallyOrderedUnicode`) all match, checked by
+  `tika::pdf::text::bidi::tests`. Its per-1000-line digests are not
+  checked: redrawing their strings needs the dirty-room generator. The
+  PDF text-extraction fixtures and the font-data tests pass unchanged.
 - **Contamination incidents:** none.
 - **Similarity review:** pending.
 

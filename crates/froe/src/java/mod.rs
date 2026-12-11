@@ -32,6 +32,7 @@
 //!   hand-written expectation. A caller-side test could not distinguish a
 //!   wrong encoder from a wrong caller.
 
+pub(crate) mod bidi;
 mod break_iterator;
 mod casing;
 mod floating;

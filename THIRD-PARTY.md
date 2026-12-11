@@ -144,7 +144,7 @@ there.
 | | |
 |---|---|
 | **Licence** | Unicode License. Copyright (c) 1991-2022 Unicode, Inc. Full text: [`LICENSES/Unicode.txt`](LICENSES/Unicode.txt). |
-| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/data/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
+| **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`, and (`extracted/DerivedBidiClass.txt`, `BidiBrackets.txt`) in `java/bidi/classes.txt` and `java/bidi/brackets.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/data/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/` and `tika/pdf/font_data/unicode/`. `tika/pdf/text/bidi-mirroring.txt` is PDFBox 2.0.35's copy of `BidiMirroring.txt` (Unicode 8.0), reduced to its mapping lines |
 
 The time-zone display names in `tika/javatime/zone-names.tsv` come from
 CLDR, under the same licence.

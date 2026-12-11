@@ -41,6 +41,17 @@ currently reads the files as UTF-8 text — see risk R1.)
    white space (space/`\t`/`\f`) skipped. An even number of trailing
    backslashes does not continue. After a continuation, an empty next
    line ends the logical line (it is not skipped as blank).
+   *Amended after R57 by probe (`questions/kept-audit-r57-r58-r29b.md`;
+   `r57-properties/sweep-4.tsv.gz`):*
+   - While the logical line has **no characters yet**, item 2 applies
+     even after a continuation. A blank or comment line then ends the
+     logical line and nothing is produced: `\` newline `#u` loads no
+     entry. `\` newline at end of input still loads one empty entry
+     (item 4).
+   - `\r\n` after a continuation backslash is one terminator when the
+     logical line already has characters. When the line is still empty,
+     the `\n` reads as a blank line: `\`, `\r`, `\n` loads nothing, while
+     `\`, `\r` loads one empty entry.
 4. **End of input after a continuation**: the logical line ends there
    with the backslash removed. A file consisting of a single `\` yields
    one entry with empty key and empty value; `key=\` at end yields
