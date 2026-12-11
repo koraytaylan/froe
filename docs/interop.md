@@ -95,44 +95,49 @@ $ cargo test -p froe-cli --features interop -- --ignored --test-threads=1 phase_
 $ cargo test -p froe-cli --features interop -- --ignored phase_baseline::read
 ```
 
-**Recorded chain (2026-12-10, plan 0012 task 1212; Sling 14 / Oak 1.90.0
-image by digest, Podman on macOS arm64).** One fresh `generate`, then every
-phase in `interop_full`'s order, each in its own `cargo test --release …
---exact` process against the recorded fixture (the chain does not fit one
-hour's deadline). Every phase passed. Seconds are the test's own:
+**Recorded chain (2026-12-11, commit `6ccf75e5`, closing plan 0012 task
+1212 and the clean-room programme's Wave 3; Sling 14 / Oak 1.90.0 image by
+digest with `--pull=never`, Podman on macOS arm64).** One fresh `generate`,
+then every phase in `interop_full`'s order, each in its own `cargo test
+--release … --exact` process against the recorded fixture. The chain does
+not fit one hour's deadline, so it ran in five consecutive groups. Every
+phase passed. The chain took 8 204 s of test time (2 h 17 min, 17:02 to
+19:19). Seconds are the test's own:
 
 | Phase | s | Result |
 | --- | ---: | --- |
-| generate | 158 | 52 945 nodes in the digest baseline |
+| generate | 174 | 52 978 nodes in the digest baseline |
 | read | 1 | digest identical to the baseline |
-| judge_smoke | 46 | 8 349 documents |
-| index_inventory | 37 | 26 definitions agree; 8 349 documents clean |
-| property_reindex | 800 | 53 digest lines differ, all in scope |
-| lucene_dump | 36 | 24 and 8 349 documents agreed |
-| lucene_import | 409 | 41 and 42 digest lines differ, all in scope |
+| judge_smoke | 47 | 8 351 documents |
+| index_inventory | 37 | 26 definitions agree, 14 367 bytes identical; 8 351 documents clean |
+| property_reindex | 837 | 45 digest lines differ, all in scope |
+| lucene_dump | 40 | 24 and 8 351 documents agreed |
+| lucene_import | 1 025 | 37, 38, 13 and 14 digest lines differ, all in scope |
 | lucene_writer_conformance | 25 | 8 312 documents, 157 944 dump lines identical |
-| lucene_reindex | 800 | 8 365 documents, 149 644 lines and 24 documents, 1 986 lines identical |
-| content_edit | 1 293 | 252 cases, 12 796 digest lines identical (rerun below) |
-| commit | 174 | 2 nodes added, nothing else |
+| lucene_reindex | 858 | 8 372 documents, 149 724 lines; 24 documents, 1 986 lines; nested 86 documents, 3 561 lines; all identical in Oak's document order |
+| content_edit | 1 856 | 304 cases (214 saved, 93 refused by both), 16 426 digest lines identical; 18 synchronous indexes, 414 897 enumerated lines; 35 + 9 + 13 directory files; data store 9 004 lines and 4 records |
+| commit | 213 | 2 nodes added, nothing else |
 | checkpoint | 1 | |
-| compact | 181 | 26 473 digest lines differ, all in scope |
-| compact_tail | 184 | 26 473, all in scope |
-| checkpoint_removal | 174 | |
-| cleanup | 202 | 26 473, all in scope |
-| journal_retention | 185 | |
-| compact_convergence | 179 | |
-| version_history_purge | 334 | digest identical (53 113 nodes) |
-| repair | 336 | digest identical (53 040 nodes) |
-| backup | 173 | digest identical (79 418 nodes) |
-| recover | 185 | digest identical (79 418 nodes) |
+| compact | 200 | 26 490 digest lines differ, all in scope |
+| compact_tail | 197 | 26 490, all in scope |
+| checkpoint_removal | 215 | content matches the baseline (88 entries) |
+| cleanup | 346 | 26 490, all in scope |
+| journal_retention | 236 | content matches the baseline (88 entries) |
+| compact_convergence | 261 | |
+| version_history_purge | 596 | digest identical (53 246 nodes) |
+| repair | 516 | digest identical (53 048 nodes) |
+| backup | 288 | digest identical (79 468 nodes) |
+| recover | 236 | digest identical (79 468 nodes) |
 
-`content_edit`'s first run showed one refusal named differently from Oak's
-(see its section); after the fix it was rerun on a fresh `generate` (182
-s) and passed in 1 554 s with 12 805 digest lines identical. A
-follow-up that names every refusal with Oak's own exception and reproduces
-two former decided refusals added seven cases; its rerun on a fresh
-`generate` (167 s) passed in 1 592 s with 259 cases and 12 815 digest
-lines identical.
+The first pass of this chain, on `5856dcf2`, passed every phase up to
+`journal_retention`. Then `compact_convergence` failed before Oak read
+anything: copying the store into the volume found no
+`repository/segmentstore`. Seventeen phase boots still gave the
+bootstrap Sling a fixed 20 seconds to lay out its segment store. Those
+boots now wait for its `data*.tar`, as the newer phases already did
+(`phase_lucene_reindex::bootstrap_volume`). `compact_convergence` and
+the four phases after it then passed on the same fixture. The whole
+chain was rerun from a fresh `generate` on `6ccf75e5`, as recorded above.
 
 Tests are `#[ignore]`d by default so they don't run in the normal
 `cargo test` gate. The `interop` feature flag gates compilation; without
