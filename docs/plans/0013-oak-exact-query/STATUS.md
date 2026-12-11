@@ -19,5 +19,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - A `null` boolean clause that QI §4.7 can print (1343).
     - `getIndexedFields` for the reference constraint (1342, 1355).
     - The `Collector::set_scorer` lifetime (1348).
+    - A `RowSink` I/O error has no path back through `run` (1365, 1366).
+    - Which `IllegalArgumentException` subclasses QL §1.3 wraps beyond `NumberFormatException` (1318).
+  - **From 1301 (`ca4c5b66`):**
+    - `query::model::values::PropertyValue` is a placeholder; 1306 replaces it with `values.rs`, keeping `Debug`, `Clone` and `PartialEq`.
+    - 1366 now also depends on 1306, for typed `--bind` values.
+    - Refusals use the code `not-built` and display as `<rule>: <message>`.
 
 _Last updated: 2026-12-10._

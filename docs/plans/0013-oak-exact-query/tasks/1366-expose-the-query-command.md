@@ -3,7 +3,7 @@ id: expose-the-query-command
 title: Expose The Query Command
 workstream: "0013"
 kind: task
-depends_on: [lay-out-the-query-module]
+depends_on: [lay-out-the-query-module, define-the-query-model]
 gated: false
 touches:
   - crates/froe-cli/src/query.rs
