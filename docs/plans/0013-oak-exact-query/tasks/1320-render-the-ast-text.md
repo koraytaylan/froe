@@ -11,8 +11,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::model::ast'
-status: planned
-merged_as: ""
+status: done
+merged_as: "7056491f"
 ---
 # Render The AST Text
 
