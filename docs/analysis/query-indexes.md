@@ -2087,16 +2087,50 @@ every field name is printed. Per class (`lucene/search/*.toString(String field)`
 | Query | Form |
 |---|---|
 | `TermQuery` | `field:text` + `B(boost)` |
-| `BooleanQuery` | `(` if `boost != 1.0` or `minShouldMatch > 0`; clauses joined by `' '`, each prefixed `-` (`MUST_NOT`), `+` (`MUST`) or nothing (`SHOULD`); a sub-`BooleanQuery` is wrapped in `(`…`)` (in addition to its own parens if boosted); a `null` sub-query prints `null`; then `)` ; `~n` if `minShouldMatch > 0`; `B(boost)`. Zero clauses → `""`. |
-| `PhraseQuery` | `field:"` + per position 0..maxPosition the term(s) (`a|b` if several at one position, `?` for a gap) joined by `' '` + `"` + `~slop` if non-zero + `B` |
-| `MultiPhraseQuery` | `field:"` + per entry `(t1 t2)` or `t`, `? ` for each skipped position + `"` + `~slop` + `B` |
+| `BooleanQuery` | `(` if `boost != 1.0` or `minShouldMatch > 0`; clauses joined by `' '`, each prefixed `-` (`MUST_NOT`), `+` (`MUST`) or nothing (`SHOULD`); a sub-`BooleanQuery` is wrapped in `(`…`)` (in addition to its own parens if boosted); a `null` sub-query would print `null`, but no Oak path builds one (below); then `)` ; `~n` if `minShouldMatch > 0`; `B(boost)`. Zero clauses → `""`. |
+| `PhraseQuery` | `field:"` + per position 0..maxPosition the term(s) (`a|b` if several at one position, `?` for a gap) joined by `' '` + `"` + `~slop` if non-zero + `B`. No terms: `field` is `null` (no prefix) and `maxPosition` 0 → `"?"` |
+| `MultiPhraseQuery` | `field:"` + per entry `(t1 t2)` or `t`, `? ` for each skipped position + `"` + `~slop` + `B`; a `null` field (no arrays) prints `null:` |
 | `PrefixQuery` | `field:prefix*` + `B` |
 | `WildcardQuery` | `field:pattern` + `B` |
 | `FuzzyQuery` | `field:text~maxEdits` + `B` |
 | `TermRangeQuery` | `field:` + `[`/`{` + lower (`*` if null, `\*` if literally `*`) + ` TO ` + upper + `]`/`}` + `B` |
 | `NumericRangeQuery` | `field:` + `[`/`{` + `min.toString()` (`*` if null) + ` TO ` + max + `]`/`}` + `B` (Java `Long`/`Integer`/`Double.toString`) |
 | `MatchAllDocsQuery` | `*:*` + `B` |
-| `ConstantScoreQuery` | `ConstantScore(` + inner + `)` + `B` |
+| `ConstantScoreQuery` | `ConstantScore(` + inner + `)` + `B`; a `MultiTermQueryWrapperFilter` inner prints `query.toString()`, i.e. with the field `""` whatever the argument |
+
+Every `field:` prefix is printed only when the query's field differs from
+the `toString` argument; Oak's EXPLAIN passes `""`, so only the classic
+parser's default field `""` (native `lucene` queries, §6.7) goes unprinted.
+`Term.text()` decodes the bytes as strict UTF-8 and, for bytes that are not
+well-formed, prints `BytesRef.toString()`: `[` + each byte as lower-case hex
+without leading zeros, space-separated + `]`.
+
+**No `null` clause reaches `toString`.** `BooleanClause` accepts a `null`
+query, but no Oak 1.90.0 path that EXPLAIN or a search reaches adds one
+(established from the Apache source, task 1343 of plan 0013):
+
+* `LucenePropertyIndex.getFullTextQuery` returns `null` (and its `FullTextAnd`/`FullTextOr`
+  visitors would add that `null` as a clause) only when the 3-argument
+  `tokenToQuery` returns `null`. That needs a `null` analyzer or a `null`
+  `StandardQueryParser.parse` result. `LuceneIndexDefinition.createAnalyzer`
+  never returns `null`; its default is `LuceneIndexConstants.ANALYZER`, and
+  `NodeStateAnalyzerFactory.createInstance` either builds an analyzer or throws.
+  `QueryParserHelper.parse` returns the root's builder tag. The only builder that
+  answers `null` is `DummyQueryNodeBuilder`, for a `NumericQueryNode`. That
+  node is created only under a `NUMERIC_CONFIG`, which Oak never sets.
+  `RemoveDeletedQueryNodesProcessor` turns a deleted root into
+  `MatchNoDocsQueryNode`, which builds an empty `BooleanQuery`. Both
+  boolean node builders skip a child whose tag is `null`.
+* The augmentor's sub-query, `MoreLikeThisHelper`, `SimSearchUtils` and
+  every `qs` entry from a property restriction or a sort are added only when
+  they are non-`null`, or are freshly constructed queries.
+* The classic `QueryParser` (native queries) drops a `null` term query in
+  `QueryParserBase.addClause` and answers an empty `BooleanQuery` for a
+  `null` top-level query.
+* `LuceneIndex` (compatVersion 1, §3.9) is refused, not queried.
+
+froe's `Query::Boolean` therefore holds `(Query, Occur)` clauses and has no
+`null` form.
 
 `Float.toString` for boosts: `2.0`, `0.5`, `1.0E-4` (the dynamic-boost
 weight), shortest repr that round-trips the float (Java's algorithm, not
@@ -2304,9 +2338,18 @@ cast. `v == 0` gives `+Inf` → `norm = 1.0f`.
   rewritten and the BooleanQuery is cloned only if one changed.
 * `PhraseQuery.rewrite`: no terms → empty `BooleanQuery` with the boost;
   one term → `TermQuery` with the boost; else unchanged.
+* `MultiPhraseQuery.rewrite`: no arrays → empty `BooleanQuery` with the
+  boost; one array → `new BooleanQuery(true)` (coord disabled) of one
+  `SHOULD TermQuery` (boost 1) per term, with the boost; else unchanged.
 * `MultiTermQuery` (Prefix, Wildcard, TermRange, NumericRange) → §5.6.
 * `ConstantScoreQuery.rewrite`: rewrites its inner query, re-wrapping with
-  the same boost if it changed.
+  the same boost if it changed. Over a filter it is unchanged unless the
+  filter is a `QueryWrapperFilter`, which Oak never builds.
+* `TermQuery`, `MatchAllDocsQuery`: `Query.rewrite`'s default, unchanged.
+* `IndexSearcher.rewrite` loops until a step returns the same object; a
+  single-clause `BooleanQuery` always returns a different one (the rewritten
+  clause, or a clone of it to carry the boost, or the clause itself), so the
+  loop goes on into the clause.
 
 #### 5.3.2 `getValueForNormalization` and `normalize`, per weight
 
