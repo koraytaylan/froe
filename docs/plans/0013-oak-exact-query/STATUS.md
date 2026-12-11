@@ -305,6 +305,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **1334/1365:** keep `Filter::java_text` as UTF-16 in plan text.
     - **1357/1364:** reproduce Oak's NPE for `native_value` with a missing `first` (a join `EQUAL null` on a `native*` property).
     - **1365:** `filter::type_sets` currently refuses registry read errors as `R-query-store-unreadable`; map them to Oak's error, as for 1335.
+  - **From 1333 (`24ce6a76`):** sorting, distinct, paging, union merging and facet merging landed on a pull model matching Oak's iterator pulls, with the 500000 memory limit. QE §7.4 now states the exact row hash.
+    - **1338:**
+      - Use `ResultRow` (columns and `Origin` per row).
+      - Build the left union side first.
+      - Force a sorted query's first pull (`Peeked::has_next`).
+      - Use `side_limit`.
+    - **1334/1338:** EXPLAIN/MEASURE of unions.
+    - **TimSort follow-up (owner: a fix after 1338):** froe sorts with its own stable merge sort. It agrees with the JDK's TimSort for total orders, but the comparison order differs, which shows when a comparison throws (short or non-ISO DATE texts, unreadable binaries). Port TimSort's comparison sequence from the public algorithm description (`listsort.txt`) under the clean-room rule, or prove these inputs unreachable. The same applies to HashMap tree-bin `equals` order.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
