@@ -15,8 +15,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query::language::xpath'
-status: planned
-merged_as: ""
+status: done
+merged_as: "e9391454"
 ---
 # Convert XPath To SQL-2
 
