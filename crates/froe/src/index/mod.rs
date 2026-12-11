@@ -49,6 +49,7 @@ pub mod counter;
 pub mod definition;
 pub mod definitions_json;
 pub mod definitions_json_reader;
+pub mod discovery;
 pub mod inventory;
 pub mod lanes;
 pub mod lucene;
@@ -447,6 +448,14 @@ pub enum IndexWarning {
         /// Which of the path service's conditions held.
         condition: String,
     },
+    /// The index path service could not enumerate the non-root definitions,
+    /// so they were found by walking the visible tree, as Oak's indexer
+    /// finds the definitions it maintains
+    /// ([`discovery::discover_definition_paths`]).
+    NonRootDefinitionsFoundByWalking {
+        /// Which of the path service's conditions held.
+        condition: String,
+    },
 }
 
 impl fmt::Display for IndexWarning {
@@ -490,6 +499,12 @@ impl fmt::Display for IndexWarning {
             IndexWarning::NonRootDefinitionsNotEnumerated { condition } => write!(
                 formatter,
                 "non-root index definitions were not enumerated ({condition})"
+            ),
+            IndexWarning::NonRootDefinitionsFoundByWalking { condition } => write!(
+                formatter,
+                "Oak's index path service lists no non-root definition here ({condition}), so \
+                 they were found by walking the tree, as Oak's indexer finds the definitions it \
+                 maintains"
             ),
         }
     }

@@ -76,6 +76,23 @@ pub(crate) fn image_selection_pins_by_default_and_floats_only_for_the_canary() {
     assert!(!FLOATING_SLING_IMAGE.contains("@sha256:"));
 }
 
+#[test]
+pub(crate) fn the_workflow_pulls_the_images_the_suite_names() {
+    // The suite never pulls (`PULL_NEVER`), so the workflow's explicit pull
+    // is what puts the image there; pulling anything else would leave the
+    // suite to fail on a missing image, or verify one it does not name.
+    let workflow = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../.github/workflows/interop.yml");
+    let text = std::fs::read_to_string(&workflow).expect("read the interop workflow");
+    for image in [PINNED_SLING_IMAGE, FLOATING_SLING_IMAGE] {
+        assert!(
+            text.contains(&format!("'{image}'")),
+            "{} does not pull {image}",
+            workflow.display()
+        );
+    }
+}
+
 /// How long to wait for Sling to finish booting.
 pub(crate) const SLING_BOOT_TIMEOUT: Duration = Duration::from_secs(300);
 

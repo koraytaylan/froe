@@ -23,7 +23,18 @@ version assertion failing is the useful result.
 ## Prerequisites
 
 - **podman** installed and runnable by the current user.
-- **Network access** to pull the pinned Sling image (once).
+- **The Sling image, pulled beforehand.** Every Sling container the suite
+  starts runs with `--pull=never`, so a missing image fails the command at
+  once, naming it, instead of being fetched mid-run:
+
+  ```
+  podman pull docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9
+  ```
+
+  (the floating `docker.io/apache/sling:14` for a canary run). The workflow
+  pulls it in a step of its own, and a test holds the workflow's two names
+  to the constants in `environment.rs`. The store-copy helpers' `alpine`
+  image is not Oak and keeps podman's default policy.
 - **froe** built: `cargo build --release`.
 
 ## Environment
@@ -962,10 +973,14 @@ is flagged, Oak installs and builds `/content/slingshot/oak:index/froeNested`
 commit raises `reindex` on it together with the root definitions. Oak's
 `IndexUpdate` reaches the nested definition when its diff enters
 `/content/slingshot`, creates its editor there with root path `/`, and so
-indexes that subtree alone under owner-relative `:path`s; froe, named the
-nested path with `--index` (Sling's nodetype index does not declare
-`oak:QueryIndexDefinition`, so no enumeration lists it), walks the owner
-of the same lane checkpoint. The nested index is enumerated and compared
+indexes that subtree alone under owner-relative `:path`s. froe's run is
+**unnamed**, as an operator's would be after flagging: Sling's nodetype
+index does not declare `oak:QueryIndexDefinition`, so Oak's index path
+service lists no nested definition, and froe's selection finds the flagged
+one by walking the tree as `IndexUpdate` does, then walks its owner in the
+same lane checkpoint. The phase asserts the run's summary names every
+definition Oak rebuilt. The dumps name each definition with `--index`,
+because an unnamed dump takes the path service's set, as oak-run's does. The nested index is enumerated and compared
 whole like the others, its definition node compared with Oak's
 (`:status` included), and the delta must lie inside `/oak:index` and the
 nested definition's subtree. The phase also prints and checks the
@@ -1028,6 +1043,16 @@ negative controls refused. `/oak:index/lucene` (8 372 documents) and
 was 36 lines, all inside `/oak:index` and the nested definition, and
 `/:async` after Oak's rebuild carried `async`, `async-temp` and
 `async-LastIndexedTo` alone — nothing keyed by the nested path.
+
+**Rerun the same day, unnamed and with `--pull=never`:** **passed, 876 s**,
+canonical on attempt 1 of 3. froe's run named no definition and rebuilt all
+three Oak's lane rebuilt — the nested one found by the selection's walk,
+which Sling's path service could not list — with the same figures: 86
+documents and 3 561 lines for the nested index, 8 372 and 149 746 for
+`/oak:index/lucene`, 24 and 1 986 for `/oak:index/interopLucene`, each
+identical to Oak's in Oak's document order; a 36-line delta in scope; the
+reset scenario matched. Every container started from the locally pulled
+image with `--pull=never`.
 
 Then:
 

@@ -85,12 +85,14 @@ pub(crate) fn lucene_reindex() {
     reset_to_what_oak_started_from(&froe_store, &rebuilt.store, &definitions);
 
     let before = digest_store(&froe_store);
-    // Every definition is named: Sling's nodetype index does not declare
-    // `oak:QueryIndexDefinition`, so Oak's index path service — and froe's
-    // enumeration, which follows it — lists no nested definition, and an
-    // unnamed run would neither rebuild nor dump the nested one.
-    eprintln!("  froe index reindex --yes --binary-text oak, naming each definition");
-    let mut arguments = vec![
+    // Unnamed, as an operator runs it after flagging: froe selects what
+    // Oak's own cycle rebuilds, the flagged definitions — the nested one
+    // included. Sling's nodetype index does not declare
+    // `oak:QueryIndexDefinition`, so Oak's index path service lists no
+    // nested definition; Oak's `IndexUpdate` never asks it, and neither may
+    // froe's selection, which finds definitions by walking the tree.
+    eprintln!("  froe index reindex --yes --binary-text oak");
+    let summary = froe(&[
         "index",
         "reindex",
         froe_store.to_str().expect("utf-8"),
@@ -99,10 +101,14 @@ pub(crate) fn lucene_reindex() {
         "oak",
         "--work-directory",
         work.to_str().expect("utf-8"),
-    ];
-    arguments.extend(named(&definitions));
-    let summary = froe(&arguments);
+    ]);
     eprintln!("{summary}");
+    for definition in &definitions {
+        assert!(
+            summary.contains(&format!("{definition}: ")),
+            "the unnamed run did not rebuild {definition}, which Oak's lane rebuilt:\n{summary}"
+        );
+    }
 
     let froe_dump = work.join("froe-dump");
     dump_every_definition(&froe_store, &froe_dump, &definitions);
@@ -219,7 +225,9 @@ fn named(definitions: &[String]) -> Vec<&str> {
         .collect()
 }
 
-/// Dumps each definition, named, so the nested one is dumped too.
+/// Dumps each definition, named, so the nested one is dumped too: an
+/// unnamed dump takes what Oak's index path service lists, as oak-run's
+/// dumper does, and on Sling's store that is `/oak:index`'s children alone.
 fn dump_every_definition(store: &Path, output: &Path, definitions: &[String]) {
     let mut arguments = vec![
         "index",
