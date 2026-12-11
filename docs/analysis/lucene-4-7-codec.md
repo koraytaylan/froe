@@ -2213,6 +2213,27 @@ integers for the fastest decode, and a norm byte needs all eight bits, so the
 selection lands on the uncompressed form every time — one byte per document,
 straight through.
 
+**What a reader must still accept.** A Lucene-written index can hold the
+other three encodings for a field whose values are not single bytes, and
+`Lucene42DocValuesProducer` reads all four. Every entry starts in `.nvm`
+with `VInt fieldNumber`, `byte NUMBER` (0), `long offset` into `.nvd` and
+`byte format`. For every format but `UNCOMPRESSED`, **the packed-integer
+version follows in `.nvm`** (`VInt PackedInts.VERSION_CURRENT`), never in
+`.nvd`; the rest of each layout is in `.nvd` at `offset`:
+
+| format | `.nvm` after the format byte | `.nvd` at `offset` |
+|---|---|---|
+| `UNCOMPRESSED` (2) | — | `maxDoc` signed bytes |
+| `TABLE_COMPRESSED` (1) | `VInt packedVersion` | `VInt size` (≤ 256), `size` × `long` table value, `VInt formatId` (`PACKED` 0 or `PACKED_SINGLE_BLOCK` 1), `VInt bitsPerValue`, then `maxDoc` table ordinals in that format without a header |
+| `DELTA_COMPRESSED` (0) | `VInt packedVersion` | `VInt blockSize` (4,096), then the values as `BlockPackedWriter` blocks |
+| `GCD_COMPRESSED` (3) | `VInt packedVersion` | `long minValue`, `long gcd`, `VInt blockSize` (4,096), then `(value − minValue) / gcd` as `BlockPackedWriter` blocks |
+
+`addNumericField` writes the `TABLE_COMPRESSED` table to `.nvd` before the
+version to `.nvm`; the streams are separate, so the order above is each
+file's own. A value is `table[ordinal]`, the block-packed value, or
+`minValue + gcd × quotient`. froe's readers of both kinds share the one
+decoder, `search::reader::doc_values::NormsReader`.
+
 The codec names the `Lucene42` norms format writes are
 **`Lucene41NormsData`** and **`Lucene41NormsMetadata`** — *41*, not 42. The
 format was renamed and the header strings were not. §9 records it; a writer
