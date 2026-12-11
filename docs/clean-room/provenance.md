@@ -2287,3 +2287,20 @@ Copy this section for each work package.
     probed only through declared sizes).
 - **Contamination incidents:** none.
 - **Similarity review (process.md §6):** pending.
+
+## Kept-file audit (dirty-room analyst, 2026-12-11)
+
+- **Why:** the WP9 review found JDK-derived code in a file kept as
+  Lucene-side (inventory R23b).
+- **Scope:** every kept file next to or called by an R-entry area: the
+  Lucene analysis tree, the Tika tree outside the R-rows, `java/`,
+  `java_number/`, the hashes and the writer's Java helpers.
+- **Compared against:** the OpenJDK `jdk-21.0.10+7` sources of the
+  modules those areas model, and the permissive upstream sources where
+  a file claims to port one.
+- **Result:** three small regions are to be rewritten clean-room:
+  inventory R29b, R57 and R58 (about 100 lines). 22 comments that named
+  JDK-internal classes or methods were neutralised. Everything else is
+  clean (inventory §6, item 9).
+- **Details:** kept with the dirty-room analyst and the coordinator, not
+  here (process.md §6).

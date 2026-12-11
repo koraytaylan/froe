@@ -387,8 +387,8 @@ impl<'path> Reader<'path> {
             other => {
                 let text = self.text(provider, other, name, (route, "DOUBLE"))?;
                 crate::java::parse_java_double(&text).ok_or_else(|| {
-                    // `FloatingDecimal.readJavaFormatString` trims first and
-                    // names the trimmed text.
+                    // `Double.parseDouble` trims first and names the
+                    // trimmed text.
                     let trimmed = text.trim_matches(|character: char| character <= ' ');
                     self.reject(if trimmed.is_empty() {
                         (NUMBER_FORMAT, Some("empty String".to_owned()))
@@ -417,8 +417,8 @@ fn multiple_values(name: &str) -> String {
     )
 }
 
-/// `NumberFormatException.forInputString(text, 10)`, what `Long.parseLong`
-/// throws.
+/// The `NumberFormatException` `Long.parseLong` throws:
+/// `For input string: "text"`.
 fn number_format(text: &str) -> Thrown {
     (NUMBER_FORMAT, Some(format!("For input string: \"{text}\"")))
 }

@@ -143,7 +143,7 @@ fn a_float_or_double_setting_fails_on_text() {
         "IndexUpdate NumberFormatException: For input string: \"loud\""
     );
     // `getOptionalValue(defn, "costPerExecution", 1.0)`: blank text is
-    // `FloatingDecimal`'s "empty String".
+    // `Double.parseDouble`'s "empty String".
     assert_eq!(
         outcome(lucene(
             |definition| definition.string("costPerExecution", "  "),
