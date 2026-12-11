@@ -414,7 +414,9 @@ mod tests {
     // bundle (Lucene 4.7.2's `Highlighter`, `QueryScorer`, `MemoryIndex`
     // and Oak's `OakAnalyzer` under `LimitTokenCountAnalyzer(10000)`)
     // returns, configured as `LucenePropertyIndex` configures it, for the
-    // same queries, texts and tokens.
+    // same queries, texts and tokens: the rows
+    // `crates/froe-cli/tests/interop/judge/HighlightVectors.java` prints
+    // inside the pinned image (its JVM 21.0.10, linux/amd64).
     const E1_TEXT: &str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. The quick brown fox jumps over the lazy dog. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Another fox appears here, and a fox again near the end of this rather long text.";
     const QUICK_TEXT: &str = "brown bears and the quick brown fox; quick thinking, brown paper, and quick brown again much later in the long text that goes on and on past one hundred characters";
 

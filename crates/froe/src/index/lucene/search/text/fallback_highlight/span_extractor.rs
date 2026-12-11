@@ -783,7 +783,8 @@ mod tests {
 
     // The span expectations are what Lucene 4.7.2's `SpanNearQuery` spans
     // over a `MemoryIndex` (the image's `oak-lucene` bundle) return for the
-    // same whitespace-split texts.
+    // same whitespace-split texts: the `spans` rows of
+    // `crates/froe-cli/tests/interop/judge/HighlightVectors.java`.
     #[test]
     fn ordered_spans_find_the_shortest_matches() {
         let text = "a b a b c a x b";
