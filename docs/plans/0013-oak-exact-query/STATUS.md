@@ -264,6 +264,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - fold their QI §6.3/§6.6 corrections;
     - fix the 1316 M2 fixture (needs `nodeScopeIndex` and vectors of at least 5 values);
     - measure `TOP_N_HEAP_LIMIT` in the image.
+  - **From 1327 (`1848566e`):** unselected `rep:excerpt…` columns landed. They match all 82 image probe rows unit for unit. New spec `docs/analysis/query-excerpts.md`; QL §12.2, §12.8 and §17 are corrected (highlight folding is ASCII-only).
+    - **1338:** call `unselected_excerpt` and implement `ExcerptTree` over the session tree. Switch the local literal conversions (`Cast`, stored binary) to 1319's once it lands.
+    - **1338/1365:** carry UTF-16 to the output layer so a split-pair highlight keeps Oak's unpaired surrogates (`simple_excerpt` already returns `Vec<u16>`).
+    - **Found, fixed separately:**
+      - `equalsIgnoreCase` folds supplementary code points in the image. The clean-room spec and four froe helpers (one on plan 0012's CND path) compare per unit.
+      - Since 1318's merge, `xpath/mod.rs` was 1003 lines and failed `oversized-files.sh` on develop. The XPath fix agent is splitting it.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
