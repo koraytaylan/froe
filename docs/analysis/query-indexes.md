@@ -528,9 +528,12 @@ Consequences that decide result order:
    `RuntimeNodeTraversalException("The query read or traversed more than <n> nodes. To avoid affecting other tasks, processing was stopped.")`
    if `readCount > limitReads` (default
    `QueryEngineSettings.DEFAULT_QUERY_LIMIT_READS` = 100000). Because the
-   check runs only at multiples of 10000, the default throws on the
-   **110000th** hit, after 109999 rows were produced. Intermediate
-   (non-`match`) nodes do not count.
+   check runs only at multiples of 10000, the default throws on reaching
+   the **110000th** hit. `PathIterator.next()` fetches the following hit
+   before it returns, so that hit is reached inside the `next()` that would
+   return the 109999th: the iterator returns **109998** paths and then
+   throws (fewer rows if `knownPaths` or the `PathCursor` dropped repeats
+   among them). Intermediate (non-`match`) nodes do not count.
 
 #### 2.3.3 `count` (the cost estimate)
 
@@ -612,6 +615,15 @@ visit(state):
 rounded `pow` when the product lands within an ulp of an integer. froe
 should compute `pow(1.1, k)` for the small integer `k` that occur and pin
 the products against the image's JVM (§8.1 #11).
+
+**Pinned.** A probe of the image's JVM for every `int` `k` from 0 to 7500
+(`crates/froe/tests/fixtures/clean-room/q13-math-pow/`) shows
+`Math.pow(1.1, k)` is the correctly rounded power of the double `1.1` for
+every `k` except 317, 630 and 5308, where it is one unit in the last place
+off, and `Infinity` from 7448 on. (`StrictMath.pow` differs from it at 705
+of those exponents, so the two must not be confused.) froe rounds the exact
+power and substitutes the three probed values
+(`query::indexes::property::counting::math_pow_1_1`).
 
 ---
 
@@ -3813,7 +3825,8 @@ exact row sequence with no `ORDER BY`.
     once; `PROPERTY([ref2], 'Reference') = $uuid` → only `/content/r/a`;
     `'WeakReference'` variant; explain text exactly.
 18. **Read limit.** Optional/expensive: > 110000 hits on one key → Oak
-    raises after 109999 rows; froe must raise the same error at the same
+    raises once the index's iterator has yielded 109998 paths (§2.3.2
+    consequence 6; the engine's cursors may hold some back); froe must raise the same error at the same
     point (or document refusal).
 19. **Function and path conditions.** `lower([foo]) = 'x'` and
     `[jcr:path] = '/content/t1/a'` never pick the property index.
