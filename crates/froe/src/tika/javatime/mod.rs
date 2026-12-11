@@ -1,13 +1,22 @@
 //! `java.util.GregorianCalendar` as the small parsers use it: UTC, the
 //! default (hybrid) calendar — Julian before 15 October 1582, Gregorian
 //! from then on — and the formats Tika writes dates in.
+//!
+//! The legacy `java.util`/`java.text` date classes froe's PDF, XMP and FLV
+//! paths need are clean-room rewrites (spec:
+//! `docs/clean-room/spec-java-legacy-datetime.md`): [`time_zone`]
+//! (`TimeZone`), [`gregorian`] (`GregorianCalendar` field arithmetic),
+//! [`date_format`] (`SimpleDateFormat` parsing) and [`date_to_string`]
+//! (`Date.toString`).
 
-pub(crate) mod calendar;
-pub(crate) mod simple_date;
-pub(crate) mod zone;
+pub(crate) mod date_format;
+pub(crate) mod gregorian;
+#[cfg(test)]
+mod probe_tests;
+pub(crate) mod time_zone;
 
 /// Days from 1970-01-01 to the Gregorian cutover, 1582-10-15.
-const CUTOVER_DAY: i64 = -141_427;
+pub(crate) const CUTOVER_DAY: i64 = -141_427;
 
 /// A date's fields in the hybrid calendar: the proleptic year (0 is 1 BC),
 /// the month (1–12) and the day of the month.
@@ -81,6 +90,58 @@ pub(crate) fn gregorian_month_start(year: i64, month: i64) -> i64 {
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400);
     era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
+}
+
+/// Days from 1970-01-01 to `year`-`month`-`day` (month 1–12) in the
+/// proleptic Gregorian calendar.
+pub(crate) fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    gregorian_month_start(year, i64::from(month) - 1) + i64::from(day) - 1
+}
+
+/// English weekday and month abbreviations, as `Date.toString` and the
+/// `EEE`/`MMM` patterns write them.
+pub(crate) const SHORT_WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+pub(crate) const SHORT_MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+/// `new Date(millis).toString()` in the image's default zone, `Etc/UTC`:
+/// `EEE MMM dd HH:mm:ss zzz yyyy`, the year being the year of the era
+/// without an era marker (Javadoc of `Date.toString`; probed in
+/// `dates.tsv`, `date-digest.tsv`, `date-fuzz-*.tsv.gz`).
+pub(crate) fn date_to_string(millis: i64) -> String {
+    let fields = gregorian::fields_with_offsets(millis, 0, 0);
+    format!(
+        "{} {} {:02} {:02}:{:02}:{:02} UTC {}",
+        SHORT_WEEKDAYS[usize::try_from(fields.day_of_week - 1).unwrap_or(0)],
+        SHORT_MONTHS[usize::try_from(fields.month).unwrap_or(0)],
+        fields.day_of_month,
+        fields.hour_of_day,
+        fields.minute,
+        fields.second,
+        fields.year
+    )
+}
+
+/// `SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.ROOT).format` of
+/// `millis` in `zone`: the zone's fields, the year of the era padded to
+/// four digits, and `±hhmm` of the whole offset (probed in `format.tsv.gz`).
+pub(crate) fn format_in_zone(millis: i64, zone: &time_zone::TimeZone) -> String {
+    let fields = gregorian::fields_at(millis, zone);
+    let offset = (fields.zone_offset + fields.dst_offset) / 60_000;
+    let sign = if offset < 0 { '-' } else { '+' };
+    let offset = offset.abs();
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{sign}{:02}{:02}",
+        fields.year,
+        fields.month + 1,
+        fields.day_of_month,
+        fields.hour_of_day,
+        fields.minute,
+        fields.second,
+        offset / 60,
+        offset % 60
+    )
 }
 
 /// `DateUtils.formatDate`: `%04d-%02d-%02dT%02d:%02d:%02dZ` of the UTC

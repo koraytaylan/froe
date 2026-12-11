@@ -13,7 +13,7 @@ wait for the package to land.
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
-| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Pending |
+| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Clean (dirty-room analyst, 2026-12-11; see WP7 second session) |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -24,8 +24,11 @@ wait for the package to land.
 | WP8 | Two agent sessions, break iteration and casing | 2026-12-10 | Yes, with one minor exposure in the first session and one near miss (see WP8 below) | None asked; corrections in `questions/wp8.md` | `wp8-break-casing/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
-| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11 (see WP9 follow-up) |
+| WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9). R23b rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see WP9 follow-up) |
+| WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Clean (dirty-room analyst, 2026-12-11; see WP6) |
 | WP6 | Agent session, `java.util.zip` drivers | 2026-12-11 | Yes (see WP6 below) | None asked; points settled by probe and 3 corrections in `questions/wp6.md` | `wp6-zip/` | Pending |
+| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
+| WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Pending |
 
 ## Detail template
 
@@ -412,7 +415,7 @@ Copy this section for each work package.
   cannot reach `crates/froe/src/regex/` (for example by listing caller
   files explicitly, or by deleting the R-entry files first as process.md
   §5 step 2 prescribes).
-- **Coordinator decision:** pending.
+- **Coordinator decision (2026-12-11):** the stopped session's work was discarded and WP7 was reassigned to a fresh session whose context never contained that grep output (its brief was rewritten from scratch and carried no part of the transcript). The private names the analyst found shared with the deleted port (`Carried`, `Program`, `append_position` and similar) and the `substitution.rs` decomposition are judged convergence on spec-fixed behaviour, per the WP7 §6 review; no rewrite required.
 
 ## WP7 — Regex (R1–R5), second session
 
@@ -499,7 +502,23 @@ Copy this section for each work package.
   - **Added:** `crates/froe/src/regex/` (parser, analysis, backtracking
     interpreter, `Matcher`, replacement strings and data tables), and the
     probes and vectors above.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** every file under `crates/froe/src/regex/` (parser,
+    analysis, engine, `Matcher`, replacement strings, character classes,
+    properties, grapheme clusters, character names), its `data/` tables
+    and `corpus.tsv`.
+  - **Compared against:** the deleted engine as of `b1aad9c8^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R1–R5 rows.
+  - **Result:** no region needs an independent rewrite. The parser,
+    tree-walking engine, analysis and matcher state are the session's own
+    design. The data tables come from public-API dumps. Behaviour shared
+    with the reference follows the spec, the probes or the Javadoc.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the corrections in
+  `questions/wp7.md` folded into spec-java-regex §15, with pointers from
+  the sections they amend.
 
 ## WP2 — Number text
 
@@ -2160,6 +2179,21 @@ Copy this section for each work package.
 - **Divergences:** none known in key building; the `rules.rs` message
   divergence above is pre-existing and out of scope.
 - **Contamination incidents:** none.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `collator.rs` `Collator::key` and the new `Levels` and
+    `Origin` types.
+  - **Compared against:** the removed body as of `912da5e^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the class in the R23 row.
+  - **Result:** no region needs an independent rewrite. The design (tagged
+    level vectors, French ordering as a post-pass) is the session's own
+    and follows spec §6.2 and the probe findings.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the three points
+  settled by probe above and the two new rows of `questions/wp9.md` folded
+  into spec-java-collator §5, §6.1 and §6.2 (replacing the R23b
+  rewrite-scope note).
 
 ## WP6 — `java.util.zip` drivers (R12–R15)
 
@@ -2286,7 +2320,22 @@ Copy this section for each work package.
   - ZIP64 data descriptors on entries past 4 GiB (the 24-byte form is
     probed only through declared sizes).
 - **Contamination incidents:** none.
-- **Similarity review (process.md §6):** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** `zlib/inflater.rs`, `zlib/deflater.rs`, the `zlib/mod.rs`
+    changes, `tika/zip/{source,stream,name,buffered}.rs`, and the call-site
+    edits in `tika/odf/support.rs`, `zlib/lucene.rs` and
+    `zlib/inflate/mod.rs`.
+  - **Compared against:** the deleted drivers as of `31ac6efa^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R12–R15 rows.
+  - **Result:** no region needs an independent rewrite. Where the code
+    follows the reference closely, spec §2–§5 and the probes fix each
+    decision.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the three
+  corrections in `questions/wp6.md` folded into spec-java-zip §2.3, §3.3
+  and §5.
 
 ## Kept-file audit (dirty-room analyst, 2026-12-11)
 
@@ -2304,3 +2353,215 @@ Copy this section for each work package.
   clean (inventory §6, item 9).
 - **Details:** kept with the dirty-room analyst and the coordinator, not
   here (process.md §6).
+
+## Kept-file audit rewrites — R57, R58, R29b
+
+- **Spec and references:**
+  - R57: the Java SE 21 Javadoc of `Properties.load(Reader)`;
+  - R58: spec-java-random.md and the Javadoc of `Random.nextInt(int)`;
+  - R29b: spec-java-number-text.md, through the WP2 module
+    `crate::java_number`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-11, on base `86d2c82`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for these regions: no OpenJDK source, no prior body of
+  the regions or their history, no quarantined document, no dirty-room
+  tool, and no reflection into JDK internals in probes. `inventory.md` was
+  read only for the R57, R58 and R29b rows.
+- **Cut:** commit `021958f8` cut the bodies unseen. A script found each
+  `fn` signature and its matching closing brace, printed only line numbers
+  and replaced the body with `todo!()`:
+  - `split_java_property` in `java/properties.rs`, 35 lines;
+  - `JavaRandom::next_int` in `java/random.rs`, 18 lines;
+  - `parse_hexadecimal` in `LA/custom/char_filters/mapping_rules.rs`,
+    21 lines.
+
+  The same script deleted the private `JavaRandom` struct and impl in
+  `tika/pdf/text/bidi/tests.rs` unseen. That test now uses
+  `crate::java::JavaRandom`; nothing else in the file changed.
+- **Rewrites:**
+  - **R57:** `split_java_property` was rewritten from the Javadoc's key,
+    separator and whitespace rules.
+  - **R58:** `next_int` was rewritten from the Javadoc's power-of-two and
+    rejection procedure. A non-positive bound panics with `bound must be
+    positive`.
+  - **R29b:** `parse_hexadecimal` now calls `java_number::parse_int(text, 16)`
+    and passes its `NumberFormatException` through unchanged. The local
+    `hexadecimal_digit` helper served only that function and was removed.
+- **Kept code adjusted (not an R-entry):** the vectors showed two
+  divergences in the kept `java_property_logical_lines`. They are fixed,
+  and `questions/kept-audit-r57-r58-r29b.md` records them:
+  - a blank or comment line now ends a still-empty logical line even
+    after a continuation;
+  - when the line is still empty, a `\n` after a continuation `\r` reads
+    as a blank line.
+
+  Before the fix, 107 of the 20,000 committed fuzz cases diverged, plus some sweep cases. The
+  manifest and layout tests pass unchanged.
+- **Harness:** `tests/clean_room/mod.rs` gained `compare_directory`, used
+  by the ignored full-corpus tests.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/`
+  `r57-properties/PropertiesProbe.java`, `r58-random/RandomProbe.java` and
+  `r29b-mapping-hex/HexProbe.java`. They use public API only. The R57
+  probe watches `load` through an overriding public `put`.
+- **Vector files** (each directory's `vectors.manifest`):
+  - **r57-properties:**
+    - `hand.tsv`: 92 cases;
+    - `sweep-4.tsv.gz`: 30,941 cases, every text of up to 4 units over a
+      13-unit alphabet;
+    - `fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211.
+  - **r58-random:**
+    - `scripts-seed-20261211.tsv.gz`: 5,009 cases. These are the 9 named
+      seeds of spec §4 plus 5,000 seeds from meta-seed 20261211. Each
+      runs `nextInt` over 10 bounds, then `nextLong`;
+    - `bounds.tsv.gz`: 1,228 bounds with five draws each. They include
+      the non-positive bounds, 1–1100, powers of two and their
+      neighbours, and values near `Integer.MAX_VALUE`.
+  - **r29b-mapping-hex:**
+    - `hand.tsv`: 31 cases;
+    - `sweep-selected.tsv.gz`: 2,932 cases;
+    - `fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211.
+- **Full local parity corpus (not committed):** all cases conform.
+  - **R57:** `sweep 5` (402,234 cases) and `fuzz 1001 300000`;
+    702,234 cases in all.
+  - **R58:** `scripts 1001 200000`; 200,009 cases.
+  - **R29b:** `sweep full` (all 65,536 units in both positions, 131,072
+    cases) and `fuzz 1001 200000`; 331,072 cases in all.
+
+  Rerun with the ignored `full_parity_corpus_matches_the_image` tests and
+  `FROE_R57_FUZZ_DIRECTORY`, `FROE_R58_FUZZ_DIRECTORY` or
+  `FROE_R29B_FUZZ_DIRECTORY`.
+- **Divergences:** none remain. The Rust R57 API reports a malformed
+  `\uXXXX` as froe's own `InvalidFormat` error. The test maps it to
+  Java's `IllegalArgumentException: Malformed \uxxxx encoding.`
+- **Contamination incidents:** none.
+
+## WP11 — Legacy `java.util` date/time (R31–R34)
+
+- **Spec:** spec-java-legacy-datetime.md.
+- **Implementer session and date:** one clean-room agent session (resumed
+  once after a context summary), 2026-12-11, on base `df00195d`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history, no quarantined document, no dirty-room tool, and no
+  reflection into JDK internals in probes (the zone data comes from
+  `TimeZone`/`GregorianCalendar`/`ZoneRules` public methods, not
+  `tzdb.dat`). `inventory.md` was read only for the R31–R34 rows and their
+  file lists (paths, names, callers). `provenance.md` was read in its
+  current form only; no recursive search ran over `crates/froe/src` or
+  history.
+- **Cut-over:** commit `5b9c1a79` (`refactor(tika): cut the legacy
+  date/time port for the clean-room rewrite (R31-R34)`) deleted unopened,
+  with `git rm`: `tika/jlang/date.rs` (R31), `tika/javatime/calendar.rs`
+  (R32), `tika/javatime/simple_date.rs` (R33), `tika/javatime/zone.rs`,
+  `zones.txt` and `zone_names.txt` (R34 and its data), and the generators
+  `tests/fixtures/tika/generator/{TzDump.java, ZoneNames.java,
+  compact_zones.py}`. The API was rebuilt from the compiler's errors and
+  the callers, opened by explicit path: `tika/javatime/mod.rs` (kept:
+  day-number helpers, `format_iso`), `tika/jlang/mod.rs`,
+  `tika/flv/amf.rs` (`Date.toString`), `tika/pdf/extract/dates.rs`
+  (PDFBox `DateConverter`) and `tika/pdf/extract/xmp/date.rs` (jempbox
+  `DateConverter`).
+- **Inputs read besides the spec:** the Java SE 21 public API contracts of
+  `GregorianCalendar`, `Calendar`, `TimeZone`, `SimpleDateFormat`,
+  `DecimalFormat`, `DateFormatSymbols`, `Date#toString` and
+  `java.time.zone.ZoneOffsetTransitionRule` (Javadoc level); the existing
+  fixtures of spec §9 (as data). The IANA tz source was not read: all zone
+  data was regenerated through public-API probes.
+- **Questions asked:** none; points settled by probe and 10 corrections in
+  `questions/wp11.md`.
+- **New modules** (all under `crates/froe/src/tika/javatime/`):
+  - `time_zone.rs` — `TimeZone::get` (listed IDs, custom `GMT±h[h][[:]mm]`
+    IDs, unknown → `GMT`), offsets at an instant (recorded changes, then
+    the yearly rules), offsets for a wall time (§4.4 as probed);
+  - `zones.tsv` (632 rows, 289 aliases; 507 KB) and `zone-names.tsv`
+    (602 rows of `getZoneStrings()`), both written by the probe;
+  - `gregorian.rs` — the hybrid calendar: field set with recency, lenient
+    and non-lenient `computeTime`, read-back validation and the image's
+    exception messages, instant → fields;
+  - `date_format.rs` — `SimpleDateFormat.parse(text, ParsePosition)` for
+    the PDFBox/jempbox pattern letters (`y M d E H h m s a z` and
+    literals), the `DecimalFormat` integer reader, the two-digit-year
+    rule and the default century start (now − 80 years; "now" stays
+    `SystemTime::now`, as before);
+  - `mod.rs` gained `date_to_string` (`Date.toString` in `Etc/UTC`, used
+    by `tika/flv/amf.rs` through `jlang`) and `format_in_zone` (PDFBox
+    signature dates);
+  - `probe_tests.rs` — the vector comparisons.
+  `tika/pdf/extract/dates.rs` and `tika/pdf/extract/xmp/date.rs` were
+  re-pointed to these modules; their behaviour is unchanged.
+- **Probe program:**
+  `crates/froe/tests/fixtures/clean-room/wp11-legacy-datetime/LegacyDateTimeProbe.java`.
+  Public API only: `TimeZone.getAvailableIDs/getTimeZone/getID/
+  getRawOffset/getDSTSavings/useDaylightTime/toZoneId`,
+  `ZoneRules.getTransitionRules`, `ZoneOffsetTransitionRule.of/
+  createTransition`, `GregorianCalendar` (set/clear/setLenient/
+  getTimeInMillis/setTimeInMillis/get), `SimpleDateFormat.parse` (both
+  forms), `getNumberFormat().parse`, `DateFormatSymbols.getZoneStrings`,
+  `Date.toString`. Zone transitions are found by sweeping
+  `GregorianCalendar` offsets daily from 1800 to 2100 and bisecting to the
+  millisecond; the trailing changes from 2038 on that the yearly rules
+  predict exactly are dropped. Where the legacy zone's yearly changes in
+  2101–2400 do not match `getTransitionRules()` (Gaza, Hebron) the probe
+  fits the rule's day of month (±7 days) to the legacy offsets.
+  Scratch probes run during development (`Explore*`, `Gaza`, `Grid`,
+  `Ws`, `Expo`, `Far`; public API only, not committed) only narrowed down
+  behaviour that the committed vectors now pin (`zone-digest-*`,
+  `wall-*`, `compute-grid`, `parse*`, `number`).
+- **Vector files** (all in `wp11-legacy-datetime/vectors.manifest`;
+  92,288 cases, plus the 632 + 602 rows of the two data files):
+  - `zone-points.tsv.gz`: 632 zones, each with `getRawOffset`,
+    `getDSTSavings`, `useDaylightTime` and the offsets at 25 fixed instants
+    (`Long` extremes, year 1, the cutover, 1900, 2038, 2100–10000, 10^15,
+    two in the last year of the `long` range)
+    and around the `java.time` transitions of 2036–2040 (45 instants for
+    `America/New_York`);
+  - `zone-digest-1890-2045-hourly.tsv.gz`,
+    `zone-digest-2030-2045-quarter-hourly.tsv.gz`,
+    `zone-digest-2045-2500.tsv.gz` (every 26,000 s),
+    `zone-digest-long-range.tsv.gz` (2^54 ms steps over ±9.2×10^18): 632
+    digests each (FNV-1a over every sampled offset);
+  - `wall-selected.tsv.gz`: 898 transitions of 7 zones (New York, Lord
+    Howe, Dublin, Kolkata, Apia, Casablanca, São Paulo), each a grid of
+    wall times around the change, lenient instant and non-lenient result;
+    `wall-all.tsv.gz`: the same as 632 digests over every zone;
+  - `get-time-zone.tsv.gz`: 9,908 IDs (every listed ID, case variants,
+    custom `GMT` forms, malformed and unknown IDs);
+  - `dates.tsv`: 193 `Date.toString` instants; `date-digest.tsv`: 40
+    digests over every day from −341427 to 58573;
+    `date-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `compute.tsv.gz`: 3,676 hand-picked field sets (range edges, era,
+    extremes, gaps and overlaps, set offsets, hour recency);
+    `compute-grid.tsv`: 836 digests (spec §8 year × month × day × hour
+    grid, lenient and not); `compute-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `parse.tsv.gz`: 9,728 cases (every pattern × crafted inputs × lenient
+    and not × `UTC`/default zone, start offsets, century starts);
+    `parse-fuzz-seed-20261211.tsv.gz`: 20,000;
+  - `format.tsv.gz`: 3,150 signature-date formats; `number.tsv`: 67
+    number-reader cases.
+- **Full local parity corpus (not committed):** `date-fuzz 1 400000`,
+  `compute-fuzz 1 300000`, `parse-fuzz 1 400000` (1,100,000 cases):
+  all conform (0 divergent fields) after the fixes they drove (the
+  32-bit year carry and the last-year rule, both in `questions/wp11.md`).
+  Rerun with the ignored test
+  `tika::javatime::probe_tests::the_full_local_corpora_match`
+  (`FROE_WP11_CORPUS`, a directory holding the three outputs as
+  `date-fuzz.tsv.gz`, `compute-fuzz.tsv.gz`, `parse-fuzz.tsv.gz`). The
+  dense zone digests are compared for every 37th zone by default and for
+  every zone by the ignored test
+  `zone_offsets_match_on_the_dense_grids_in_every_zone`: every zone
+  conforms (release build, 137 s). At most two probe JVMs ran at once.
+- **Divergences handled in the tests, not the code:** `compute` sequences
+  that set `DAY_OF_WEEK` without `DAY_OF_MONTH` are skipped (week-based
+  resolution; froe's patterns never produce it): 4,146 of the 20,000
+  committed `compute-fuzz` cases and 62,574 of the 300,000 local ones.
+- **Not modelled:** a `TimeZone` instance's state after it answered for
+  the last year of the `long` range (`questions/wp11.md`); froe answers as
+  a fresh instance does, which is what `getTimeZone` hands out.
+- **Existing fixtures:** the PDFBox and jempbox date fixtures
+  (`dates_follow_the_images_pdfbox`, `dates_follow_the_images_jempbox`)
+  and the FLV AMF date tests pass unchanged; the deleted modules' own unit
+  tests could not be moved (deleted unopened) and are replaced by the
+  vector comparisons.
+- **Contamination incidents:** none.
+- **Similarity review:** pending.

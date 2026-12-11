@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 
 use super::{Bidi, handle_direction, visually_ordered_unicode};
+use crate::java::JavaRandom;
 use crate::sha256::{Sha256, lower_hex};
 
 /// The vectors' lines per digest.
@@ -20,49 +21,6 @@ const CRAFTED: [u32; 21] = [
     0x29, 0x5B, 0x5D, 0x2329, 0x3009, 0x202B, 0x202C, 0x202E, 0x2067, 0x2068, 0x2069, 0x627, 0x661,
     0x66B, 0x2D, 0x24, 0x2C, 0x5B0, 0x0D, 0x3C, 0x10800,
 ];
-
-/// `java.util.Random`.
-struct JavaRandom {
-    /// The 48-bit state.
-    seed: i64,
-}
-
-impl JavaRandom {
-    /// The state mask.
-    const MASK: i64 = (1 << 48) - 1;
-    /// The multiplier.
-    const MULTIPLIER: i64 = 0x5_DEEC_E66D;
-
-    /// `new Random(seed)`.
-    fn new(seed: i64) -> Self {
-        Self {
-            seed: (seed ^ Self::MULTIPLIER) & Self::MASK,
-        }
-    }
-
-    /// `next(bits)`.
-    fn next(&mut self, bits: u32) -> i32 {
-        self.seed = self.seed.wrapping_mul(Self::MULTIPLIER).wrapping_add(0xB) & Self::MASK;
-        (self.seed >> (48 - bits)) as i32
-    }
-
-    /// `nextInt(bound)`.
-    fn next_int(&mut self, bound: i32) -> i32 {
-        let mut random = self.next(31);
-        let mask = bound - 1;
-        if bound & mask == 0 {
-            return ((i64::from(bound) * i64::from(random)) >> 31) as i32;
-        }
-        let mut unsigned = random;
-        loop {
-            random = unsigned % bound;
-            if unsigned.wrapping_sub(random).wrapping_add(mask) >= 0 {
-                return random;
-            }
-            unsigned = self.next(31);
-        }
-    }
-}
 
 /// `StringBuilder.appendCodePoint`.
 fn append_code_point(units: &mut Vec<u16>, code_point: u32) {

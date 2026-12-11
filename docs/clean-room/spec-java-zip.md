@@ -78,8 +78,10 @@ Outcomes:
   not an error.
 - zlib "data error": throws `java.util.zip.DataFormatException` whose
   message is zlib's message string verbatim (list in §2.5).
-- A zero-length output buffer: returns 0 (verify by probe whether input is
-  consumed — zlib makes no progress, so expected none).
+- A zero-length output buffer: returns 0, but zlib still progresses through
+  headers and block headers without output space, so input can be consumed
+  *(probed, WP6: `inflater/text6/raw/1048576/0,3`, the zero-length call
+  consumed 53 bytes)*.
 
 ### 2.4 Output pending
 Java tracks whether the last call filled the caller's buffer completely
@@ -209,8 +211,10 @@ stream` (confirmed in the image); otherwise give exactly those bytes to
 `DataFormatException` becomes `java.util.zip.ZipException` with the same
 message. The number of bytes read from the source per fill is "whatever
 one read of the source returns, at most 512" — for a byte-array source,
-min(512, bytes left), after first draining any pushed-back bytes (a read
-that is served from pushed-back bytes returns only those, verify by probe).
+min(512, bytes left), after first draining any pushed-back bytes. A read
+that starts with pushed-back bytes takes them and then, if the request is
+not yet met, reads the source for the rest in the same call, as the
+`PushbackInputStream` Javadoc says *(probed, WP6, `zip/basic/512`)*.
 
 froe also needs to know, per entry, the decompressed offset at each fill
 (where a read of the entry stops short), and the source position (bytes
@@ -284,11 +288,15 @@ constants and most semantics):
   compressing**: that call performs zlib's parameter change (zlib manual,
   `deflateParams`: if the compression function or strategy changes and the
   stream has been used, input so far is compressed with the old settings
-  as if by a `Z_BLOCK` flush), writes whatever that produces, consumes no
-  new input, and returns. Probe-confirmed: fresh Deflater +
-  `setStrategy(FILTERED)` + input → first `deflate` returns 0 with
-  `getBytesRead() == 0`. If that call runs out of output space, the change
-  stays pending and is retried on the next call.
+  as if by a `Z_BLOCK` flush), writes whatever that produces, and returns.
+  *(Probed, WP6, `deflater/51`, `deflater/55`.)* When the compression
+  function or the strategy changes on a stream that has started, that call
+  compresses the input given so far with the old settings, so it **does
+  consume** it. With no function or strategy change (a level 6 → 9 change)
+  it consumes nothing, and on a fresh stream it consumes nothing: fresh
+  Deflater + `setStrategy(FILTERED)` + input → first `deflate` returns 0
+  with `getBytesRead() == 0`. If that call runs out of output space, the
+  change stays pending and is retried on the next call.
 - After `finish()`, every deflate call uses zlib's finish mode regardless
   of the flush argument. `finished()` becomes true when zlib reports stream
   end. zlib "buffer error" (no progress) returns 0.

@@ -146,7 +146,7 @@ there.
 | **Licence** | Unicode License. Copyright (c) 1991-2022 Unicode, Inc. Full text: [`LICENSES/Unicode.txt`](LICENSES/Unicode.txt). |
 | **In froe** | Unicode 15.0 character data: generated from the Unicode Character Database 15.0 (`UnicodeData.txt`, `CompositionExclusions.txt`) in `java/unicode/normalization.txt`; dumped from the pinned JDK in `java/unicode/character.txt`, `regex/data/`, `index/lucene/analysis/unicode/`, `index/lucene/analysis/custom/data/jdk/`, `index/lucene/analysis/language/stemmers/data/`, `tika/pdf/font_data/unicode/` and `tika/pdf/text/bidi/tables.rs` |
 
-The time-zone display names in `tika/javatime/zone_names.txt` come from
+The time-zone display names in `tika/javatime/zone-names.tsv` come from
 CLDR, under the same licence.
 
 ### Thai dictionary
@@ -158,7 +158,7 @@ CLDR, under the same licence.
 
 ### IANA time zone database
 
-The rules in `tika/javatime/zones.txt` derive from the IANA tz database,
+The rules in `tika/javatime/zones.tsv` derive from the IANA tz database,
 which is in the public domain.
 
 ### Data dumped from the OpenJDK 21.0.10 runtime
@@ -179,7 +179,7 @@ JDK source code.
 | Collation rules (as `RuleBasedCollator.getRules()` returns them) | `index/lucene/analysis/custom/data/jdk/collation-rules.tsv` |
 | Word-break tables | `index/lucene/analysis/language/stemmers/data/jvm-word-breaks.tsv` |
 | Thai break-iterator resources | `index/lucene/analysis/custom/data/jdk/WordBreakIteratorData`, `.../thai/WordBreakIteratorData_th` |
-| Time-zone transitions | `tika/javatime/zones.txt` |
+| Time-zone transitions and display names (probed through public API by `tests/fixtures/clean-room/wp11-legacy-datetime/LegacyDateTimeProbe.java`) | `tika/javatime/zones.tsv`, `tika/javatime/zone-names.tsv` |
 | The built-in sRGB ICC profile | `tika/pdf/filter/dct/lcms/sRGB.pf` |
 | Xerces character and encoding tables | `index/lucene/analysis/custom/data/jdk/xml-chars.txt`, `xerces-encoding-map.txt` |
 | JCA algorithm names | the lists in `writer/content_edit/users/validators.rs` |

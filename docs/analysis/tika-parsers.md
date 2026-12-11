@@ -279,7 +279,8 @@ Closed since the first port:
 - Dates: PDFBox's `DateConverter` and jempbox's, in full, over ports of
   `GregorianCalendar` (hybrid, lenient and not), `SimpleDateFormat`
   (English names, `DecimalFormat` numbers, zone names, the default
-  century) and `java.util.TimeZone` (the image's tzdb, `javatime/zones.txt`).
+  century) and `java.util.TimeZone` (the image's tzdb, `javatime/zones.tsv`),
+  rewritten clean-room from probes (WP11).
 - Embedded files and file-attachment annotations go through
   `ParsingEmbeddedDocumentExtractor` (name trees in JDK 21 `HashMap`
   order, tree bins included); `AcroFormDefaultsProcessor` changes shared
