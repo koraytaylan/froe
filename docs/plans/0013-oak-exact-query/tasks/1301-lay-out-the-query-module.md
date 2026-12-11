@@ -15,8 +15,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib query'
-status: planned
-merged_as: ""
+status: done
+merged_as: "aa867148"
 ---
 # Lay Out The Query Module
 
