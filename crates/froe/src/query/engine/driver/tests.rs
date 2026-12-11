@@ -23,6 +23,10 @@ use crate::writer::content_edit::fixture::{Node, standard_types, store};
 use super::execute;
 
 mod offered;
+mod qe;
+mod qe_joins;
+mod qe_results;
+mod ql;
 
 /// What the sink received.
 #[derive(Default)]
