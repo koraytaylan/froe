@@ -1,0 +1,24 @@
+# Two segments with a deletion, a multi-valued and a single-valued
+# dimension, labels needing escapes, topChildren 3.
+facets topChildren L:3
+open reindex
+doc /e/1 m:tags=b|a|B|é s:cat=x t:k=1
+doc /e/2 m:tags=a|b\q s:cat=y t:k=1
+doc /e/3 m:tags=\u001fx|\u001ey|tab\u0009|nl\u000a s:cat=x t:k=2
+doc /e/4 m:tags=😀|\u007f|z\u0000|\u0008\u000c\u000d s:cat=x
+close 1000
+open update
+doc /e/5 m:tags=a|😀|c s:cat=z t:k=1
+doc /e/6 m:tags=b\q|c|a t:k=2
+doc /e/7 m:tags=c s:cat=y
+del /e/2
+close 2000
+dump
+query tags,cat rep:facet(cat),rep:facet(tags),rep:facet(none) all
+query tags,none rep:facet(tags),rep:facet(none) all
+query none,cat rep:facet(none),rep:facet(cat) all
+query - rep:facet(tags) all
+query tags rep:facet(tags) term:k=1
+query tags rep:facet(tags) term:k=2
+query tags rep:facet(tags) term:k=9
+query tags rep:facet(tags)x all

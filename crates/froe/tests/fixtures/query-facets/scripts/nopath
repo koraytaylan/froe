@@ -1,0 +1,10 @@
+# Documents without :path in the default (secure) mode: the stored
+# :path read of SecureSortedSetDocValuesFacetCounts.
+open reindex
+doc /n/1 m:tags=a|b
+doc /n/2 m:tags=a nopath
+doc /n/3 m:tags=c nopath
+close 1000
+dump
+query tags rep:facet(tags) all
+query tags rep:facet(tags) term::path=/n/1

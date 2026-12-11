@@ -1,0 +1,8 @@
+tags,cat	rep:facet(cat),rep:facet(tags),rep:facet(none)	all	{"x":3,"y":1,"z":1}	{"a":3,"c":3,"😀":2}	null
+tags,none	rep:facet(tags),rep:facet(none)	all	{"a":3,"c":3,"😀":2}	null
+none,cat	rep:facet(none),rep:facet(cat)	all	null	{"x":3,"y":1,"z":1}
+-	rep:facet(tags)	all	null
+tags	rep:facet(tags)	term:k=1	{"a":2,"B":1,"b":1}
+tags	rep:facet(tags)	term:k=2	{"\u001ey":1,"\u001fx":1,"a":1}
+tags	rep:facet(tags)	term:k=9	null
+tags	rep:facet(tags)x	all	null

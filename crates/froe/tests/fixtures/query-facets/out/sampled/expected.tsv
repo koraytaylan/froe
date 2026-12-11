@@ -1,0 +1,2 @@
+tags	rep:facet(tags)	term:k=1	{"a":2,"b":1}
+tags	rep:facet(tags)	term:k=2	!java.lang.RuntimeException: java.lang.NullPointerException: Cannot invoke "org.apache.lucene.index.IndexableField.stringValue()" because the return value of "org.apache.lucene.document.Document.getField(String)" is null

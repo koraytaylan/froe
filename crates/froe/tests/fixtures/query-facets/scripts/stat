@@ -1,0 +1,58 @@
+# QI 8.5 F4: facets/secure = statistical, sampleSize 5, 50 hits
+facets secure statistical
+facets sampleSize L:5
+open reindex
+doc /content/aux/stat/s00 m:tags=s0 t:a=0
+doc /content/aux/stat/s01 m:tags=s1 t:a=1
+doc /content/aux/stat/s02 m:tags=s2 t:a=0
+doc /content/aux/stat/s03 m:tags=s3 t:a=1
+doc /content/aux/stat/s04 m:tags=s0 t:a=0
+doc /content/aux/stat/s05 m:tags=s1 t:a=1
+doc /content/aux/stat/s06 m:tags=s2 t:a=0
+doc /content/aux/stat/s07 m:tags=s3 t:a=1
+doc /content/aux/stat/s08 m:tags=s0 t:a=0
+doc /content/aux/stat/s09 m:tags=s1 t:a=1
+doc /content/aux/stat/s10 m:tags=s2 t:a=0
+doc /content/aux/stat/s11 m:tags=s3 t:a=1
+doc /content/aux/stat/s12 m:tags=s0 t:a=0
+doc /content/aux/stat/s13 m:tags=s1 t:a=1
+doc /content/aux/stat/s14 m:tags=s2 t:a=0
+doc /content/aux/stat/s15 m:tags=s3 t:a=1
+doc /content/aux/stat/s16 m:tags=s0 t:a=0
+doc /content/aux/stat/s17 m:tags=s1 t:a=1
+doc /content/aux/stat/s18 m:tags=s2 t:a=0
+doc /content/aux/stat/s19 m:tags=s3 t:a=1
+doc /content/aux/stat/s20 m:tags=s0 t:a=0
+doc /content/aux/stat/s21 m:tags=s1 t:a=1
+doc /content/aux/stat/s22 m:tags=s2 t:a=0
+doc /content/aux/stat/s23 m:tags=s3 t:a=1
+doc /content/aux/stat/s24 m:tags=s0 t:a=0
+doc /content/aux/stat/s25 m:tags=s1 t:a=1
+doc /content/aux/stat/s26 m:tags=s2 t:a=0
+doc /content/aux/stat/s27 m:tags=s3 t:a=1
+doc /content/aux/stat/s28 m:tags=s0 t:a=0
+doc /content/aux/stat/s29 m:tags=s1 t:a=1
+doc /content/aux/stat/s30 m:tags=s2 t:a=0
+doc /content/aux/stat/s31 m:tags=s3 t:a=1
+doc /content/aux/stat/s32 m:tags=s0 t:a=0
+doc /content/aux/stat/s33 m:tags=s1 t:a=1
+doc /content/aux/stat/s34 m:tags=s2 t:a=0
+doc /content/aux/stat/s35 m:tags=s3 t:a=1
+doc /content/aux/stat/s36 m:tags=s0 t:a=0
+doc /content/aux/stat/s37 m:tags=s1 t:a=1
+doc /content/aux/stat/s38 m:tags=s2 t:a=0
+doc /content/aux/stat/s39 m:tags=s3 t:a=1
+doc /content/aux/stat/s40 m:tags=s0 t:a=0
+doc /content/aux/stat/s41 m:tags=s1 t:a=1
+doc /content/aux/stat/s42 m:tags=s2 t:a=0
+doc /content/aux/stat/s43 m:tags=s3 t:a=1
+doc /content/aux/stat/s44 m:tags=s0 t:a=0
+doc /content/aux/stat/s45 m:tags=s1 t:a=1
+doc /content/aux/stat/s46 m:tags=s2 t:a=0
+doc /content/aux/stat/s47 m:tags=s3 t:a=1
+doc /content/aux/stat/s48 m:tags=s0 t:a=0
+doc /content/aux/stat/s49 m:tags=s1 t:a=1
+close 1000
+dump
+query tags rep:facet(tags) all
+query tags rep:facet(tags) term:a=1
