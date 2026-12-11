@@ -1,0 +1,26 @@
+# How every vector file of WP11 (spec-java-legacy-datetime.md) was
+# produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# The first two lines write the data froe reads (src/tika/javatime/).
+# Digest rows are FNV-1a 64 over the recorded text (see the probe).
+# PROBE                     OUTPUT                                      ARGS
+LegacyDateTimeProbe.java    ../../../../src/tika/javatime/zones.tsv     zones
+LegacyDateTimeProbe.java    ../../../../src/tika/javatime/zone-names.tsv  zone-names
+LegacyDateTimeProbe.java    zone-points.tsv.gz                          zone-points
+LegacyDateTimeProbe.java    zone-digest-1890-2045-hourly.tsv.gz         zone-digest -2524521600000 2366841600000 3600000
+LegacyDateTimeProbe.java    zone-digest-2030-2045-quarter-hourly.tsv.gz zone-digest 1893456000000 2366841600000 900000
+LegacyDateTimeProbe.java    zone-digest-2045-2500.tsv.gz                zone-digest 2366841600000 16725225600000 26000000
+LegacyDateTimeProbe.java    zone-digest-long-range.tsv.gz               zone-digest -9200000000000000000 9200000000000000000 18014398509481984
+LegacyDateTimeProbe.java    wall-all.tsv.gz                             wall all
+LegacyDateTimeProbe.java    wall-selected.tsv.gz                        wall America/New_York,Australia/Lord_Howe,Europe/Dublin,Asia/Kolkata,Pacific/Apia,Africa/Casablanca,America/Sao_Paulo
+LegacyDateTimeProbe.java    get-time-zone.tsv.gz                        get-time-zone
+LegacyDateTimeProbe.java    dates.tsv                                   dates
+LegacyDateTimeProbe.java    date-digest.tsv                             date-digest -341427 58573 10000
+LegacyDateTimeProbe.java    date-fuzz-seed-20261211.tsv.gz              date-fuzz 20261211 20000
+LegacyDateTimeProbe.java    compute.tsv.gz                              compute
+LegacyDateTimeProbe.java    compute-grid.tsv                            compute-grid
+LegacyDateTimeProbe.java    compute-fuzz-seed-20261211.tsv.gz           compute-fuzz 20261211 20000
+LegacyDateTimeProbe.java    parse.tsv.gz                                parse
+LegacyDateTimeProbe.java    parse-fuzz-seed-20261211.tsv.gz             parse-fuzz 20261211 20000
+LegacyDateTimeProbe.java    format.tsv.gz                               format
+LegacyDateTimeProbe.java    number.tsv                                  number

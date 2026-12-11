@@ -14,12 +14,10 @@
 use std::sync::OnceLock;
 
 use crate::java::parse_java_i32;
-use crate::tika::javatime::calendar::{
-    DAY_OF_MONTH, Fields, HOUR_OF_DAY, MINUTE, MONTH, SECOND, YEAR,
-};
+use crate::tika::javatime::date_format::{self, DateFormat, Element};
 use crate::tika::javatime::format_iso;
-use crate::tika::javatime::simple_date::{self, Element, Parser};
-use crate::tika::javatime::zone::{self, Zone};
+use crate::tika::javatime::gregorian::{Calendar, Field};
+use crate::tika::javatime::time_zone::TimeZone;
 
 /// Why there is no date.
 #[derive(Debug)]
@@ -48,14 +46,9 @@ fn formats() -> &'static [Vec<Element>] {
     FORMATS.get_or_init(|| {
         POTENTIAL_FORMATS
             .iter()
-            .map(|p| simple_date::compile(p))
+            .map(|p| date_format::compile(p))
             .collect()
     })
-}
-
-/// The image's default zone.
-fn default_zone() -> Zone {
-    zone::zone_info("Etc/UTC").unwrap_or_else(|| Zone::Fixed("Etc/UTC".to_owned(), 0))
 }
 
 /// `toCalendar(text)` then `DateUtils.formatDate`: `Ok(None)` for no
@@ -80,27 +73,33 @@ pub(super) fn to_calendar(text: Option<&str>) -> Result<Option<String>, Failure>
         return Err(Failure::Io);
     }
     if let Some(fields) = fields(&date) {
-        let mut calendar = Fields::new();
-        for (field, value) in [YEAR, MONTH, DAY_OF_MONTH, HOUR_OF_DAY, MINUTE, SECOND]
-            .into_iter()
-            .zip(fields)
+        let mut calendar = Calendar::new(TimeZone::fixed("UTC", 0), true);
+        for (field, value) in [
+            Field::Year,
+            Field::Month,
+            Field::DayOfMonth,
+            Field::HourOfDay,
+            Field::Minute,
+            Field::Second,
+        ]
+        .into_iter()
+        .zip(fields)
         {
             calendar.set(field, value);
         }
-        let utc = Zone::Fixed("UTC".to_owned(), 0);
-        let time = calendar.compute_time(&utc, true).ok_or(Failure::Io)?;
+        let time = calendar.time().map_err(|_| Failure::Io)?;
         return Ok(Some(format_iso(time)));
     }
     // The `NumberFormatException` path. Its `:` check never holds: the
     // text has no `:` left.
     for elements in formats() {
-        let parser = Parser {
+        let parser = DateFormat {
             elements,
             lenient: true,
-            century: simple_date::century_start(simple_date::now()),
-            default_zone: "Etc/UTC",
+            century_start: date_format::default_century_start(date_format::now()),
+            zone: TimeZone::default_zone(),
         };
-        if let Some(parsed) = parser.parse(&date, 0, default_zone()) {
+        if let Ok(parsed) = parser.parse(&date, 0) {
             return Ok(Some(format_iso(parsed.time)));
         }
     }

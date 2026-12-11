@@ -47,6 +47,29 @@ pub fn load(relative_path: &str) -> VectorFile {
     VectorFile::parse(relative_path, &text).unwrap_or_else(|reason| panic!("{reason}"))
 }
 
+/// Compares `implementation` against every `*.tsv.gz` in `directory` (an
+/// uncommitted full parity corpus, process.md §4.5), in path order, and
+/// returns the number of cases. Panics on the first nonconforming file.
+pub fn compare_directory(
+    directory: &str,
+    mut implementation: impl FnMut(&Case) -> Outcome,
+) -> usize {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(directory)
+        .unwrap_or_else(|error| panic!("read {directory}: {error}"))
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.to_string_lossy().ends_with(".tsv.gz"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no corpus files in {directory}");
+    let mut cases = 0;
+    for path in files {
+        let file = load(path.to_str().expect("a UTF-8 path"));
+        cases += file.cases.len();
+        file.compare(&mut implementation).assert_conforms();
+    }
+    cases
+}
+
 /// Lines of the probe sources under `directory` that use a marker of
 /// non-public API, as `path:line: text`. The markers are
 /// `forbidden-probe-patterns.txt`, the list `lint-probes.sh` also reads,
