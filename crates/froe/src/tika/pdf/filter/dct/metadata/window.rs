@@ -197,7 +197,7 @@ impl<'s, 'a> Window<'s, 'a> {
     }
 
     /// Moves to the next `FF`; `false` when the stream ends first.
-    pub(super) fn scan_for_ff(&mut self) -> Result<bool, Thrown> {
+    pub(super) fn seek_ff(&mut self) -> Result<bool, Thrown> {
         loop {
             while self.available > 0 {
                 if self.at(self.next)? == 0xff {
@@ -216,7 +216,7 @@ impl<'s, 'a> Window<'s, 'a> {
 
     /// Copies `out.len()` bytes: the window's, then the stream's;
     /// `Image format Error` when the stream ends first.
-    pub(super) fn read_data(&mut self, out: &mut [u8]) -> Result<(), Thrown> {
+    pub(super) fn copy_out(&mut self, out: &mut [u8]) -> Result<(), Thrown> {
         let wanted = out.len() as i32;
         let from_window = wanted.min(self.available.max(0));
         check_copy(
@@ -256,7 +256,7 @@ impl<'s, 'a> Window<'s, 'a> {
 
     /// Gives the unread bytes back to the stream (a negative count moves
     /// it forward).
-    pub(super) fn push_back(&mut self) -> Result<(), Thrown> {
+    pub(super) fn give_back(&mut self) -> Result<(), Thrown> {
         let position = self.stream.position() as i64 - i64::from(self.available);
         self.stream.seek(position)?;
         self.available = 0;

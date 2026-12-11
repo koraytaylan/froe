@@ -138,7 +138,7 @@ pub(super) fn parse(
     };
     parser.walk()?;
     let metadata = std::mem::take(&mut parser.metadata);
-    window.push_back()?;
+    window.give_back()?;
     if !stream_metadata {
         check_consistency(&metadata)?;
     }
@@ -181,7 +181,7 @@ impl Parser<'_, '_, '_> {
                 }
             } else {
                 self.window.load(1)?;
-                if !self.window.scan_for_ff()? {
+                if !self.window.seek_ff()? {
                     return Ok(());
                 }
                 if !self.window.try_load(2)? {
@@ -290,7 +290,7 @@ impl Parser<'_, '_, '_> {
             }
             _ => {
                 let mut data = vec![0u8; length as usize];
-                self.window.read_data(&mut data)?;
+                self.window.copy_out(&mut data)?;
                 Segment::Other
             }
         };
@@ -405,7 +405,7 @@ impl Parser<'_, '_, '_> {
     /// An ordinary segment: its data copied out.
     fn skip_segment(&mut self, length: i32) -> Result<(), Thrown> {
         let mut data = vec![0u8; length as usize];
-        self.window.read_data(&mut data)?;
+        self.window.copy_out(&mut data)?;
         self.metadata.sequence.push(Segment::Other);
         Ok(())
     }
@@ -452,7 +452,7 @@ impl Parser<'_, '_, '_> {
                 // the segment's end if its own markers go on (probes
                 // `grid` `thumb/*`); the walk then goes on from the
                 // segment's end with an empty window.
-                self.window.push_back()?;
+                self.window.give_back()?;
                 let start = self.window.stream.position() as i64;
                 let thumbnail = parse(self.window.stream, false, true)?;
                 self.window.stream.seek(start + i64::from(length - 6))?;
@@ -521,7 +521,7 @@ impl Parser<'_, '_, '_> {
             return Err(Thrown::NegativeArraySize(size));
         }
         let mut chunk = vec![0u8; size as usize];
-        self.window.read_data(&mut chunk)?;
+        self.window.copy_out(&mut chunk)?;
         let jfif = self.metadata.jfif.as_mut().expect("checked above");
         // A chunk number of 128 or more never matches (it is kept signed).
         let number = i32::from(number as i8);
