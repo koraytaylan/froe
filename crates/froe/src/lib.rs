@@ -67,6 +67,8 @@
 //! * [`gc_journal`] — optional garbage-collection history;
 //! * [`store`] — the assembled read-only repository;
 //! * [`index`] — Oak's query-index definitions, lanes and storage;
+//! * [`query`] — JCR-SQL2, SQL and `XPath` statements answered as Oak
+//!   answers them;
 //! * [`regex`] — `java.util.regex` as Oak evaluates value constraints and
 //!   index patterns.
 //!
@@ -113,6 +115,7 @@ pub(crate) mod md5;
 pub(crate) mod packed_records;
 pub(crate) mod parallel;
 pub mod progress;
+pub mod query;
 pub mod regex;
 pub mod segment;
 pub(crate) mod sha256;
