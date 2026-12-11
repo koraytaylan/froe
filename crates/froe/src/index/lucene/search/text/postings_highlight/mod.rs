@@ -232,6 +232,13 @@ fn extract_terms(query: &Query, terms: &mut BTreeSet<Term>) -> Result<(), Postin
                 "the mlt? query resolved before highlighting (tasks 1355, 1359)",
             )));
         }
+        // `extractTerms` of a `null` clause query; the rewrite before it
+        // already throws the same.
+        Query::Null => {
+            return Err(PostingsHighlightError::Search(SearchError::NullPointer(
+                "BooleanQuery.extractTerms of a null clause query",
+            )));
+        }
     }
     Ok(())
 }
