@@ -83,6 +83,41 @@ pub(crate) struct PodmanContainer {
     pub(crate) name: String,
 }
 
+/// The `OSGi` configuration that switches off Oak's `PropertyIndexCleaner`:
+/// `LuceneIndexProviderService` registers no cleaner when
+/// `propIndexCleanerIntervalInSecs` is 0 (the starter configures the
+/// service nowhere, so the default 600 applies). The cleaner is a timer,
+/// not a commit hook: every 600 s after activation it switches a hybrid
+/// definition's synchronous `:property-index` bucket (`BucketSwitcher`:
+/// `head`, `previous`, `asyncIndexedToTimeAtSwitch`) once the async lane
+/// has moved. Whether that lands before a store is read depends only on
+/// how long that Sling has been up, so a compared store would hold the
+/// switch or not by the host's load.
+pub(crate) const NO_PROPERTY_INDEX_CLEANER: &str = r#""org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService":{"propIndexCleanerIntervalInSecs":0}"#;
+
+/// Where an extra feature file is mounted in the container.
+const EXTRA_FEATURE: &str = "/opt/froe/extra.slingosgifeature";
+
+/// The image's launch, with [`EXTRA_FEATURE`] appended to the starter's.
+const LAUNCH_WITH_EXTRA_FEATURE: &str = r#"cd /opt/sling && \
+features="$(find artifacts -name '*oak_tar.slingosgifeature'),$(find artifacts -name '*docker.slingosgifeature'),/opt/froe/extra.slingosgifeature" && \
+export JAVA_OPTS="--add-opens java.base/java.lang=ALL-UNNAMED" && \
+exec org.apache.sling.feature.launcher/bin/launcher -c artifacts \
+  -CC "org.apache.sling.commons.log.LogManager=MERGE_LATEST" \
+  -f "$features""#;
+
+/// Writes a feature file holding `configurations` (JSON members) to
+/// `path`, for [`PodmanContainer::run_detached_with_feature`].
+pub(crate) fn write_feature(path: &Path, configurations: &str) {
+    std::fs::write(
+        path,
+        format!(
+            r#"{{"id":"org.apache.sling:froe-interop-extra:slingosgifeature:extra:1","configurations":{{{configurations}}}}}"#
+        ),
+    )
+    .expect("write the extra feature");
+}
+
 impl PodmanContainer {
     /// Starts Sling on `port`, waiting out a port another process still
     /// holds.
@@ -95,9 +130,25 @@ impl PodmanContainer {
     /// a reason it had nothing to do with. Waiting is the right response;
     /// failing after the wait still names the port and whoever holds it.
     pub(crate) fn run_detached(name: &str, port: u16, volume: &str) -> Self {
+        Self::start(name, port, volume, None)
+    }
+
+    /// [`Self::run_detached`], with the feature file `feature` (see
+    /// [`write_feature`]) appended to the starter's features.
+    pub(crate) fn run_detached_with_feature(
+        name: &str,
+        port: u16,
+        volume: &str,
+        feature: &Path,
+    ) -> Self {
+        Self::start(name, port, volume, Some(feature))
+    }
+
+    fn start(name: &str, port: u16, volume: &str, feature: Option<&Path>) -> Self {
         let port_arg = format!("{port}:8080");
         let volume_arg = format!("{volume}:/opt/sling/launcher");
-        let arguments = [
+        let image = sling_image();
+        let mut arguments: Vec<String> = [
             "run",
             "-d",
             "--name",
@@ -106,11 +157,25 @@ impl PodmanContainer {
             &port_arg,
             "-v",
             &volume_arg,
-            &sling_image(),
-        ];
+        ]
+        .iter()
+        .map(|argument| (*argument).to_owned())
+        .collect();
+        match feature {
+            Some(feature) => arguments.extend([
+                "-v".to_owned(),
+                format!("{}:{EXTRA_FEATURE}:ro", feature.display()),
+                "--entrypoint".to_owned(),
+                "/bin/bash".to_owned(),
+                image,
+                "-c".to_owned(),
+                LAUNCH_WITH_EXTRA_FEATURE.to_owned(),
+            ]),
+            None => arguments.push(image),
+        }
         for attempt in 1..=PORT_WAIT_ATTEMPTS {
             let output = Command::new("podman")
-                .args(arguments)
+                .args(&arguments)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())

@@ -174,8 +174,14 @@ fn with_booted<T>(
     std::thread::sleep(Duration::from_secs(5));
     drop(bootstrap);
     store_into_volume(store, &volume.name);
-    let sling = PodmanContainer::run_detached(container, port, &volume.name);
+    // Without Oak's property index cleaner: its timer would switch the
+    // hybrid definition's bucket in the stores compared, or not, by how
+    // long this Sling has been up ([`NO_PROPERTY_INDEX_CLEANER`]).
+    let feature = work_root().join(format!("{container}.slingosgifeature"));
+    write_feature(&feature, NO_PROPERTY_INDEX_CLEANER);
+    let sling = PodmanContainer::run_detached_with_feature(container, port, &volume.name, &feature);
     wait_for_sling(port, container);
+    assert_no_property_index_cleaner(port, container);
     assert_oak_consumed_store_as_written(container, "content_edit");
     let result = act(port);
     if reindexing == Reindexing::LaneOnly {
@@ -188,6 +194,46 @@ fn with_booted<T>(
     }
     drop(sling);
     result
+}
+
+/// The Sling on `port` runs without Oak's property index cleaner: the
+/// configuration admin holds `propIndexCleanerIntervalInSecs = 0` for
+/// `LuceneIndexProviderService`, and Sling's scheduler has no
+/// `PropertyIndexCleaner` job. Read from the web console, not the log: a
+/// boot's console output is not a reliable record of every line.
+fn assert_no_property_index_cleaner(port: u16, container: &str) {
+    let console = |page: &str| {
+        let output = Command::new("curl")
+            .args([
+                "-s",
+                "-m",
+                "60",
+                "-u",
+                "admin:admin",
+                &format!("http://localhost:{port}/system/console/{page}"),
+            ])
+            .output()
+            .expect("curl the web console");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let configurations = console("status-Configurations.txt");
+    let lucene = configurations
+        .split("PID = ")
+        .find(|block| {
+            block.starts_with(
+                "org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndexProviderService",
+            )
+        })
+        .unwrap_or_default();
+    assert!(
+        lucene.contains("propIndexCleanerIntervalInSecs = 0"),
+        "{container}: LuceneIndexProviderService is not configured without the cleaner:\n{lucene}"
+    );
+    let scheduler = console("status-slingscheduler.txt");
+    assert!(
+        !scheduler.is_empty() && !scheduler.contains("PropertyIndexCleaner"),
+        "{container}: Sling's scheduler lists Oak's property index cleaner (or answered nothing)"
+    );
 }
 
 /// Oak rebuilt nothing on boot but the asynchronous definitions the

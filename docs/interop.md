@@ -1129,6 +1129,22 @@ batch, case by case, through the JCR and Jackrabbit APIs.
    heartbeat) before its store is read, so froe's side commits once more
    too.
 
+Every Sling the phase compares boots with one extra feature file that
+turns off Oak's `PropertyIndexCleaner` (`LuceneIndexProviderService`
+`propIndexCleanerIntervalInSecs` = 0). The data-store variant's feature
+does the same. Each boot reads the web console to check that the
+configuration holds 0 and that Sling's scheduler has no cleaner job.
+
+The cleaner is a timer, not a commit hook. Every 600 s after activation it
+switches the hybrid definition's synchronous `:property-index` bucket once
+the async lane has moved (`BucketSwitcher`). It sets `head` to `2` and
+`previous` to `1`, and records `asyncIndexedToTimeAtSwitch` on bucket `1`.
+froe leaves bucket switching to the lane, and no commit in a batch drives
+it. Whether Oak's store held the switch therefore depended only on how
+long the case-running Sling had been up after `L17-values`. One run under
+host load of about 148 crossed the 600 s mark and differed on those five
+lines; earlier runs finished sooner.
+
 `FROE_INTEROP_CONTENT_EDIT_AREAS` (comma-separated: `plan-0011`, `session`,
 `indexes`, `lucene`, `registration`, `versions`, `access`, `users`, `datastore`) and
 `FROE_INTEROP_CONTENT_EDIT_REUSE_START` exist for the debugging loop only;

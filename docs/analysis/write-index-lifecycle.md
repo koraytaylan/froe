@@ -282,6 +282,14 @@ chance, and they are excluded from every comparison with Oak. Within froe
 they follow from the batch's generated `counter-seed`
 (`write-content-edits.md` §4.4), so a plan, its apply and a replay agree.
 
+A synchronous Lucene definition reindexed inside a commit is the exception
+the other way: Lucene numbers documents in the order they are added, and
+`FulltextIndexEditor` adds a node's document at its `leave`. So froe's
+in-commit reindex walks post-order, children in stored order, hidden names
+skipped (`property_collector::walk_visible_post_order`). The offline
+`froe index reindex` is unchanged and keeps its pre-order, name-sorted
+walk.
+
 ### 2.6 Iteration order of the definitions, and why it matters once
 
 `definitions.getChildNodeNames()` on a builder nobody has modified yet is the

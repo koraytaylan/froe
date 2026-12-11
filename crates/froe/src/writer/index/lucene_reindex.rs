@@ -364,18 +364,25 @@ fn make_and_write_documents(
         subject.budget.clone(),
     )
     .with_codec(subject.rules.codec.segment_codec());
-    let walked = walk_documents(subject, observer, |path, document| {
-        // A document whose inversion throws stays in the segment, deleted;
-        // Oak catches an `IllegalArgumentException` and goes on, and fails
-        // on anything else.
-        match index_writer.add_document(&document)? {
-            Inversion::Indexed => Ok(()),
-            Inversion::Deleted(failure) => match inversion_failure(path, &failure) {
-                None => Ok(()),
-                Some(error) => Err(super::property_collector::index_error_to_store_error(error)),
-            },
-        }
-    })?;
+    let walked = walk_documents(
+        subject,
+        observer,
+        DocumentOrder::PathSorted,
+        |path, document| {
+            // A document whose inversion throws stays in the segment, deleted;
+            // Oak catches an `IllegalArgumentException` and goes on, and fails
+            // on anything else.
+            match index_writer.add_document(&document)? {
+                Inversion::Indexed => Ok(()),
+                Inversion::Deleted(failure) => match inversion_failure(path, &failure) {
+                    None => Ok(()),
+                    Some(error) => {
+                        Err(super::property_collector::index_error_to_store_error(error))
+                    }
+                },
+            }
+        },
+    )?;
 
     probe(AFTER_LAST_DOCUMENT)?;
 
@@ -399,11 +406,24 @@ pub(crate) struct WalkedDocuments {
     pub(crate) facet_dimensions: Vec<FacetDimension>,
 }
 
-/// The walk and the maker: each document `subject` makes, in Oak's
-/// traversal order, handed to `add` with its node's absolute path.
+/// The order a document walk visits the tree in, which is the order the
+/// documents get their numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DocumentOrder {
+    /// Pre-order, children by name: the offline `froe index reindex`.
+    PathSorted,
+    /// Post-order, children in storage order: Oak's `IndexUpdate` reindex
+    /// inside a commit, which adds a node's document as its editor leaves
+    /// it ([`super::property_collector::walk_visible_post_order`]).
+    CommitEditor,
+}
+
+/// The walk and the maker: each document `subject` makes, in `order`,
+/// handed to `add` with its node's absolute path.
 pub(crate) fn walk_documents(
     subject: &LuceneRebuildSubject<'_>,
     observer: &mut dyn ProgressObserver,
+    order: DocumentOrder,
     mut add: impl FnMut(&str, Document) -> Result<()>,
 ) -> Result<WalkedDocuments> {
     let LuceneRebuildSubject {
@@ -420,7 +440,11 @@ pub(crate) fn walk_documents(
 
     let step = Step::new(DOCUMENTS_STEP, WorkUnit::Nodes);
     observe(observer, &step, |observer| {
-        super::property_collector::walk_visible(state_root, |node, path| {
+        let walk = match order {
+            DocumentOrder::PathSorted => super::property_collector::walk_visible,
+            DocumentOrder::CommitEditor => super::property_collector::walk_visible_post_order,
+        };
+        walk(state_root, &mut |node: &NodeState<'_>, path: &str| {
             nodes_visited += 1;
             observer.step_advanced(count(nodes_visited as usize));
             if definition.path_filter.filter(path) != PathVerdict::Include {
