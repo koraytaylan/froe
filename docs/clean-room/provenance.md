@@ -30,7 +30,7 @@ wait for the package to land.
 | Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Clean (dirty-room analyst, 2026-12-11; see "Kept-file audit rewrites") |
 | WP11 | Agent session, legacy `java.util` date/time | 2026-12-11 | Yes (see WP11 below) | None asked; points settled by probe and 10 corrections in `questions/wp11.md` | `wp11-legacy-datetime/` | Clean (dirty-room analyst, 2026-12-11; see WP11), and the week-based follow-up reviewed clean (see "WP11 follow-up") |
 | WP10 | Agent session, `java.text.Bidi` | 2026-12-11 | Yes (see WP10 below) | None asked; points settled by probe, 8 corrections and 1 open point, closed by a follow-up grid, in `questions/wp10.md` | `wp10-bidi/` | Clean (dirty-room analyst, 2026-12-11; see WP10) |
-| WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 4 corrections and known divergences (none reachable through `DCTFilter`) in `questions/wp15.md` | `wp15-imageio-jpeg/` | Pending |
+| WP15 | Agent session, JPEG via `javax.imageio` | 2026-12-10 – 2026-12-11 | Yes (see WP15 below) | None asked; points settled by probe, 4 corrections and known divergences (none reachable through `DCTFilter`) in `questions/wp15.md` | `wp15-imageio-jpeg/` | Clean (dirty-room analyst, 2026-12-11; see WP15) |
 
 ## Detail template
 
@@ -3012,4 +3012,29 @@ Copy this section for each work package.
   DCT vectors) and every other existing image and PDF fixture pass
   unchanged.
 - **Contamination incidents:** none.
-- **Similarity review:** pending.
+- **Similarity review (process.md §6):** clean. Done on 2026-12-11 by the
+  dirty-room analyst session.
+  - **Reviewed:** every module under `crates/froe/src/tika/pdf/filter/dct/`
+    that WP15 wrote (`mod.rs` with `brute_force_transform`, `reader.rs`,
+    `native.rs`, `scan.rs`, `stream.rs`, `icc.rs`, `metadata.rs`,
+    `metadata/window.rs`, `metadata/segments.rs`, `lcms/mod.rs`,
+    `lcms/transform.rs`, `probe_tests.rs`), the vector files and the probe
+    `ImageioJpegProbe.java` (public API only).
+  - **Compared against:** the deleted modules as of `b41f3123^`, and the
+    OpenJDK `jdk-21.0.10+7` sources of the classes in the R45–R51 rows.
+  - **Result:** no region needs an independent rewrite. Where the code
+    follows the reference closely, the spec, the probes or the allowed
+    upstream sources (IJG, lcms2, PDFBox) fix it.
+  - **Excused cases, checked:**
+    - the position-only divergence `steps/mr/grid/dri/srgb/3/4070` cannot
+      be seen through `DCTFilter`;
+    - the reachability statement for the 535 excused call sequences is
+      accurate;
+    - the `Undecidable::Hang` refusal matches a genuine endless loop in
+      `DCTFilter`'s own Adobe search.
+  - **Details:** kept with the dirty-room analyst and the coordinator, not
+    here (process.md §6).
+- **Spec follow-up (dirty-room analyst, 2026-12-11):** the points settled
+  by probe, the known divergences and the 4 corrections in
+  `questions/wp15.md` folded into spec-java-imageio-jpeg §2.1, §2.3, §2.6
+  and a new §2.11.
