@@ -2977,23 +2977,29 @@ keeps 15, and stops further batches (`earlyStop`).
 ### 5.13 froe's reader: what exists, what is missing
 
 froe's Lucene code under `crates/froe/src/index/lucene/` is overwhelmingly
-**write-side** (`codec/*`, `writer/*`). The read side is:
+**write-side** (`codec/*`, `writer/*`). The read side is below; paths under
+`search/reader/` are the search reader plan 0013 builds (tasks 1339 and
+1340 so far).
 
 | Capability | Exists | Where |
 | --- | --- | --- |
 | Directory listing, file bytes from `:data` | yes | `directory.rs` — `OakDirectory::open`, `file_names`, `file`, `OakIndexFile::reader` |
-| Primitive reads (VInt, VLong, strings, maps) | yes | `read.rs` — `Reader::{read_byte, read_int, read_long, read_variable_int, read_string, read_string_map, …}` |
+| Primitive reads (VInt, VLong, strings, maps) | yes | `read.rs` — `Reader::{read_byte, read_int, read_long, read_variable_int, read_string, read_string_map, …}`; `segment_reader/bytes.rs` — `ByteInput` over bytes in memory |
 | Codec header | yes | `codec_header.rs` — `read_codec_header` |
 | Commit file, `.si`, `segments.gen`, generation choice | yes | `segments.rs` — `read_commit_file`, `read_segment_info`, `commit_generation`, `SegmentEntry::{deletions_file_name, live_document_count}`; `check.rs` — `read_commit` |
 | Compound file TOC | yes | `compound.rs` — `read_table_of_contents`, `CompoundTableOfContents::entry` |
-| `.fnm` field infos (index options, norms, doc-values type) | partial, private | `term_lookup.rs` — `read_field_infos`, `FieldInfo::{has_frequencies, has_positions, has_offsets}` (norms/doc-values bits not exposed) |
-| Exact term seek in `.tim` | yes, private | `term_lookup.rs` — `find_term`, `find_in_block`, `walk_block`, `decode_term` (walks blocks from the root without the `.tip` FST; decodes `docFreq`, `totalTermFreq`, pointers, pulsed singleton) |
-| Doc ids of one term | yes, private | `term_lookup.rs` — `read_documents`, `read_packed_block` (PACKED blocks + VInt tail; **frequencies are decoded and discarded**) |
-| Live docs `.del` | yes, private | `term_lookup.rs` — `read_live_documents`, `is_live` |
-| Stored `:path` | yes, private | `term_lookup.rs` — `stored_text` (Lucene40), `term_lookup/compressed.rs` — `stored_texts`, `StoredChunks` (LZ4 / Deflate compressing formats) |
-| Multi-segment iteration in commit order | yes, minimal | `term_lookup.rs` — `stored_paths_for_term` (first `limit` live docs in segment order; the only public read entry point, used by the hybrid uniqueness check) |
+| A segment's files, opened once, by random access | yes | `search/reader/segment/mod.rs` — `SegmentFiles` (loose or inside `.cfs`, by segment-stripped name), `SegmentReader` (`maxDoc`, `numDocs`, `docBase`, `is_live`, `document`), `CompositeSegments` (leaves in `segments_N` order, `leaf_of`) |
+| `.fnm` field infos (index options, payloads, norms, doc-values type) | yes | `search/reader/segment/field_infos.rs` — `FieldInfos::{by_name, by_number}`, `index_options`, `has_frequencies`, `has_positions`, `has_offsets`, `has_payloads`, `has_norms`, `doc_values_type` |
+| Live docs `.del` | yes | `search/reader/segment/live_documents.rs` — `LiveDocuments` |
+| Stored fields, every value type | yes | `search/reader/segment/stored_fields.rs` — `Lucene40` records and the LZ4 / Deflate compressing formats, by random access |
+| Terms dictionary: `.tim` directory, per-field statistics | yes | `search/reader/terms/mod.rs` — `SegmentTerms::open` (every `.tim` of the segment, the `.doc`/`.pos`/`.pay` headers and `ForUtil` table, `BlockTreeTermsReader`'s directory checks), `FieldTerms::statistics` → `FieldStatistics { size, sum_total_term_freq, sum_doc_freq, doc_count }` |
+| Term enumeration: seek-exact, seek-ceil, ordered `next` | yes | `search/reader/terms/block_tree.rs` — `BlockTreeTermsEnum` (`TermsEnum`; blocks walked from the root without the `.tip` FST, across floor blocks and sub-blocks; `docFreq`, `totalTermFreq`, the decoded `TermState`) |
+| Postings: documents, frequencies, positions, offsets | yes | `search/reader/terms/postings.rs` — `SegmentPostings` (`Postings`; deleted documents skipped; both `ForUtil` formats, `PACKED` and `PACKED_SINGLE_BLOCK`; payload lengths and bytes skipped; `advance` steps linearly, the skip list unread) |
+| One `TermQuery`'s stored `:path`s | yes | `term_lookup.rs` — `stored_paths_for_term` over `search::reader::segment` (the hybrid uniqueness check) |
+| A segment decoded whole (merges, deletes, suggester) | yes | `segment_reader/` — `SegmentFiles::{terms, fields_with_terms, stored_documents, …}`. **Its `read_block` decodes every packed block as `PACKED`**, so a block `ForUtil` wrote as `PACKED_SINGLE_BLOCK` (1, 2 or 4 bits per value, §6.1 of `lucene-4-7-codec.md`) reads wrongly there — found by task 1340, outside its files |
 
-Missing, in the order a query engine needs them:
+What was missing, in the order a query engine needs it (items 1–4 and 7
+have landed, as the table shows):
 
 1. **A reusable segment-reader type.** Everything above is private to
    `term_lookup.rs` and re-opens files per call. Needed: an `AtomicReader`
