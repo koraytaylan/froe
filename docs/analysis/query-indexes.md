@@ -1627,10 +1627,37 @@ aggregator, and the intersection/concatenation cursors. Notes:
 * Oak's plans of this index have a `null` plan name; froe carries `""` (an
   aggregate plan's name is the base names joined, `null,null`).
 * `loadDocs` catches only `IOException`; any other exception escapes.
-* Refused as not built: excerpts (`LuceneIndex`'s own highlighter
-  configuration), spellcheck, suggest and `mlt` against a live reader, a
-  binary or multi-valued native value, and an analyzer offset past the end
-  of the text `tokenize` reads.
+* `getOldFullTextIndexPath` builds `new LuceneIndexDefinition` for each
+  candidate, and nothing in `getPlans` catches what it throws: the
+  `IndexDefinition` body's `IllegalStateException` `e` as
+  `new IllegalStateException(e)` (message `e.toString()`), then, outside
+  that `try`, the analyzers' and the codec's exceptions as they are.
+* Excerpts (`rep:excerpt` IS NOT NULL): one shared
+  `Highlighter(SimpleHTMLFormatter("<strong>", "</strong>"),
+  SimpleHTMLEncoder, null)` scoring `QueryScorer(query)` with
+  `setExpandMultiTermQuery(true)`; per hit, each stored field named
+  `:fulltext…` or `full:…`, analyzed under its name, gives
+  `getBestTextFragments(stream, text, true, 2)` (best first, contiguous
+  ones merged, score > 0), joined by `...`; the first field with a
+  fragment wins, none gives `""`. A V1 definition stores a property
+  under its own name (`full:` is V2's) and a string's `:fulltext`
+  unstored, so only an extracted binary's text can give a non-empty one.
+* `mlt?` against a live reader adds `MoreLikeThisHelper`'s query and is
+  parsed too (on the default field `""`, a MUST clause no document
+  matches). `spellcheck?` and `suggest?` return the helpers' requests,
+  whose one virtual row (`/`, score 1.0, the words as `[a, b]`)
+  `AggregationCursor` drops; their re-check phrase is unescaped, on
+  `:suggest` (spellcheck) or `:fulltext` (suggest), and only an
+  `IOException` is caught. `spellcheck?` without `term` throws
+  `new Term(":spellcheck", null)`'s `NullPointerException`.
+* `tokenize` reads `text.charAt(offset)`: an analyzer offset past the end
+  throws `StringIndexOutOfBoundsException` (`Index i out of bounds for
+  length n`).
+* Refused as not built: a constructor failure froe's definition reader
+  words differently from Java (a pattern's `PatternSyntaxException`,
+  `PathFilter`'s empty include set, a date setting's helpful
+  `NullPointerException`), the highlighter's own runtime exceptions, and
+  the plan text of a binary native value (§6.7).
 
 The Sling image's `/oak:index/lucene` is compatVersion 2 (see
 [`../interop.md`](../interop.md)).
@@ -4055,10 +4082,15 @@ read before any prefix test (task 1364). A restriction with no `first`
 throws `NullPointerException` there; only a join's `EQUAL null` makes
 one, at execution (prepare time sees `KNOWN_VALUE`), where `loadDocs`
 catches it: no rows for that join row. A BINARY value's text is the
-blob's `toString()`, a segment record id (`<uuid>.<offset>`), parsed on
-the default field `""`, which no Oak document has, so it matches nothing.
-For a bound binary that id names a fresh segment, so its EXPLAIN text
-cannot be reproduced.
+blob's `toString()`. For a stored or bound binary that is a segment record
+id (`<uuid>.<offset>`), parsed on the default field `""`, which no Oak
+document has, so it matches nothing; for a bound binary that id names a
+fresh segment, so its EXPLAIN text cannot be reproduced. A literal or
+bind value CAST or converted to BINARY is instead a `StringBasedBlob`
+(`Conversions.convert(…).toBinary()`), whose `toString()` is the string
+itself, which the prefix tests and the parser then read. froe's
+`BinaryReference::Bytes` holds both forms alike and answers the record id
+(task 1364); the CAST form is an open question.
 
 ### 6.8 `oak:scoreExplanation`
 

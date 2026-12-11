@@ -41,7 +41,7 @@ use crate::writer::content_edit::operation_tests::Scratch;
 use crate::writer::content_edit::{EditOptions, apply_edit};
 
 /// The compatVersion 1 definition.
-const OLD: &str = "/oak:index/old";
+pub(super) const OLD: &str = "/oak:index/old";
 
 /// A node-type registry the index does not consult.
 struct NoTypes;
@@ -84,7 +84,7 @@ fn add(path: &str, primary: &str, text: Option<&str>) -> String {
 /// The store: `old` (compatVersion 1, old format) and `fresh` (a V2
 /// full-text definition), over files, a plain node and a `jcr:content`
 /// outside a file.
-fn committed() -> Scratch {
+pub(super) fn committed() -> Scratch {
     let scratch = Scratch::new("lucene-compat");
     let mut types = standard_types();
     types.push(TypeDef::primary("nt:file"));
@@ -168,7 +168,7 @@ fn committed() -> Scratch {
 }
 
 /// The query's context over `repository`.
-fn context(repository: &Repository) -> QueryContext<'_> {
+pub(super) fn context(repository: &Repository) -> QueryContext<'_> {
     QueryContext {
         provider: repository,
         root: repository.content_root().expect("a root"),
@@ -179,7 +179,7 @@ fn context(repository: &Repository) -> QueryContext<'_> {
 }
 
 /// `select * from [nt:base] where contains(<property>, '<text>')`.
-fn filter(property: Option<&str>, text: &str) -> Filter {
+pub(super) fn filter(property: Option<&str>, text: &str) -> Filter {
     let mut supertypes = GenericJavaHashSet::new();
     supertypes.insert("nt:base".to_owned());
     let selector = Selector {
@@ -200,7 +200,7 @@ fn filter(property: Option<&str>, text: &str) -> Filter {
 }
 
 /// The one plan of `filter`.
-fn plan_of(cx: &QueryContext<'_>, filter: &Filter) -> IndexPlan {
+pub(super) fn plan_of(cx: &QueryContext<'_>, filter: &Filter) -> IndexPlan {
     let mut plans = AggregateLuceneIndex::new(NO_STORE)
         .plans(filter, &[], cx)
         .expect("plans");
@@ -270,6 +270,8 @@ fn hits(cx: &QueryContext<'_>, text: &str) -> Vec<String> {
         settings: cx.settings,
         binaries: NO_STORE,
     })
+    .expect("a request")
+    .into_query()
     .expect("a query");
     let searcher = IndexSearcher::new(&reader, cx.settings.boolean_clause_limit);
     let found = searcher.search(&query, None, 1000).expect("hits");
@@ -505,6 +507,8 @@ fn request_text(cx: &QueryContext<'_>, filter: &Filter, non_full_text: bool) -> 
         settings: cx.settings,
         binaries: NO_STORE,
     })
+    .expect("a request")
+    .into_query()
     .expect("a query");
     query_to_string(&query)
 }

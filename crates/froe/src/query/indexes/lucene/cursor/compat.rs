@@ -14,7 +14,10 @@
 //!   term), the plan text and the cursor's assembly;
 //! * `request` — `LuceneIndex.getLuceneRequest`;
 //! * `rows` — the row iterator and the aggregation, intersection and
-//!   concatenation cursors.
+//!   concatenation cursors;
+//! * `features` — `getExcerpt` and the spellcheck and suggest branches of
+//!   `loadDocs`;
+//! * `constructor` — what building the definition throws.
 //!
 //! # Which definition
 //!
@@ -30,11 +33,15 @@
 //!
 //! # What froe refuses
 //!
-//! The excerpts, the spellcheck and suggest rows and the similarity query
-//! of a compatVersion 1 index with a live reader: Oak's own highlighter
-//! configuration (two fragments joined by `...`), `SpellcheckHelper`,
-//! `SuggestHelper` and `MoreLikeThisHelper` as `LuceneIndex` calls them,
-//! which froe does not reproduce for this index (refused `not-built`).
+//! Only what it cannot word as Java does (`not-built`): a constructor
+//! failure froe's definition reader words differently (a pattern's
+//! `PatternSyntaxException`, `PathFilter`'s empty include set, a date
+//! setting's `NullPointerException`); the highlighter's own runtime
+//! exceptions; a binary stored under a full-text field name, which Oak
+//! never stores; an external binary `jcr:primaryType`; and the plan text of
+//! a native query over a binary value, whose text Oak takes from how the
+//! value was given (a `CAST` literal's string, a bound binary's record id),
+//! which froe's filter does not keep.
 //!
 //! # The plan name
 //!
@@ -48,6 +55,10 @@
     reason = "the engine (task 1338) registers the index and runs its cursor"
 )]
 
+mod constructor;
+#[cfg(test)]
+mod feature_tests;
+mod features;
 mod request;
 mod rows;
 #[cfg(test)]
@@ -57,14 +68,15 @@ use std::collections::{HashSet, VecDeque};
 
 use crate::content::node::NodeState;
 use crate::index::IndexError;
-use crate::index::lucene::INDEX_DATA_CHILD_NAME;
 use crate::index::lucene::directory::OakDirectory;
 use crate::index::lucene::documents::rules::format_version;
 use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::search::text::query_text::query_to_string;
+use crate::index::lucene::{INDEX_DATA_CHILD_NAME, SUGGEST_DATA_CHILD_NAME};
 use crate::java_hash::{JavaHashMap, JavaHashSet};
 use crate::query::QueryError;
 use crate::query::indexes::lucene::auxiliary::similar::definition_analyzer;
+use crate::query::indexes::lucene::auxiliary::suggest::suggest_enabled;
 use crate::query::indexes::lucene::planner::{
     LuceneDefinition, index_node_of_any_version, index_node_paths, read_definition,
 };
@@ -273,6 +285,8 @@ impl AggregateLuceneIndex<'_> {
         let expression = filter.full_text_constraint.as_ref();
         let parent = single_parent(expression)?;
         let analyzer = definition_analyzer(&node.definition.rules, index_path)?;
+        // A plan's request is always a `Query`: the native branches that
+        // give another need a reader.
         let query = lucene_request(&Request {
             filter,
             reader: Reader::Plan,
@@ -281,7 +295,8 @@ impl AggregateLuceneIndex<'_> {
             analyzer: &analyzer,
             settings: cx.settings,
             binaries: self.binaries,
-        })?;
+        })?
+        .into_query()?;
         let condition = expression.map_or_else(|| "null".to_owned(), FullTextExpression::text_form);
         let mut text = format!("{} ft:({condition})", query_to_string(&query));
         if !parent.is_empty() {
@@ -306,6 +321,8 @@ impl AggregateLuceneIndex<'_> {
             .is_some_and(crate::query::model::filter::PropertyRestriction::is_not_null_restriction);
         let mut rows = LuceneRows {
             directory: None,
+            suggest_directory: None,
+            analyzer: None,
             request: Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, "")),
             parent,
             parent_depth,
@@ -315,6 +332,7 @@ impl AggregateLuceneIndex<'_> {
             seen_paths: HashSet::new(),
             last_doc: None,
             next_batch_size: 50,
+            no_docs: false,
             ended: false,
             known: HashSet::new(),
             read: 0,
@@ -335,6 +353,16 @@ impl AggregateLuceneIndex<'_> {
             cx.data_store,
         )
         .map_err(|error| index_failure(&error, index_path))?;
+        if suggest_enabled(&definition.rules) {
+            rows.suggest_directory = OakDirectory::open_with_data_store(
+                cx.provider,
+                &state,
+                &definition.definition,
+                SUGGEST_DATA_CHILD_NAME,
+                cx.data_store,
+            )
+            .map_err(|error| index_failure(&error, index_path))?;
+        }
         let analyzer = definition_analyzer(&definition.rules, index_path)?;
         let non_full_text_constraints = rows.parent.is_empty();
         let build = |reader: Reader<'_, '_>| {
@@ -357,6 +385,7 @@ impl AggregateLuceneIndex<'_> {
                 build(Reader::Open(&reader))
             }
         };
+        rows.analyzer = Some(analyzer);
         Ok(rows)
     }
 
@@ -591,7 +620,9 @@ fn old_full_text_index_path(cx: &QueryContext<'_>) -> Result<Option<String>, Que
     let paths: JavaHashSet<String> = index_node_paths(&cx.root, "/")?;
     for path in paths.iter() {
         let node = definition_node(cx, path)?;
-        if format_version(&node, path).map_err(|error| index_failure(&error, path))? != 1 {
+        if format_version(&node, path).map_err(|error| constructor_failure(&error, &node, path))?
+            != 1
+        {
             continue;
         }
         if node
@@ -601,18 +632,12 @@ fn old_full_text_index_path(cx: &QueryContext<'_>) -> Result<Option<String>, Que
         {
             continue;
         }
-        let Some(definition) =
-            read_definition(cx, &node, path, true).map_err(|error| index_failure(&error, path))?
+        // The constructor, analyzers included (`definition_settings`).
+        let Some(definition) = read_definition(cx, &node, path, true)
+            .map_err(|error| constructor_failure(&error, &node, path))?
         else {
             continue;
         };
-        // The constructor builds the analyzer too.
-        if let Err(error) = definition_analyzer(&definition.rules, path) {
-            return Err(QueryError::refused(
-                NOT_BUILT,
-                format!("the analyzer of the compatVersion 1 definition {path}: {error}"),
-            ));
-        }
         if definition.fulltext_enabled {
             return Ok(Some(path.to_owned()));
         }
@@ -634,6 +659,18 @@ fn definition_node<'a>(cx: &QueryContext<'a>, path: &str) -> Result<NodeState<'a
     Ok(node)
 }
 
+/// What building the definition at `path` (the node `state`) throws, as
+/// `getPlans` lets it out: Oak's exception, or froe's refusals and an
+/// unreadable store as such.
+fn constructor_failure(error: &IndexError, state: &NodeState<'_>, path: &str) -> QueryError {
+    match error {
+        IndexError::Refused { rule, reason, .. } => QueryError::refused(rule, reason.clone()),
+        IndexError::Record(error) => unreadable(error),
+        error => constructor::constructor_exception(error, state, path)
+            .unwrap_or_else(|| constructor::unworded(error, path)),
+    }
+}
+
 /// An `IndexError` reading a definition that Oak lets propagate: froe's
 /// refusals and an unreadable store as such; an exception of Oak's own,
 /// whose text froe does not reproduce here, refused.
@@ -641,10 +678,7 @@ fn index_failure(error: &IndexError, path: &str) -> QueryError {
     match error {
         IndexError::Refused { rule, reason, .. } => QueryError::refused(rule, reason.clone()),
         IndexError::Record(error) => unreadable(error),
-        error => QueryError::refused(
-            NOT_BUILT,
-            format!("the compatVersion 1 definition {path} fails: {error}"),
-        ),
+        error => constructor::unworded(error, path),
     }
 }
 

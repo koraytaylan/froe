@@ -286,7 +286,7 @@ impl LuceneFeature for Suggest<'_> {
 
 /// `isSuggestEnabled()`: a property definition of some rule, named or
 /// patterned, with `useInSuggest`.
-fn suggest_enabled(rules: &IndexingRules) -> bool {
+pub(crate) fn suggest_enabled(rules: &IndexingRules) -> bool {
     rules.rules.iter().any(|rule| {
         rule.properties
             .values()
@@ -350,7 +350,7 @@ pub(super) fn java_split(text: &str, delimiter: char) -> Vec<&str> {
 /// # Errors
 ///
 /// A part that does not split into a key and a value.
-fn suggest_query(query: &str) -> Result<Option<Vec<u16>>, QueryError> {
+pub(crate) fn suggest_query(query: &str) -> Result<Option<Vec<u16>>, QueryError> {
     let mut text = None;
     for part in java_split(query, '&') {
         match java_split(part, '=').as_slice() {
