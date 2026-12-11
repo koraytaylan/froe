@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --lib index::lucene::search::text::classic_parser'
-status: planned
-merged_as: ""
+status: done
+merged_as: "3b47d73c"
 ---
 # Port The Classic Query Parser
 
