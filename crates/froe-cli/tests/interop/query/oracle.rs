@@ -26,6 +26,8 @@
 //! The content lives under [`ROOT`] and two definitions of its own, beside
 //! QE F5 ([`qe_f5`]); none of it belongs to a phase.
 
+use std::fmt::Write as _;
+
 use super::fixtures::{install_fixture_probes, qe_f5, wait_for_the_async_lane};
 use super::*;
 
@@ -199,6 +201,12 @@ fn content(port: u16) {
     );
     node(port, &format!("{ROOT}/c/a"), &[("oracleUnique", "v1")]);
     node(port, &format!("{ROOT}/c/b"), &[("oracleUnique", "v2")]);
+    definitions(port);
+}
+
+/// The oracle's two definitions: `oracleSort` over the sorted documents and
+/// the unique `oracleUnique`.
+fn definitions(port: u16) {
     let flag = |name: &'static str| (name, "true");
     let rule = "indexRules/nt:unstructured/properties";
     let mut definition: Vec<(String, String)> = [
@@ -358,10 +366,10 @@ fn image_facts(port: u16) {
     // The limit at work: 1024 clauses answer, 1025 throw `TooManyClauses`,
     // which the cursor swallows (no rows, no exception).
     let terms = |count: usize| {
-        (1..count)
-            .map(|index| format!("w{index} OR "))
-            .collect::<String>()
-            + "alpha"
+        (1..count).fold(String::new(), |mut out, index| {
+            let _ = write!(out, "w{index} OR ");
+            out
+        }) + "alpha"
     };
     let statement = |count: usize| {
         format!(
@@ -758,8 +766,8 @@ fn xml_chars(port: u16) {
     for (index, &(start, value)) in runs.iter().enumerate() {
         let end = runs.get(index + 1).map_or(0x1_0000, |&(next, _)| next);
         let froe = u8::from(value & 0x04 != 0) | (u8::from(value & 0x08 != 0) << 1);
-        for unit in start..end {
-            assert_eq!(image[unit], froe, "XMLChar of U+{unit:04X}");
+        for (unit, &got) in image.iter().enumerate().take(end).skip(start) {
+            assert_eq!(got, froe, "XMLChar of U+{unit:04X}");
         }
     }
 }
