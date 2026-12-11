@@ -760,14 +760,19 @@ fn replace_ignore_case(string: &[u16], first: u16) -> Result<Vec<u16>, StandardP
 
 /// `String.substring(begin, end)` of the original text at an index
 /// found in its lower-cased copy. Only a text that lower-casing lengthens
-/// (U+0130) can put it out of bounds, and the message of the exception
-/// Java throws then is the JDK's own, so froe refuses it.
+/// (U+0130) can put it out of bounds, always past the end (`begin <= end`
+/// holds at every call), and the `StringIndexOutOfBoundsException` escapes
+/// unwrapped with the image's text `Range [<begin>, <end>) out of bounds
+/// for length <length>` (QI §4.5.2, observed in the image by task 1318,
+/// `crates/froe-cli/tests/interop/query/oracle.rs` `escape_texts`).
 fn substring(string: &[u16], begin: usize, end: usize) -> Result<&[u16], StandardParseError> {
     string.get(begin..end).ok_or_else(|| {
-        StandardParseError::Refused(AnalysisError::Unsupported(
-            "a too-many-clauses message quoting a term that lower-casing lengthens, \
-             whose StringIndexOutOfBoundsException text is the consumer JDK's"
-                .to_owned(),
+        StandardParseError::Java(JavaException::new(
+            "java.lang.StringIndexOutOfBoundsException",
+            format!(
+                "Range [{begin}, {end}) out of bounds for length {}",
+                string.len()
+            ),
         ))
     })
 }

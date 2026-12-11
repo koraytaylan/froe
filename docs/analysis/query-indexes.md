@@ -1923,7 +1923,7 @@ writer-only second wrapper for `:spellcheck`/`:suggest` does not apply here.
 
 1. `textsearch.replaceAll("AND", "and")`, then `replaceAll("NOT", "not")` —
    regex replace of the literal substrings **anywhere**, including inside
-   words and quoted phrases (`ANDROID` → `androID`, `NOTE` → `notE`). Effect:
+   words and quoted phrases (`ANDROID` → `andROID`, `NOTE` → `notE`). Effect:
    the Lucene `AND`/`NOT` keywords can never occur; the words become plain
    terms. With `OakAnalyzer` (lower-cases, no stop filter) the in-word
    rewrite is invisible; with a custom analyzer that does **not** lower-case
@@ -4263,7 +4263,7 @@ case runs the query and `EXPLAIN` and compares rows (paths, order,
     index — pins the vacuous match-all wrap and the engine's post-filtering.
 13. `contains(*, '[a TO c]')` and `contains(*, 'x<5')`.
 14. A custom-analyzer index (`analyzers/default` without a lower-case
-    filter) with `contains(*, 'ANDROID')` — the `androID` rewrite.
+    filter) with `contains(*, 'ANDROID')` — the `andROID` rewrite.
 15. XPath `//*[jcr:contains(jcr:content, 'x')]` against an index with an
     aggregate on `jcr:content` (field `fullnode:jcr:content`) and one
     without (path-transformed to `:fulltext`).
