@@ -1,0 +1,98 @@
+# probe: PropertiesProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+hand/0			\N	\N
+hand/1	key=value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/2	key = value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/3	key:value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/4	key : value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/5	key value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/6	key\tvalue	6b,65,79/76,61,6c,75,65	\N	\N
+hand/7	key\u000Cvalue	6b,65,79/76,61,6c,75,65	\N	\N
+hand/8	key  \t\u000C value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/9	key	6b,65,79/	\N	\N
+hand/10	key=	6b,65,79/	\N	\N
+hand/11	key =	6b,65,79/	\N	\N
+hand/12	=value	/76,61,6c,75,65	\N	\N
+hand/13	:value	/76,61,6c,75,65	\N	\N
+hand/14	 value	76,61,6c,75,65/	\N	\N
+hand/15	  key=value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/16	key==value	6b,65,79/3d,76,61,6c,75,65	\N	\N
+hand/17	key=:value	6b,65,79/3a,76,61,6c,75,65	\N	\N
+hand/18	key:=value	6b,65,79/3d,76,61,6c,75,65	\N	\N
+hand/19	key = = value	6b,65,79/3d,20,76,61,6c,75,65	\N	\N
+hand/20	key : : value	6b,65,79/3a,20,76,61,6c,75,65	\N	\N
+hand/21	key  =  value  	6b,65,79/76,61,6c,75,65,20,20	\N	\N
+hand/22	key=value=more	6b,65,79/76,61,6c,75,65,3d,6d,6f,72,65	\N	\N
+hand/23	key=value:more	6b,65,79/76,61,6c,75,65,3a,6d,6f,72,65	\N	\N
+hand/24	key value=more	6b,65,79/76,61,6c,75,65,3d,6d,6f,72,65	\N	\N
+hand/25	a\\=b=c	61,3d,62/63	\N	\N
+hand/26	a\\:b:c	61,3a,62/63	\N	\N
+hand/27	a\\ b c	61,20,62/63	\N	\N
+hand/28	a\\\\=b	61,5c/62	\N	\N
+hand/29	a\\\\\\=b=c	61,5c,3d,62/63	\N	\N
+hand/30	a\\tb=c	61,9,62/63	\N	\N
+hand/31	\\=	3d/	\N	\N
+hand/32	\\:	3a/	\N	\N
+hand/33	\\ 	20/	\N	\N
+hand/34	\\ =x	20/78	\N	\N
+hand/35	\\	/	\N	\N
+hand/36	key=\\	6b,65,79/	\N	\N
+hand/37	key\\	6b,65,79/	\N	\N
+hand/38	key=a\\\nb	6b,65,79/61,62	\N	\N
+hand/39	key=a\\\n   b	6b,65,79/61,62	\N	\N
+hand/40	key=a\\\\\nb=c	6b,65,79/61,5c;62/63	\N	\N
+hand/41	key=a\\\\\\\nb	6b,65,79/61,5c,62	\N	\N
+hand/42	ke\\\ny=v	6b,65,79/76	\N	\N
+hand/43	key\\\n=value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/44	key\\\n  =value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/45	key \\\n value	6b,65,79/76,61,6c,75,65	\N	\N
+hand/46	key=\\\n	6b,65,79/	\N	\N
+hand/47	key=\\\n\n	6b,65,79/	\N	\N
+hand/48	\\\n	/	\N	\N
+hand/49	\\\nkey=v	6b,65,79/76	\N	\N
+hand/50	# comment\nkey=v	6b,65,79/76	\N	\N
+hand/51	! comment\nkey=v	6b,65,79/76	\N	\N
+hand/52	  # comment		\N	\N
+hand/53	key=v # not a comment	6b,65,79/76,20,23,20,6e,6f,74,20,61,20,63,6f,6d,6d,65,6e,74	\N	\N
+hand/54	#key=v\\\nnext=w	6e,65,78,74/77	\N	\N
+hand/55	a=1\nb=2\na=3	61/31;62/32;61/33	\N	\N
+hand/56	a=1\r\nb=2\rc=3	61/31;62/32;63/33	\N	\N
+hand/57	a=1\n\n\nb=2	61/31;62/32	\N	\N
+hand/58	a=\\u0041	61/41	\N	\N
+hand/59	\\u0041=b	41/62	\N	\N
+hand/60	a=\\u00e9\\u4E2D	61/e9,4e2d	\N	\N
+hand/61	a=\\uD83D\\uDE00	61/d83d,de00	\N	\N
+hand/62	a=\\uD83D	61/d83d	\N	\N
+hand/63	a=\\u12	\N	java.lang.IllegalArgumentException	Malformed \\uxxxx encoding.
+hand/64	a=\\u	\N	java.lang.IllegalArgumentException	Malformed \\uxxxx encoding.
+hand/65	a=\\u12g4	\N	java.lang.IllegalArgumentException	Malformed \\uxxxx encoding.
+hand/66	a=\\uzzzz	\N	java.lang.IllegalArgumentException	Malformed \\uxxxx encoding.
+hand/67	\\u004	\N	java.lang.IllegalArgumentException	Malformed \\uxxxx encoding.
+hand/68	a=\\t\\n\\r\\f	61/9,a,d,c	\N	\N
+hand/69	a=\\b\\x\\y	61/62,78,79	\N	\N
+hand/70	a=\\\\	61/5c	\N	\N
+hand/71	a=\\\\\\\\	61/5c,5c	\N	\N
+hand/72	\u00E9=\u4E2D	e9/4e2d	\N	\N
+hand/73	a=\uD83D\uDE00	61/d83d,de00	\N	\N
+hand/74	\u000Bkey=v	b,6b,65,79/76	\N	\N
+hand/75	key\u000Bvalue	6b,65,79,b,76,61,6c,75,65/	\N	\N
+hand/76	key\u0085value	6b,65,79,85,76,61,6c,75,65/	\N	\N
+hand/77	key\u2028value	6b,65,79,2028,76,61,6c,75,65/	\N	\N
+hand/78	key\u00A0value	6b,65,79,a0,76,61,6c,75,65/	\N	\N
+hand/79	a=b\\\r\n  c	61/62,63	\N	\N
+hand/80	a=b\\\r  c	61/62,63	\N	\N
+hand/81	a\\\r\nb	61,62/	\N	\N
+hand/82	\t\u000C key \t\u000C=\t\u000C v	6b,65,79/76	\N	\N
+hand/83	key = value\\\n  continued \\\n  more	6b,65,79/76,61,6c,75,65,63,6f,6e,74,69,6e,75,65,64,20,6d,6f,72,65	\N	\N
+hand/84	\\#a=b	23,61/62	\N	\N
+hand/85	\\!a=b	21,61/62	\N	\N
+hand/86	 #a		\N	\N
+hand/87	\n#a\n		\N	\N
+hand/88	a=\\u0041\\\n\\u0042	61/41,42	\N	\N
+hand/89	a:\\=b	61/3d,62	\N	\N
+hand/90	a=\\:b	61/3a,62	\N	\N
+hand/91	a b=c d	61/62,3d,63,20,64	\N	\N
+# end: 92

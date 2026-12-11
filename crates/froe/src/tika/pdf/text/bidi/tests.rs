@@ -6,6 +6,7 @@
 use std::fmt::Write as _;
 
 use super::{Bidi, handle_direction, visually_ordered_unicode};
+use crate::java::JavaRandom;
 use crate::sha256::{Sha256, lower_hex};
 
 /// The vectors' lines per digest.
@@ -20,8 +21,6 @@ const CRAFTED: [u32; 21] = [
     0x29, 0x5B, 0x5D, 0x2329, 0x3009, 0x202B, 0x202C, 0x202E, 0x2067, 0x2068, 0x2069, 0x627, 0x661,
     0x66B, 0x2D, 0x24, 0x2C, 0x5B0, 0x0D, 0x3C, 0x10800,
 ];
-
-use crate::java::random::JavaRandom;
 
 /// `StringBuilder.appendCodePoint`.
 fn append_code_point(units: &mut Vec<u16>, code_point: u32) {

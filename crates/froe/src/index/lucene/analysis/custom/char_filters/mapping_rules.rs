@@ -10,7 +10,7 @@
 //! final terminator.
 
 use super::super::error::{AnalysisResult, JavaException};
-use super::super::jdk_character::decimal_digit_value;
+use crate::java_number::{NumberFormatError, parse_int};
 
 /// `"`.
 const QUOTE: u16 = b'"' as u16;
@@ -86,22 +86,18 @@ fn match_at(line: &[u16], start: usize) -> Option<((usize, usize), (usize, usize
     None
 }
 
-/// `Character.digit(unit, 16)`.
-fn hexadecimal_digit(unit: u16) -> Option<i32> {
-    match unit {
-        0x30..=0x39 => Some(i32::from(unit - 0x30)),
-        0x41..=0x46 => Some(i32::from(unit - 0x41) + 10),
-        0x61..=0x66 => Some(i32::from(unit - 0x61) + 10),
-        0xff21..=0xff26 => Some(i32::from(unit - 0xff21) + 10),
-        0xff41..=0xff46 => Some(i32::from(unit - 0xff41) + 10),
-        _ => decimal_digit_value(u32::from(unit)).map(i32::from),
-    }
-}
-
-/// `Integer.parseInt(text, 16)` of four units.
+/// `Integer.parseInt(text, 16)` of the four units after `\\u`, through the
+/// clean-room `crate::java_number` (inventory R29b); its
+/// `NumberFormatException` propagates unchanged, message included.
 fn parse_hexadecimal(text: &[u16]) -> AnalysisResult<i32> {
-        todo!("R29b clean-room rewrite")
-    }
+    parse_int(text, 16).map_err(|error| {
+        match error.message_units() {
+            Some(message) => JavaException::with_units(NumberFormatError::CLASS_NAME, message),
+            None => JavaException::without_message(NumberFormatError::CLASS_NAME),
+        }
+        .into()
+    })
+}
 
 /// `parseString(s)`.
 fn parse_string(text: &[u16]) -> AnalysisResult<Vec<u16>> {
@@ -170,4 +166,65 @@ pub(crate) fn parse_rule(line: &[u16], mapping: &str) -> AnalysisResult<(Vec<u16
     let key = parse_string(&line[first_start..first_end])?;
     let value = parse_string(&line[second_start..second_end])?;
     Ok((key, value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::error::AnalysisError;
+    use super::{parse_hexadecimal, parse_rule};
+    use crate::clean_room::{self, Case, Outcome, escape::escape_utf16};
+
+    /// `HexProbe`'s result column: the int, `/`, and the `char` cast as hex.
+    fn parse(case: &Case) -> Outcome {
+        let units = case.input_utf16().expect("well-formed probe text");
+        match parse_hexadecimal(&units) {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the rule keeps Java's (char) cast"
+            )]
+            Ok(value) => Outcome::returned(&format!("{value}/{:x}", value as u16)),
+            Err(AnalysisError::Java(exception)) => match exception.message_units() {
+                Some(message) => Outcome::Threw {
+                    class: exception.class_name.clone(),
+                    message: escape_utf16(&message),
+                },
+                None => Outcome::threw_without_message(&exception.class_name),
+            },
+            Err(other) => Outcome::threw("froe", &other.to_string()),
+        }
+    }
+
+    /// `Integer.parseInt(text, 16)` over the four units of a `\uXXXX`
+    /// escape (inventory R29b): hand-picked, a unit sweep and seeded texts.
+    #[test]
+    fn unicode_escape_digits_match_the_image() {
+        for file in [
+            "r29b-mapping-hex/hand.tsv",
+            "r29b-mapping-hex/sweep-selected.tsv.gz",
+            "r29b-mapping-hex/fuzz-seed-20261211.tsv.gz",
+        ] {
+            clean_room::load(file).compare(parse).assert_conforms();
+        }
+    }
+
+    /// Every `*.tsv.gz` in `FROE_R29B_FUZZ_DIRECTORY` (`sweep full`, large
+    /// `fuzz` runs): the uncommitted full parity corpus (process.md §4.5).
+    #[test]
+    #[ignore = "runs the uncommitted full corpus; set FROE_R29B_FUZZ_DIRECTORY"]
+    fn full_parity_corpus_matches_the_image() {
+        let directory =
+            std::env::var("FROE_R29B_FUZZ_DIRECTORY").expect("set FROE_R29B_FUZZ_DIRECTORY");
+        let cases = clean_room::compare_directory(&directory, parse);
+        eprintln!("{cases} cases conform");
+    }
+
+    /// A rule's `\uXXXX` escapes reach the key and the replacement.
+    #[test]
+    fn rules_decode_unicode_escapes() {
+        let line: Vec<u16> = r#""Aé" => "￿\u-001""#.encode_utf16().collect();
+        let (key, value) = parse_rule(&line, "mapping.txt").expect("a valid rule");
+        assert_eq!(key, [0x41, 0xe9]);
+        assert_eq!(value, [0xffff, 0xffff]);
+    }
 }

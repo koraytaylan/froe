@@ -24,6 +24,7 @@ wait for the package to land.
 | WP17 | Agent session, Java Sound | 2026-12-10 | Yes (see WP17 below) | None asked; points settled by probe and 4 corrections in `questions/wp17.md` | `wp17-sound/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP12 | Agent session, `java.net` URI/URL and `File` paths | 2026-12-10 | Yes (see WP12 below) | None asked; points settled by probe and 4 corrections in `questions/wp12.md` | `wp12-java-net/` | One finding (dirty-room analyst, 2026-12-11): rewrite the IPv6 literal parser in `java/net/uri.rs` independently; the rest is clean (see WP12). Region rewritten by a fresh session, 2026-12-11, and the rewrite reviewed clean (dirty-room analyst, 2026-12-11; see "WP12 follow-up"); the `HX/jrt.rs` question closed |
 | WP9 | Agent session, `java.text.Collator` | 2026-12-10 – 2026-12-11 | Yes, with two near misses and no content seen (see WP9 below) | None asked; 17 corrections in `questions/wp9.md` | `wp9-collator/` | One finding (dirty-room analyst, 2026-12-11): rewrite `collator.rs` `Collator::key` independently (inventory R23b); the rest is clean (see WP9) |
+| Kept-audit R57, R58, R29b | Agent session, kept-file audit rewrites | 2026-12-11 | Yes (see "Kept-file audit rewrites" below) | None asked; 2 probe-settled points in `questions/kept-audit-r57-r58-r29b.md` | `r57-properties/`, `r58-random/`, `r29b-mapping-hex/` | Pending |
 
 ## Detail template
 
@@ -1964,3 +1965,86 @@ Copy this section for each work package.
   clean (inventory §6, item 9).
 - **Details:** kept with the dirty-room analyst and the coordinator, not
   here (process.md §6).
+
+## Kept-file audit rewrites — R57, R58, R29b
+
+- **Spec and references:**
+  - R57: the Java SE 21 Javadoc of `Properties.load(Reader)`;
+  - R58: spec-java-random.md and the Javadoc of `Random.nextInt(int)`;
+  - R29b: spec-java-number-text.md, through the WP2 module
+    `crate::java_number`.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-11, on base `86d2c82`.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for these regions: no OpenJDK source, no prior body of
+  the regions or their history, no quarantined document, no dirty-room
+  tool, and no reflection into JDK internals in probes. `inventory.md` was
+  read only for the R57, R58 and R29b rows.
+- **Cut:** commit `021958f8` cut the bodies unseen. A script found each
+  `fn` signature and its matching closing brace, printed only line numbers
+  and replaced the body with `todo!()`:
+  - `split_java_property` in `java/properties.rs`, 35 lines;
+  - `JavaRandom::next_int` in `java/random.rs`, 18 lines;
+  - `parse_hexadecimal` in `LA/custom/char_filters/mapping_rules.rs`,
+    21 lines.
+
+  The same script deleted the private `JavaRandom` struct and impl in
+  `tika/pdf/text/bidi/tests.rs` unseen. That test now uses
+  `crate::java::JavaRandom`; nothing else in the file changed.
+- **Rewrites:**
+  - **R57:** `split_java_property` was rewritten from the Javadoc's key,
+    separator and whitespace rules.
+  - **R58:** `next_int` was rewritten from the Javadoc's power-of-two and
+    rejection procedure. A non-positive bound panics with `bound must be
+    positive`.
+  - **R29b:** `parse_hexadecimal` now calls `java_number::parse_int(text, 16)`
+    and passes its `NumberFormatException` through unchanged. The local
+    `hexadecimal_digit` helper served only that function and was removed.
+- **Kept code adjusted (not an R-entry):** the vectors showed two
+  divergences in the kept `java_property_logical_lines`. They are fixed,
+  and `questions/kept-audit-r57-r58-r29b.md` records them:
+  - a blank or comment line now ends a still-empty logical line even
+    after a continuation;
+  - when the line is still empty, a `\n` after a continuation `\r` reads
+    as a blank line.
+
+  Before the fix, 107 of the 20,000 committed fuzz cases diverged, plus some sweep cases. The
+  manifest and layout tests pass unchanged.
+- **Harness:** `tests/clean_room/mod.rs` gained `compare_directory`, used
+  by the ignored full-corpus tests.
+- **Probe programs:** `crates/froe/tests/fixtures/clean-room/`
+  `r57-properties/PropertiesProbe.java`, `r58-random/RandomProbe.java` and
+  `r29b-mapping-hex/HexProbe.java`. They use public API only. The R57
+  probe watches `load` through an overriding public `put`.
+- **Vector files** (each directory's `vectors.manifest`):
+  - **r57-properties:**
+    - `hand.tsv`: 92 cases;
+    - `sweep-4.tsv.gz`: 30,941 cases, every text of up to 4 units over a
+      13-unit alphabet;
+    - `fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211.
+  - **r58-random:**
+    - `scripts-seed-20261211.tsv.gz`: 5,009 cases. These are the 9 named
+      seeds of spec §4 plus 5,000 seeds from meta-seed 20261211. Each
+      runs `nextInt` over 10 bounds, then `nextLong`;
+    - `bounds.tsv.gz`: 1,228 bounds with five draws each. They include
+      the non-positive bounds, 1–1100, powers of two and their
+      neighbours, and values near `Integer.MAX_VALUE`.
+  - **r29b-mapping-hex:**
+    - `hand.tsv`: 31 cases;
+    - `sweep-selected.tsv.gz`: 2,932 cases;
+    - `fuzz-seed-20261211.tsv.gz`: 20,000 cases, seed 20261211.
+- **Full local parity corpus (not committed):** all cases conform.
+  - **R57:** `sweep 5` (402,234 cases) and `fuzz 1001 300000`;
+    702,234 cases in all.
+  - **R58:** `scripts 1001 200000`; 200,009 cases.
+  - **R29b:** `sweep full` (all 65,536 units in both positions, 131,072
+    cases) and `fuzz 1001 200000`; 331,072 cases in all.
+
+  Rerun with the ignored `full_parity_corpus_matches_the_image` tests and
+  `FROE_R57_FUZZ_DIRECTORY`, `FROE_R58_FUZZ_DIRECTORY` or
+  `FROE_R29B_FUZZ_DIRECTORY`.
+- **Divergences:** none remain. The Rust R57 API reports a malformed
+  `\uXXXX` as froe's own `InvalidFormat` error. The test maps it to
+  Java's `IllegalArgumentException: Malformed \uxxxx encoding.`
+- **Contamination incidents:** none.
+- **Similarity review:** pending.
