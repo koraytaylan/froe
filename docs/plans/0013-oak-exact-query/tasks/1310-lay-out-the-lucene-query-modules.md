@@ -15,8 +15,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable clippy --workspace --all-targets -- -D warnings'
-status: planned
-merged_as: ""
+status: done
+merged_as: "b6c018cf"
 ---
 # Lay Out The Lucene Query Modules
 
