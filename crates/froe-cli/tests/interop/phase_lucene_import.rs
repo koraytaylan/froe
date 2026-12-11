@@ -586,10 +586,11 @@ pub(crate) fn ask_oak_each(
     // A throwaway boot first, so Sling's own bundle installation is not
     // part of the store under test — the same bootstrap every phase that
     // boots on a froe-written store uses.
-    let bootstrap =
-        PodmanContainer::run_detached(&format!("{container}-bootstrap"), 8093, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume(
+        &format!("{container}-bootstrap"),
+        8093,
+        &volume.name,
+    );
     store_into_volume(store, &volume.name);
 
     let sling = PodmanContainer::run_detached(&container, 8093, &volume.name);

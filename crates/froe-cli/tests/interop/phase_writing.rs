@@ -303,9 +303,7 @@ pub(crate) fn commit() {
     // froe-written nodes.
     eprintln!("  booting Sling against the froe-written store");
     let volume = PodmanVolume::new("froe-interop-commit");
-    let bootstrap = PodmanContainer::run_detached("froe-commit-bootstrap", 8084, &volume.name);
-    std::thread::sleep(Duration::from_secs(20));
-    drop(bootstrap);
+    crate::phase_lucene_reindex::bootstrap_volume("froe-commit-bootstrap", 8084, &volume.name);
     store_into_volume(&commit_store, &volume.name);
     let sling = PodmanContainer::run_detached("froe-commit-verify", 8084, &volume.name);
     wait_for_sling(8084, "froe-commit-verify");
