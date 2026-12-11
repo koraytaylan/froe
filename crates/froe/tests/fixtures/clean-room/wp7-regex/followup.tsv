@@ -1,0 +1,244 @@
+# probe: RegexProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+fu-quote/1	c:12:\\Q0\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 8\n\\Q0\\E(?i)*\n        ^
+fu-quote/2	c:13:\\Q01\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 9\n\\Q01\\E(?i)*\n         ^
+fu-quote/3	c:13:\\Q0.\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 10\n\\Q0.\\E(?i)*\n          ^
+fu-quote/4	c:13:\\Qa1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 6\n\\Qa1\\E(?i)*\n      ^
+fu-quote/5	c:13:\\Q.1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 7\n\\Q.1\\E(?i)*\n       ^
+fu-quote/6	c:14:\\Qa.1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 8\n\\Qa.1\\E(?i)*\n        ^
+fu-quote/7	c:13:\\Q 1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 7\n\\Q 1\\E(?i)*\n       ^
+fu-quote/8	c:13:a\\Q1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 9\na\\Q1\\E(?i)*\n         ^
+fu-quote/9	c:14:\\Q1a1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 10\n\\Q1a1\\E(?i)*\n          ^
+fu-quote/10	c:12:\\Q9\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 8\n\\Q9\\E(?i)*\n        ^
+fu-quote/11	c:18:\\Q\u00E91\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 6\n\\Q\u00E91\\E(?i)*\n      ^
+fu-quote/12	c:16:[\\Q0\\E-9](?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 12\n[\\Q0\\E-9](?i)*\n            ^
+fu-quote/13	c:15:[\\Q01\\E](?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 11\n[\\Q01\\E](?i)*\n           ^
+fu-quote/14	c:15:[a\\Q1\\E](?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 11\n[a\\Q1\\E](?i)*\n           ^
+fu-quote/15	c:19:\\Q0\\E\\Q1\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 12\n\\Q0\\E\\Q1\\E(?i)*\n            ^
+fu-quote/16	c:16:(?x)\\Q0\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 12\n(?x)\\Q0\\E(?i)*\n            ^
+fu-quote/17	c:16:\\Q0141.\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 13\n\\Q0141.\\E(?i)*\n             ^
+fu-quote/18	c:13:\\Q-]\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 8\n\\Q-]\\E(?i)*\n        ^
+fu-quote/19	c:15:[\\Q-]\\E](?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 10\n[\\Q-]\\E](?i)*\n          ^
+fu-quote/20	c:13:\\Qab\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 6\n\\Qab\\E(?i)*\n      ^
+fu-quote/21	c:14:\\Q1.2\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 11\n\\Q1.2\\E(?i)*\n           ^
+fu-quote/22	c:13:\\Q.\\E1(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 7\n\\Q.\\E1(?i)*\n       ^
+fu-quote/23	c:19:\\Q1\\E\\Q2\\E(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 12\n\\Q1\\E\\Q2\\E(?i)*\n            ^
+fu-quote/24	c:14:\\Q12\\E3(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 10\n\\Q12\\E3(?i)*\n          ^
+fu-quote/25	c:11:\\0\\Q12\\E	\N	java.util.regex.PatternSyntaxException	Illegal octal escape sequence near index 2\n\\0\\Q12\\E\n  ^
+fu-quote/26	c:11:\\x\\Q41\\E	\N	java.util.regex.PatternSyntaxException	Illegal hexadecimal escape sequence near index 2\n\\x\\Q41\\E\n  ^
+fu-quote/27	c:15:\\Q1\\E{2}(?i)*	\N	java.util.regex.PatternSyntaxException	Dangling meta character '*' near index 11\n\\Q1\\E{2}(?i)*\n           ^
+fu-quote/28	f:11:\\Q0141.\\E0141.	0-5 F	\N	\N
+fu-quote/29	f:13:(a)\\1\\Q0\\Eaa0	0-3,0-1 F	\N	\N
+fu-quote/30	f:13:(a)\\1\\Q0\\Eaa	F	\N	\N
+fu-quote/31	f:10:\\Q1\\E{2}11	0-2 F	\N	\N
+fu-quote/32	f:12:[\\Q0\\E-9]+0189	0-4 F	\N	\N
+fu-quote/33	f:8:\\Q0\\E+000	0-3 F	\N	\N
+fu-quote/34	f:9:a\\Q1\\E+a11	0-3 F	\N	\N
+fu-class/1	c:9:[a&&&[b]]	groups=0	\N	\N
+fu-class/2	f:9:[a&&&[b]]a&bc-]	0-1 1-2 2-3 F	\N	\N
+fu-class/3	c:7:[a&&&b]	groups=0	\N	\N
+fu-class/4	f:7:[a&&&b]a&bc-]	0-1 1-2 2-3 F	\N	\N
+fu-class/5	c:10:[a&&&[b]c]	groups=0	\N	\N
+fu-class/6	f:10:[a&&&[b]c]a&bc-]	0-1 1-2 2-3 3-4 F	\N	\N
+fu-class/7	c:10:[a&&&b[c]]	groups=0	\N	\N
+fu-class/8	f:10:[a&&&b[c]]a&bc-]	0-1 1-2 2-3 3-4 F	\N	\N
+fu-class/9	c:23:[\u017F\\Q-]\\E&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 7\n[\u017F\\Q-]\\E&&&[^c]]\n       ^
+fu-class/10	f:23:[\u017F\\Q-]\\E&&&[^c]]a&bc-]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 7\n[\u017F\\Q-]\\E&&&[^c]]\n       ^
+fu-class/11	c:15:[\\-\\]&&&[^c]]	groups=0	\N	\N
+fu-class/12	f:15:[\\-\\]&&&[^c]]a&bc-]	0-1 1-2 2-3 4-5 5-6 F	\N	\N
+fu-class/13	c:10:[a&&&&[b]]	groups=0	\N	\N
+fu-class/14	f:10:[a&&&&[b]]a&bc-]	F	\N	\N
+fu-class/15	c:9:[a&&[b]&]	groups=0	\N	\N
+fu-class/16	f:9:[a&&[b]&]a&bc-]	0-1 1-2 F	\N	\N
+fu-class/17	c:6:[a&&&]	groups=0	\N	\N
+fu-class/18	f:6:[a&&&]a&bc-]	0-1 1-2 F	\N	\N
+fu-class/19	c:8:[&&&[b]]	\N	java.util.regex.PatternSyntaxException	Bad class syntax near index 2\n[&&&[b]]\n  ^
+fu-class/20	f:8:[&&&[b]]a&bc-]	\N	java.util.regex.PatternSyntaxException	Bad class syntax near index 2\n[&&&[b]]\n  ^
+fu-class/21	c:12:[a&&&[b]&&c]	groups=0	\N	\N
+fu-class/22	f:12:[a&&&[b]&&c]a&bc-]	F	\N	\N
+fu-class/23	c:7:[a&&&&]	groups=0	\N	\N
+fu-class/24	f:7:[a&&&&]a&bc-]	0-1 F	\N	\N
+fu-class/25	c:9:[[a]&&&b]	groups=0	\N	\N
+fu-class/26	f:9:[[a]&&&b]a&bc-]	0-1 1-2 2-3 F	\N	\N
+fu-class/27	c:10:[a&&&[^c]]	groups=0	\N	\N
+fu-class/28	f:10:[a&&&[^c]]a&bc-]	0-1 1-2 2-3 4-5 5-6 F	\N	\N
+fu-class/29	c:7:[a&&&-]	groups=0	\N	\N
+fu-class/30	f:7:[a&&&-]a&bc-]	0-1 1-2 4-5 F	\N	\N
+fu-class2/1	c:12:[abc&&&[^c]]	groups=0	\N	\N
+fu-class2/2	f:12:[abc&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10 F	\N	\N
+fu-class2/3	c:15:[\u017F&&&[^c]]	groups=0	\N	\N
+fu-class2/4	f:15:[\u017F&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 3-4 4-5 5-6 6-7 7-8 8-9 9-10 F	\N	\N
+fu-class2/5	c:16:[\u017Fa&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u017Fa&&&[^c]]\n    ^
+fu-class2/6	f:16:[\u017Fa&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u017Fa&&&[^c]]\n    ^
+fu-class2/7	c:16:[a\u017F&&&[^c]]	groups=0	\N	\N
+fu-class2/8	f:16:[a\u017F&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 3-4 4-5 5-6 6-7 7-8 8-9 9-10 F	\N	\N
+fu-class2/9	c:16:[\u00E9a&&&[^c]]	groups=0	\N	\N
+fu-class2/10	f:16:[\u00E9a&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 3-4 4-5 5-6 6-7 7-8 8-9 9-10 F	\N	\N
+fu-class2/11	c:16:[\u0100a&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u0100a&&&[^c]]\n    ^
+fu-class2/12	f:16:[\u0100a&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u0100a&&&[^c]]\n    ^
+fu-class2/13	c:16:[\u00FFa&&&[^c]]	groups=0	\N	\N
+fu-class2/14	f:16:[\u00FFa&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 3-4 4-5 5-6 6-7 7-8 8-9 9-10 F	\N	\N
+fu-class2/15	c:13:[a-ca&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 6\n[a-ca&&&[^c]]\n      ^
+fu-class2/16	f:13:[a-ca&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 6\n[a-ca&&&[^c]]\n      ^
+fu-class2/17	c:14:[\\pLa&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 6\n[\\pLa&&&[^c]]\n      ^
+fu-class2/18	f:14:[\\pLa&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 6\n[\\pLa&&&[^c]]\n      ^
+fu-class2/19	c:13:[\\da&&&[^c]]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\\da&&&[^c]]\n     ^
+fu-class2/20	f:13:[\\da&&&[^c]]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\\da&&&[^c]]\n     ^
+fu-class2/21	c:11:[\u017Fa&&]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u017Fa&&]\n    ^
+fu-class2/22	f:11:[\u017Fa&&]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 4\n[\u017Fa&&]\n    ^
+fu-class2/23	c:10:[\u017F&&]	groups=0	\N	\N
+fu-class2/24	f:10:[\u017F&&]abc\u017F\u00E9&-\u0100\u00FF]	3-4 F	\N	\N
+fu-class2/25	c:11:[a\u017F&&]	groups=0	\N	\N
+fu-class2/26	f:11:[a\u017F&&]abc\u017F\u00E9&-\u0100\u00FF]	3-4 F	\N	\N
+fu-class2/27	c:12:[\u017Fa&&b]	groups=0	\N	\N
+fu-class2/28	f:12:[\u017Fa&&b]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/29	c:14:[\u017Fa&&[b]]	groups=0	\N	\N
+fu-class2/30	f:14:[\u017Fa&&[b]]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/31	c:12:[\u017Fab&&]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\u017Fab&&]\n     ^
+fu-class2/32	f:12:[\u017Fab&&]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\u017Fab&&]\n     ^
+fu-class2/33	c:16:[\u017F\u0100&&]	groups=0	\N	\N
+fu-class2/34	f:16:[\u017F\u0100&&]abc\u017F\u00E9&-\u0100\u00FF]	7-8 F	\N	\N
+fu-class2/35	c:17:[\u017F\u0100a&&]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\u017F\u0100a&&]\n     ^
+fu-class2/36	f:17:[\u017F\u0100a&&]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 5\n[\u017F\u0100a&&]\n     ^
+fu-class2/37	c:13:[a-c\u017F&&]	groups=0	\N	\N
+fu-class2/38	f:13:[a-c\u017F&&]abc\u017F\u00E9&-\u0100\u00FF]	3-4 F	\N	\N
+fu-class2/39	c:13:[\u017Fa-c&&]	groups=0	\N	\N
+fu-class2/40	f:13:[\u017Fa-c&&]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 2-3 F	\N	\N
+fu-class2/41	c:13:[\\x{17f}a&&]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 10\n[\\x{17f}a&&]\n          ^
+fu-class2/42	f:13:[\\x{17f}a&&]abc\u017F\u00E9&-\u0100\u00FF]	\N	java.util.regex.PatternSyntaxException	Bad intersection syntax near index 10\n[\\x{17f}a&&]\n          ^
+fu-class2/43	c:9:[a&&[b]&]	groups=0	\N	\N
+fu-class2/44	f:9:[a&&[b]&]abc\u017F\u00E9&-\u0100\u00FF]	0-1 5-6 F	\N	\N
+fu-class2/45	c:9:[a&&[b]c]	groups=0	\N	\N
+fu-class2/46	f:9:[a&&[b]c]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/47	c:10:[a&&[ab]c]	groups=0	\N	\N
+fu-class2/48	f:10:[a&&[ab]c]abc\u017F\u00E9&-\u0100\u00FF]	0-1 F	\N	\N
+fu-class2/49	c:10:[ab&&[b]c]	groups=0	\N	\N
+fu-class2/50	f:10:[ab&&[b]c]abc\u017F\u00E9&-\u0100\u00FF]	1-2 F	\N	\N
+fu-class2/51	c:9:[a&&b[b]]	groups=0	\N	\N
+fu-class2/52	f:9:[a&&b[b]]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/53	c:13:[a&&[b]&&[c]]	groups=0	\N	\N
+fu-class2/54	f:13:[a&&[b]&&[c]]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/55	c:10:[ab&&[a]&]	groups=0	\N	\N
+fu-class2/56	f:10:[ab&&[a]&]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 5-6 F	\N	\N
+fu-class2/57	c:15:[ab&&[a]c&&[c]]	groups=0	\N	\N
+fu-class2/58	f:15:[ab&&[a]c&&[c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 F	\N	\N
+fu-class2/59	c:9:[a&&c[b]]	groups=0	\N	\N
+fu-class2/60	f:9:[a&&c[b]]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/61	c:10:[ac&&c[b]]	groups=0	\N	\N
+fu-class2/62	f:10:[ac&&c[b]]abc\u017F\u00E9&-\u0100\u00FF]	2-3 F	\N	\N
+fu-class2/63	c:9:[a&&[a]b]	groups=0	\N	\N
+fu-class2/64	f:9:[a&&[a]b]abc\u017F\u00E9&-\u0100\u00FF]	0-1 F	\N	\N
+fu-class2/65	c:10:[ab&&[a]b]	groups=0	\N	\N
+fu-class2/66	f:10:[ab&&[a]b]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 F	\N	\N
+fu-class2/67	c:13:[ab&&[ab][c]]	groups=0	\N	\N
+fu-class2/68	f:13:[ab&&[ab][c]]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 F	\N	\N
+fu-class2/69	c:11:[ab&&[a]bc]	groups=0	\N	\N
+fu-class2/70	f:11:[ab&&[a]bc]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 F	\N	\N
+fu-class2/71	c:9:[a&&[b]-]	groups=0	\N	\N
+fu-class2/72	f:9:[a&&[b]-]abc\u017F\u00E9&-\u0100\u00FF]	F	\N	\N
+fu-class2/73	c:10:[a&&[^b]c]	groups=0	\N	\N
+fu-class2/74	f:10:[a&&[^b]c]abc\u017F\u00E9&-\u0100\u00FF]	0-1 F	\N	\N
+fu-class2/75	c:11:[a-c&&[b]a]	groups=0	\N	\N
+fu-class2/76	f:11:[a-c&&[b]a]abc\u017F\u00E9&-\u0100\u00FF]	0-1 1-2 F	\N	\N
+fu-look/1	c:22:(x)(?<=a*(?:a{1}|bc))c	groups=1	\N	\N
+fu-look/2	c:22:(x)(?<=a*(?:bc|a{1}))c	groups=1	\N	\N
+fu-look/3	c:19:(x)(?<=z(?:a*?|b))c	groups=1	\N	\N
+fu-look/4	c:19:(x)(?<=z(?:b|a*?))c	groups=1	\N	\N
+fu-look/5	c:19:(x)(?<=a*(?:a{1}))c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 16\n(x)(?<=a*(?:a{1}))c\n                ^
+fu-look/6	c:17:(x)(?<=a*(a{1}))c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 14\n(x)(?<=a*(a{1}))c\n              ^
+fu-look/7	c:15:(x)(?<=z(a*?))c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 12\n(x)(?<=z(a*?))c\n            ^
+fu-look/8	c:17:(x)(?<=z(?>a*?))c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 14\n(x)(?<=z(?>a*?))c\n              ^
+fu-look/9	c:17:(x)(?<=z(?=a*?))c	groups=1	\N	\N
+fu-look/10	c:18:(x)(?<=z(?<=a*?))c	groups=1	\N	\N
+fu-look/11	c:23:(x)(?<=a*(?:a{1}|bc)?)c	groups=1	\N	\N
+fu-look/12	c:20:(x)(?<=a*?(?:ab)??)c	groups=1	\N	\N
+fu-look/13	c:19:(x)(?<=a*?(?:ab)?)c	groups=1	\N	\N
+fu-look/14	c:20:(x)(?<=(?:a|bc)a*?)c	groups=1	\N	\N
+fu-look/15	c:20:(x)(?<=z(?:a|b)a*?)c	groups=1	\N	\N
+fu-look/16	c:24:(x)(?<=z(?:(?:a|b)a*?))c	groups=1	\N	\N
+fu-look/17	c:24:(x)(?<=z(?:(?:a|b))a*?)c	groups=1	\N	\N
+fu-look/18	c:24:(x)(?<=z(?>(?:a|b))a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 21\n(x)(?<=z(?>(?:a|b))a*?)c\n                     ^
+fu-look/19	c:24:(x)(?<=z(?:a|b)(?:a*?))c	groups=1	\N	\N
+fu-look/20	c:16:(x)(?<=z\\R{1})c	groups=1	\N	\N
+fu-look/21	c:18:(x)(?<=\\R{2}a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 14\n(x)(?<=\\R{2}a*?)c\n              ^
+fu-look/22	c:22:(x)(?<=a{2147483647})c	groups=1	\N	\N
+fu-look/23	c:23:(x)(?<=a{2147483646}a)c	groups=1	\N	\N
+fu-look/24	c:23:(x)(?<=aa{2147483647})c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 20\n(x)(?<=aa{2147483647})c\n                    ^
+fu-look/25	c:35:(x)(?<=a{1073741824}a{1073741824})c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 32\n(x)(?<=a{1073741824}a{1073741824})c\n                                ^
+fu-look/26	c:35:(x)(?<=a{1073741823}a{1073741824})c	groups=1	\N	\N
+fu-look/27	c:27:(x)(?<=(?:ab){1073741824})c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 24\n(x)(?<=(?:ab){1073741824})c\n                        ^
+fu-look/28	c:27:(x)(?<=(?:ab){1073741823})c	groups=1	\N	\N
+fu-look/29	c:13:(x)(?<=a+a+)c	groups=1	\N	\N
+fu-look/30	c:15:(x)(?<=a+a+a+)c	groups=1	\N	\N
+fu-look/31	c:17:(x)(?<=a+a{1,}?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 14\n(x)(?<=a+a{1,}?)c\n              ^
+fu-look/32	c:14:(x)(?<=a+a+?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 11\n(x)(?<=a+a+?)c\n           ^
+fu-look/33	c:22:(x)(?<=(?:a|bc)?+a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 19\n(x)(?<=(?:a|bc)?+a*?)c\n                   ^
+fu-look/34	c:19:(x)(?<=(?=a|b)a*?)c	groups=1	\N	\N
+fu-look/35	c:24:(x)(?<=z(?=(?:a|b))a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 21\n(x)(?<=z(?=(?:a|b))a*?)c\n                     ^
+fu-look/36	c:24:(x)(?<=(?:(?:a|b)?)a*?)c	groups=1	\N	\N
+fu-look/37	c:18:(x)(?<=(?:a?)a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 15\n(x)(?<=(?:a?)a*?)c\n               ^
+fu-look/38	c:15:(x)(?<=\\Xa*?)c	groups=1	\N	\N
+fu-look/39	c:13:(x)(?<=z\\X)c	groups=1	\N	\N
+fu-look/40	c:15:(x)(?<=z\\X*?)c	groups=1	\N	\N
+fu-look/41	c:17:(x)(?<=a(?:)a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 14\n(x)(?<=a(?:)a*?)c\n              ^
+fu-look/42	c:21:(x)(?<=(?<=a|bc)a*?)c	groups=1	\N	\N
+fu-look/43	c:26:(x)(?<=(?:a|b)(?:a|b)a*?)c	groups=1	\N	\N
+fu-look/44	c:22:(x)(?<=z(?:a|b)?+a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 19\n(x)(?<=z(?:a|b)?+a*?)c\n                   ^
+fu-look/45	c:26:(x)(?<=z(?:(?:a|b)|c)a*?)c	groups=1	\N	\N
+fu-look/46	c:22:(x)(?<=z(?:a|b)a*?|c)c	groups=1	\N	\N
+fu-look/47	c:22:(x)(?<=c|z(?:a|b)a*?)c	groups=1	\N	\N
+fu-look/48	c:21:(x)(?<=z(?:a|b)ca*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 18\n(x)(?<=z(?:a|b)ca*?)c\n                  ^
+fu-look/49	c:24:(x)(?<=z(?:a|b)c{1}a*?)c	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 21\n(x)(?<=z(?:a|b)c{1}a*?)c\n                     ^
+fu-look/50	c:22:(x)(?<=z(?:a|b)ca{1})c	groups=1	\N	\N
+fu-canon/1	c:11:(?c)(?<=a)x	groups=0	\N	\N
+fu-canon/2	c:18:(?c)(?<=[a]{1,}+)x	groups=0	\N	\N
+fu-canon/3	c:16:(?c)(?<=a[b]*?)x	groups=0	\N	\N
+fu-canon/4	c:18:(?c)(?<=[a][b]*?)x	groups=0	\N	\N
+fu-canon/5	c:19:(?c)(?<=\\P{L}{2})x	groups=0	\N	\N
+fu-canon/6	c:29:(?<![c]{1,}+\\0141\\cJ{1,}?)x	groups=0	\N	\N
+fu-canon/7	c:33:(?c)(?<![c]{1,}+\\0141\\cJ{1,}?)x	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 28\n(?c)(?<![c]{1,}+\\0141\\cJ{1,}?)x\n                            ^
+fu-canon/8	c:40:(?c)(?<=(?s:\\cJ(?>\\P{L}(?ix){1,3}?)))x	groups=0	\N	\N
+fu-canon/9	c:19:(?c)(?<=[a]{1,}+a)x	groups=0	\N	\N
+fu-canon/10	c:17:(?c)(?<=a[b]{1})x	groups=0	\N	\N
+fu-canon/11	c:13:(?c)(?<=[a])x	groups=0	\N	\N
+fu-canon/12	c:14:(?c)(?<=[a]?)x	groups=0	\N	\N
+fu-canon/13	c:14:(?c)(?<=[a]*)x	groups=0	\N	\N
+fu-canon/14	c:15:(?c)(?<=a[b]*)x	groups=0	\N	\N
+fu-canon/15	c:14:(?c)(?<=\\pL)x	groups=0	\N	\N
+fu-canon/16	c:17:(?c)(?<=a\\pL*?)x	groups=0	\N	\N
+fu-canon/17	c:14:(?c)(?<=[a]b)x	groups=0	\N	\N
+fu-canon/18	c:104:(?c) {2}\\p{ASCII}(?<!(?s:\\cJ(?>\\P{L}(?ix){1,3}?)(?<![cs\\uD83D&&[^\u017F[^a]]]{1,}+\\0141\\cJ{1,}?))x	\N	java.util.regex.PatternSyntaxException	Look-behind group does not have an obvious maximum length near index 89\n(?c) {2}\\p{ASCII}(?<!(?s:\\cJ(?>\\P{L}(?ix){1,3}?)(?<![cs\\uD83D&&[^\u017F[^a]]]{1,}+\\0141\\cJ{1,}?))x\n                                                                                         ^
+fu-run/1	f:4:()*+ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/2	f:4:()++ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/3	f:8:(){0,3}+ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/4	f:3:()*ab	0-0,_ 1-1,_ 2-2,_ F	\N	\N
+fu-run/5	m:7:()??\\1	0-0,0-0	\N	\N
+fu-run/6	f:7:()??\\1ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/7	f:7:()*?\\1ab	F	\N	\N
+fu-run/8	f:9:(a?)??\\1ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/9	f:10:(a|)??\\1bb	0-1,0-0 F	\N	\N
+fu-run/10	f:11:(?i)()??\\1ab	0-0,0-0 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/11	f:14:()??\\1()??\\2ab	0-0,0-0,0-0 1-1,1-1,1-1 2-2,2-2,2-2 F	\N	\N
+fu-run/12	f:5:(a)?+ab	0-1,0-1 1-1,_ 2-2,_ F	\N	\N
+fu-run/13	f:6:(a?)*+ab	0-1,1-1 1-1,1-1 2-2,2-2 F	\N	\N
+fu-run/14	f:7:(a?)++bab	0-2,1-1 F	\N	\N
+fu-run/15	f:11:(?:(a)|b)*+ab	0-2,0-1 2-2,_ F	\N	\N
+fu-run/16	f:23:(?c)[^a]{1,3}(?<=[A-Z])A1\u212A	F	\N	\N
+fu-run/17	f:23:(?c)[^b]{1,3}(?<=[A-Z])A1\u212A	F	\N	\N
+fu-run/18	f:27:(?c)(?>[^b]{1,3}(?<=[A-Z]))A1\u212A	F	\N	\N
+fu-run/19	f:19:[^b]{1,3}(?<=[A-Z])A1\u212A	0-1 F	\N	\N
+fu-run/20	f:13:(?c)[^b]{1,3}A1\u212A	0-3 F	\N	\N
+fu-run/21	f:19:(?c)[^b]{1,3}(?<=1)A1\u212A	0-2 F	\N	\N
+fu-run/22	f:20:(?c)[^b]{1,3}?(?<=1)A1\u212A	0-2 F	\N	\N
+fu-run/23	f:17:(?c)(?>[^b]{1,3})A1\u212A	0-3 F	\N	\N
+fu-run/24	f:11:(?c)[^b]{2}A1\u212A	0-2 F	\N	\N
+fu-run/25	f:12:(?c)[^b][^b]A1\u212A	0-2 F	\N	\N
+fu-run/26	f:15:(?c)[^b]+(?<=1)A1\u212A	0-2 F	\N	\N
+fu-run/27	f:15:(?c)[^b]*(?<=1)A1\u212A	0-2 2-2 F	\N	\N
+fu-run/28	f:18:(?c)\\w{1,3}(?<=1)A1\u212A	0-2 F	\N	\N
+fu-run/29	f:35:(?c)[^\uD83D\uDE00a]{1,3}(?<=[A-Z])A1\u212A\u00DF\u03A3	F	\N	\N
+fu-run/30	f:157:(?c)(?<g0>(?>[^\uD83D\uDE00a]{1,3}(?<=[A-Z])(?=\\x{1F600}*\u03A3+||){0}|(\u00C9??[c\u017F[^\\v\\p{L}A-Z]&&[^\u00E0-\u00FE]]?[^\\w-])( )))A1\u212A\u00DF\u03A3A1\u212A\u00DF\u03A3	F	\N	\N
+# end: 238

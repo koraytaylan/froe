@@ -1,141 +1,142 @@
-//! The grapheme classifier of `\X`, `\b{g}` and `(?c)` —
-//! `docs/analysis/java-regex.md` §7.3.
+//! Extended grapheme clusters as Java 21's `\X` and `\b{g}` see them
+//! (spec §7.4): UAX #29 (Unicode 15.0) without rule `GB9c`, over a
+//! classification of every code point that was dumped from the pinned
+//! image by probe rather than read from `GraphemeBreakProperty.txt`
+//! (`data/graph.txt`; `RegexDataProbe graph`).
 //!
-//! JDK 21's `Grapheme` does not read `GraphemeBreakProperty.txt`: it
-//! classifies code points from `java.lang.Character` data and applies
-//! [UAX #29](https://www.unicode.org/reports/tr29/) of Unicode 15.0 **without** rule `GB9c`. This module is that
-//! classifier and its pair rules; the scan itself lives with the matcher,
-//! because it reads the input the way Java's does.
+//! Two observations shape the rules below. `SpacingMark` and `Extend` answer
+//! identically in every context the probe tried, GB11 included, so they
+//! are one class here. GB11 (an emoji ZWJ sequence) joins only when the
+//! cluster's first code point is `Extended_Pictographic`.
+//!
+//! Written clean-room; no JDK or prior-port source consulted.
 
-use super::unicode::{self, Property, category, general_category};
+use std::sync::OnceLock;
 
-/// The classifier's types.
+/// A code point's grapheme-break class in Java's eyes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GraphemeType {
+enum Class {
     Other,
+    Control,
     CarriageReturn,
     LineFeed,
-    Control,
+    /// `Extend` and `SpacingMark`.
     Extend,
     ZeroWidthJoiner,
     RegionalIndicator,
     Prepend,
-    SpacingMark,
-    HangulL,
-    HangulV,
-    HangulT,
-    HangulLv,
-    HangulLvt,
-    ExtendedPictographic,
+    Pictographic,
+    LeadingJamo,
+    VowelJamo,
+    TrailingJamo,
+    SyllableLv,
+    SyllableLvt,
 }
 
-/// `Grapheme.getType(cp)`.
-pub(super) fn grapheme_type(point: u32) -> GraphemeType {
-    if point < 0x7F {
-        return match point {
-            0x0D => GraphemeType::CarriageReturn,
-            0x0A => GraphemeType::LineFeed,
-            0x00..=0x1F => GraphemeType::Control,
-            _ => GraphemeType::Other,
-        };
-    }
-    if unicode::has_property(point, Property::ExtendedPictographic) {
-        return GraphemeType::ExtendedPictographic;
-    }
-    match general_category(point) {
-        category::UNASSIGNED if point == 0x0378 => GraphemeType::Other,
-        category::UNASSIGNED
-        | category::CONTROL
-        | category::LINE_SEPARATOR
-        | category::PARAGRAPH_SEPARATOR
-        | category::SURROGATE => GraphemeType::Control,
-        category::FORMAT => format_type(point),
-        category::NON_SPACING_MARK | category::ENCLOSING_MARK => GraphemeType::Extend,
-        category::COMBINING_SPACING_MARK => spacing_mark_type(point),
-        category::OTHER_SYMBOL if (0x1F1E6..=0x1F1FF).contains(&point) => {
-            GraphemeType::RegionalIndicator
-        }
-        category::MODIFIER_LETTER | category::MODIFIER_SYMBOL
-            if matches!(point, 0xFF9E | 0xFF9F | 0x1F3FB..=0x1F3FF) =>
-        {
-            GraphemeType::Extend
-        }
-        category::OTHER_LETTER => other_letter_type(point),
-        _ => GraphemeType::Other,
-    }
+const TABLE: &str = include_str!("data/graph.txt");
+
+fn runs() -> &'static [(u32, u32, Class)] {
+    static RUNS: OnceLock<Vec<(u32, u32, Class)>> = OnceLock::new();
+    RUNS.get_or_init(|| {
+        TABLE
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split(' ');
+                let start = u32::from_str_radix(fields.next()?, 16).ok()?;
+                let end = u32::from_str_radix(fields.next()?, 16).ok()?;
+                let class = match fields.next()? {
+                    "C" => Class::Control,
+                    "R" => Class::CarriageReturn,
+                    "N" => Class::LineFeed,
+                    "E" => Class::Extend,
+                    "Z" => Class::ZeroWidthJoiner,
+                    "I" => Class::RegionalIndicator,
+                    "B" => Class::Prepend,
+                    "P" => Class::Pictographic,
+                    "L" => Class::LeadingJamo,
+                    "V" => Class::VowelJamo,
+                    "T" => Class::TrailingJamo,
+                    "S" => Class::SyllableLv,
+                    "X" => Class::SyllableLvt,
+                    _ => Class::Other,
+                };
+                Some((start, end, class))
+            })
+            .collect()
+    })
 }
 
-/// `Cf`: ZWNJ and the tags extend, ZWJ joins, a few prepend, the rest are
-/// controls.
-fn format_type(point: u32) -> GraphemeType {
-    match point {
-        0x200C | 0xE0020..=0xE007F => GraphemeType::Extend,
-        0x200D => GraphemeType::ZeroWidthJoiner,
-        0x0600..=0x0605 | 0x06DD | 0x070F | 0x0890 | 0x0891 | 0x08E2 | 0x110BD | 0x110CD => {
-            GraphemeType::Prepend
-        }
-        _ => GraphemeType::Control,
+fn class_of(point: u32) -> Class {
+    let runs = runs();
+    let after = runs.partition_point(|run| run.0 <= point);
+    match after.checked_sub(1).map(|at| runs[at]) {
+        Some((_, end, class)) if point <= end => class,
+        _ => Class::Other,
     }
 }
 
-/// `Mc`: spacing marks, except the Myanmar and Tai Tham ones Java lists.
-fn spacing_mark_type(point: u32) -> GraphemeType {
-    match point {
-        0x102B
-        | 0x102C
-        | 0x1038
-        | 0x1062..=0x1064
-        | 0x1067..=0x106D
-        | 0x1083
-        | 0x1087..=0x108C
-        | 0x108F
-        | 0x109A..=0x109C
-        | 0x1A61
-        | 0x1A63
-        | 0x1A64
-        | 0xAA7B
-        | 0xAA7D => GraphemeType::Other,
-        _ => GraphemeType::SpacingMark,
+/// The code point at `at` (a pair read whole) and its length in units.
+pub(super) fn code_point_at(text: &[u16], at: usize) -> (u32, usize) {
+    let unit = u32::from(text[at]);
+    if (0xD800..0xDC00).contains(&unit)
+        && let Some(&next) = text.get(at + 1)
+        && (0xDC00..0xE000).contains(&next)
+    {
+        let point = 0x1_0000 + ((unit - 0xD800) << 10) + (u32::from(next) - 0xDC00);
+        return (point, 2);
     }
+    (unit, 1)
 }
 
-/// `Lo`: the Hangul jamo and syllables, two spacing marks, and the
-/// prepended letters.
-fn other_letter_type(point: u32) -> GraphemeType {
-    match point {
-        0x0E33 | 0x0EB3 => GraphemeType::SpacingMark,
-        0x1100..=0x115F | 0xA960..=0xA97C => GraphemeType::HangulL,
-        0x1160..=0x11A7 | 0xD7B0..=0xD7C6 => GraphemeType::HangulV,
-        0x11A8..=0x11FF | 0xD7CB..=0xD7FB => GraphemeType::HangulT,
-        0xAC00..=0xD7A3 if (point - 0xAC00).is_multiple_of(28) => GraphemeType::HangulLv,
-        0xAC00..=0xD7A3 => GraphemeType::HangulLvt,
-        0x0D4E
-        | 0x111C2
-        | 0x111C3
-        | 0x1193F
-        | 0x11941
-        | 0x11A3A
-        | 0x11A84..=0x11A89
-        | 0x11D46
-        | 0x11F02 => GraphemeType::Prepend,
-        _ => GraphemeType::Other,
-    }
-}
-
-/// `Grapheme.shouldBreak(t0, t1)`: the pair rules without context.
-pub(super) fn should_break(previous: GraphemeType, current: GraphemeType) -> bool {
-    use GraphemeType::{
-        CarriageReturn, Control, Extend, HangulL, HangulLv, HangulLvt, HangulT, HangulV, LineFeed,
-        Prepend, SpacingMark, ZeroWidthJoiner,
+/// Whether no cluster boundary falls between `before` and `after`.
+fn joins(before: Class, after: Class, cluster: &ClusterState) -> bool {
+    use Class::{
+        CarriageReturn, Control, Extend, LeadingJamo, LineFeed, Pictographic, Prepend,
+        RegionalIndicator, SyllableLv, SyllableLvt, TrailingJamo, VowelJamo, ZeroWidthJoiner,
     };
-    match (previous, current) {
-        (CarriageReturn, LineFeed) => false,
-        (CarriageReturn | LineFeed | Control, _) | (_, CarriageReturn | LineFeed | Control) => true,
-        (HangulL, HangulL | HangulV | HangulLv | HangulLvt)
-        | (HangulLv | HangulV, HangulV | HangulT)
-        | (HangulLvt | HangulT, HangulT)
-        | (_, Extend | ZeroWidthJoiner | SpacingMark)
-        | (Prepend, _) => false,
-        _ => true,
+    match (before, after) {
+        (CarriageReturn, LineFeed) => true,
+        (Control | CarriageReturn | LineFeed, _) | (_, Control | CarriageReturn | LineFeed) => {
+            false
+        }
+        (LeadingJamo, LeadingJamo | VowelJamo | SyllableLv | SyllableLvt)
+        | (SyllableLv | VowelJamo, VowelJamo | TrailingJamo)
+        | (SyllableLvt | TrailingJamo, TrailingJamo)
+        | (_, Extend | ZeroWidthJoiner)
+        | (Prepend, _) => true,
+        (ZeroWidthJoiner, Pictographic) => cluster.first == Pictographic,
+        (RegionalIndicator, RegionalIndicator) => cluster.regional_indicators % 2 == 1,
+        _ => false,
     }
+}
+
+struct ClusterState {
+    first: Class,
+    regional_indicators: usize,
+}
+
+/// The end of the extended grapheme cluster that starts at `start`
+/// (`start < text.len()`).
+pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
+    let (point, length) = code_point_at(text, start);
+    let first = class_of(point);
+    let mut cluster = ClusterState {
+        first,
+        regional_indicators: usize::from(first == Class::RegionalIndicator),
+    };
+    let mut before = first;
+    let mut at = start + length;
+    while at < text.len() {
+        let (point, length) = code_point_at(text, at);
+        let after = class_of(point);
+        if !joins(before, after, &cluster) {
+            break;
+        }
+        if after == Class::RegionalIndicator {
+            cluster.regional_indicators += 1;
+        }
+        before = after;
+        at += length;
+    }
+    at
 }

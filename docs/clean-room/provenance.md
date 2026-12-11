@@ -13,6 +13,7 @@ wait for the package to land.
 | WP1 | Agent session, Unicode foundation | 2026-12-10 | Yes, with two incidental exposures (see WP1 below) | None (`questions/wp1.md`) | `wp1-unicode/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4a | Agent session, charsets part A | 2026-12-10 | Yes, with incidental exposures (see WP4a below) | None; one correction (`questions/wp4a.md`) | `wp4a-charsets/` | Clean (dirty-room analyst, 2026-12-10), after the `buffered.rs` finding was resolved by a fresh session's rewrite (see "WP4a follow-up") |
 | WP7 | Agent session, regex (stopped) | 2026-12-10 | **No: contaminated, stopped at once** (see WP7 below) | None | None | Not applicable: no code written |
+| WP7 | Agent session, regex (second session) | 2026-12-10 | Yes (see "WP7 — Regex (R1–R5), second session") | None put to an analyst (`questions/wp7.md`) | `wp7-regex/` | Pending |
 | WP2 | Agent session, number text | 2026-12-10 | Yes (see WP2 below) | None asked; 6 probe corrections in `questions/wp2.md` | `wp2-number-text/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP3 | Agent session, hash collections | 2026-12-10 | Yes (see WP3 below) | None asked; points settled by probe in `questions/wp3.md` | `wp3-hash-collections/` | Clean (dirty-room analyst, 2026-12-10) |
 | WP4b | Agent session, charsets part B | 2026-12-10 | Yes, with one incidental exposure (see WP4b below) | None asked; 2 corrections, 2 open points in `questions/wp4b.md` | `wp4b-charsets/` | Clean (dirty-room analyst, 2026-12-10) |
@@ -411,6 +412,94 @@ Copy this section for each work package.
   files explicitly, or by deleting the R-entry files first as process.md
   §5 step 2 prescribes).
 - **Coordinator decision:** pending.
+
+## WP7 — Regex (R1–R5), second session
+
+- **Spec:** spec-java-regex.md. Base: `develop` at `e4136d9`. The API kept
+  for callers is the one the coordinator's brief lists (`Pattern`,
+  `Matcher`, `RegexError`, `SyntaxError`, `Limit`).
+- **Implementer session and date:** one fresh clean-room agent session,
+  2026-12-10. It had not seen the output behind the incident above.
+- **First action:** the session deleted the old engine unread with
+  `git rm` (commit `b1aad9c`, `refactor: remove the JDK-derived regex port
+  ahead of WP7`): 28 files under `crates/froe/src/regex/`, 8,845 lines.
+  The session then restored one of those files as data only:
+  `corpus.tsv`, the 524 black-box verdicts recorded from the pinned JDK
+  (sha256 `d7c6e1fcf3e5009a61355457d33ea519f325e69db97c354b58c56c940911a89e`).
+  It is replayed unchanged by `regex/tests/corpus.rs`; no other old file
+  was opened.
+- **Public references:** the Java SE 21 Javadoc of `Pattern`, `Matcher`
+  and `PatternSyntaxException`; UAX #29 (grapheme clusters, through the
+  WP1 foundation) and UAX #44.
+- **Attestation:** The implementer did not consult any input forbidden by
+  process.md §2.1 for this area: no OpenJDK source, no froe port of it or
+  its history (no `git log`, `blame` or diff of the deleted files), no
+  quarantined document (`docs/analysis/java-regex.md`,
+  `scripts/GenerateRegexTables.java`, inventory §4), no dirty-room tool,
+  and no reflection into JDK internals in probes. The session ran no
+  recursive search over `crates/froe/src` or over history. The probe lint
+  passes.
+- **What the session read:** process.md, harness.md, spec-java-regex.md,
+  unicode-foundation.md and the WP1 module `crates/froe/src/java/unicode/`;
+  the twelve caller files the brief lists (the Lucene pattern filters and
+  `java_pattern.rs`, the Hunspell dictionary, the Lucene document name
+  pattern and rules, `value_pattern.rs`, the Tika detectors and MIME
+  modules, and the content-edit constraints).
+- **Questions asked:** none put to an analyst. `questions/wp7.md` records
+  the spec statements the probes contradicted or sharpened, and the
+  residual divergences.
+- **Probe programs** (`crates/froe/tests/fixtures/clean-room/wp7-regex/`):
+  - `RegexProbe.java` (`cases`, `case`, `props`, `lookbehind`,
+    `followup`, `grids`, `fuzz SEED COUNT`);
+  - `RegexDataProbe.java` (`scripts`, `blocks`, `names`, `lookups`,
+    `casing`, `graph`, `graph-fuzz SEED COUNT`): the data the engine is
+    built from.
+- **Data generator:** `make-regex-tables.py` (the `RegexDataProbe` outputs
+  → `src/regex/data/*.txt`: script and block names, character names,
+  special upper-casing, grapheme-break data).
+- **Vector files** (`vectors.manifest`, `data.manifest`):
+
+  | File | Rows | Content |
+  |---|---|---|
+  | `cases.tsv.gz` | 87,690 | Javadoc edge cases, syntax sweeps and error sweeps in 25 families (`err`, `quote`, `class`, `flags`, `look`, `look-c`, `bg`, `fixed`, `back`, `prop`, `stack`, …) |
+  | `case.tsv.gz` | 11,762 | Case-insensitive partner sets (`ci-*`) |
+  | `props.tsv.gz` | 255 | Membership dumps of every property and shorthand |
+  | `lookbehind.tsv.gz` | 133,342 | Which lookbehind bodies have an obvious maximum: 22 quantifiers × 11 units, alone, in pairs, nested and in alternations |
+  | `followup.tsv` | 238 | Questions the seeded fuzz raised: quotes, `&&`, lookbehind measuring, `(?c)`, empty iterations |
+  | `grids.tsv.gz` | 56,819 | Follow-up grids that pinned the full-fuzz residue: `&&` operands, nested lookbehind maxima, repeated captures, `\b{g}` anchors, `(?c)` over decomposed input, `find`'s minimum length, code-point lookbehind windows, lazy lookarounds, class escapes, code-point stepping |
+  | `fuzz-seed-20261212.tsv.gz` | 16,582 | 1,500 seeded patterns over several subjects, seed 20261212; the committed subset |
+  | `data-scripts.tsv`, `data-blocks.tsv.gz`, `data-names.tsv.gz`, `data-lookups.tsv`, `data-casing.tsv`, `data-graph.tsv.gz` | 619; 2,207; 34,903; 749; 309; 2,708 | The data dumps |
+  | `data-graph-fuzz-seed-20261213.tsv.gz` | 20,000 | Seeded grapheme-cluster strings, seed 20261213 |
+
+  The engine also replays the existing `Matcher` API vectors
+  (`tests/fixtures/java-regex-matcher/java-regex-matcher.tsv`, 18,252
+  lines) and `corpus.tsv`.
+- **Local parity run (not committed):** `RegexProbe.java fuzz 1 95000`,
+  seed 1, gave 1,035,980 rows (sha256 `0452e0dd…77db42a32`).
+  `RegexProbe.java fuzz 2 95000`, seed 2, gave 1,036,095 rows (sha256
+  `8206745d…d70b9ae0`). froe agrees on every row of both (2026-12-11).
+  (`full_fuzz_agrees_with_the_jdk`, `FROE_REGEX_FUZZ_FULL`, ignored by
+  default.)
+- **Decided refusals** (`RegexError::TooComplex(Limit::…)`, spec §9):
+  - `Limit::Depth`: a backtracking path deeper than 1,000 units, counted
+    as one per pattern element entered and one per iteration of a group
+    with choices. Below that the engine answers on the caller's thread up
+    to 96 units and on a 512 MiB-stack thread beyond. Refusals occur only in
+    the probe families that measure the JVM's stack (`stack`,
+    `stack-class`, `stack-nest`); no other committed row is refused.
+  - `Limit::Nesting`: groups or classes nested deeper than 100.
+  - `Limit::Length`: an input longer than a Java string can be.
+- **Divergences:** none in any committed or local corpus. Patterns with
+  lone surrogates compile (`Pattern::compile_utf16`), but a syntax error
+  in one is not compared: froe's message text is a Rust string and shows
+  the surrogate as U+FFFD.
+- **Replaced and deleted:**
+  - **Deleted:** the old engine, as above.
+  - **Added:** `crates/froe/src/regex/` (parser, analysis, backtracking
+    interpreter, `Matcher`, replacement strings and data tables), and the
+    probes and vectors above.
+- **Similarity review:** pending.
+
 ## WP2 — Number text
 
 - **Spec:** `spec-java-number-text.md`.

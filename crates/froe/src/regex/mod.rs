@@ -1,287 +1,165 @@
-//! `java.util.regex` as Oak's consumers run it — the engine of
-//! `docs/analysis/java-regex.md`.
+//! `java.util.regex` as the pinned image's Java SE 21 (Temurin 21.0.10)
+//! answers it: the dialect Oak uses for value constraints, property-index
+//! `valuePattern`s and Lucene `isRegexp` names and `valueRegex`es, and the
+//! one the Lucene pattern analysis components and Tika's MIME registry
+//! compile.
 //!
-//! Oak evaluates JCR value constraints on `STRING` and `URI` properties and
-//! the index patterns (`valuePattern`, `isRegexp` property names,
-//! `valueRegex`) with `Pattern.compile(String)` and a fresh matcher's
-//! `matches()` or `find()` (§1). A pattern evaluated differently from Java
-//! is a commit Oak would refuse that froe writes, or a silently wrong
-//! index, so this is not a regular-expression engine "with Java syntax":
-//! it is a port of the JDK 21 matcher's node design, attempt order and
-//! quirks, written from the specification (never from the JDK source),
-//! over UTF-16 code units exactly as `java.lang.String` holds the input.
+//! Spec: `docs/clean-room/spec-java-regex.md`. Public references: the Java
+//! SE 21 Javadoc of `java.util.regex.Pattern`, `Matcher` and
+//! `PatternSyntaxException`, and of `java.lang.Character`; Unicode 15.0
+//! (UAX #29, UAX #15, UTS #18, UAX #44). Probe corpus:
+//! `tests/fixtures/clean-room/wp7-regex/` (the data the engine is built
+//! from, and the differential vectors it is proved against), plus the
+//! black-box `corpus.tsv` here and `tests/fixtures/java-regex-matcher/`.
 //!
-//! Every outcome Java can produce is a distinct value here:
+//! Written clean-room; no JDK or prior-port source consulted.
 //!
-//! * a verdict, `Ok(true)` or `Ok(false)`;
-//! * [`RegexError::Syntax`], Java's `PatternSyntaxException`;
-//! * [`RegexError::IndexOutOfBounds`], the unchecked exception Java throws
-//!   from a few deterministic corners (`\b{g}` after a lookahead reached
-//!   the end, §5.9);
-//! * [`RegexError::TooComplex`], froe's refusal where Java's outcome
-//!   depends on its thread's stack size (§9). Callers turn it into a
-//!   refusal, never into a verdict. The work of one match is not bounded:
-//!   the JDK's matcher always terminates, and froe computes its answer
-//!   however long that takes (§9);
-//! * [`RegexError::Exception`], the exceptions of a reused [`Matcher`]'s
-//!   accessors and replacement methods (§12).
+//! Text is UTF-16 code units, as a Java `String` is: every index the API
+//! reports is a unit index, and unpaired surrogates are ordinary input.
 //!
-//! Beyond the fresh `matches()` / `find()` verdicts, [`Pattern::matcher`]
-//! gives Java's stateful `Matcher` over any UTF-16 input: successive
-//! `find()`, `find(int)`, group spans by number and name, and
-//! `appendReplacement` / `appendTail` / `replaceAll` / `replaceFirst`
-//! (§12), which Lucene's pattern analysis components drive.
-//!
-//! The Unicode data is Unicode 15.0 as JDK 21's `java.lang.Character`
-//! answers it (§7), generated from the JVM by
-//! `scripts/GenerateRegexTables.java`.
+//! The engine is a backtracking interpreter over the parsed pattern. Java's
+//! own matcher recurses, so where its outcome depends on the thread stack
+//! (a pattern nested deeper than [`Limit::Nesting`] allows, or a match whose
+//! backtracking path grows past [`Limit::Depth`]) froe refuses with
+//! [`RegexError::TooComplex`] instead of guessing; it never refuses because
+//! a match is merely slow (spec §9).
 
+mod charset;
+mod engine;
 mod grapheme;
-mod java_matcher;
 mod matcher;
-mod node;
-mod normalization;
-mod parser;
-mod predicate;
-mod replacement;
-mod source;
-mod study;
-mod unicode;
+mod properties;
+mod substitution;
+mod syntax;
+mod unicode_names;
 
-#[cfg(test)]
-mod matcher_tests;
 #[cfg(test)]
 mod tests;
 
 use std::fmt;
+use std::sync::Arc;
 
-pub use java_matcher::Matcher;
+pub use matcher::Matcher;
 
-/// A compiled pattern: `Pattern.compile(pattern)` with flags `0`.
-#[derive(Clone, Debug)]
-pub struct Pattern {
-    source: std::sync::Arc<str>,
-    program: std::sync::Arc<node::Program>,
+use syntax::Program;
+
+/// Where Java's outcome would depend on its thread stack, so froe refuses
+/// (spec §9). The bounds are decisions, documented on each variant; every
+/// one sits below the depth at which the pinned image's JVM overflows on
+/// the shapes the spec measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// The backtracking path of one match grew past
+    /// `DEPTH_LIMIT` (1000) units: one per pattern element
+    /// entered and not yet left, one per iteration of a repeated group
+    /// whose body has choices. Repeated single atoms and repeated groups
+    /// with one fixed path iterate without growing it.
+    Depth,
+    /// An input longer than a Java `String` can be (2³¹−1 units).
+    Length,
+    /// Groups and classes nested deeper than `NESTING_LIMIT`
+    /// (100) in the pattern text.
+    Nesting,
 }
 
-impl Pattern {
-    /// Compiles `pattern` as `Pattern.compile(String)` does.
-    ///
-    /// Inline flags (`(?idmsuxUc-idmsuxUc)`) are honoured; no others exist
-    /// for Oak's call sites.
-    pub fn compile(pattern: &str) -> Result<Self, RegexError> {
-        Self::compile_within(pattern, Limits::DEFAULT)
-    }
-
-    fn compile_within(pattern: &str, limits: Limits) -> Result<Self, RegexError> {
-        let program = parser::compile(pattern, limits)?;
-        Ok(Self {
-            source: pattern.into(),
-            program: std::sync::Arc::new(program),
+impl fmt::Display for Limit {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Depth => "the match recurses deeper than froe's bound of 1000",
+            Self::Length => "the input is longer than a Java string can be",
+            Self::Nesting => "the pattern nests groups or classes deeper than froe's bound of 100",
         })
     }
-
-    /// The pattern text this was compiled from.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.source
-    }
-
-    /// `pattern.matcher(input)`: a reusable matcher over the UTF-16 units
-    /// of `input`, which may hold unpaired surrogates.
-    #[must_use]
-    pub fn matcher(&self, input: &[u16]) -> Matcher {
-        Matcher::new(self.clone(), input)
-    }
-
-    /// `Matcher.groupCount()`: the capturing groups, group 0 not counted.
-    #[must_use]
-    pub fn group_count(&self) -> usize {
-        self.program.group_count - 1
-    }
-
-    /// The number of the group named `name` (`namedGroups().get(name)`).
-    #[must_use]
-    pub fn group_index(&self, name: &str) -> Option<usize> {
-        self.program
-            .named_groups
-            .iter()
-            .find(|(group_name, _)| group_name == name)
-            .map(|&(_, group)| group)
-    }
-
-    /// `pattern.matcher(input).matches()`: whether the whole input matches.
-    pub fn matches(&self, input: &str) -> Result<bool, RegexError> {
-        self.run(input, matcher::Operation::Matches, Limits::DEFAULT)
-    }
-
-    /// [`Pattern::matches`] for Tika's type detection. The matcher has no
-    /// work bound, so this is the same as [`Pattern::matches`]: only the
-    /// recursion bound (the JVM's stack) and the input length remain.
-    pub(crate) fn matches_to_completion(&self, input: &str) -> Result<bool, RegexError> {
-        self.matches(input)
-    }
-
-    /// `pattern.matcher(input).find()` on a fresh matcher: whether a match
-    /// starts anywhere in the input.
-    pub fn find(&self, input: &str) -> Result<bool, RegexError> {
-        self.run(input, matcher::Operation::Find, Limits::DEFAULT)
-    }
-
-    fn run(
-        &self,
-        input: &str,
-        operation: matcher::Operation,
-        limits: Limits,
-    ) -> Result<bool, RegexError> {
-        let units: Vec<u16> = input.encode_utf16().collect();
-        matcher::run(&self.program, &units, operation, limits)
-    }
 }
 
-/// Why a pattern did not compile, or a match did not produce a verdict.
+/// `java.util.regex.PatternSyntaxException`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RegexError {
-    /// Java's `PatternSyntaxException`: the pattern is invalid. Boxed so
-    /// the matcher's results stay two words: they live in every frame of
-    /// its recursion.
-    Syntax(Box<PatternSyntaxError>),
-    /// Java throws an unchecked `IndexOutOfBoundsException` (for example
-    /// `a(?=b)\b{g}b` on `"ab"`, §5.9): in Oak the commit fails. The read
-    /// that failed says which exception and message the caller's
-    /// `CharSequence` raises (§5.9).
-    IndexOutOfBounds(OutOfBounds),
-    /// froe refuses: past this bound Java's outcome depends on its stack
-    /// size (§9), or the input is longer than a Java `String` can be.
-    TooComplex(Limit),
-    /// An exception a reused [`Matcher`] throws: no match to read, no such
-    /// group, or an invalid replacement string (§12).
-    Exception(Box<MatcherException>),
+pub struct SyntaxError {
+    description: String,
+    index: i64,
+    pattern: String,
 }
 
-/// The kind of a [`MatcherException`]: Java's exception class.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ExceptionKind {
-    /// `java.lang.IllegalStateException`: no match is available.
-    IllegalState,
-    /// `java.lang.IndexOutOfBoundsException`: no such group, or a start
-    /// index outside the input.
-    IndexOutOfBounds,
-    /// `java.lang.IllegalArgumentException`: an invalid replacement string
-    /// or group name.
-    IllegalArgument,
-}
-
-/// An exception of `Matcher`'s accessors and replacement methods: its
-/// class and Java's message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MatcherException {
-    kind: ExceptionKind,
-    message: String,
-}
-
-impl MatcherException {
-    fn error(kind: ExceptionKind, message: impl Into<String>) -> RegexError {
-        RegexError::Exception(Box::new(Self {
-            kind,
-            message: message.into(),
-        }))
-    }
-
-    pub(crate) fn illegal_state(message: impl Into<String>) -> RegexError {
-        Self::error(ExceptionKind::IllegalState, message)
-    }
-
-    pub(crate) fn index_out_of_bounds(message: impl Into<String>) -> RegexError {
-        Self::error(ExceptionKind::IndexOutOfBounds, message)
-    }
-
-    pub(crate) fn illegal_argument(message: impl Into<String>) -> RegexError {
-        Self::error(ExceptionKind::IllegalArgument, message)
-    }
-
-    /// The exception's kind.
-    #[must_use]
-    pub fn kind(&self) -> ExceptionKind {
-        self.kind
-    }
-
-    /// Java's fully qualified class name of the exception.
-    #[must_use]
-    pub fn class_name(&self) -> &'static str {
-        match self.kind {
-            ExceptionKind::IllegalState => "java.lang.IllegalStateException",
-            ExceptionKind::IndexOutOfBounds => "java.lang.IndexOutOfBoundsException",
-            ExceptionKind::IllegalArgument => "java.lang.IllegalArgumentException",
+impl SyntaxError {
+    pub(crate) fn new(description: impl Into<String>, index: i64, pattern: &str) -> Self {
+        Self {
+            description: description.into(),
+            index,
+            pattern: pattern.to_owned(),
         }
     }
 
-    /// Java's message.
+    /// `getDescription()`.
     #[must_use]
-    pub fn message(&self) -> &str {
-        &self.message
+    pub fn description(&self) -> &str {
+        &self.description
+    }
+
+    /// `getIndex()`: a code-point position in the pattern after `\Q…\E`
+    /// removal, or −1.
+    #[must_use]
+    pub fn index(&self) -> i64 {
+        self.index
+    }
+
+    /// `getPattern()`.
+    #[must_use]
+    pub fn pattern(&self) -> &str {
+        &self.pattern
     }
 }
 
-impl fmt::Display for MatcherException {
+/// `getMessage()` on the image's JVM (line separator `\n`).
+impl fmt::Display for SyntaxError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}: {}", self.class_name(), self.message)
-    }
-}
-
-impl fmt::Display for RegexError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Syntax(error) => error.fmt(formatter),
-            Self::IndexOutOfBounds(read) => write!(
-                formatter,
-                "Java throws IndexOutOfBoundsException for this pattern and input (index {}, length {})",
-                read.index(),
-                read.length()
-            ),
-            Self::Exception(exception) => exception.fmt(formatter),
-            Self::TooComplex(limit) => write!(
-                formatter,
-                "the regular expression exceeds froe's {limit} bound, past which Java's outcome depends on its JVM: its thread stack size, or the longest String it can hold"
-            ),
+        formatter.write_str(&self.description)?;
+        if self.index >= 0 {
+            write!(formatter, " near index {}", self.index)?;
         }
+        write!(formatter, "\n{}", self.pattern)?;
+        let length = self.pattern.encode_utf16().count() as i64;
+        if self.index >= 0 && self.index < length {
+            // The caret line keeps the pattern's tabs, so it lines up.
+            let padding: String = self
+                .pattern
+                .encode_utf16()
+                .take(self.index as usize)
+                .map(|unit| if unit == 0x09 { '\t' } else { ' ' })
+                .collect();
+            write!(formatter, "\n{padding}^")?;
+        }
+        Ok(())
     }
 }
 
-impl std::error::Error for RegexError {}
-
-/// The read past the end that makes Java throw (§5.9): the index asked of
-/// the input's `charAt` (or of the parser's `temp` array) and the length
-/// of what was read. The exception is the reader's: `String`,
-/// `StringBuilder` and `StringBuffer` throw
-/// `StringIndexOutOfBoundsException("Index i out of bounds for length n")`;
-/// another `CharSequence` throws what its `charAt` throws.
+/// A read past the end of an array or a `CharSequence`: the index and the
+/// length the JDK reports. The caller raises the exception of its own text
+/// type (spec §6.9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutOfBounds {
-    index: i32,
-    length: i32,
+pub struct IndexRead {
+    index: i64,
+    length: i64,
 }
 
-impl OutOfBounds {
-    /// A read of `index` from something `length` long.
-    pub(crate) fn new(index: i32, length: i32) -> Self {
+impl IndexRead {
+    pub(crate) const fn new(index: i64, length: i64) -> Self {
         Self { index, length }
     }
 
     /// The index read.
     #[must_use]
-    pub fn index(&self) -> i32 {
+    pub const fn index(&self) -> i64 {
         self.index
     }
 
     /// The length of what was read.
     #[must_use]
-    pub fn length(&self) -> i32 {
+    pub const fn length(&self) -> i64 {
         self.length
     }
 
-    /// The message `String.charAt` (and `StringBuilder`'s and
-    /// `StringBuffer`'s) gives this read in JDK 21.
+    /// The message `String.charAt` and an array read give:
+    /// `Index i out of bounds for length n`.
     #[must_use]
     pub fn string_message(&self) -> String {
         format!(
@@ -291,92 +169,185 @@ impl OutOfBounds {
     }
 }
 
-/// Java's `PatternSyntaxException`: its description, the pattern, and the
-/// approximate index of the error (in code points after `\Q…\E` removal,
-/// `-1` when unknown). Oak reads neither the message nor the index.
+/// A Java exception the `Matcher` API throws: its class and message.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PatternSyntaxError {
-    description: String,
-    pattern: String,
-    index: i64,
+pub struct JavaException {
+    class_name: &'static str,
+    message: String,
 }
 
-impl PatternSyntaxError {
-    /// Java's description of the error.
-    #[must_use]
-    pub fn description(&self) -> &str {
-        &self.description
+impl JavaException {
+    pub(crate) fn new(class_name: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            class_name,
+            message: message.into(),
+        }
     }
 
-    /// The pattern that failed to compile.
-    #[must_use]
-    pub fn pattern(&self) -> &str {
-        &self.pattern
+    pub(crate) fn illegal_state(message: &str) -> Self {
+        Self::new("java.lang.IllegalStateException", message)
     }
 
-    /// Java's index of the error.
+    pub(crate) fn illegal_argument(message: impl Into<String>) -> Self {
+        Self::new("java.lang.IllegalArgumentException", message)
+    }
+
+    pub(crate) fn index_out_of_bounds(message: impl Into<String>) -> Self {
+        Self::new("java.lang.IndexOutOfBoundsException", message)
+    }
+
+    /// The exception's fully qualified class name.
     #[must_use]
-    pub fn index(&self) -> i64 {
-        self.index
+    pub const fn class_name(&self) -> &'static str {
+        self.class_name
+    }
+
+    /// `getMessage()`.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
     }
 }
 
-impl fmt::Display for PatternSyntaxError {
+/// What compiling or matching can end in, other than a verdict.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegexError {
+    /// `PatternSyntaxException` at compile time.
+    Syntax(SyntaxError),
+    /// A read past the end: at compile time Java's
+    /// `ArrayIndexOutOfBoundsException`, at match time the input's own
+    /// `charAt` exception (spec §1.1).
+    IndexOutOfBounds(IndexRead),
+    /// froe's decided refusal where Java's outcome depends on its stack.
+    TooComplex(Limit),
+    /// An exception of the `Matcher` API (spec §10).
+    Exception(JavaException),
+}
+
+impl fmt::Display for RegexError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} near index {}: {}",
-            self.description, self.index, self.pattern
-        )
+        match self {
+            Self::Syntax(error) => write!(formatter, "{error}"),
+            Self::IndexOutOfBounds(read) => write!(
+                formatter,
+                "java.lang.IndexOutOfBoundsException: {}",
+                read.string_message()
+            ),
+            Self::TooComplex(limit) => write!(
+                formatter,
+                "a regular expression whose outcome in Java depends on its thread stack: {limit}"
+            ),
+            Self::Exception(exception) => {
+                write!(formatter, "{}: {}", exception.class_name, exception.message)
+            }
+        }
     }
 }
 
-/// The bound a [`RegexError::TooComplex`] refusal hit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Limit {
-    /// More than [`Limit::MAX_NESTING`] groups or classes nested in the
-    /// pattern.
-    Nesting,
-    /// More than [`Limit::MAX_DEPTH`] active node calls — the JDK's
-    /// recursion, one stack frame per node on the current path (matching,
-    /// or `study` at compile time).
-    Depth,
-    /// An input longer than a Java `String` can be.
-    Length,
+impl std::error::Error for RegexError {}
+
+/// A compiled `java.util.regex.Pattern` (flags 0; other flags are written
+/// inline).
+#[derive(Clone)]
+pub struct Pattern {
+    program: Arc<Program>,
 }
 
-impl Limit {
-    /// The nesting bound. The JDK's compile-time recursion overflowed at
-    /// about 1 871 nested groups on a local JVM (§9), and the pinned image's
-    /// JVM overflows matching up to six times sooner than that JVM does.
-    pub const MAX_NESTING: usize = 100;
-    /// The depth bound, in node calls on the active path. The pinned
-    /// image's JVM overflowed at about 7 000 such frames (`(?:a*b)*c?` on
-    /// 2 810 characters, §9) from a shallow caller; Oak's commit stack sits
-    /// beneath the matcher, so the bound keeps a wide margin.
-    pub const MAX_DEPTH: usize = 1_000;
-}
-
-impl fmt::Display for Limit {
+impl fmt::Debug for Pattern {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
-            Self::Nesting => "nesting",
-            Self::Depth => "recursion-depth",
-            Self::Length => "input-length",
+        formatter
+            .debug_tuple("Pattern")
+            .field(&self.program.source)
+            .finish()
+    }
+}
+
+impl Pattern {
+    /// `Pattern.compile(source)`.
+    ///
+    /// # Errors
+    ///
+    /// [`RegexError::Syntax`] where Java throws `PatternSyntaxException`,
+    /// [`RegexError::IndexOutOfBounds`] where its parser reads past its
+    /// array, [`RegexError::TooComplex`] past froe's nesting bound.
+    pub fn compile(source: &str) -> Result<Self, RegexError> {
+        Ok(Self {
+            program: Arc::new(syntax::compile(source)?),
         })
     }
-}
 
-/// The bounds one compilation or match runs under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Limits {
-    nesting: usize,
-    depth: usize,
-}
+    /// `Pattern.compile(source)` for a Java string given as UTF-16 units,
+    /// which may hold lone surrogates (each then a code point of its own).
+    /// [`Pattern::as_str`] and error messages show those as U+FFFD.
+    ///
+    /// # Errors
+    ///
+    /// As [`Pattern::compile`].
+    pub fn compile_utf16(source: &[u16]) -> Result<Self, RegexError> {
+        Ok(Self {
+            program: Arc::new(syntax::compile_utf16(source)?),
+        })
+    }
 
-impl Limits {
-    const DEFAULT: Limits = Limits {
-        nesting: Limit::MAX_NESTING,
-        depth: Limit::MAX_DEPTH,
-    };
+    /// The source text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.program.source
+    }
+
+    /// `matcher(input).groupCount()`.
+    #[must_use]
+    pub fn group_count(&self) -> usize {
+        self.program.group_count
+    }
+
+    /// A fresh `Matcher` over UTF-16 text.
+    #[must_use]
+    pub fn matcher(&self, input: &[u16]) -> Matcher {
+        Matcher::new(self.clone(), input)
+    }
+
+    /// `matcher(input).matches()`.
+    ///
+    /// # Errors
+    ///
+    /// [`RegexError::IndexOutOfBounds`] where Java's matcher reads past the
+    /// input; [`RegexError::TooComplex`] past froe's bounds.
+    pub fn matches(&self, input: &str) -> Result<bool, RegexError> {
+        let units: Vec<u16> = input.encode_utf16().collect();
+        self.matcher(&units).matches()
+    }
+
+    /// `matcher(input).find()`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Pattern::matches`].
+    pub fn find(&self, input: &str) -> Result<bool, RegexError> {
+        let units: Vec<u16> = input.encode_utf16().collect();
+        self.matcher(&units).find()
+    }
+
+    /// `matcher(input).matches()`, for callers whose inputs are bounded and
+    /// who want the verdict however long it takes. froe never refuses on
+    /// work alone, so this is [`Pattern::matches`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Pattern::matches`].
+    pub fn matches_to_completion(&self, input: &str) -> Result<bool, RegexError> {
+        self.matches(input)
+    }
+
+    /// `namedGroups()`: each group name and its number, by name.
+    #[must_use]
+    pub fn named_groups(&self) -> Vec<(String, usize)> {
+        let mut names = self.program.names.clone();
+        names.sort();
+        names
+    }
+
+    fn program(&self) -> &Program {
+        &self.program
+    }
 }
