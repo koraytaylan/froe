@@ -73,10 +73,12 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use super::spellcheck::java_error;
 use crate::content::node::NodeState;
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::SUGGEST_DATA_CHILD_NAME;
+use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
 use crate::index::lucene::analysis::{
     Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH, TokenStreamResult, field_names,
 };
@@ -248,7 +250,7 @@ impl LuceneFeature for Suggest<'_> {
         let text = suggest_query(&request.replace(SUGGEST_PREFIX, ""))?;
         let results = match (&reader, text) {
             (Some(reader), Some(text)) if reader.num_docs() > 0 => {
-                lookup(reader, &self.analyzer, &text).map_err(|error| search_error(&error))?
+                lookup(reader, &self.analyzer, &text)?
             }
             (Some(reader), None) if reader.num_docs() > 0 => {
                 return Err(QueryError::new(
@@ -266,9 +268,12 @@ impl LuceneFeature for Suggest<'_> {
                 Ok(true) => rows.push(suggestion_row(&result)),
                 Ok(false) => {}
                 Err(error) => {
-                    let error = search_error(&error);
-                    // `loadDocs` keeps what it queued before the exception.
-                    if error.refusal.is_some() || rows.is_empty() {
+                    // `loadDocs` keeps what it queued before an exception;
+                    // a `java.lang.Error` escapes it, rows and all.
+                    if error.refusal.is_some()
+                        || rows.is_empty()
+                        || error.java_class.ends_with("Error")
+                    {
                         return Err(error);
                     }
                     return Ok(Some(rows));
@@ -384,13 +389,29 @@ pub(crate) struct LookupResult {
     pub(crate) value: i64,
 }
 
-/// A failure of the analyzer, as the exception it threw.
-fn analysis_failure(result: &TokenStreamResult) -> Result<(), SearchError> {
+/// A failure of the lookup's analyzer as `lookup` throws it: its
+/// `catch (IOException ioe)` rethrows `new RuntimeException(ioe)`;
+/// anything else, a `java.lang.Error` among them, propagates unchanged;
+/// what froe cannot decide is refused.
+fn analysis_failure(result: &TokenStreamResult) -> Result<(), QueryError> {
     match &result.failure {
-        Some(failure) => Err(SearchError::Corrupt(format!(
-            "the analyzer threw: {failure:?}"
-        ))),
+        Some(AnalysisError::Java(exception)) if exception.is_io_exception() => Err(java_error(
+            &JavaException::with_units(RUNTIME_EXCEPTION, &exception.link_units())
+                .caused_by(exception.clone()),
+        )),
+        Some(failure) => Err(analysis_error(failure.clone())),
         None => Ok(()),
+    }
+}
+
+/// An analyzer's exception, or froe's refusal of an analyzer it cannot
+/// decide.
+fn analysis_error(failure: AnalysisError) -> QueryError {
+    match failure {
+        AnalysisError::Java(exception) => java_error(&exception),
+        AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason) => {
+            QueryError::refused(unsupported_rule(&reason), reason)
+        }
     }
 }
 
@@ -405,9 +426,17 @@ pub(crate) fn lookup(
     reader: &IndexReaderView<'_>,
     analyzer: &Analyzer,
     text: &[u16],
-) -> Result<Vec<LookupResult>, SearchError> {
+) -> Result<Vec<LookupResult>, QueryError> {
     let stream = analyzer.tokens_units("", text);
     analysis_failure(&stream)?;
+    lookup_tokens(reader, &stream).map_err(|error| search_error(&error))
+}
+
+/// [`lookup`]'s search of the analyzed `stream`.
+fn lookup_tokens(
+    reader: &IndexReaderView<'_>,
+    stream: &TokenStreamResult,
+) -> Result<Vec<LookupResult>, SearchError> {
     let mut clauses = Vec::new();
     if let Some((last, rest)) = stream.tokens.split_last() {
         for token in rest {
@@ -697,14 +726,18 @@ fn key_query(analyzed: &TokenStreamResult) -> KeyQuery {
 /// `createFieldQuery` meets it ([`TokenStreamResult::query_tokens`]): an
 /// `IOException` filling the token cache leaves no token, so a `null`
 /// field query, and `parse` answers an empty `BooleanQuery`, which matches
-/// nothing; any other exception ends `loadDocs`' loop.
-fn recheck_key_query(analyzed: &TokenStreamResult) -> Result<KeyQuery, SearchError> {
+/// nothing; one from `tokenStream` or `reset` is rethrown as
+/// `RuntimeException("Error analyzing query text", e)`; anything else
+/// propagates. Every exception ends `loadDocs`' loop; a `java.lang.Error`
+/// escapes it.
+fn recheck_key_query(analyzed: &TokenStreamResult) -> Result<KeyQuery, QueryError> {
     match analyzed.query_tokens() {
         Ok([]) => Ok(KeyQuery::Nothing),
         Ok(_) => Ok(key_query(analyzed)),
-        Err(failure) => Err(SearchError::Corrupt(format!(
-            "the analyzer threw: {failure:?}"
-        ))),
+        Err(failure) => Err(match failure.query_builder_exception() {
+            Ok(exception) => java_error(&exception),
+            Err(refusal) => analysis_error(refusal),
+        }),
     }
 }
 
@@ -716,11 +749,21 @@ fn accessible(
     analyzer: &Analyzer,
     key: &[u16],
     descendant: Option<&str>,
-) -> Result<bool, SearchError> {
+) -> Result<bool, QueryError> {
     let stream = analyzer.tokens_units(field_names::SUGGEST, key);
     let query = recheck_key_query(&stream)?;
+    found(leaves, &query, descendant).map_err(|error| search_error(&error))
+}
+
+/// Whether `query` matches a live document of `:data` (under
+/// `descendant`), whose stored fields are then read.
+fn found(
+    leaves: &[&dyn LeafReaderView],
+    query: &KeyQuery,
+    descendant: Option<&str>,
+) -> Result<bool, SearchError> {
     for leaf in leaves {
-        let mut docs = match &query {
+        let mut docs = match query {
             KeyQuery::Nothing => Vec::new(),
             KeyQuery::AnyOf(terms) => {
                 let mut union = std::collections::BTreeSet::new();
@@ -904,6 +947,9 @@ pub(super) fn runtime(message: String) -> QueryError {
 /// one (an external chunk froe cannot read, `R-query-external-blob`),
 /// anything else is an exception `loadDocs` catches.
 fn search_error(error: &SearchError) -> QueryError {
+    if let SearchError::Refused { rule, message } = error {
+        return QueryError::refused(rule, message.clone());
+    }
     if let Some(IndexError::Refused { rule, reason, .. }) = index_error(error) {
         return QueryError::refused(rule, reason.clone());
     }
