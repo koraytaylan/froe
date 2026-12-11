@@ -40,6 +40,9 @@ use std::fmt;
 use std::sync::Arc;
 
 pub use matcher::Matcher;
+/// `String.toUpperCase(Locale.ENGLISH)`, which the query's `UPPER()` also
+/// applies (the image's default locale is `en-US`).
+pub(crate) use unicode_names::to_upper_case_full;
 
 use syntax::Program;
 

@@ -23,7 +23,7 @@ const CASING: &str = include_str!("data/casing.txt");
 
 /// `String.toUpperCase(Locale.ENGLISH)` (the root locale answers the same):
 /// the special full mappings, else `Character.toUpperCase(int)`.
-pub(super) fn to_upper_case_full(points: &[u32]) -> Vec<u32> {
+pub(crate) fn to_upper_case_full(points: &[u32]) -> Vec<u32> {
     let special = special_upper();
     let mut upper = Vec::with_capacity(points.len());
     for &point in points {
