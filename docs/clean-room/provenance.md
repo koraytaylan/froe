@@ -2801,6 +2801,13 @@ Copy this section for each work package.
   - `bidi-triples.tsv.gz`: 54,000 — every triple, two flags;
   - `bidi-classes.tsv.gz`: 1,199 — every code point's level signature, as
     runs;
+  - `bidi-defaults.tsv.gz`: 10,061 — each code point of the blocks the
+    UCD `@missing` defaults give a class other than L (0590–08FF,
+    2060–206F, FB1D–FDFF, FDD0–FDEF, FE70–FEFF, FFF0–FFF8, 10800–10FFF,
+    1E800–1EFFF, E0000–E0FFF, one past each end) and every plane's
+    xxFFFD–xxFFFF, with its own signature; froe matches on every one, so
+    `classes.txt` needed no change (the noncharacters, U+10FFFE–U+10FFFF
+    included, are BN in both);
   - `bidi-brackets.tsv`: 72 — bracket pairs;
   - `bidi-fuzz-seed-20261213.tsv.gz`: 10,000 seeded class-mix texts;
   - `bidi-pdfbox-seed-20261213.tsv.gz`: 10,000 seeded PDF-word-shaped

@@ -105,7 +105,8 @@ fn is_left_to_right_class(class: Class) -> bool {
     )
 }
 
-/// The classes beside which an AN counts as right-to-left.
+/// The classes whose presence anywhere in the text makes an AN count as
+/// right-to-left.
 fn is_possibly_neutral(class: Class) -> bool {
     matches!(
         class,
@@ -130,8 +131,9 @@ fn is_possibly_neutral(class: Class) -> bool {
 }
 
 /// The direction the set of classes present gives a text: left-to-right
-/// unless something is right-to-left (an AN counting as such only next
-/// to a class that may be neutral), right-to-left unless something is
+/// unless something is right-to-left (an AN counting as such only when a
+/// class that may be neutral is also present, anywhere in the text, not
+/// necessarily next to it), right-to-left unless something is
 /// left-to-right, mixed otherwise.
 fn direction_of(present: &[bool; 23]) -> Direction {
     let has = |test: fn(Class) -> bool| {
