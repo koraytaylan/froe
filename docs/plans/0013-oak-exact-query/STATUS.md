@@ -362,6 +362,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - handle `persistence=file`;
       - give a value pattern or `:indexName` that reads a stored binary its real `getValue(STRING)` instead of `NO_STORE`;
       - add a real strict-path-restriction test.
+  - **From 1322 (`2e95e952`):** the SQL-2 parser landed. It matches 545 Oak `SQL2Parser` vectors from the image (`fixtures/query/sql2-parse-vectors.txt`, generator `Sql2ParseVectors.java`) and all of `sql2.txt`.
+    - **Nesting and chains:** parentheses, functions and casts cost one level of 500; leading `NOT`s cost none. Chains are built left-deep in a loop, capped at 3999 operators. Unions are capped at 499.
+    - **1323:** the SQL-1 branches are already inline. Verify them against `sql1.txt`.
+    - **1330/1338:** the init-time `Two selectors with the same name` error.
+    - **1325/1338:** downstream recursion over a 3999-deep tree needs enough stack.
+    - **Open, owned:**
+      - **Chain bound (probe follow-up):** measure Oak's real overflow for SQL-2 AND/OR and join chains. If Oak answers past 4000, raise froe's cap to a fixed bound below the measured failure.
+      - **UTF-16 model follow-up (after 1338, with the `Term.field` one):** lone surrogates in names, literals and messages become U+FFFD because the frozen model holds `String`. Carry exact UTF-16 through the model to output.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
