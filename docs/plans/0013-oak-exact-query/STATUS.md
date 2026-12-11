@@ -370,6 +370,25 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **Open, owned:**
       - **Chain bound (probe follow-up):** measure Oak's real overflow for SQL-2 AND/OR and join chains. If Oak answers past 4000, raise froe's cap to a fixed bound below the measured failure.
       - **UTF-16 model follow-up (after 1338, with the `Term.field` one):** lone surrogates in names, literals and messages become U+FFFD because the frozen model holds `String`. Carry exact UTF-16 through the model to output.
+  - **From 1332 (`fa6c441a`):** plan selection (QE §5.1–§5.5) and join ordering landed: the greedy `prepare`, outer-join swap, nested loops, and `StoreRow`/`SelectorRow` over the store. QE §3.2 is corrected (trials share state; an unlinked source gives the §8.4 NPE), and so is QE §5.5 (the slow flag is the last-planned selector's).
+    - **1338:** implement the `Selectors` trait. It keeps plan, push-down, join conditions, `isParent` and outer-join flags, plus the query-level `potentiallySlowTraversalQuery`.
+    - **1334:** use the `JoinTree` accessors; `selection/explain.rs` is yours.
+    - **1330/1338:** AST property names must be in normalised Oak form after `init`.
+    - **1365:** a stored DECIMAL that does not parse throws when the row is read, but Oak throws only on a DECIMAL read. Make the read lazy.
+  - **From 1364 (`abc200be`):** native Lucene queries landed, with the classic parser at the image's limits and the 3-link error chain. QI §8.5 #16 and §6.7 are corrected.
+    - **1357:**
+      - construct `Native` with the definition's analyzer (share `similar`'s `definition_analyzer`);
+      - register it in `Features`;
+      - Java errors give no rows; refusals propagate.
+    - **1365, EXPLAIN of `native('lucene', $binaryBind)`:** now `not_built`. Oak prints a fresh random segment record id. Per the thread-race policy (one real Oak outcome), print a record id that Oak could have produced for that write rather than refusing.
+    - **UTF-16 model follow-up:** `QueryError.message` must carry Java's null message and lone surrogates.
+  - **From 1356 (`159d92b5`):** full-text Lucene queries landed (outer tree, `tokenToQuery`, node-scope expansion, `dynamicBoostLite`, field names). The escaper's `substring` now throws the image's `StringIndexOutOfBoundsException`. QI §4.5.4 is corrected: `ANDROID` becomes `andROID`.
+    - **1357:**
+      - implement `FullTextPlan`;
+      - call `request_full_text` before `lucene_request`;
+      - run full-text parsing on the engine's sized thread (500-deep recursion).
+    - **1375:** ARCHITECTURE § Safety case names "task 1356" for guard neutralization, a stale number.
+    - **Closed:** the 1362/1350/1351 analyzer notes, by `12bb0240`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
