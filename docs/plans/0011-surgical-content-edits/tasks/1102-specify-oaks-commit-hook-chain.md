@@ -8,8 +8,8 @@ gated: false
 touches:
   - docs/analysis/write-content-edits.md
   - docs/analysis/README.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "bc06ae9"
 ---
 # Specify Oak's Commit Hook Chain For Content Edits
 

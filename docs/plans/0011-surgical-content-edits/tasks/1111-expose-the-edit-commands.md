@@ -11,8 +11,8 @@ touches:
   - crates/froe-cli/src/main.rs
   - crates/froe-cli/src/command_line/tests.rs
   - crates/froe-cli/tests/command_line_tests
-status: planned
-merged_as: ""
+status: done
+merged_as: "9b63593"
 ---
 # Expose The Edit Commands
 

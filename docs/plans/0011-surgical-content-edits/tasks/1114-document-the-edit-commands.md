@@ -9,8 +9,8 @@ touches:
   - docs/content-edits.md
   - docs/cli-output.md
   - README.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "a966527"
 ---
 # Document The Edit Commands For Operators
 

@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/writer/content_edit/session/counters.rs
   - crates/froe/src/writer/content_edit/tree/session.rs
   - crates/froe/src/writer/content_edit/hooks/type_editor.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "c2c5057"
 ---
 # Complete Session Values And Constraints
 

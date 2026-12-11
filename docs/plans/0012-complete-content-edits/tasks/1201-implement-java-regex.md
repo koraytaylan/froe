@@ -12,8 +12,8 @@ touches:
   - crates/froe/src/regex/unicode.rs
   - crates/froe/src/regex/tests.rs
   - crates/froe/src/lib.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "ec3f578"
 ---
 # Implement Java Regex
 

@@ -12,8 +12,8 @@ touches:
   - crates/froe-cli/tests/interop/judge
   - docs/interop.md
   - scripts/interop-fixture.sh
-status: planned
-merged_as: ""
+status: done
+merged_as: "6166e59"
 ---
 # Prove Content Edits Against Oak's Own Commit
 

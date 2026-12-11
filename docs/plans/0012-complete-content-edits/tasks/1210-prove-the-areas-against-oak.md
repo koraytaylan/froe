@@ -9,8 +9,8 @@ touches:
   - crates/froe-cli/tests/interop/phase_content_edit.rs
   - crates/froe-cli/tests/interop/phase_content_edit_areas.rs
   - docs/interop.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "7cac8f1"
 ---
 # Prove The Areas Against Oak
 

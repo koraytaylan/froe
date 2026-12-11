@@ -9,8 +9,8 @@ touches:
   - docs/plans/0011-surgical-content-edits/ARCHITECTURE.md
   - docs/oak-segment-tar-feature-map.md
   - docs/index.md
-status: planned
-merged_as: ""
+status: done
+merged_as: "a966527"
 ---
 # Freeze And Review The Content Edit Range
 

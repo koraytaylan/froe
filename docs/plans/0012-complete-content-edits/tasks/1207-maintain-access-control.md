@@ -11,8 +11,8 @@ touches:
   - crates/froe/src/writer/content_edit/access_control/policies.rs
   - crates/froe/src/writer/content_edit/access_control/tests.rs
   - crates/froe/src/writer/content_edit/model.rs
-status: planned
-merged_as: ""
+status: done
+merged_as: "6dea34f"
 ---
 # Maintain Access Control
 
