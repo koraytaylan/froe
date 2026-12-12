@@ -27,9 +27,9 @@
 //! later cycle may index while Oak answers; the `/oak:index/lucene`
 //! update then adds a document, so the store copied afterwards has one
 //! more `maxDoc` than the searcher Oak scored with (observed: #20's score
-//! with `maxDocs` 8279 in Oak, 8280 in the copy). The phase pauses every
-//! lane once the wait returns, so the store Oak answers from is the store
-//! froe reads.
+//! with `maxDocs` 8279 in Oak, 8280 in the copy). The wait therefore ends
+//! by pausing every lane, so the store Oak answers from is the store froe
+//! reads.
 //!
 //! **Cases the image plans differently from the specification's text.**
 //! The image's node-type index covers `[nt:unstructured]`, so #23's

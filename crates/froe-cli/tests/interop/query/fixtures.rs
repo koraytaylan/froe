@@ -229,14 +229,24 @@ fn await_reference_change(port: u16, from: &str) -> String {
 }
 
 /// Waits until the `async` lane has indexed every commit made before the
-/// call (QE §14).
+/// call (QE §14), then pauses every lane until Sling stops or the next
+/// wait.
 ///
 /// Oak skips a cycle with no visible change
 /// (`AsyncIndexUpdate.noVisibleChanges`), and a re-run builds nothing, so
 /// each wait follows a visible write. The first cycle to complete may have
 /// taken its checkpoint before the fixture's commit; the second began after
 /// the first completed, so after the commit.
+///
+/// That second cycle may have begun before the second nudge, which a later
+/// cycle would then index while Oak answers, adding a document to
+/// `/oak:index/lucene` and so changing `maxDoc` (and scores) between Oak's
+/// answer and the store froe reads (observed in the languages phase: #20
+/// scored with `maxDocs` 8279 in Oak, 8280 in the copy). Paused, no cycle
+/// runs, so the store Oak answers from is the store copied. A lane an
+/// earlier wait paused on the same Sling is resumed first.
 pub(crate) fn wait_for_the_async_lane(port: u16) {
+    lucene_reindex_lanes::resume_lanes(port);
     let mut reference = lane_reference(port);
     for _ in 0..2 {
         Batch::default()
@@ -245,6 +255,8 @@ pub(crate) fn wait_for_the_async_lane(port: u16) {
         reference = await_reference_change(port, &reference);
     }
     eprintln!("  the {LANE} lane moved past the fixture to {reference}");
+    let paused = lucene_reindex_lanes::pause_lanes(port);
+    eprintln!("  lanes paused at {paused:?}");
 }
 
 /// Waits for the async lane, asserts it has written every Lucene definition

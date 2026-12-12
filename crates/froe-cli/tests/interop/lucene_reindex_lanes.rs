@@ -200,6 +200,12 @@ pub(crate) fn wait_for_a_later_cycle(
     false
 }
 
+/// Resumes every lane (`IndexStatsMBean.resume`; a running lane is left
+/// running).
+pub(crate) fn resume_lanes(port: u16) {
+    lane_states(port, "resume");
+}
+
 /// Pauses every lane and waits until none is running; returns each lane's
 /// reference checkpoint as the paused lane reports it.
 pub(crate) fn pause_lanes(port: u16) -> BTreeMap<String, String> {
