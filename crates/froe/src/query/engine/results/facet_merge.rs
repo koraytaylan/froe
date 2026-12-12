@@ -231,7 +231,9 @@ fn row_value(
     };
     let origin = row.origins.get(index).copied().unwrap_or(Origin::Memory);
     let string = value.value_as(PropertyType::String, origin, binaries)?;
-    Ok(Some(text(&string, binaries)?))
+    // Facet JSON is built from index labels, UTF-8 doc values that hold
+    // no unpaired surrogate.
+    Ok(Some(text(&string, binaries)?.into_lossy()))
 }
 
 /// `MappingRowIterator`: each row with the merged facet columns set
@@ -264,7 +266,7 @@ impl RowStream for MappingRows<'_> {
             };
             *slot = Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String(json.clone()),
+                Value::String(json.clone().into()),
             ));
         }
         Ok(Some(row))
@@ -460,7 +462,7 @@ mod tests {
             .iter()
             .map(|row| {
                 row.values[0].as_ref().map(|value| match &value.values[0] {
-                    Value::String(text) => text.clone(),
+                    Value::String(text) => text.clone().into_lossy(),
                     other => panic!("not a string: {other:?}"),
                 })
             })

@@ -62,7 +62,8 @@ impl PhraseWeight {
             .first()
             .ok_or_else(|| misuse("a PhraseWeight without terms"))?
             .field
-            .clone();
+            .lossy()
+            .to_owned();
         let arrays = terms.iter().map(|term| vec![term.clone()]).collect();
         Self::build(reader, field, arrays, positions, slop, boost, text)
     }
@@ -137,7 +138,11 @@ impl PhraseWeight {
         for (terms, &position) in self.term_arrays.iter().zip(&self.positions) {
             let (enumerated, doc_freq): (Box<dyn Postings + 'a>, i32) =
                 if let [term] = terms.as_slice() {
-                    match leaf.term_postings(&term.field, &term.bytes, PostingsFlags::Positions)? {
+                    match leaf.term_postings(
+                        term.field.lossy(),
+                        &term.bytes,
+                        PostingsFlags::Positions,
+                    )? {
                         Some(found) => (found.postings, found.doc_freq),
                         None => return Ok(None),
                     }
@@ -271,10 +276,7 @@ impl<'a> PostingsAndFreq<'a> {
 /// `Term.compareTo`: the field by `String.compareTo` (UTF-16 units), then
 /// the bytes unsigned.
 pub(super) fn term_compare(a: &Term, b: &Term) -> Ordering {
-    a.field
-        .encode_utf16()
-        .cmp(b.field.encode_utf16())
-        .then_with(|| a.bytes.cmp(&b.bytes))
+    a.field.cmp(&b.field).then_with(|| a.bytes.cmp(&b.bytes))
 }
 
 /// The two phrase scorers.
@@ -720,7 +722,7 @@ impl<'a> UnionPostings<'a> {
         let mut doc_freq = 0_i32;
         for term in terms {
             let Some(found) =
-                leaf.term_postings(&term.field, &term.bytes, PostingsFlags::Positions)?
+                leaf.term_postings(term.field.lossy(), &term.bytes, PostingsFlags::Positions)?
             else {
                 continue;
             };

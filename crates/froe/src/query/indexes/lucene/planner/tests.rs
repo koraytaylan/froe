@@ -320,7 +320,7 @@ fn unstructured() -> Filter {
 }
 
 fn string(value: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(value.into()))
 }
 
 /// `restrictProperty(name, operator, value)`.

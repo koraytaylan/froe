@@ -157,8 +157,10 @@ Consequences, all observed (§6):
 * `codePointAt` at a low surrogate returns the surrogate itself, a
   delimiter: `fox` after `𝐀` (U+1D400, a letter) is marked, and a prefix
   token stops inside a pair, so `a*` on `ab𝐀` marks `ab` and the high
-  surrogate: `<strong>ab\uD835</strong>\uDC00`. froe returns that value as
-  a Rust string with each unpaired surrogate as U+FFFD.
+  surrogate: `<strong>ab\uD835</strong>\uDC00`. froe keeps both unpaired
+  halves in the value (`JavaText`), and `froe query` prints each as `?`,
+  as the image's UTF-8 encoder writes it
+  (`tests/fixtures/clean-room/q13-utf8-lone-surrogates/`).
 * A token is a literal: `a.b` does not match `axb`; `\E` inside a token is
   quoted correctly.
 

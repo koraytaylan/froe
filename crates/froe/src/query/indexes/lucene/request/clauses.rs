@@ -278,7 +278,7 @@ fn string_units(
         .value_as(PropertyType::String, Origin::Memory, binaries)
         .map_err(ValueError::into_query_error)?
     {
-        Value::String(text) => Ok(text.encode_utf16().collect()),
+        Value::String(text) => Ok(text.units().into_owned()),
         _ => unreachable!("a STRING read gives a string"),
     }
 }
@@ -287,7 +287,7 @@ fn string_units(
 /// U+FFFD for a lone surrogate.
 fn term(field: &str, units: &[u16]) -> Term {
     Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: String::from_utf16_lossy(units).into_bytes(),
     }
 }
@@ -301,7 +301,7 @@ fn term_query(term: Term) -> Query {
 /// surrogate.
 fn text_term_query(field: &str, text: &str) -> Query {
     term_query(Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: text.as_bytes().to_vec(),
     })
 }
@@ -371,7 +371,7 @@ fn term_range(
 ) -> Query {
     let bytes = |units: &[u16]| String::from_utf16_lossy(units).into_bytes();
     Query::TermRange {
-        field: field.to_owned(),
+        field: field.into(),
         lower: lower.map(bytes),
         upper: upper.map(bytes),
         include_lower,

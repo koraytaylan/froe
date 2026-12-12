@@ -96,7 +96,7 @@ impl ValueFactory {
                 Err(error) => Err(value_format(format!("Invalid value {text} for type URI"))
                     .caused_by(QueryError::new(
                         URI_SYNTAX_EXCEPTION,
-                        String::from_utf16_lossy(&error.message()),
+                        crate::query::model::values::JavaText::from_units(&error.message()),
                     ))),
             },
             PropertyType::Binary
@@ -106,7 +106,7 @@ impl ValueFactory {
             | PropertyType::Boolean
             | PropertyType::Date => return None,
         };
-        Some(value.map(|text| PropertyValue::single(property_type, Value::String(text))))
+        Some(value.map(|text| PropertyValue::single(property_type, Value::String(text.into()))))
     }
 }
 

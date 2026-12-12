@@ -47,7 +47,7 @@ use crate::query::model::values::compare::{compare, matches, not_matches};
 use crate::query::model::values::conversion::{
     BinaryContent, ILLEGAL_ARGUMENT, NULL_POINTER, OakPathMapper, Origin, ValueError, convert,
 };
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use operands::{Current, RowNodes, Walk, is_hidden_path, null_string, path_elements, path_name};
 
@@ -393,13 +393,12 @@ impl Evaluator<'_> {
     fn like(&self, p1: &Current, p2: &PropertyValue) -> Result<bool, ValueError> {
         let pattern =
             string_value(p2.value_as(PropertyType::String, Origin::Memory, self.binaries)?);
-        let pattern = LikePattern::new(&pattern.encode_utf16().collect::<Vec<_>>());
+        let pattern = LikePattern::new(&pattern.units());
         for value in p1
             .value
             .values_as(PropertyType::String, p1.origin, self.binaries)?
         {
-            let value = string_value(value);
-            if pattern.matches(&value.encode_utf16().collect::<Vec<_>>()) {
+            if pattern.matches(&string_value(value).units()) {
                 return Ok(true);
             }
         }
@@ -532,10 +531,8 @@ impl Evaluator<'_> {
             let Some(path) = path else {
                 return Err(null_string("isEmpty()", "path"));
             };
-            let name = PropertyValue::single(
-                PropertyType::String,
-                Value::String(path_name(path).to_owned()),
-            );
+            let name =
+                PropertyValue::single(PropertyType::String, Value::String(path_name(path).into()));
             self.append_string(&mut buffer, &Current::memory(name))?;
         }
         let mut path = path.unwrap_or("/").to_owned();
@@ -584,7 +581,9 @@ impl Evaluator<'_> {
         }
         .map_err(ValueError::into_query_error)?;
         for value in values {
-            buffer.push_str(&string_value(value));
+            // A node's property read as STRING: stored text, which holds
+            // no unpaired surrogate.
+            buffer.push_str(&string_value(value).into_lossy());
             buffer.push(' ');
         }
         Ok(())
@@ -608,11 +607,14 @@ impl Evaluator<'_> {
         let property = property
             .map(|property| self.oak_property_name(&property))
             .transpose()?;
+        // A static operand: a literal or bind value the caller gave as
+        // Rust text.
         let raw = string_value(
             value
                 .value_as(PropertyType::String, Origin::Memory, self.binaries)
                 .map_err(ValueError::into_query_error)?,
-        );
+        )
+        .into_lossy();
         let raw = if negated { negated_raw_text(&raw) } else { raw };
         full_text_constraint(
             property.as_deref(),
@@ -636,11 +638,13 @@ impl Evaluator<'_> {
         if !row.uses_full_text_index(selector) {
             return Ok(false);
         }
+        // A static operand, as above.
         let path = string_value(
             self.static_value(path_expression)?
                 .value_as(PropertyType::String, Origin::Memory, self.binaries)
                 .map_err(ValueError::into_query_error)?,
-        );
+        )
+        .into_lossy();
         if is_hidden_path(&path) {
             return Ok(false);
         }
@@ -659,7 +663,7 @@ impl Evaluator<'_> {
 }
 
 /// The text of a STRING read.
-fn string_value(value: Value) -> String {
+fn string_value(value: Value) -> JavaText {
     match value {
         Value::String(text) => text,
         _ => unreachable!("a STRING read yields a string"),
@@ -741,7 +745,7 @@ fn operand_text(
     }
     let text = value
         .value_as(PropertyType::String, Origin::Memory, binaries)
-        .map(string_value)
+        .map(|value| string_value(value).into_lossy())
         .unwrap_or_default();
     let quoted = format!("'{}'", text.replace('\'', "''"));
     match (value.property_type, value.values.first()) {
@@ -800,7 +804,7 @@ pub(super) mod tests {
             let stop = evaluator.evaluate_stop(constraint, &test_row);
             outcome
                 .and_then(|outcome| Ok((outcome, stop?)))
-                .map_err(|error| format!("{}: {}", error.java_class, error.message))
+                .map_err(|error| format!("{}: {}", error.java_class, error.message.lossy()))
         })
     }
 

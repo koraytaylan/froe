@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use super::{ClassicParseError, ParserLimits, parse, parse_units};
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings};
 use crate::index::lucene::search::api::{Occur, Query, Term};
-use crate::index::lucene::search::text::query_text::query_to_string;
+use crate::index::lucene::search::text::query_text::{query_to_string, query_to_text};
 use crate::java_number::float_to_string;
 use crate::query::model::settings::Settings;
 
@@ -92,9 +92,14 @@ fn boost_of(boost: f32) -> String {
 fn term(term: &Term) -> String {
     format!(
         "{}|{}",
-        esc(&term.field),
+        field_of(&term.field),
         esc(&String::from_utf8_lossy(&term.bytes))
     )
+}
+
+/// A field name as the oracle escapes it, exactly.
+fn field_of(field: &crate::java_text::JavaText) -> String {
+    esc_units(&field.units())
 }
 
 /// The oracle's `dump`.
@@ -185,15 +190,15 @@ fn dump(query: &Query) -> String {
             };
             format!(
                 "range({}|{}|{}|{include_lower}|{include_upper}){}",
-                esc(field),
+                field_of(field),
                 bound(lower),
                 bound(upper),
                 boost_of(*boost)
             )
         }
         Query::Regexp { term: t, boost } => {
-            let text = esc(&String::from_utf8_lossy(&t.bytes));
-            format!("regexp({}|/{text}/{})", esc(&t.field), boost_of(*boost))
+            let (field, text) = (field_of(&t.field), esc(&String::from_utf8_lossy(&t.bytes)));
+            format!("regexp({field}|/{text}/{})", boost_of(*boost))
         }
         Query::MatchAll { boost } => format!("all{}", boost_of(*boost)),
         other => format!("?{other:?}"),
@@ -203,7 +208,11 @@ fn dump(query: &Query) -> String {
 /// What the oracle prints for one outcome.
 fn outcome(result: &Result<Query, ClassicParseError>) -> String {
     match result {
-        Ok(query) => format!("= {}\t{}", esc(&query_to_string(query)), dump(query)),
+        Ok(query) => format!(
+            "= {}\t{}",
+            esc_units(&query_to_text(query).units()),
+            dump(query)
+        ),
         Err(ClassicParseError::Java(exception)) => {
             format!("! {}", esc_units(&exception.to_units()))
         }
@@ -211,10 +220,10 @@ fn outcome(result: &Result<Query, ClassicParseError>) -> String {
     }
 }
 
-/// The one vector froe cannot reproduce: a field name holding an unpaired
-/// surrogate, which the frozen `Term.field: String` cannot hold (as for the
-/// standard parser; task 1375 confirms no reachable case stays lossy).
-const LOSSY_FIELD: (&str, &str) = ("default", "x\\ud800:a");
+/// The vector whose field name holds an unpaired surrogate: `Term.field`
+/// carries it exactly (plan 0013, the UTF-16 follow-up), so it matches as
+/// every other vector does.
+const SURROGATE_FIELD: (&str, &str) = ("default", "x\\ud800:a");
 
 #[test]
 fn every_oracle_vector_parses_as_the_image_parses() {
@@ -225,6 +234,7 @@ fn every_oracle_vector_parses_as_the_image_parses() {
     );
     let mut failures = Vec::new();
     let mut count = 0;
+    let mut surrogate_field_seen = false;
     for line in lines {
         if line.starts_with('#') || line.is_empty() {
             continue;
@@ -238,18 +248,18 @@ fn every_oracle_vector_parses_as_the_image_parses() {
         let result = parse_units(&unesc(text), &analyzer(chain), LIMITS);
         let actual = outcome(&result);
         count += 1;
-        if (chain, text) == LOSSY_FIELD {
-            // `Term.field` is a Rust string: the unpaired surrogate of the
-            // field name becomes U+FFFD, the term itself is as Java's.
-            assert_eq!(actual, "= x\u{fffd}:a\tterm(x\u{fffd}|a)");
+        if (chain, text) == SURROGATE_FIELD {
+            surrogate_field_seen = true;
             assert_eq!(expected, "= x\\ud800:a\tterm(x\\ud800|a)");
-        } else if actual != expected {
+        }
+        if actual != expected {
             failures.push(format!(
                 "{chain} {text}\n  want {expected}\n  got  {actual}"
             ));
         }
     }
     assert!(count > 500, "only {count} vectors");
+    assert!(surrogate_field_seen, "no vector {SURROGATE_FIELD:?}");
     assert!(
         failures.is_empty(),
         "{} of {count} differ:\n{}",

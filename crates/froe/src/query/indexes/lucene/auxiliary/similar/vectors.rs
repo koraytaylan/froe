@@ -36,8 +36,6 @@
 //! are sorted by score, descending (`Arrays.parallelSort`, which for so few
 //! elements is the stable `TimSort`), and the first 15 kept.
 
-use std::cmp::Ordering;
-
 use super::{
     STREAM_BODY, Thrown, add_clause, boolean, java_split, source_document, stored_fields,
     string_value, string_values,
@@ -47,6 +45,7 @@ use crate::index::lucene::documents::rules::PropertyDefinition;
 use crate::index::lucene::search::api::{
     ConstantScoreInner, LeafReaderView, Query, SearchError, Term,
 };
+use crate::index::lucene::search::scoring::searcher::java_double_compare;
 use crate::index::lucene::writer::StoredValue;
 use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneHit;
@@ -121,7 +120,7 @@ pub(super) fn similarity_query(
                 for tag in tags {
                     let term = Query::Term {
                         term: Term {
-                            field: SIMILARITY_TAGS.to_owned(),
+                            field: SIMILARITY_TAGS.into(),
                             bytes: tag.into_bytes(),
                         },
                         boost: 1.0,
@@ -153,7 +152,7 @@ fn lsh_query(field: &str, vector: &str, limit: usize) -> Result<Query, SearchErr
         // token's text already has it.
         let term = Query::Term {
             term: Term {
-                field: field.to_owned(),
+                field: field.into(),
                 bytes: token.term.into_bytes(),
             },
             boost: 1.0,
@@ -283,12 +282,12 @@ pub(super) fn rerank(
             ..*hit
         })
         .collect();
-    // `-1 * Double.compare(o1.score, o2.score)`, stable; no score here is
-    // NaN.
+    // `-1 * Double.compare(o1.score, o2.score)`, stable. A kept score is
+    // `(float) (1 / value)` with `value` finite and at least `1e-10` (a
+    // square root plus `1e-10`; NaN and infinite values were discarded),
+    // so it is never NaN nor `-0.0`; `Double.compare` is used all the same.
     kept.sort_by(|first, second| {
-        f64::from(second.score)
-            .partial_cmp(&f64::from(first.score))
-            .unwrap_or(Ordering::Equal)
+        java_double_compare(f64::from(second.score), f64::from(first.score))
     });
     kept.truncate(NEIGHBOURS);
     Ok(kept)

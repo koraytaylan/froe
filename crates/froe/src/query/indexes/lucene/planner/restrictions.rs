@@ -145,10 +145,12 @@ fn origin(value: &PropertyValue) -> Origin {
     }
 }
 
-/// The text of a value converted to `STRING`.
+/// The text of a value converted to `STRING`, as the planner's value
+/// patterns read it: Rust text, an unpaired surrogate as U+FFFD (as for
+/// the restriction's `value_units` above).
 fn string_of(value: Value) -> String {
     match value {
-        Value::String(text) => text,
+        Value::String(text) => text.into_lossy(),
         other => unreachable!("a STRING conversion gives a string, not {other:?}"),
     }
 }

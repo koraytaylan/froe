@@ -463,13 +463,14 @@ fn write_literal(formatter: &mut Formatter<'_>, value: &PropertyValue) -> fmt::R
         .and_then(|read| text(&read, NO_STORE).ok())
         .or_else(|| internal_string(value, NO_STORE).ok())
         .unwrap_or_default();
+    let string = string.lossy();
     match value.property_type {
-        PropertyType::String => escape_string_literal(formatter, &string),
+        PropertyType::String => escape_string_literal(formatter, string),
         // `Long.toString(getValue(LONG))`: the STRING read of a LONG.
-        PropertyType::Long => formatter.write_str(&string),
+        PropertyType::Long => formatter.write_str(string),
         other => {
             formatter.write_str("cast(")?;
-            escape_string_literal(formatter, &string)?;
+            escape_string_literal(formatter, string)?;
             write!(formatter, " as {})", lower_type_name(other))
         }
     }

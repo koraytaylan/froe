@@ -66,6 +66,8 @@ pub use crate::content::property::PropertyType;
 /// numeric order is `compare_to`.
 pub type JavaBigDecimal = crate::java_number::BigDecimal;
 
+pub use crate::java_text::JavaText;
+
 /// The content of a BINARY value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BinaryReference {
@@ -92,14 +94,23 @@ pub enum BinaryReference {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     /// A STRING value, or a NAME, PATH, REFERENCE, WEAKREFERENCE or URI in
-    /// its Oak string form.
-    String(String),
+    /// its Oak string form: a Java string, which may hold an unpaired
+    /// surrogate (an excerpt that splits a pair, an ISO 9075 escape).
+    String(JavaText),
     /// A LONG.
     Long(i64),
     /// A DOUBLE.
     Double(f64),
     /// A DECIMAL.
     Decimal(JavaBigDecimal),
+    /// A stored DECIMAL whose text is not the `BigDecimal.toString()` of a
+    /// decimal (no store Oak wrote holds one). `SegmentPropertyState`
+    /// returns the text unchanged to a string read and parses it with
+    /// `new BigDecimal` only when a number is read
+    /// (`Conversions.convert(value, DECIMAL)`), so a text that does not
+    /// parse throws its `NumberFormatException` then, not when the row is
+    /// read.
+    StoredDecimal(String),
     /// A BOOLEAN.
     Boolean(bool),
     /// A DATE in its ISO-8601 string form, as Oak stores and compares it
@@ -176,7 +187,7 @@ mod tests {
     }
 
     fn string(property_type: PropertyType, text: &str) -> PropertyValue {
-        single(property_type, Value::String(text.to_owned()))
+        single(property_type, Value::String(text.into()))
     }
 
     fn decimal(text: &str) -> Value {
@@ -190,7 +201,7 @@ mod tests {
                 let texts: Vec<String> = value
                     .values
                     .iter()
-                    .map(|value| text(value, NO_STORE).expect("in memory"))
+                    .map(|value| text(value, NO_STORE).expect("in memory").into_lossy())
                     .collect();
                 format!("{}:{}", value.property_type.jcr_name(), texts.join(","))
             }

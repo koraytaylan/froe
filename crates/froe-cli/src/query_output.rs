@@ -232,7 +232,12 @@ fn value_string(
     provider: Option<&dyn SegmentProvider>,
 ) -> Result<String, ValueFailure> {
     Ok(match value {
-        Value::String(text) | Value::Date(text) => text.clone(),
+        // What a Java caller prints: an unpaired surrogate as `?`, as the
+        // image's UTF-8 encoder writes it (`JavaText::printed`).
+        Value::String(text) => text.printed().into_owned(),
+        // A stored DECIMAL that is not `BigDecimal.toString()`'s text is
+        // read as its text; only a number read parses it.
+        Value::Date(text) | Value::StoredDecimal(text) => text.clone(),
         Value::Long(number) => number.to_string(),
         Value::Double(number) => double_to_string(*number),
         Value::Decimal(decimal) => decimal.to_string(),

@@ -58,6 +58,14 @@ fn trim(text: &str) -> Result<&str, NumberFormatError> {
 /// the sign) is reported as `multiple points`, as the probe shows; every
 /// other fault quotes the trimmed text.
 fn refused(trimmed: &str) -> NumberFormatError {
+    if multiple_points(trimmed) {
+        return NumberFormatError::new("multiple points");
+    }
+    NumberFormatError::for_input(&trimmed.encode_utf16().collect::<Vec<_>>(), None)
+}
+
+/// Whether [`refused`] reports `multiple points` for `trimmed`.
+fn multiple_points(trimmed: &str) -> bool {
     let body = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
     let hexadecimal = body.starts_with("0x") || body.starts_with("0X");
     let points = body
@@ -65,10 +73,32 @@ fn refused(trimmed: &str) -> NumberFormatError {
         .take_while(|byte| byte.is_ascii_digit() || *byte == b'.')
         .filter(|&byte| byte == b'.')
         .count();
-    if !hexadecimal && points > 1 {
-        return NumberFormatError::new("multiple points");
+    !hexadecimal && points > 1
+}
+
+/// `Double.parseDouble(text)` of a Java string, which may hold an unpaired
+/// surrogate. Such a string never parses: trimming stops at the surrogate
+/// (it is above U+0020) and no literal holds one, so it is refused as
+/// [`parse_double`] refuses its text, the message quoting the trimmed
+/// units exactly.
+///
+/// # Errors
+///
+/// As [`parse_double`].
+pub fn parse_double_utf16(text: &[u16]) -> Result<f64, NumberFormatError> {
+    if let Ok(text) = String::from_utf16(text) {
+        return parse_double(&text);
     }
-    NumberFormatError::for_input(&trimmed.encode_utf16().collect::<Vec<_>>(), None)
+    let start = text.iter().position(|&unit| unit > 0x20).unwrap_or(0);
+    let end = text
+        .iter()
+        .rposition(|&unit| unit > 0x20)
+        .map_or(start, |end| end + 1);
+    let trimmed = &text[start..end];
+    if multiple_points(&String::from_utf16_lossy(trimmed)) {
+        return Err(NumberFormatError::new("multiple points"));
+    }
+    Err(NumberFormatError::for_input(trimmed, None))
 }
 
 /// What a trimmed text that follows the grammar denotes.

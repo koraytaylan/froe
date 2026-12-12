@@ -223,7 +223,7 @@ fn unstructured() -> Filter {
 }
 
 fn string(value: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(value.into()))
 }
 
 /// `restrictProperty(name, operator, value)`.
@@ -309,7 +309,7 @@ fn score(row: &IndexRow) -> f64 {
 fn column(row: &IndexRow, name: &str) -> Option<String> {
     let (_, value) = row.columns.iter().find(|(column, _)| column == name)?;
     match value.as_ref().map(|value| &value.values[..]) {
-        Some([Value::String(text)]) => Some(text.clone()),
+        Some([Value::String(text)]) => Some(text.clone().into_lossy()),
         other => panic!("not a string: {other:?}"),
     }
 }
@@ -577,7 +577,7 @@ fn a_synchronous_property_index_answers_first_with_score_zero() {
     let description = index.plan_description(&plan, &cx).expect("a description");
     let head = description_head(&plan, plan_result(&plan).expect("a result"));
     assert_eq!(
-        &description[head.len()..],
+        &description.lossy()[head.len()..],
         "    luceneQuery: status:a\n    propertyCondition: status a\n"
     );
     // The lane has not run: the Lucene index is empty, and every row comes
@@ -663,7 +663,7 @@ fn an_in_list_past_the_clause_limit_returns_no_rows() {
         .plan_description(&plan, &cx)
         .expect_err("too many clauses");
     assert_eq!(
-        (error.java_class.as_str(), error.message.as_str()),
+        (error.java_class.as_str(), error.message.lossy()),
         (
             "org.apache.lucene.search.BooleanQuery$TooManyClauses",
             "maxClauseCount is set to 1024"
@@ -761,9 +761,9 @@ fn the_plan_text_continues_with_the_request_and_the_order() {
         .plan_description(&plan, &cx)
         .expect("a description");
     let head = description_head(&plan, plan_result(&plan).expect("a result"));
-    assert!(description.starts_with(&head));
+    assert!(description.lossy().starts_with(&head));
     assert_eq!(
-        &description[head.len()..],
+        &description.lossy()[head.len()..],
         // The node-scope term searches `title`'s own field too (task 1356);
         // `FullTextTerm.toString` quotes the term.
         "    luceneQuery: +(full:title:apple :fulltext:apple) +status:a\n\

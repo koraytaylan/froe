@@ -1,0 +1,42 @@
+# probe: NumberParseProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+case_id	input	result	exception_class	exception_message
+parseDouble/0	1\uD800	\N	java.lang.NumberFormatException	For input string: "1\uD800"
+parseLong/0	1\uD800	\N	java.lang.NumberFormatException	For input string: "1\uD800"
+bigDecimal/0	1\uD800	\N	java.lang.NumberFormatException	Character \uD800 is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/1	\uD800	\N	java.lang.NumberFormatException	For input string: "\uD800"
+parseLong/1	\uD800	\N	java.lang.NumberFormatException	For input string: "\uD800"
+bigDecimal/1	\uD800	\N	java.lang.NumberFormatException	Character \uD800 is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/2	 \uD8001 	\N	java.lang.NumberFormatException	For input string: "\uD8001"
+parseLong/2	 \uD8001 	\N	java.lang.NumberFormatException	For input string: " \uD8001 "
+bigDecimal/2	 \uD8001 	\N	java.lang.NumberFormatException	Character   is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/3	\uDC00	\N	java.lang.NumberFormatException	For input string: "\uDC00"
+parseLong/3	\uDC00	\N	java.lang.NumberFormatException	For input string: "\uDC00"
+bigDecimal/3	\uDC00	\N	java.lang.NumberFormatException	Character \uDC00 is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/4	1.5\uDBFF	\N	java.lang.NumberFormatException	For input string: "1.5\uDBFF"
+parseLong/4	1.5\uDBFF	\N	java.lang.NumberFormatException	For input string: "1.5\uDBFF"
+bigDecimal/4	1.5\uDBFF	\N	java.lang.NumberFormatException	Character \uDBFF is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/5	1.2.\uD800	\N	java.lang.NumberFormatException	multiple points
+parseLong/5	1.2.\uD800	\N	java.lang.NumberFormatException	For input string: "1.2.\uD800"
+bigDecimal/5	1.2.\uD800	\N	java.lang.NumberFormatException	Character array contains more than one decimal point.
+parseDouble/6	\uD800 1.2.3	\N	java.lang.NumberFormatException	For input string: "\uD800 1.2.3"
+parseLong/6	\uD800 1.2.3	\N	java.lang.NumberFormatException	For input string: "\uD800 1.2.3"
+bigDecimal/6	\uD800 1.2.3	\N	java.lang.NumberFormatException	Character \uD800 is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/7	1e\uD800	\N	java.lang.NumberFormatException	For input string: "1e\uD800"
+parseLong/7	1e\uD800	\N	java.lang.NumberFormatException	For input string: "1e\uD800"
+bigDecimal/7	1e\uD800	\N	java.lang.NumberFormatException	Not a digit.
+parseDouble/8	abc	\N	java.lang.NumberFormatException	For input string: "abc"
+parseLong/8	abc	\N	java.lang.NumberFormatException	For input string: "abc"
+bigDecimal/8	abc	\N	java.lang.NumberFormatException	Character a is neither a decimal digit number, decimal point, nor "e" notation exponential mark.
+parseDouble/9	1.0E+1	10.0	\N	\N
+parseLong/9	1.0E+1	\N	java.lang.NumberFormatException	For input string: "1.0E+1"
+bigDecimal/9	1.0E+1	10	\N	\N
+parseDouble/10	1.50	1.5	\N	\N
+parseLong/10	1.50	\N	java.lang.NumberFormatException	For input string: "1.50"
+bigDecimal/10	1.50	1.50	\N	\N
+parseDouble/11	-0	-0.0	\N	\N
+parseLong/11	-0	0	\N	\N
+bigDecimal/11	-0	0	\N	\N
+# end: 36

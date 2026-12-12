@@ -659,7 +659,7 @@ fn a_single_selector_is_prepared_alone() {
 #[test]
 fn join_restrictions_apply_to_the_filter_in_order() {
     let mut target = filter(PathRestriction::NoRestriction, "/");
-    let value = PropertyValue::single(PropertyType::String, Value::String("v".to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String("v".into()));
     apply_join_restrictions(
         &mut target,
         vec![

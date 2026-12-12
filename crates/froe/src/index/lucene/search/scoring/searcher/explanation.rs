@@ -123,7 +123,7 @@ mod tests {
             Query::MatchAll { boost: 2.5 },
             with_boost(phrase(0, &["quick", "fox"]), 3.0),
             Query::MultiPhrase {
-                field: Some(":fulltext".to_owned()),
+                field: Some(":fulltext".into()),
                 term_arrays: vec![
                     vec![term(":fulltext", "the"), term(":fulltext", "a")],
                     vec![term(":fulltext", "dog")],

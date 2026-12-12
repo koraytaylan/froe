@@ -56,7 +56,7 @@ pub(in crate::index::lucene::search::scoring) fn scoring_directory() -> MemoryDi
 
 fn term(field: &str, text: &str) -> Term {
     Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: text.as_bytes().to_vec(),
     }
 }
@@ -182,7 +182,7 @@ fn create_weight<'r>(reader: &'r IndexReaderView<'_>, query: &Query) -> Box<dyn 
         } => Box::new(
             PhraseWeight::multi_phrase(
                 reader,
-                field.as_deref().expect("a field"),
+                field.as_ref().expect("a field").lossy(),
                 term_arrays,
                 positions,
                 *slop,

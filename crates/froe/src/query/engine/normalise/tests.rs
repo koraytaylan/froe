@@ -132,7 +132,7 @@ impl OakNames for Names {
 /// `Throwable.toString()` of an exception Oak raises; a refusal fails.
 fn exception_text(error: &QueryError) -> String {
     assert!(error.refusal.is_none(), "refused: {error}");
-    format!("{}: {}", error.java_class, error.message)
+    format!("{}: {}", error.java_class, error.message.lossy())
 }
 
 /// The generator's escapes undone.

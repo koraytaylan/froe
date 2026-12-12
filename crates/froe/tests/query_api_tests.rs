@@ -265,7 +265,8 @@ fn paths(collected: &Collected) -> Vec<String> {
 fn text(value: Option<&PropertyValue>) -> String {
     match value.and_then(|value| value.values.first()) {
         None => "null".to_owned(),
-        Some(Value::String(text) | Value::Date(text)) => text.clone(),
+        Some(Value::String(text)) => text.clone().into_lossy(),
+        Some(Value::Date(text) | Value::StoredDecimal(text)) => text.clone(),
         Some(Value::Long(number)) => number.to_string(),
         Some(Value::Double(number)) => number.to_string(),
         Some(other) => format!("{other:?}"),
@@ -441,7 +442,7 @@ fn bind_names_fail_as_the_caller_sees_them() {
     let mut unknown = request(statement);
     unknown.bindings.push((
         "z".to_owned(),
-        PropertyValue::single(PropertyType::String, Value::String("x".to_owned())),
+        PropertyValue::single(PropertyType::String, Value::String("x".into())),
     ));
     let error = failure(&store, &unknown);
     assert_eq!(
@@ -451,7 +452,7 @@ fn bind_names_fail_as_the_caller_sees_them() {
     let mut bound = request(statement);
     bound.bindings.push((
         "k".to_owned(),
-        PropertyValue::single(PropertyType::String, Value::String("x".to_owned())),
+        PropertyValue::single(PropertyType::String, Value::String("x".into())),
     ));
     let (collected, outcome) = answer(&store, &bound);
     assert_eq!(outcome, Ok(4), "{outcome:?}");

@@ -215,6 +215,7 @@ fn description(cx: &QueryContext<'_>, filter: &Filter) -> String {
     AggregateLuceneIndex::new(NO_STORE)
         .plan_description(&plan, cx)
         .expect("a description")
+        .into_lossy()
 }
 
 /// The rows' paths of `filter`'s plan, with the cursor's count checked.
@@ -356,7 +357,7 @@ fn a_compat_version_1_definition_is_answered_by_the_aggregate_lucene_index() {
     let text = LucenePropertyIndex::new(NO_STORE)
         .plan_description(&property_plans[0], &cx)
         .expect("a description");
-    assert!(text.starts_with("lucene:fresh\n"), "{text}");
+    assert!(text.lossy().starts_with("lucene:fresh\n"), "{text:?}");
     // The rows: Lucene's hits in score order, each `jcr:content` of a file
     // followed by the file.
     let found = hits(&cx, "hello");
@@ -571,7 +572,7 @@ fn the_request_is_lucene_index_s_own() {
             Operator::Equal,
             Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String("x".to_owned()),
+                Value::String("x".into()),
             )),
             None,
             NO_STORE,

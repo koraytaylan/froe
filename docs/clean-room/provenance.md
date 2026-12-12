@@ -3071,3 +3071,24 @@ Copy this section for each work package.
   consulted no OpenJDK source, no `src.zip`, no prior port and no
   quarantined document, and the probes use only public API.
 - **Contamination incidents:** none.
+
+## Plan 0013 UTF-16 follow-up — printing and parsing lone surrogates
+
+- **Modules:** `crates/froe/src/java_text.rs` (new: `JavaText`, a Java
+  string that may hold unpaired surrogates, and `printed`, how a Java
+  caller prints one), and `java_number/parse.rs`'s `parse_double_utf16`.
+- **Spec and references:** the Javadoc of `String.getBytes(Charset)`,
+  `Charset.encode`, `PrintStream`, `OutputStreamWriter`,
+  `Double.parseDouble`, `Long.parseLong` and `BigDecimal(String)`.
+- **Probe corpus:** `tests/fixtures/clean-room/q13-utf8-lone-surrogates/`:
+  `Utf8EncodeProbe.java` (`utf8-encode.tsv`, 150 cases) records the bytes
+  each UTF-8 channel writes for 25 strings with and without unpaired
+  surrogates, and the image's default and standard-stream charsets;
+  `NumberParseProbe.java` (`number-parse.tsv`, 36 cases) records the
+  `NumberFormatException` messages for number text holding one.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-12.
+- **Attestation:** written clean-room; in this session the implementer
+  consulted no OpenJDK source, no `src.zip`, no prior port and no
+  quarantined document, and the probes use only public API.
+- **Contamination incidents:** none.

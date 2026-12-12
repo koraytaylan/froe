@@ -933,7 +933,7 @@ mod tests {
                 }
             };
             assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
-            assert!(error.message.contains("form a cycle"), "{error}");
+            assert!(error.message.lossy().contains("form a cycle"), "{error}");
         });
     }
 }

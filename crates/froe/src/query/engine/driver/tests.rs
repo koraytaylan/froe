@@ -118,7 +118,9 @@ impl Run {
 fn text(value: Option<&PropertyValue>) -> String {
     match value {
         None => "null".to_owned(),
-        Some(value) => internal_string(value, NO_STORE).expect("readable"),
+        Some(value) => internal_string(value, NO_STORE)
+            .expect("readable")
+            .into_lossy(),
     }
 }
 
@@ -552,9 +554,9 @@ fn an_init_failure_is_wrapped_with_the_statement() {
     let error = run.error();
     assert_eq!(error.java_class, "java.text.ParseException");
     assert!(
-        error.message.starts_with(&format!("{statement}: ")),
+        error.message.lossy().starts_with(&format!("{statement}: ")),
         "{}",
-        error.message
+        error.message.lossy()
     );
     assert_eq!(
         error.cause.as_ref().map(|cause| cause.java_class.as_str()),
@@ -633,7 +635,7 @@ fn a_bind_variable_is_bound_to_every_query() {
     bound.bindings = vec![
         (
             "v".to_owned(),
-            PropertyValue::single(PropertyType::String, Value::String("b".to_owned())),
+            PropertyValue::single(PropertyType::String, Value::String("b".into())),
         ),
         (
             "m".to_owned(),

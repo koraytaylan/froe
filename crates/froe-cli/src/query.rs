@@ -163,7 +163,7 @@ pub(crate) fn bind_value(
 fn exception(java_class: &str, message: String) -> QueryError {
     QueryError {
         java_class: java_class.to_owned(),
-        message,
+        message: message.into(),
         phase: froe::query::ErrorPhase::WhileIterating,
         cause: None,
         refusal: None,

@@ -216,9 +216,8 @@ pub(super) fn row_value(
     }
     if column == JCR_PATH {
         let path = single_path(row)?;
-        return Ok(
-            path.map(|path| PropertyValue::single(PropertyType::String, Value::String(path)))
-        );
+        return Ok(path
+            .map(|path| PropertyValue::single(PropertyType::String, Value::String(path.into()))));
     }
     if column.starts_with(REP_EXCERPT) {
         let selected = row
@@ -270,7 +269,8 @@ impl ExcerptTree for StoreTree<'_> {
                 .values
                 .into_iter()
                 .filter_map(|value| match value {
-                    Value::String(text) => Some(text),
+                    // A stored string, exact as Rust text.
+                    Value::String(text) => Some(text.into_lossy()),
                     _ => None,
                 })
                 .collect();

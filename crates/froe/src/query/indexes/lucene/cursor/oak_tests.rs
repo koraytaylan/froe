@@ -297,7 +297,7 @@ fn query_filter(value: &str, under: Option<&str>) -> Filter {
         Some(path) => filter(PathRestriction::AllChildren, path),
         None => filter(PathRestriction::NoRestriction, "/"),
     };
-    let value = PropertyValue::single(PropertyType::String, Value::String(value.to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String(value.into()));
     filter
         .restrict_property("status", Operator::Equal, Some(value), None, NO_STORE)
         .expect("restricted");
@@ -343,7 +343,7 @@ fn answer_case(case: &str, kept: impl Fn(usize) -> bool) {
                     message,
                     refusal: None,
                     ..
-                }) => break End::Error(count, java_class, message),
+                }) => break End::Error(count, java_class, message.into_lossy()),
                 Err(error) => panic!("refused: {error:?}"),
             }
         };

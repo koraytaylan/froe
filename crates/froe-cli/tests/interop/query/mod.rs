@@ -204,7 +204,10 @@ impl OakAnswer {
     }
 }
 
-/// Reverses the probe's `esc`.
+/// Reverses the probe's `esc`, into the text a Java caller prints: an
+/// unpaired surrogate (which the probe escapes as `\uXXXX`) becomes `?`,
+/// as the image's UTF-8 encoder writes it and `froe query` prints it
+/// (`froe::java_text::JavaText::printed`).
 pub(crate) fn unescape(field: &str) -> Option<String> {
     if field == "\\N" {
         return None;
@@ -233,9 +236,7 @@ pub(crate) fn unescape(field: &str) -> Option<String> {
             other => panic!("an unknown escape \\{other} in {field:?}"),
         });
     }
-    Some(String::from_utf16(&units).unwrap_or_else(|_| {
-        panic!("Oak returned an unpaired surrogate, which no Rust string holds: {field:?}")
-    }))
+    Some(froe::java_text::printed_units(&units))
 }
 
 fn unescape_all(fields: &[&str]) -> Vec<Option<String>> {

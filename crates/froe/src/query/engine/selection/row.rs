@@ -18,7 +18,7 @@ use crate::query::engine::evaluate::Evaluator;
 use crate::query::engine::evaluate::operands::{RowNodes, path_elements};
 use crate::query::indexes::property::unreadable;
 use crate::query::model::index_api::{IndexRow, NodeTypeInfo, RowView};
-use crate::query::model::values::conversion::ValueError;
+
 use crate::query::model::values::{
     BinaryReference, JavaBigDecimal, PropertyType, PropertyValue, Value,
 };
@@ -222,12 +222,17 @@ fn ordered_child_names<'n>(listed: impl Iterator<Item = &'n str>, all: Vec<Strin
 
 /// A stored property as a query value (`Origin::Segment`): names, paths,
 /// references and URIs as their text, binaries by reference, decimals
-/// parsed.
+/// parsed where their text is `BigDecimal.toString()`'s.
+///
+/// A stored DECIMAL whose text is not canonical, or does not parse, stays
+/// text ([`Value::StoredDecimal`]): `SegmentPropertyState.getValue` hands
+/// a string read the stored text and parses it (`new BigDecimal`) only
+/// for a number read, so its `NumberFormatException` is raised there, not
+/// when the row is read.
 ///
 /// # Errors
 ///
-/// The `NumberFormatException` of a stored DECIMAL that does not parse
-/// (which Oak raises when the value is read; no store Oak wrote has one).
+/// None yet; the signature keeps room for a read that fails.
 pub(crate) fn stored_value(state: &PropertyState) -> Result<PropertyValue, QueryError> {
     let value = |stored: &StoredValue| -> Result<Value, QueryError> {
         Ok(match stored {
@@ -236,16 +241,16 @@ pub(crate) fn stored_value(state: &PropertyState) -> Result<PropertyValue, Query
             | StoredValue::Path(text)
             | StoredValue::Reference(text)
             | StoredValue::WeakReference(text)
-            | StoredValue::Uri(text) => Value::String(text.clone()),
+            | StoredValue::Uri(text) => Value::String(text.into()),
             StoredValue::Binary(binary) => Value::Binary(BinaryReference::Stored(binary.clone())),
             StoredValue::Long(number) => Value::Long(*number),
             StoredValue::Double(number) => Value::Double(*number),
             StoredValue::Date(text) => Value::Date(text.clone()),
             StoredValue::Boolean(truth) => Value::Boolean(*truth),
-            StoredValue::Decimal(text) => Value::Decimal(
-                JavaBigDecimal::parse(text)
-                    .map_err(|error| ValueError::from(error).into_query_error())?,
-            ),
+            StoredValue::Decimal(text) => match JavaBigDecimal::parse(text) {
+                Ok(number) if number.to_string() == *text => Value::Decimal(number),
+                _ => Value::StoredDecimal(text.clone()),
+            },
         })
     };
     Ok(match &state.values {
@@ -301,7 +306,7 @@ mod tests {
     }
 
     fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     /// `/t` (ordered: `:childOrder` lists `c`, `x`, `a`, `c`), children
@@ -355,6 +360,42 @@ mod tests {
                 failing_columns: Vec::new(),
             }),
             full_text_index: true,
+        }
+    }
+
+    /// A stored DECIMAL reads as its stored text and throws only when read
+    /// as a number; the messages are the image's `new BigDecimal`
+    /// (`q13-utf8-lone-surrogates/number-parse.tsv`, `bigDecimal/8`, and
+    /// `bigDecimal/9`–`/11` for the canonical forms).
+    #[test]
+    fn a_stored_decimal_parses_only_on_a_number_read() {
+        use crate::query::model::values::conversion::{Origin, text};
+        let stored = |value: &str| {
+            stored_value(&PropertyState {
+                name: "d".to_owned(),
+                property_type: PropertyType::Decimal,
+                values: PropertyValues::Single(StoredValue::Decimal(value.to_owned())),
+            })
+            .expect("the row reads")
+        };
+        // Canonical text is the parsed number.
+        assert!(matches!(stored("1.50").values[..], [Value::Decimal(_)]));
+        for (value, number) in [("abc", None), ("-0", Some("0")), ("1.0E+1", Some("10"))] {
+            let read = stored(value);
+            assert_eq!(read.values, [Value::StoredDecimal(value.to_owned())]);
+            assert_eq!(text(&read.values[0], NO_STORE).expect("text"), value);
+            let decimal = read.value_as(PropertyType::Decimal, Origin::Segment, NO_STORE);
+            match number {
+                Some(number) => match decimal.expect("parses") {
+                    Value::Decimal(parsed) => assert_eq!(parsed.to_string(), number, "{value}"),
+                    other => panic!("not a decimal: {other:?}"),
+                },
+                None => assert_eq!(
+                    decimal.expect_err("not a number").to_string(),
+                    "java.lang.NumberFormatException: Character a is neither a decimal digit \
+                     number, decimal point, nor \"e\" notation exponential mark."
+                ),
+            }
         }
     }
 

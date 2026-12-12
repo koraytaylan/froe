@@ -98,7 +98,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, IndexRow, QueryContext};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// `SpellcheckImpl.SPELLCHECK_PREFIX`, the prefix `getLuceneRequest` tests.
 const SPELLCHECK_PREFIX: &str = "spellcheck?";
@@ -178,7 +178,10 @@ impl<'definition> Spellcheck<'definition> {
     /// The function restriction's value when it asks for spellchecking.
     fn spellcheck_request(&self, filter: &Filter) -> Option<String> {
         let name = self.function_name.as_ref()?;
-        let value = native_value(filter, name)?;
+        // The request is analysed as Rust text: an unpaired surrogate is
+        // U+FFFD here, as in the UTF-8 term bytes Lucene ends with
+        // (`UnicodeUtil.UTF16toUTF8`).
+        let value = native_value(filter, name)?.into_lossy();
         value.starts_with(SPELLCHECK_PREFIX).then_some(value)
     }
 
@@ -255,7 +258,7 @@ impl<'definition> Spellcheck<'definition> {
                     (
                         Query::Term {
                             term: Term {
-                                field: field_names::ANCESTORS.to_owned(),
+                                field: field_names::ANCESTORS.into(),
                                 bytes: path.as_bytes().to_vec(),
                             },
                             boost: 1.0,
@@ -650,7 +653,12 @@ pub(crate) fn recheck_phrase(
 
 /// A Java exception and its causes as the query error they are.
 pub(super) fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
+    let error = QueryError::java(
+        exception.class_name.clone(),
+        exception
+            .message_units()
+            .map(|units| JavaText::from_units(&units)),
+    );
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,
@@ -665,7 +673,7 @@ pub(super) fn java_error(exception: &JavaException) -> QueryError {
 /// `enablePositionIncrements` (true) has them.
 fn phrase_query(tokens: &[Token], field: &str) -> Option<Query> {
     let term = |index: usize| Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: tokens[index].term.as_bytes().to_vec(),
     };
     match tokens.len() {
@@ -722,7 +730,7 @@ fn phrase_query(tokens: &[Token], field: &str) -> Option<Query> {
         term_arrays.push(current);
         positions.push(position);
         return Some(Query::MultiPhrase {
-            field: Some(field.to_owned()),
+            field: Some(field.into()),
             term_arrays,
             positions,
             slop: 0,
@@ -747,7 +755,7 @@ fn phrase_query(tokens: &[Token], field: &str) -> Option<Query> {
 
 /// `FulltextResultRow(suggestion)` as the cursor's row reads it.
 fn suggestion_row(suggestion: &[u16]) -> IndexRow {
-    let text = String::from_utf16_lossy(suggestion);
+    let text = JavaText::from_units(suggestion);
     let value = || {
         Some(PropertyValue::single(
             PropertyType::String,

@@ -79,11 +79,10 @@ impl<'a> RowOrder<'a> {
         })
         .map_err(|error| match error {
             SortError::Compare(error) => error,
-            SortError::ContractViolation => QueryError::java(
-                ILLEGAL_ARGUMENT,
-                Some(tim_sort::CONTRACT_VIOLATION.to_owned()),
-            )
-            .while_iterating(),
+            SortError::ContractViolation => {
+                QueryError::java(ILLEGAL_ARGUMENT, Some(tim_sort::CONTRACT_VIOLATION.into()))
+                    .while_iterating()
+            }
         })?;
         let mut taken: Vec<Option<ResultRow>> = rows.drain(..).map(Some).collect();
         rows.extend(order.iter().filter_map(|&index| taken[index].take()));

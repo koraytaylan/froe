@@ -65,8 +65,14 @@ pub(crate) fn long_value(
 
 /// `Long.parseLong(text)`.
 fn parse_long(text: &str) -> Result<i64, QueryError> {
-    crate::java_number::parse_long_str(text, 10)
-        .map_err(|error| QueryError::java(NUMBER_FORMAT_EXCEPTION, error.message()))
+    crate::java_number::parse_long_str(text, 10).map_err(|error| {
+        QueryError::java(
+            NUMBER_FORMAT_EXCEPTION,
+            error
+                .message_units()
+                .map(crate::query::model::values::JavaText::from_units),
+        )
+    })
 }
 
 /// `ApproximateCounter.getCountSync(node)`: `-1` when the node carries no
@@ -812,7 +818,7 @@ mod tests {
             let mut visitor = CountingNodeVisitor::new(5);
             let error = visitor.visit(Some(&index)).expect_err("refused");
             assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
-            assert!(error.message.contains("form a cycle"), "{error}");
+            assert!(error.message.lossy().contains("form a cycle"), "{error}");
         });
     }
 }

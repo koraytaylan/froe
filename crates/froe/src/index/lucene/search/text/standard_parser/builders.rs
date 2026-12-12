@@ -5,6 +5,7 @@
 use super::{Kind, Modifier, NodeId, StandardParseError, Tree};
 use crate::index::lucene::analysis::custom::JavaException;
 use crate::index::lucene::search::api::{Occur, Query, Term};
+use crate::java_text::JavaText;
 
 /// `QueryTreeBuilder.build(root)`: the root's query.
 pub(super) fn build(
@@ -42,7 +43,7 @@ fn process(
 /// bytes are the text's UTF-8 with U+FFFD for an unpaired surrogate.
 fn term(field: &[u16], text: &[u16]) -> Term {
     Term {
-        field: String::from_utf16_lossy(field),
+        field: JavaText::from_units(field),
         bytes: String::from_utf16_lossy(text).into_bytes(),
     }
 }
@@ -98,7 +99,7 @@ fn build_node(
                 (!text.is_empty()).then(|| String::from_utf16_lossy(text).into_bytes())
             };
             Query::TermRange {
-                field: String::from_utf16_lossy(&tree.get(bounds[0]).field),
+                field: JavaText::from_units(&tree.get(bounds[0]).field),
                 lower: bound(0),
                 upper: bound(1),
                 include_lower,
