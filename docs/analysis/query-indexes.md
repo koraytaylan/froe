@@ -4467,8 +4467,12 @@ order and `jcr:score` (as `Double.toString`).
 7. A path restriction (`ISDESCENDANTNODE`) with full text: `:ancestors`
    norm effect on score.
 8. Prefix/wildcard `CONTAINS(*, 'app*')` on an index with < 1000 docs and on
-   one with ≥ 1000 docs and few terms (filter vs. Boolean auto-rewrite;
-   constant score, cost order in the conjunction).
+   one large enough that the matched terms' summed `docFreq` stays below
+   `(int) (0.001 * maxDoc)` (filter vs. Boolean auto-rewrite, §5.6.1;
+   constant score, cost order in the conjunction). 1000 documents are not
+   enough: the cutoff is then 1, so a single matching document already takes
+   the filter path. The interop phase uses 4000+ documents (cutoff 4) for two
+   one-document terms.
 9. Double property `IS NOT NULL` with values −1.0, 0.0, 2.5, on a
    definition without `notNullCheck` (which would use `:notNullProps`
    instead): expected only 2.5.
