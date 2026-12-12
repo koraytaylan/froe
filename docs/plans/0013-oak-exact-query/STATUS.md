@@ -640,6 +640,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - the Safety-case paragraph still says "task 1356 neutralizes each";
       - the layered guards (XPath `CONVERTED_UNITS` ×3, discovery regex, postings) are recorded as layered;
       - `long_mixed_chains_finish` is flaky (seen again).
+  - **TimSort follow-up (`bf6b18b1`): done.**
+    - The ORDER BY sort (`results/sort.rs`) uses the clean-room `java::tim_sort`, which matches every comparator call of 2,191 image-probed sorts, including the contract-violation IAE.
+    - The other sort sites use pure, total comparators.
+    - The HashMap tree-bin `equals` order is proved unobservable, and pinned with probe vectors.
+    - QL §12.3 and QE §7.1 are corrected.
+    - Handed to the UTF-16 follow-up:
+      - the `compare.rs` "not settled" comment (the probe settles it);
+      - `similar/vectors.rs` `partial_cmp` treats `-0.0` like `0.0`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
