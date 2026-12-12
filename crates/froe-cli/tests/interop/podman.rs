@@ -289,6 +289,56 @@ impl Drop for PodmanContainer {
     }
 }
 
+/// [`wait_for_sling`], after waiting up to `console_wait` for the console
+/// to answer at all. A phase's first boot installs all of Sling's content,
+/// which on a host loaded by other suites outlasts the shared
+/// [`SLING_BOOT_TIMEOUT`] (seen in the query engine phase, task 1369).
+pub(crate) fn wait_for_sling_patiently(port: u16, container_name: &str, console_wait: Duration) {
+    let deadline = Instant::now() + console_wait;
+    while !console_answers(port) {
+        assert!(
+            Instant::now() < deadline,
+            "Sling's console never answered at :{port} within {console_wait:?}"
+        );
+        std::thread::sleep(Duration::from_secs(5));
+    }
+    wait_for_sling(port, container_name);
+}
+
+/// Waits until `check` holds for `checks` consecutive polls five seconds
+/// apart, within `wait`. Right after a restart Sling can report every
+/// bundle active while a script's resource type does not yet resolve, and
+/// Oak's lane services can come and go while it settles (task 1369).
+pub(crate) fn wait_steadily(
+    what: &str,
+    checks: u32,
+    wait: Duration,
+    mut check: impl FnMut() -> bool,
+) {
+    let deadline = Instant::now() + wait;
+    let mut answered = 0;
+    while answered < checks {
+        answered = if check() { answered + 1 } else { 0 };
+        assert!(
+            Instant::now() < deadline,
+            "{what} did not answer steadily within {wait:?}"
+        );
+        std::thread::sleep(Duration::from_secs(5));
+    }
+}
+
+/// Whether Sling's bundle list answers 200.
+fn console_answers(port: u16) -> bool {
+    Command::new("curl")
+        .args(["-s", "--max-time", "20", "-o", "/dev/null"])
+        .args(["-w", "%{http_code}", "-u", "admin:admin"])
+        .arg(format!(
+            "http://localhost:{port}/system/console/bundles.json"
+        ))
+        .output()
+        .is_ok_and(|output| output.stdout == b"200")
+}
+
 /// Wait for Sling to finish booting and report all bundles active.
 pub(crate) fn wait_for_sling(port: u16, container_name: &str) {
     let deadline = Instant::now() + SLING_BOOT_TIMEOUT;

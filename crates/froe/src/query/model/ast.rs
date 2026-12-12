@@ -19,6 +19,9 @@ use super::values::{PropertyType, PropertyValue};
 
 mod text;
 
+#[cfg(test)]
+pub(crate) use text::work;
+
 /// A parsed statement: one query, or a union of two (QL §4.1).
 #[expect(
     clippy::large_enum_variant,

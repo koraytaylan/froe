@@ -40,15 +40,13 @@
 //! Lucene document row of a filter without a `rep:excerpt` restriction
 //! (an excerpt column only in a condition or an order, never selected)
 //! and on every spellcheck and suggest row: that read throws a
-//! `NullPointerException`. froe's `IndexRow` cannot yet carry a column
-//! that throws when read, so such a row reads every excerpt column as
-//! null. The hook is the engine's read of an index row's column,
-//! `RowView::index_column` in `query/engine/selection/row.rs` (and
-//! `query/engine/driver/columns.rs`, which looks columns up the same
-//! way): it must throw there for a `rep:excerpt…` name when the row
-//! marks its excerpt map as null, which `IndexRow` must be extended to
-//! carry (the engine follow-up to task 1338). Rows this feature
-//! decorates have a map: a column absent from it reads as null.
+//! `NullPointerException`. froe reproduces it: such a row carries
+//! `ExcerptMap::Null` (`lucene::cursor`), and reading any `rep:excerpt…`
+//! column of it throws Oak's helpful `NullPointerException` (`Cannot
+//! invoke "java.util.Map.get(Object)" because "this.resultRow.excerpts"
+//! is null`), when the column is read and only then (the engine
+//! follow-up to task 1338). Rows this feature decorates have a map: a
+//! column absent from it reads as null.
 
 use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::analysis::custom::{AnalysisError, unsupported_rule};

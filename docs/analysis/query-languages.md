@@ -160,8 +160,13 @@ wrap an `IllegalArgumentException` as `RepositoryException(e)` (message
 
 Which `IllegalArgumentException` subclasses reach this mapping is settled
 against the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `exception_texts`):
-only `IllegalArgumentException` itself and `NumberFormatException` are
-thrown on the query paths, and both are wrapped, with the cause chained, at
+`IllegalArgumentException` itself and `NumberFormatException` are
+thrown on the statement paths, and so is the `PatternSyntaxException` of a
+property index's `valuePattern` while planning (task 1375,
+`crates/froe/tests/fixtures/query-review-1375/`: `javax.jcr.query.InvalidQueryException:
+java.util.regex.PatternSyntaxException: Unclosed character class near index 0`…);
+the query validator's start-up `PatternSyntaxException` is thrown outside
+`executeQuery` and is not wrapped. All of these are wrapped, with the cause chained, at
 the **execute** stage — `CAST('x' AS LONG)` and `AS DOUBLE` give
 `javax.jcr.query.InvalidQueryException: java.lang.NumberFormatException: For input string: "x"`,
 `AS DECIMAL` the `BigDecimal` text
@@ -1124,7 +1129,8 @@ The second argument of `CONTAINS` is any static operand; its **string** value
 (bound or literal, `getValue(Type.STRING)`) is parsed when the filter is
 built (`FullTextSearchImpl.getFullTextConstraint`) — so a syntax error in the
 expression surfaces at prepare/execute time, wrapped as
-`IllegalArgumentException("Invalid expression: " + text, e)` (§13.4). The
+`IllegalArgumentException("Invalid expression: " + text, e)` (§13.4), `text`
+being the static operand as written (a literal in its quotes). The
 property argument is prefixed into each term (`propertyName` or
 `relativePath/propertyName`); `*` passes `null`.
 
@@ -1298,8 +1304,12 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 
 `ConstraintImpl.simplify()` returns the node itself; overrides:
 
-* **`AndImpl`**: flatten nested ANDs, simplify children, drop duplicates
+* **`AndImpl`**: simplify children, flatten nested ANDs, drop duplicates
   (`LinkedHashSet` on `equals` = `toString` equality); one child → that child.
+  Flattening tests each child's **simplified** form (`simple instanceof
+  AndImpl`), so an `OR` that collapses into one `AND` (`(b and c) or (b and
+  c)`) is unwound too, and so is an `AND` collapsing into an `OR` under an
+  `OR` (task 1375, image vectors in `sql2-normalise-vectors.txt`).
 * **`OrImpl`**: flatten and de-duplicate likewise; then **every** `x = v`
   and `x in(…)` leaves the set, their values gathering per dynamic operand
   `x` (by `equals`) in a `LinkedHashMap` of `LinkedHashSet`s, and each
@@ -1823,7 +1833,7 @@ stated): `/content/t` with children `a{p='a', n=1, d=DATE 2020-01-01T00:00:00.00
 23. `SELECT * FROM [nt:unstructured] OPTION(TRAVERSAL FAIL)` **(E)** — `java.lang.IllegalArgumentException: Traversal query (query without index): …` text in full; the caller is `(<function not configured>)` (§16). In the pinned image the `nodetype` index serves `[nt:unstructured]`, so this statement answers rows; the traversal text needs a selector no index serves, such as `SELECT * FROM [nt:base] WHERE [x] = 1 OPTION(TRAVERSAL FAIL)` (task 1368).
 24. Error texts **(E)**: `SELECT * FROM [nt:base] WHERE name =>'Hello'`, `select * fro`, `SELECT * FROM [nt:nope]`, `SELECT * FROM [nt:base] WHERE [x] = +'a'`, `SELECT * FROM [nt:base] OPTION(INDEX TAG [a-b])`, `SELECT * FROM [nt:base] OPTION(TRAVERSAL MAYBE)`, `SELECT * FROM [nt:base] WHERE CONTAINS(., 'x')`, an unterminated `'abc` and `[abc`.
 25. `SELECT * FROM [nt:base] AS a UNION SELECT * FROM [nt:base] AS b` **(E)** — the shared selector map.
-26. `SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, 'a OR')` **(E)** and `CONTAINS(*, '"abc')` — full-text syntax errors at execution.
+26. `SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, '"abc')` **(E)** — a full-text syntax error at execution, `Invalid expression: '"abc'`: the text is the static operand as `toString` prints it, a literal in quotes (task 1368). `CONTAINS(*, 'a OR')` is **no** error: the text is trimmed and `OR` separates only when a space follows it (`FullTextParser.parseOr`), so the final `OR` is a word, and without a full-text index the query returns no rows.
 27. `MEASURE SELECT * FROM [nt:unstructured] WHERE ISCHILDNODE('/content/t')` **(C)**.
 28. **(L)** XPath `/jcr:root/content/t/*[@p = 'a']` and `/jcr:root/content/t//element(*, nt:unstructured)[jcr:like(@p, 'a%')] order by @n descending`.
 29. **(L)** XPath `/jcr:root/content/(t | t2)/*[@p = 'a' or @n = 2]` — path union plus OR union.

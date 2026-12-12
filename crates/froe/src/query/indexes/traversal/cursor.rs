@@ -19,9 +19,12 @@
 //!   no hidden entries, the image delivers 100998 rows and then throws.
 //!
 //! For a corrupt store, neither reachable from a store Oak wrote: an empty
-//! child name fails as Oak's `isHidden` (`name.charAt(0)`) fails, with the
-//! image JDK's `StringIndexOutOfBoundsException: Index 0 out of bounds for
-//! length 0` (probed); a missing segment is Oak's
+//! child name is not hidden (`NodeStateUtils.isHidden` tests
+//! `!name.isEmpty()` first) and `PathUtils.concat(parent, "")` is the
+//! parent, so the entry yields its parent's path again, and the walk below
+//! it — and every later sibling, once `getParentPath` has climbed one
+//! level too far — carries the shifted paths Oak gives (task 1375); a
+//! missing segment is Oak's
 //! `SegmentNotFoundException` and any other record froe cannot read is
 //! refused as `R-query-store-unreadable` (`property::unreadable`). One
 //! departure: the child lists of the nodes on the walk's stack are shared
@@ -38,8 +41,6 @@ use crate::query::indexes::property::{
     ILLEGAL_ARGUMENT_EXCEPTION, check_read_limit, concat, parent_path, unreadable,
 };
 
-/// `java.lang.StringIndexOutOfBoundsException`.
-const STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION: &str = "java.lang.StringIndexOutOfBoundsException";
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{Cursor, IndexRow};
 use crate::query::model::settings::Settings;
@@ -226,13 +227,8 @@ impl<'a> TraversingCursor<'a> {
             if self.read_count % 1000 == 0 && self.read_count != 20000 {
                 check_read_limit(self.read_count, self.settings)?;
             }
-            if name.is_empty() {
-                return Err(QueryError::new(
-                    STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION,
-                    "Index 0 out of bounds for length 0",
-                )
-                .while_iterating());
-            }
+            // `NodeStateUtils.isHidden`: `!name.isEmpty() && name.charAt(0)
+            // == ':'`, so an empty name is visible.
             if name.starts_with(':') {
                 continue;
             }
@@ -413,6 +409,39 @@ mod tests {
             assert!(found.iter().all(|path| !path.contains("/:")));
             // The hidden entry is read, its child is not.
             assert_eq!(cursor.entries_read(), 7);
+        });
+    }
+
+    // Review finding F7a (task 1375): an empty child name is not hidden
+    // (`isHidden` tests `!name.isEmpty()` first) and `PathUtils.concat(p,
+    // "")` is `p`: the entry repeats its parent's path, and once its level
+    // is done `getParentPath` climbs one level too far, so later siblings
+    // land one level up — Oak's own walk, replayed here from the stored
+    // child order.
+    #[test]
+    fn an_empty_child_name_repeats_its_parent_path() {
+        let e = Node::typed("nt:unstructured")
+            .child("", Node::default().child("y", Node::default()))
+            .child("x", Node::default());
+        let root = Node::default().child("e", e);
+        with_root(&root, |root| {
+            let e = at(root, "/e");
+            let names: Vec<String> = e
+                .child_node_entries()
+                .expect("readable")
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            let expected: &[&str] = if names == ["", "x"] {
+                &["/", "/e", "/e", "/e/y", "/x"]
+            } else {
+                assert_eq!(names, ["x", ""]);
+                &["/", "/e", "/e/x", "/e", "/e/y"]
+            };
+            assert_eq!(
+                rows(root, &filter(PathRestriction::NoRestriction, "/")),
+                expected
+            );
         });
     }
 

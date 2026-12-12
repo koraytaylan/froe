@@ -470,11 +470,13 @@ fn bind_names_fail_as_the_caller_sees_them() {
     );
 }
 
-// QI §6.7 (task 1365): a bound binary's text in a native query is the
-// record id of the segment the caller's `ValueFactory` wrote it to; the
-// EXPLAIN shows the parsed id, and nothing matches.
+// QI §6.7, review finding F2 (task 1375): a BINARY bind value made from
+// text (`ValueFactory.createValue(text, BINARY)`) is a `StringBasedBlob`
+// (probed, `fixtures/query-review-1375/`), so a native query parses the
+// text itself; nothing is written to a segment. `alpha` parses on the
+// default field `""`, which no document has, so nothing matches.
 #[test]
-fn a_bound_binary_native_query_explains_its_record_id() {
+fn a_bound_binary_native_query_parses_its_text() {
     let directory = TestDirectory::new("query-api-native-binary");
     let store = store(&directory);
     let mut explained =
@@ -489,16 +491,47 @@ fn a_bound_binary_native_query_explains_its_record_id() {
     let (collected, outcome) = answer(&store, &explained);
     assert_eq!(outcome, Ok(1), "{outcome:?}");
     let plan = text(collected.rows[0].values[0].as_ref());
-    // The id parsed on the default field: `-` and `.` split the tokens.
-    assert!(
-        plan.contains("luceneQuery: 5f1a8c3e 92d4 4b67 a0e5 7c39d2b4f816 00000000\n"),
-        "{plan}"
-    );
+    assert!(plan.contains("luceneQuery: alpha\n"), "{plan}");
     let mut executed = explained.clone();
     executed.statement = executed.statement.replacen("EXPLAIN ", "", 1);
     let (collected, outcome) = answer(&store, &executed);
     assert_eq!(outcome, Ok(0), "{outcome:?}");
     assert!(collected.rows.is_empty());
+}
+
+// Review finding F3 (task 1375): once one variable is bound, `parse()` has
+// put every variable in `bindVariableMap` with `null`, and `convertMap`
+// throws the helpful `NullPointerException` for an unbound one (probed,
+// `fixtures/query-review-1375/`, `partial-*`); with no binding at all the
+// engine's own `IllegalArgumentException` is wrapped.
+#[test]
+fn a_partly_bound_statement_throws_convert_map_s_null_pointer() {
+    let directory = TestDirectory::new("query-api-partial-binds");
+    let store = store(&directory);
+    let statement = "SELECT [jcr:path] FROM [nt:base] WHERE [a] = $x AND [b] = $y";
+    let bound = |names: &[&str]| {
+        let mut partial = request(statement);
+        for name in names {
+            partial.bindings.push((
+                (*name).to_owned(),
+                PropertyValue::single(PropertyType::String, Value::String("1".into())),
+            ));
+        }
+        answer(&store, &partial).1
+    };
+    let npe = "java.lang.NullPointerException: Cannot invoke \"javax.jcr.Value.getType()\" \
+               because \"value\" is null";
+    for names in [&["x"][..], &["y"][..]] {
+        let error = bound(names).expect_err("an NPE");
+        assert_eq!(error.to_string(), npe);
+        assert_eq!(error.phase, ErrorPhase::BeforeRows);
+    }
+    assert_eq!(
+        bound(&[]).expect_err("unbound").to_string(),
+        "javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: \
+         Bind variable value not set: x"
+    );
+    assert_eq!(bound(&["x", "y"]), Ok(0));
 }
 
 // QL §1.3: a sink that fails stops the run at its first row.

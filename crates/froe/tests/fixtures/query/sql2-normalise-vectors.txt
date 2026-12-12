@@ -2,7 +2,8 @@
 # pinned apache/sling image (sha256:8722cd66…), produced by
 # crates/froe-cli/tests/interop/judge/Sql2NormaliseVectors.java over a
 # corpus of SQL2OptimiseQueryTest statements, recomposeStatement edge
-# cases, init errors, simplify cases, long AND/OR chains and random trees.
+# cases, init errors, simplify cases, long AND/OR chains, random trees and the
+# review findings of task 1375.
 # Per statement: `alt` (buildAlternativeQuery) and its members' statements
 # (`members count hashCode` past 32), `init` (QueryImpl.init: simplify,
 # binding) and its bind variables, and `alt-init`; a `!` marks an
@@ -6211,5 +6212,139 @@ members 507 -17618883
 init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ((issamenode([nt:base], [/b])) and ([nt:base].[e] <> 3) and (name([nt:base]) = 'n')) or ((([nt:base].[d] like 'x%') or ([nt:base].[a] in(2, 1)) or ([nt:base].[b] in(2, $v))) and (([nt:base].[e] <> 3) or ([nt:base].[d] like 'x%') or ([nt:base].[a] in(3, 1))) and (not ([nt:base].[a] in(1, 2))) and ((contains([nt:base].[d], 'y')) or ([nt:base].[e] <> 3) or (isdescendantnode([nt:base], [/a])) or ([nt:base].[a] in(1, 2))) and (([nt:base].[g] = 1) or ([nt:base].[a] in(3, 1))) and (([nt:base].[c] is null) or ([nt:base].[e] <> 3) or ([nt:base].[a] in($v, 3, 1, '1')) or (name([nt:base]) = 'n') or ([nt:base].[g] = 1))) or ([nt:base].[a] in(2, 1)) or (name([nt:base]) = 'n')
 binds [v]
 alt-init ~130927 1423153617
+
+# review findings (task 1375): a child that collapses into the opposite connective
+sql2 SELECT * FROM [nt:base] WHERE [a]=1 OR (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3))
+alt select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[a] = 2) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] in(1, 2)) or ([nt:base].[c] = 3)
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[c] = 3 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 2 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+
+sql2 SELECT * FROM [nt:base] WHERE (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3)) OR [a]=1
+alt select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[a] = 2) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] in(2, 1)) or ([nt:base].[c] = 3)
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[c] = 3 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 2 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+
+sql2 SELECT * FROM [nt:base] WHERE [x]=1 AND (([b]=1 AND [c]=1) OR ([b]=1 AND [c]=1))
+alt same
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[x] = 1) and ([nt:base].[b] = 1) and ([nt:base].[c] = 1)
+binds []
+
+sql2 SELECT * FROM [nt:base] WHERE (([b]=1 AND [c]=1) OR ([b]=1 AND [c]=1)) AND [x]=1
+alt same
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[b] = 1) and ([nt:base].[c] = 1) and ([nt:base].[x] = 1)
+binds []
+
+sql2 SELECT * FROM [nt:base] WHERE [d]=4 OR [a]=1 OR (([e]=5 OR [a]=2 OR [c]=3) AND ([e]=5 OR [a]=2 OR [c]=3)) OR [c]=6
+alt ~1691 -785128423
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE [nt:base].[d] = 4
+member SELECT * FROM [nt:base] WHERE [nt:base].[c] = 6
+member SELECT * FROM [nt:base] WHERE ([nt:base].[e] = 5) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[e] = 5)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[e] = 5) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[e] = 5)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[e] = 5) and ([nt:base].[e] = 5)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[d] = 4) or ([nt:base].[a] in(1, 2)) or ([nt:base].[e] = 5) or ([nt:base].[c] in(3, 6))
+binds []
+alt-init ~1613 1718326283
+
+sql2 SELECT * FROM [nt:base] WHERE [x]=1 AND (([b]=1 AND [x]=1) OR ([b]=1 AND [x]=1)) AND [y]=2
+alt same
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[x] = 1) and ([nt:base].[b] = 1) and ([nt:base].[y] = 2)
+binds []
+
+sql2 SELECT * FROM [nt:base] WHERE [a]=1 OR ((([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3)) AND (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3)))
+alt ~3251 -1458228413
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] in(1, 2)) or ([nt:base].[c] = 3)
+binds []
+alt-init ~2431 1056816352
+
+sql2 SELECT * FROM [nt:base] WHERE [a]=1 OR (([a]=2 OR [a]=3) AND ([a]=2 OR [a]=3))
+alt select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[a] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 3) and ([nt:base].[a] = 2) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 3) and ([nt:base].[a] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 3) and ([nt:base].[a] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] in(1, 2, 3)
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[a] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 3) and ([nt:base].[a] = 2) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 3 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 2
+
+sql2 SELECT * FROM [nt:base] WHERE [x]=1 AND (([b]=1 AND ([c]=1 OR [d]=1)) OR ([b]=1 AND ([c]=1 OR [d]=1)))
+alt select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where (([nt:base].[d] = 1) and ([nt:base].[b] = 1)) and ([nt:base].[x] = 1) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where (([nt:base].[c] = 1) and ([nt:base].[b] = 1)) and ([nt:base].[x] = 1)
+member SELECT * FROM [nt:base] WHERE (([nt:base].[d] = 1) and ([nt:base].[b] = 1)) and ([nt:base].[x] = 1)
+member SELECT * FROM [nt:base] WHERE (([nt:base].[c] = 1) and ([nt:base].[b] = 1)) and ([nt:base].[x] = 1)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[x] = 1) and ([nt:base].[b] = 1) and (([nt:base].[c] = 1) or ([nt:base].[d] = 1))
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[d] = 1) and ([nt:base].[b] = 1) and ([nt:base].[x] = 1) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 1) and ([nt:base].[b] = 1) and ([nt:base].[x] = 1)
+
+sql2 SELECT * FROM [nt:base] WHERE [a]=1 OR NOT (NOT ([a]=2 OR [c]=3))
+alt select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where not (not (([nt:base].[a] = 2) or ([nt:base].[c] = 3)))
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE not (not (([nt:base].[a] = 2) or ([nt:base].[c] = 3)))
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] in(1, 2)) or ([nt:base].[c] = 3)
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 1 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) or ([nt:base].[c] = 3)
+
+sql2 SELECT * FROM [nt:base] WHERE [a]=1 OR (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3) AND ([c]=3 OR [a]=2))
+alt ~1491 231441759
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE [nt:base].[a] = 1
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ((([nt:base].[a] = 2) or ([nt:base].[c] = 3)) and (([nt:base].[c] = 3) or ([nt:base].[a] = 2))) or ([nt:base].[a] = 1)
+binds []
+alt-init ~1247 2133151488
+
+sql2 SELECT * FROM [nt:base] WHERE (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3)) OR (([a]=4 OR [c]=3) AND ([a]=4 OR [c]=3))
+alt ~1029 902409228
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 4)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 4) and ([nt:base].[a] = 4)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 2) and ([nt:base].[a] = 2)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[a] = 4) and ([nt:base].[c] = 3)
+member SELECT * FROM [nt:base] WHERE ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
+init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] in(2, 4)) or ([nt:base].[c] = 3)
+binds []
+alt-init select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 2) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[c] = 3 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 4) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 4 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where [nt:base].[a] = 2 union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[a] = 4) and ([nt:base].[c] = 3) union select [nt:base].[jcr:primaryType] as [nt:base.jcr:primaryType] from [nt:base] as [nt:base] where ([nt:base].[c] = 3) and ([nt:base].[a] = 2)
 
 # jvm Eclipse Adoptium 21.0.10+7-LTS

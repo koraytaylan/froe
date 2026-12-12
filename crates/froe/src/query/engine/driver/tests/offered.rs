@@ -12,7 +12,7 @@ use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{
     Cursor, IndexPlan, IndexRow, OrderEntry, QueryContext, QueryIndex,
 };
-use crate::query::model::values::conversion::NULL_POINTER;
+use crate::query::model::values::conversion::{NO_STORE, NULL_POINTER};
 use crate::query::{ErrorPhase, QueryError};
 
 use super::{request, run_offering, s1};
@@ -28,6 +28,8 @@ struct OfferedIndex {
     full_text: bool,
     /// `instanceof NativeQueryIndex`.
     native: bool,
+    /// The text of every filter queried (`FilterImpl.toString`).
+    filters: std::sync::Mutex<Vec<String>>,
 }
 
 impl OfferedIndex {
@@ -38,6 +40,7 @@ impl OfferedIndex {
             rows,
             full_text: false,
             native: false,
+            filters: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -102,9 +105,14 @@ impl QueryIndex for OfferedIndex {
 
     fn query<'a>(
         &self,
-        _: &IndexPlan,
+        plan: &IndexPlan,
         _: &QueryContext<'a>,
     ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
+        let text = plan.filter.java_text(NO_STORE)?;
+        self.filters
+            .lock()
+            .expect("not poisoned")
+            .push(String::from_utf16_lossy(&text));
         Ok(Box::new(OfferedRows {
             rows: self.rows.clone().into_iter(),
             read: 0,
@@ -129,7 +137,7 @@ fn document(explanation: Option<&str>, excerpts: ExcerptMap) -> IndexRow {
 }
 
 fn null_message_npe() -> String {
-    "java.lang.NullPointerException: ".to_owned()
+    "java.lang.NullPointerException".to_owned()
 }
 
 // `IndexResultRow.getValue` of a Lucene document (probed, `row-*`): a
@@ -179,10 +187,7 @@ fn a_lucene_row_throws_for_what_it_computes_lazily() {
 fn a_failing_column_throws_only_where_it_is_read() {
     let failing = |path: &str| {
         let mut row = row(path);
-        row.fail_column(
-            "oak:scoreExplanation",
-            QueryError::new(NULL_POINTER, String::new()),
-        );
+        row.fail_column("oak:scoreExplanation", QueryError::java(NULL_POINTER, None));
         row
     };
     let index = OfferedIndex::new(
@@ -291,6 +296,45 @@ fn a_failing_facet_count_throws_when_a_facet_column_is_read() {
         &[&index],
     );
     assert_eq!(unread.ok(), 1);
+}
+
+// Review finding F4 (task 1375): `UnionQueryImpl.setMeasure` reaches both
+// sides, and with a `rep:facet(…)` column `FacetMerger` reads the first row
+// of each side's measuring iterator, whose rows have only MEASURE's
+// columns: `ResultRowImpl.getValue`'s `Column not found`, rethrown by
+// `FacetResult` as `new RuntimeException(e)` while iterating. Without a
+// facet column the measured union answers its counts.
+#[test]
+fn a_measured_union_with_a_facet_column_fails_in_the_facet_merger() {
+    let index = OfferedIndex::new(
+        "/oak:index/offered",
+        vec![row("/content/t/a"), row("/content/t/b")],
+    );
+    let union = |columns: &str| {
+        format!(
+            "MEASURE SELECT {columns} FROM [nt:unstructured] WHERE [a] = 1 \
+             UNION SELECT {columns} FROM [nt:unstructured] WHERE [b] = 1"
+        )
+    };
+    let faceted = run_offering(
+        s1(),
+        &request(&union("[rep:facet(title)]")),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert_eq!(
+        faceted.error().to_string(),
+        "java.lang.RuntimeException: java.lang.IllegalArgumentException: \
+         Column not found: rep:facet(title)"
+    );
+    assert_eq!(faceted.error().phase, ErrorPhase::WhileIterating);
+    let plain = run_offering(
+        s1(),
+        &request(&union("[jcr:path]")),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert!(plain.ok() > 0);
 }
 
 /// Two offered advanced indexes of equal cost, named `first` then
@@ -441,4 +485,73 @@ fn a_native_condition_needs_a_native_index() {
     let aggregate = kinded(true, false);
     let run = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&aggregate]);
     assert_eq!(run.ok(), 0);
+}
+
+// Review finding E3 (task 1375): `OrImpl.restrictPushDownInList` gathers
+// the values in a `LinkedHashSet<StaticOperandImpl>`, whose `equals` is
+// the literal's `PropertyStateValue.equals` (`compareTo`): `-0.0` and
+// `0.0` are two values, two `NaN`s one.
+#[test]
+fn a_pushed_down_in_list_keeps_values_by_oak_s_equality() {
+    for (first, second, expected) in [
+        ("-0.0", "0.0", "in(-0.0, 0.0)]"),
+        ("NaN", "NaN", "in(NaN)]"),
+    ] {
+        let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+        let statement = format!(
+            "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+             WHERE s.[d] = CAST('{first}' AS DOUBLE) \
+             OR (s.[d] = CAST('{second}' AS DOUBLE) AND s.[n] = 1)"
+        );
+        let _ = run_offering(s1(), &request(&statement), &Settings::IMAGE, &[&index]);
+        let filters = index.filters.lock().expect("not poisoned");
+        assert!(
+            filters.iter().any(|text| text.contains(expected)),
+            "{expected}: {filters:?}"
+        );
+    }
+}
+
+// Review finding E4 (task 1375): `PropertyValueImpl.getPropertyExistence`
+// builds a `PropertyExistenceImpl` no query binds, so the condition an
+// `OR` pushes down restricts the filter with the name as written.
+#[test]
+fn a_pushed_down_derived_existence_keeps_its_name_as_written() {
+    let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+    let statement = "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+                     WHERE s.[./x] = 1 OR s.[./x] > 5";
+    let _ = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&index]);
+    let filters = index.filters.lock().expect("not poisoned");
+    assert!(!filters.is_empty());
+    for text in filters.iter() {
+        assert!(text.contains("./x=[is not null]"), "{text}");
+        assert!(!text.contains(" x=[is not null]"), "{text}");
+    }
+}
+
+// Plan 0013 STATUS (owner 1375): an `OR`'s existence conditions are a
+// `HashSet` intersection, and `retainAll` probes with each kept element,
+// whose `equals` reads both names through its own query: a bound
+// `[./x] IS NOT NULL` finds the derived `x`, the derived `x` does not
+// find the bound `./x`. So the order of the `OR`'s children decides (a
+// range, since `OrImpl.simplify` moves an equality after the others).
+#[test]
+fn an_or_s_existence_intersection_probes_with_the_kept_element() {
+    let filter_of = |statement: &str| {
+        let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+        let _ = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&index]);
+        let filters = index.filters.lock().expect("not poisoned");
+        assert_eq!(filters.len(), 1, "{filters:?}");
+        filters[0].clone()
+    };
+    let bound_first = filter_of(
+        "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+         WHERE s.[./x] IS NOT NULL OR s.[x] > 1",
+    );
+    assert!(bound_first.contains("x=[is not null]"), "{bound_first}");
+    let derived_first = filter_of(
+        "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+         WHERE s.[x] > 1 OR s.[./x] IS NOT NULL",
+    );
+    assert!(!derived_first.contains("is not null"), "{derived_first}");
 }

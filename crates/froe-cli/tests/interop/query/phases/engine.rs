@@ -571,18 +571,7 @@ fn boot(stage: &str, volume: &PodmanVolume, configurations: &str) -> PodmanConta
     let feature = work_root().join(format!("{CONTAINER}-{stage}.slingosgifeature"));
     write_feature(&feature, configurations);
     let sling = PodmanContainer::run_detached_with_feature(CONTAINER, PORT, &volume.name, &feature);
-    // The phase's first boot installs all of Sling's content, which on a
-    // host loaded by other suites outlasts the shared readiness deadline:
-    // wait for the console first, then for every bundle.
-    let deadline = Instant::now() + BOOT_WAIT;
-    while !console_answers() {
-        assert!(
-            Instant::now() < deadline,
-            "Sling's console never answered at :{PORT} within {BOOT_WAIT:?}"
-        );
-        std::thread::sleep(Duration::from_secs(5));
-    }
-    wait_for_sling(PORT, CONTAINER);
+    wait_for_sling_patiently(PORT, CONTAINER, BOOT_WAIT);
     sling
 }
 
@@ -594,16 +583,7 @@ fn reboot(stage: &str, volume: &PodmanVolume) -> PodmanContainer {
     let sling = boot(stage, volume, NO_PROPERTY_INDEX_CLEANER);
     // Oak's lane services can also come and go while Sling settles, so the
     // probes must answer through a run of consecutive checks.
-    let deadline = Instant::now() + BOOT_WAIT;
-    let mut answered = 0;
-    while answered < PROBE_CHECKS {
-        answered = if probes_answer() { answered + 1 } else { 0 };
-        assert!(
-            Instant::now() < deadline,
-            "the probes did not answer steadily within {BOOT_WAIT:?}"
-        );
-        std::thread::sleep(Duration::from_secs(5));
-    }
+    wait_steadily("the probes", PROBE_CHECKS, BOOT_WAIT, probes_answer);
     sling
 }
 
@@ -640,20 +620,8 @@ fn probes_answer() -> bool {
 }
 
 /// How long [`boot`] waits for the console before the shared readiness
-/// check.
+/// check, and [`reboot`] for the probes.
 const BOOT_WAIT: Duration = Duration::from_secs(1200);
-
-/// Whether Sling's bundle list answers 200.
-fn console_answers() -> bool {
-    Command::new("curl")
-        .args(["-s", "--max-time", "20", "-o", "/dev/null"])
-        .args(["-w", "%{http_code}", "-u", "admin:admin"])
-        .arg(format!(
-            "http://localhost:{PORT}/system/console/bundles.json"
-        ))
-        .output()
-        .is_ok_and(|output| output.stdout == b"200")
-}
 
 /// Pauses every lane, asks Oak every case of a stage, stops Sling and
 /// copies the store.
@@ -663,10 +631,11 @@ fn answer(
     volume: &PodmanVolume,
     cases: Vec<QueryCase<'static>>,
 ) -> Answered {
-    // The lane wait's own last nudge is still unindexed: a cycle indexing
-    // it while Oak answers would change Lucene's `maxDoc` (and so scores)
-    // between Oak's answer and the copy. Paused, nothing indexes until
-    // this Sling stops.
+    // The lane wait's own last nudge may still be unindexed: a cycle
+    // indexing it while Oak answers would change Lucene's `maxDoc` (and so
+    // scores) between Oak's answer and the copy. The wait pauses the lanes
+    // itself; a stage without a wait pauses them here. Paused, nothing
+    // indexes until this Sling stops.
     pause_lanes(PORT);
     eprintln!("  engine stage {stage}: {} cases through Oak", cases.len());
     let answers = oak_answers(PORT, &cases);

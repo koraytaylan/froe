@@ -19,12 +19,13 @@
 //! query and normalises its name in `hashCode`, `equals` and `restrict`
 //! (so an invalid one throws there); one derived from a comparison
 //! (`getPropertyExistence`) or a full-text condition is created unbound
-//! and keeps its name as written ([`Existence::bound`]). Two conditions
-//! are the same when their names, so read, are; a bound condition and a
-//! derived one whose name only its normal form makes equal are kept
-//! apart (Oak's `HashSet` would compare them by the probing element's
-//! own form).
+//! and keeps its name as written ([`Existence::bound`]). A `HashSet`
+//! compares two conditions only when their hashes (each its own form)
+//! agree, and then by the probing element's `equals`, which normalises
+//! both names with its own query: a bound probe compares normal forms, a
+//! derived probe the names as written ([`Existence::found_by`]).
 
+use crate::hashing::utf16_string_hash;
 use crate::query::QueryError;
 use crate::query::engine::evaluate::concat;
 use crate::query::engine::normalise::{OakNames, normalize_property_name};
@@ -66,9 +67,34 @@ impl Existence {
         })
     }
 
-    /// `equals`: the same selector and key.
-    fn same(&self, other: &Self) -> bool {
-        self.selector_name == other.selector_name && self.key == other.key
+    /// `hashCode()`: the selector's hash times 31 plus the name's, the
+    /// name in the condition's own form.
+    fn java_hash(&self) -> i32 {
+        utf16_string_hash(&self.selector_name)
+            .wrapping_mul(31)
+            .wrapping_add(utf16_string_hash(&self.key))
+    }
+
+    /// Whether a `HashSet` holding `known` finds it for `self` (the
+    /// probing element of `add` or `contains`): equal hashes, then
+    /// `self.equals(known)`, which reads both names through `self`'s
+    /// `normalizePropertyName` — the normal forms when `self` is bound,
+    /// the names as written when it is not.
+    ///
+    /// # Errors
+    ///
+    /// The `IllegalArgumentException` of `known`'s invalid name, read
+    /// through a bound probe.
+    fn found_by(&self, known: &Self, names: &dyn OakNames) -> Result<bool, QueryError> {
+        if self.java_hash() != known.java_hash() || self.selector_name != known.selector_name {
+            return Ok(false);
+        }
+        let theirs = if self.bound {
+            normalize_property_name(&known.property_name, names)?
+        } else {
+            known.property_name.clone()
+        };
+        Ok(self.key == theirs)
     }
 
     /// The constraint the existence condition is.
@@ -171,17 +197,22 @@ pub(super) fn existence_conditions(
     constraint: &Constraint,
     names: &dyn OakNames,
 ) -> Result<Vec<Existence>, QueryError> {
-    let add = |out: &mut Vec<Existence>, existence: Existence| {
-        if !out.iter().any(|known| known.same(&existence)) {
-            out.push(existence);
+    // `HashSet.add`: the new element probes the set.
+    let add = |out: &mut Vec<Existence>, existence: Existence| -> Result<(), QueryError> {
+        for known in out.iter() {
+            if existence.found_by(known, names)? {
+                return Ok(());
+            }
         }
+        out.push(existence);
+        Ok(())
     };
     Ok(match constraint {
         Constraint::And(children) => {
             let mut out: Vec<Existence> = Vec::new();
             for child in children {
                 for existence in existence_conditions(child, names)? {
-                    add(&mut out, existence);
+                    add(&mut out, existence)?;
                 }
             }
             out
@@ -194,15 +225,26 @@ pub(super) fn existence_conditions(
                     None => {
                         let mut first: Vec<Existence> = Vec::new();
                         for existence in conditions {
-                            add(&mut first, existence);
+                            add(&mut first, existence)?;
                         }
                         first
                     }
-                    Some(mut kept) => {
-                        kept.retain(|existence| {
-                            conditions.iter().any(|other| other.same(existence))
-                        });
-                        kept
+                    Some(kept) => {
+                        // `retainAll(c)`: each kept element probes `c`.
+                        let mut retained = Vec::with_capacity(kept.len());
+                        for existence in kept {
+                            let mut found = false;
+                            for other in &conditions {
+                                if existence.found_by(other, names)? {
+                                    found = true;
+                                    break;
+                                }
+                            }
+                            if found {
+                                retained.push(existence);
+                            }
+                        }
+                        retained
                     }
                 });
             }

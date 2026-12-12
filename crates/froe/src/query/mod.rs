@@ -191,12 +191,11 @@ pub fn run(
     let binaries = engine::evaluate::StoreBinaries { provider };
     let offered = indexes::OfferedIndexes::new(&binaries);
     let offered = offered.as_list();
-    let request = bound_by_the_caller(request);
     if !request.bindings.is_empty() {
         // `QueryImpl.bindValue`: the first call parses the statement.
-        engine::driver::check_bind_names(&cx, &offered, &request)?;
+        engine::driver::check_bind_names(&cx, &offered, request)?;
     }
-    engine::driver::execute(&cx, &offered, &request, sink)
+    engine::driver::execute(&cx, &offered, request, sink)
 }
 
 /// A store's provider with the `FileDataStore` its external binaries are
@@ -247,30 +246,6 @@ impl SegmentProvider for WithDataStore<'_> {
     }
 }
 
-/// `request` with each bound binary as the JCR caller's `ValueFactory`
-/// makes it: written to the session's segment store
-/// ([`BinaryReference::Created`](model::values::BinaryReference::Created)).
-fn bound_by_the_caller(request: &QueryRequest) -> std::borrow::Cow<'_, QueryRequest> {
-    use model::values::{BinaryReference, Value};
-    let made_here = |value: &Value| matches!(value, Value::Binary(BinaryReference::Bytes(_)));
-    if !request
-        .bindings
-        .iter()
-        .any(|(_, value)| value.values.iter().any(made_here))
-    {
-        return std::borrow::Cow::Borrowed(request);
-    }
-    let mut owned = request.clone();
-    for (_, value) in &mut owned.bindings {
-        for value in &mut value.values {
-            if let Value::Binary(BinaryReference::Bytes(bytes)) = value {
-                *value = Value::Binary(BinaryReference::Created(std::mem::take(bytes)));
-            }
-        }
-    }
-    std::borrow::Cow::Owned(owned)
-}
-
 /// When Oak raised an exception, relative to the rows (QL §1.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ErrorPhase {
@@ -297,10 +272,25 @@ const REPOSITORY_EXCEPTION: &str = "javax.jcr.RepositoryException";
 /// The refusal code of [`QueryError::not_built`].
 const NOT_BUILT: &str = "not-built";
 
+/// The subclasses of `IllegalArgumentException` froe can raise (public
+/// JDK API docs): `catch (IllegalArgumentException e)` catches them too.
+/// `PatternSyntaxException` comes from a property index's `valuePattern`
+/// or a Lucene definition's patterns while planning (probed, task 1375,
+/// `tests/fixtures/query-review-1375/`, `value-pattern*`); the charset
+/// exceptions from a Hunspell dictionary's `SET` line. The JDK's other
+/// subclasses (the `IllegalFormatException` family, `InvalidPathException`,
+/// `IllegalThreadStateException` and the rest) are never raised by froe.
+const ILLEGAL_ARGUMENT_SUBCLASSES: [&str; 4] = [
+    NUMBER_FORMAT_EXCEPTION,
+    "java.util.regex.PatternSyntaxException",
+    "java.nio.charset.IllegalCharsetNameException",
+    "java.nio.charset.UnsupportedCharsetException",
+];
+
 /// The `IllegalArgumentException` family QL §1.3 names: the class itself
-/// and `NumberFormatException`.
+/// and its subclasses ([`ILLEGAL_ARGUMENT_SUBCLASSES`]).
 fn is_illegal_argument(java_class: &str) -> bool {
-    java_class == ILLEGAL_ARGUMENT_EXCEPTION || java_class == NUMBER_FORMAT_EXCEPTION
+    java_class == ILLEGAL_ARGUMENT_EXCEPTION || ILLEGAL_ARGUMENT_SUBCLASSES.contains(&java_class)
 }
 
 /// An exception Oak raises for a statement, or froe's refusal to answer.
@@ -436,7 +426,7 @@ impl QueryError {
 
     /// The class the JCR caller sees, or `None` for a refusal (QL §1.3):
     /// `InvalidQueryException` for a `ParseException` or an
-    /// `IllegalArgumentException` (or `NumberFormatException`) thrown
+    /// `IllegalArgumentException` (or a subclass) thrown
     /// before the rows, otherwise the class Oak throws.
     #[must_use]
     pub fn jcr_class(&self) -> Option<&str> {

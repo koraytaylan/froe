@@ -246,8 +246,37 @@ fn selector_pair(
 }
 
 /// The `toString()` of the `ConstraintImpl` subclasses.
+/// A test-only, deterministic measure of the normaliser's work: one tick
+/// per constraint printed, hashed or compared, so a test can bound the
+/// work a statement takes instead of the time (which load changes).
+#[cfg(test)]
+pub(crate) mod work {
+    use std::cell::Cell;
+
+    thread_local! {
+        static TICKS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// Counts one operation on this thread.
+    pub(crate) fn tick() {
+        TICKS.with(|ticks| ticks.set(ticks.get() + 1));
+    }
+
+    /// Adds `count` operations done for this thread elsewhere.
+    pub(crate) fn add(count: u64) {
+        TICKS.with(|ticks| ticks.set(ticks.get() + count));
+    }
+
+    /// This thread's operations so far, reset to none.
+    pub(crate) fn take() -> u64 {
+        TICKS.with(|ticks| ticks.replace(0))
+    }
+}
+
 impl Display for Constraint {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        #[cfg(test)]
+        work::tick();
         match self {
             // `AndImpl` prints a lone child unprotected; `OrImpl` has no
             // such case.
@@ -502,6 +531,8 @@ fn escape_string_literal(formatter: &mut Formatter<'_>, value: &str) -> fmt::Res
 /// (plan 0013 STATUS), with `java_hash`'s one order.
 impl JavaHashed for Constraint {
     fn java_hash_code(&self) -> i32 {
+        #[cfg(test)]
+        work::tick();
         match self {
             Self::And(children) | Self::Or(children) => list_hash_code(children),
             Self::In { operand1, .. } => operand1.java_hash_code(),
@@ -524,6 +555,8 @@ impl JavaHashed for Constraint {
     }
 
     fn java_equals(&self, other: &Self) -> bool {
+        #[cfg(test)]
+        work::tick();
         match (self, other) {
             (Self::And(mine), Self::And(theirs)) | (Self::Or(mine), Self::Or(theirs)) => {
                 list_equals(mine, theirs)

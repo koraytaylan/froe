@@ -22,6 +22,7 @@
 //! preparing. An `OR`'s derived existence conditions keep their names as
 //! written ([`super::shape`]).
 
+use crate::java_hash::JavaLinkedHashSet;
 use crate::query::QueryError;
 use crate::query::engine::evaluate::Evaluator;
 use crate::query::engine::selection::{FUNCTION_RESTRICTION_PREFIX, operand_function};
@@ -278,6 +279,35 @@ impl Restrictor<'_> {
         Ok(())
     }
 
+    /// `restrict(f)` of a constraint pushed down to the filter's
+    /// selector: an unbound `PropertyExistenceImpl` (an `OR`'s derived
+    /// condition) restricts with its name as written, since
+    /// `normalizePropertyName` of an element without a query returns it
+    /// unchanged; any other as [`Self::restrict`].
+    ///
+    /// # Errors
+    ///
+    /// What [`Self::restrict`] raises.
+    pub(super) fn restrict_pushed(
+        &self,
+        pushed: &Pushed,
+        f: &mut Filter,
+    ) -> Result<(), QueryError> {
+        match &pushed.constraint {
+            Constraint::PropertyExistence {
+                selector_name,
+                property_name,
+            } if pushed.unbound_existence => {
+                if f.selector_name == *selector_name {
+                    let binaries = self.evaluator.binaries;
+                    f.restrict_property(property_name, Operator::NotEqual, None, None, binaries)?;
+                }
+                Ok(())
+            }
+            constraint => self.restrict(constraint, f),
+        }
+    }
+
     /// `ConstraintImpl.restrictPushDown(s)`: the constraints that
     /// `s.restrictSelector(…)` adds to the selector `selector`, appended
     /// to `pushed` in Oak's order.
@@ -290,7 +320,7 @@ impl Restrictor<'_> {
         &self,
         constraint: &Constraint,
         selector: &str,
-        pushed: &mut Vec<Constraint>,
+        pushed: &mut Vec<Pushed>,
     ) -> Result<(), QueryError> {
         match constraint {
             Constraint::And(children) => {
@@ -300,8 +330,16 @@ impl Restrictor<'_> {
             }
             Constraint::Or(children) => {
                 // `restrictPushDownNotExists`.
+                // `PropertyExistenceImpl.restrictPushDown`: a derived
+                // condition is never bound to the query, so it restricts
+                // with its name as written (review finding E4).
                 for existence in existence_conditions(constraint, &self.evaluator.names())? {
-                    self.push_down(&existence.constraint(), selector, pushed)?;
+                    if existence.selector_name == selector {
+                        pushed.push(Pushed {
+                            constraint: existence.constraint(),
+                            unbound_existence: !existence.bound,
+                        });
+                    }
                 }
                 self.push_down_in_list(constraint, children, selector, pushed)?;
             }
@@ -311,7 +349,7 @@ impl Restrictor<'_> {
             } => {
                 self.value(operand2)?;
                 if can_restrict_selector(operand1, selector) {
-                    pushed.push(constraint.clone());
+                    pushed.push(Pushed::new(constraint.clone()));
                 }
             }
             Constraint::In { operand1, operand2 } => {
@@ -319,12 +357,12 @@ impl Restrictor<'_> {
                     self.value(operand)?;
                 }
                 if can_restrict_selector(operand1, selector) {
-                    pushed.push(constraint.clone());
+                    pushed.push(Pushed::new(constraint.clone()));
                 }
             }
             Constraint::PropertyInexistence { selector_name, .. } => {
                 if !self.is_outer_right(selector) && selector_name == selector {
-                    pushed.push(constraint.clone());
+                    pushed.push(Pushed::new(constraint.clone()));
                 }
             }
             Constraint::PropertyExistence { selector_name, .. }
@@ -337,7 +375,7 @@ impl Restrictor<'_> {
             | Constraint::Similar { selector_name, .. }
             | Constraint::Native { selector_name, .. } => {
                 if selector_name == selector {
-                    pushed.push(constraint.clone());
+                    pushed.push(Pushed::new(constraint.clone()));
                 }
             }
         }
@@ -353,10 +391,10 @@ impl Restrictor<'_> {
         or: &Constraint,
         children: &[Constraint],
         selector: &str,
-        pushed: &mut Vec<Constraint>,
+        pushed: &mut Vec<Pushed>,
     ) -> Result<(), QueryError> {
         let mut operand: Option<&DynamicOperand> = None;
-        let mut values: Vec<StaticOperand> = Vec::new();
+        let mut values: JavaLinkedHashSet<StaticOperand> = JavaLinkedHashSet::new();
         let mut multi_property_or = false;
         let mut ands: Vec<&[Constraint]> = Vec::new();
         let same = |a: &DynamicOperand, b: &DynamicOperand| a.to_string() == b.to_string();
@@ -391,7 +429,7 @@ impl Restrictor<'_> {
             }
         }
         if multi_property_or && ands.is_empty() {
-            pushed.push(or.clone());
+            pushed.push(Pushed::new(or.clone()));
             return Ok(());
         }
         let Some(operand) = operand else {
@@ -424,7 +462,7 @@ impl Restrictor<'_> {
         }
         let in_list = Constraint::In {
             operand1: operand.clone(),
-            operand2: values,
+            operand2: values.into_keys().collect(),
         };
         self.push_down(&in_list, selector, pushed)
     }
@@ -835,6 +873,27 @@ fn local_name(name: &str) -> &str {
     name.find(':').map_or(name, |colon| &name[colon + 1..])
 }
 
+/// One of a selector's `selectorConstraints`: a constraint pushed down
+/// to it.
+#[derive(Debug, Clone)]
+pub(super) struct Pushed {
+    /// The constraint.
+    pub(super) constraint: Constraint,
+    /// Whether it is an `OR`'s derived `PropertyExistenceImpl`, which no
+    /// query binds ([`Restrictor::restrict_pushed`]).
+    pub(super) unbound_existence: bool,
+}
+
+impl Pushed {
+    /// A constraint of the statement, bound to the query.
+    fn new(constraint: Constraint) -> Self {
+        Self {
+            constraint,
+            unbound_existence: false,
+        }
+    }
+}
+
 /// `PathUtils.getDepth(path)`: the number of elements.
 fn depth(path: &str) -> usize {
     if path.is_empty() || path == "/" {
@@ -845,12 +904,13 @@ fn depth(path: &str) -> usize {
         .count()
 }
 
-/// `LinkedHashSet.addAll`: each operand not already present, in order.
-fn add_all(values: &mut Vec<StaticOperand>, operands: &[StaticOperand]) {
+/// `LinkedHashSet<StaticOperandImpl>.addAll`: each operand not already
+/// present by Oak's `equals` (a literal's `PropertyStateValue`: hash and
+/// `compareTo`, so `-0.0` and `0.0` differ and two `NaN`s are one), in
+/// order.
+fn add_all(values: &mut JavaLinkedHashSet<StaticOperand>, operands: &[StaticOperand]) {
     for operand in operands {
-        if !values.contains(operand) {
-            values.push(operand.clone());
-        }
+        values.insert(operand.clone());
     }
 }
 

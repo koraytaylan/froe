@@ -466,6 +466,12 @@ pub(crate) mod test_support {
     /// with `match = true` that is its own child `self`: a node-record
     /// cycle, which no Oak writer produces and Oak walks forever.
     pub(crate) fn with_cyclic_index(check: impl FnOnce(&NodeState<'_>)) {
+        with_cyclic_index_matching(true, check);
+    }
+
+    /// [`with_cyclic_index`], the cyclic node with a `match` property or,
+    /// when `matched` is false, with none.
+    pub(crate) fn with_cyclic_index_matching(matched: bool, check: impl FnOnce(&NodeState<'_>)) {
         use crate::content::provider::tests::MemorySegmentProvider;
         use crate::content::template::tests::{TemplateArity, template_record};
         use crate::segment::parsed_segment::tests::{
@@ -497,7 +503,11 @@ pub(crate) mod test_support {
             (
                 21,
                 6,
-                template_record(None, &[], &TemplateArity::One(1), Some(2), &[6]),
+                if matched {
+                    template_record(None, &[], &TemplateArity::One(1), Some(2), &[6])
+                } else {
+                    template_record(None, &[], &TemplateArity::One(1), None, &[])
+                },
             ),
             (
                 22,
@@ -505,7 +515,15 @@ pub(crate) mod test_support {
                 template_record(None, &[], &TemplateArity::One(4), None, &[]),
             ),
             // Stable id, template, the child (itself), the `match` value.
-            (30, 7, slots(&[30, 21, 30, 3])),
+            (
+                30,
+                7,
+                if matched {
+                    slots(&[30, 21, 30, 3])
+                } else {
+                    slots(&[30, 21, 30])
+                },
+            ),
             (40, 7, slots(&[40, 22, 30])),
         ];
         let mut provider = MemorySegmentProvider::default();

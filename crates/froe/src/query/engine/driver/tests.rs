@@ -713,3 +713,44 @@ fn an_inner_join_on_an_outer_side_throws_at_execute() {
     );
     assert!(run.collected.columns.is_none());
 }
+
+// Review finding E1 (task 1375): `SameNodeJoinConditionImpl` has no
+// `copyOf`, so the original and the `OR` to `UNION` copies share one
+// `ISSAMENODE` condition, bound by the last `init` to a copy's selectors.
+// The original plans the join without `KNOWN_PATH` and its first joined
+// row reads a null `p1` (`query-review-1375/out/out.tsv`, `same-node-or`).
+#[test]
+fn an_issamenode_shared_with_union_copies_reads_null_paths() {
+    let shared = "SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b \
+                  ON ISSAMENODE(a, b) WHERE a.[n] = 1 OR a.[p] = 'c'";
+    let run_one = run(shared);
+    let error = run_one.error();
+    assert_eq!(error.java_class, "java.lang.NullPointerException");
+    assert_eq!(
+        error.message,
+        "Cannot invoke \"String.equals(Object)\" because \"p1\" is null"
+    );
+    let explained = run(&format!("EXPLAIN {shared}"));
+    explained.ok();
+    let plan = explained.values()[0][0].clone();
+    let sides: Vec<&str> = plan.split(" inner join ").collect();
+    assert_eq!(sides.len(), 2, "{plan}");
+    let a_plan = sides[0].trim_start_matches("[nt:base] as [a] ");
+    let b_plan = sides[1].trim_start_matches("[nt:base] as [b] ");
+    assert!(b_plan.starts_with(a_plan), "b restricted like a: {plan}");
+    // With a path: its normal form, then `PathUtils.concat(null, …)`.
+    let with_path = "SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b \
+                     ON ISSAMENODE(a, b, [jcr:content]) WHERE a.[n] = 1 OR a.[p] = 'c'";
+    let error = run(with_path).error().clone();
+    assert_eq!(error.java_class, "java.lang.NullPointerException");
+    assert_eq!(
+        error.message,
+        "Cannot invoke \"String.isEmpty()\" because \"parentPath\" is null"
+    );
+    // Without an alternative the condition is the query's own.
+    let alone = "SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b \
+                 ON ISSAMENODE(a, b) WHERE a.[n] = 1";
+    let alone = run(alone);
+    alone.ok();
+    assert_eq!(alone.paths(), ["/content/t/a"]);
+}

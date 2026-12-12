@@ -19,7 +19,6 @@ use crate::query::engine::selection::explain::PlannedSelectors;
 use crate::query::engine::selection::join::{Selectors, apply_join_restrictions};
 use crate::query::engine::selection::row::{SelectorRow, StoreRow};
 
-use super::kinds::KindedRow;
 use crate::query::engine::selection::{
     ChosenIndex, SelectorExecutionPlan, best_plan, max_entry_count, sort_order,
 };
@@ -33,7 +32,7 @@ use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, OakPathMapper};
 use crate::query::model::values::{PropertyValue, Value};
 
-use super::restrict::Restrictor;
+use super::restrict::{Pushed, Restrictor};
 
 /// What every selector of a statement reads: the store, the offered
 /// indexes, the binaries and the session's name mapper.
@@ -70,7 +69,7 @@ struct SelectorState<'a> {
     /// `plan`.
     plan: Option<Rc<SelectorExecutionPlan>>,
     /// `selectorConstraints`: what was pushed down.
-    pushed: Vec<Constraint>,
+    pushed: Vec<Pushed>,
     /// `isParent`.
     is_parent: bool,
     /// `joinCondition`: the condition of the join this selector is the
@@ -90,6 +89,8 @@ struct SelectorState<'a> {
 
 /// What a query knows that its selectors read.
 pub(super) struct QueryParts {
+    /// [`Initialised::same_node_bound_elsewhere`](crate::query::engine::normalise::Initialised).
+    pub(super) same_node_bound_elsewhere: bool,
     /// `getStatement()`.
     pub(super) statement: String,
     /// `queryOptions`.
@@ -118,9 +119,6 @@ pub(super) struct QuerySelectors<'e, 'a> {
     states: Vec<SelectorState<'a>>,
     /// Each selector's current row.
     pub(super) rows: Vec<SelectorRow>,
-    /// Whether each selector's index is a `NativeQueryIndex`; whether it
-    /// is a `FulltextQueryIndex` is `rows[selector].full_text_index`.
-    native_query_index: Vec<bool>,
     /// The query's `potentiallySlowTraversalQuery`.
     potentially_slow: bool,
 }
@@ -138,7 +136,6 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             .map(|selector| selector.selector_name.clone())
             .collect();
         let rows = vec![SelectorRow::default(); selectors.len()];
-        let native_query_index = vec![false; selectors.len()];
         let states = selectors
             .into_iter()
             .map(|ast| SelectorState {
@@ -161,7 +158,6 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             parts,
             states,
             rows,
-            native_query_index,
             potentially_slow: false,
         }
     }
@@ -181,7 +177,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
     /// selector's index.
     pub(super) fn with_row<T>(
         &self,
-        work: impl FnOnce(&Evaluator<'_>, &KindedRow<'_, '_, '_>) -> T,
+        work: impl FnOnce(&Evaluator<'_>, &StoreRow<'_, '_>) -> T,
     ) -> T {
         let evaluator = self.evaluator();
         let row = StoreRow {
@@ -190,13 +186,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             node_types: self.env.cx.node_types,
             selectors: &self.rows,
         };
-        work(
-            &evaluator,
-            &KindedRow {
-                row: &row,
-                native: &self.native_query_index,
-            },
-        )
+        work(&evaluator, &row)
     }
 
     /// `getScanCount()` of each selector, in `selectors` order.
@@ -265,7 +255,13 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             self.parts.options.clone(),
         );
         filter.preparing = preparing;
-        if let Some(condition) = &state.join_condition {
+        let bound_here = |condition: &JoinCondition| {
+            !(self.parts.same_node_bound_elsewhere
+                && matches!(condition, JoinCondition::SameNode { .. }))
+        };
+        // An `ISSAMENODE` bound to another query's selectors restricts
+        // nothing: their `currentPath()` is null and none is prepared.
+        if let Some(condition) = state.join_condition.as_ref().filter(|c| bound_here(c)) {
             let prepared = |other: &str| {
                 self.names
                     .iter()
@@ -293,8 +289,8 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             let full_text = restrictor.full_text_constraint(constraint, name)?;
             filter.set_full_text_constraint(full_text);
         }
-        for constraint in &state.pushed {
-            restrictor.restrict(constraint, &mut filter)?;
+        for pushed in &state.pushed {
+            restrictor.restrict_pushed(pushed, &mut filter)?;
         }
         filter.restrict_options()?;
         Ok(filter)
@@ -325,7 +321,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
         }
         for at in 0..self.states[selector].pushed.len() {
             let (passes, stop) = self.with_row(|evaluator, row| {
-                let constraint = &self.states[selector].pushed[at];
+                let constraint = &self.states[selector].pushed[at].constraint;
                 if evaluator.evaluate(constraint, row)? {
                     Ok::<_, QueryError>((true, false))
                 } else {
@@ -340,6 +336,11 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             }
         }
         if let Some(condition) = &self.states[selector].join_condition {
+            if let JoinCondition::SameNode { selector2_path, .. } = condition
+                && self.parts.same_node_bound_elsewhere
+            {
+                return self.evaluator().evaluate_unbound_same_node(selector2_path);
+            }
             return self.with_row(|evaluator, row| evaluator.evaluate_join(condition, row));
         }
         Ok(true)
@@ -472,7 +473,7 @@ impl Selectors for QuerySelectors<'_, '_> {
         // which fails without `fullTextComparisonWithoutIndex`, would also
         // stop the cursor through `evaluateStop`).
         self.rows[selector].full_text_index = index.is_full_text_query_index();
-        self.native_query_index[selector] = index.is_native_query_index();
+        self.rows[selector].native_query_index = index.is_native_query_index();
         self.states[selector].cursor = Some(cursor);
         Ok(())
     }

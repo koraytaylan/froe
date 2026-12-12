@@ -59,12 +59,27 @@ const STACK_SIZE: usize = 16 * 1024 * 1024 + 4500 * 16 * 1024;
 fn on_sized_thread<T: Send>(
     work: impl FnOnce() -> Result<T, QueryError> + Send,
 ) -> Result<T, QueryError> {
+    // The worker's operation count is the caller's (`work`, tests only).
+    #[cfg(test)]
+    let work = move || {
+        let result = work();
+        (result, crate::query::model::ast::work::take())
+    };
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("froe-normalise".to_owned())
             .stack_size(STACK_SIZE)
             .spawn_scoped(scope, work);
         match worker {
+            #[cfg(test)]
+            Ok(worker) => {
+                let (result, ticks) = worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                crate::query::model::ast::work::add(ticks);
+                result
+            }
+            #[cfg(not(test))]
             Ok(worker) => worker
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
@@ -121,6 +136,12 @@ pub(crate) struct Initialised {
     /// `distinctColumns`: `false` for a column of `jcr:score` or of a
     /// property starting with `rep:facet(` (QE §7.4).
     pub(crate) distinct_columns: Vec<bool>,
+    /// Whether the query's `ISSAMENODE` join conditions are bound to
+    /// another query's selectors: `SameNodeJoinConditionImpl` has no
+    /// `copyOf`, so the original and every copy of the `OR` to `UNION`
+    /// alternative share one, and each `init` re-binds it (set by the
+    /// driver, `parse_query`).
+    pub(crate) same_node_bound_elsewhere: bool,
 }
 
 /// `Query.init()` for every query of `statement` (`UnionQueryImpl.init`
@@ -199,6 +220,7 @@ fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
         selector_names,
         bind_variable_names: bind_variables.into_keys().collect(),
         distinct_columns,
+        same_node_bound_elsewhere: false,
     })
 }
 
@@ -640,9 +662,22 @@ fn simplify_inner(constraint: Constraint) -> Simple {
                             set.insert(item);
                         }
                     }
-                    other => {
-                        set.insert(other.into_hashed());
-                    }
+                    // A child that collapsed into an `AND` (an `OR` of
+                    // equal `AND`s) is unwound too: Oak tests the
+                    // simplified constraint, `simple instanceof AndImpl`.
+                    other => match other.into_hashed() {
+                        Hashed {
+                            constraint: Constraint::And(items),
+                            ..
+                        } => {
+                            for item in items {
+                                set.insert(Hashed::new(item));
+                            }
+                        }
+                        simple => {
+                            set.insert(simple);
+                        }
+                    },
                 }
             }
             Simple::And(set)
@@ -653,7 +688,20 @@ fn simplify_inner(constraint: Constraint) -> Simple {
                 match simplify_inner(child) {
                     Simple::Or(nested) if state.is_empty() => state = nested,
                     Simple::Or(nested) => state.absorb(nested),
-                    other => state.add(other.into_hashed()),
+                    // A child that collapsed into an `OR` (an `AND` of
+                    // equal `OR`s) is unwound too (`simple instanceof
+                    // OrImpl`); its members are merged again.
+                    other => match other.into_hashed() {
+                        Hashed {
+                            constraint: Constraint::Or(items),
+                            ..
+                        } => {
+                            for item in items {
+                                state.add(Hashed::new(item));
+                            }
+                        }
+                        simple => state.add(simple),
+                    },
                 }
             }
             Simple::Or(state)

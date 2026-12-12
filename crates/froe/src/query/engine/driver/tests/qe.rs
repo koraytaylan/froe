@@ -575,6 +575,29 @@ fn an_or_over_two_properties_chooses_between_original_and_union() {
     assert_eq!(shown, format!("SELECT * FROM [nt:base] WHERE {}", order[1]));
 }
 
+// Review finding E2 (task 1375): each union copy's comparison copies its
+// operand with `PropertyValueImpl.createCopy()`, which drops the type of
+// `PROPERTY(p, 'type')`. Typed, `qeId` (a STRING) is no NAME and `p03`
+// would not match; the copy is untyped, so it does, as in the image.
+#[test]
+fn a_union_copy_drops_a_typed_property_s_type() {
+    let typed = "SELECT * FROM [nt:base] WHERE [kind] = 'x' OR PROPERTY([qeId], 'NAME') = 'id-03'";
+    let untyped = "SELECT * FROM [nt:base] WHERE [kind] = 'x' OR [qeId] = 'id-03'";
+    let sorted = |statement: &str| {
+        let run = qe(statement);
+        run.ok();
+        let mut paths = run.paths();
+        paths.sort();
+        paths
+    };
+    let rows = sorted(typed);
+    assert!(rows.contains(&p(3)), "{rows:?}");
+    assert_eq!(rows, sorted(untyped));
+    let (plan, shown) = explained(&qe(&format!("EXPLAIN {typed}")));
+    assert_eq!(plan, plan_of(untyped));
+    assert!(!shown.contains("property("), "{shown}");
+}
+
 /// The walk of every `qeKind` key in `:index` child order, the key
 /// stripped and each path once.
 fn every_key_rows() -> Vec<String> {
@@ -696,4 +719,55 @@ fn a_descendant_restriction_scales_the_count() {
         explained(&explain).0,
         selector("nt:base", "nt:base", &property("qeKind", "'x'", "106.0"))
     );
+}
+
+// Review finding F5 (task 1375): `QueryManagerImpl.executeQuery`'s
+// `catch (IllegalArgumentException e)` also wraps a subclass, such as the
+// `PatternSyntaxException` of a property index's `valuePattern` while
+// planning (probed, `fixtures/query-review-1375/`, `value-pattern*`). The
+// query validator's own `PatternSyntaxException` is thrown while the
+// repository starts, outside that `catch`, and stays unwrapped.
+#[test]
+fn a_pattern_syntax_exception_is_wrapped_only_inside_execute_query() {
+    let index = unstructured().child(
+        "vp",
+        definition("property")
+            .names("propertyNames", &["vp"])
+            .string("valuePattern", "[")
+            .child(":index", Node::default()),
+    );
+    let pattern =
+        "java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^";
+    for statement in [
+        "SELECT [jcr:path] FROM [nt:base] WHERE [vp] = 'a'",
+        "EXPLAIN SELECT [jcr:path] FROM [nt:base] WHERE [vp] = 'a'",
+        "SELECT [jcr:path] FROM [nt:base] WHERE [vp] IS NOT NULL",
+    ] {
+        let run = run_with(
+            vec![("oak:index", index.clone())],
+            &request(statement),
+            &Settings::IMAGE,
+        );
+        assert_eq!(
+            run.error().to_string(),
+            format!("javax.jcr.query.InvalidQueryException: {pattern}"),
+            "{statement}"
+        );
+    }
+    let validator = unstructured().child(
+        "queryValidator",
+        unstructured().child(
+            "v",
+            unstructured()
+                .string("pattern", "[")
+                .string("comment", "c")
+                .boolean("failQuery", true),
+        ),
+    );
+    let run = run_with(
+        vec![("oak:index", validator)],
+        &request("SELECT [jcr:path] FROM [nt:base]"),
+        &Settings::IMAGE,
+    );
+    assert_eq!(run.error().to_string(), pattern);
 }

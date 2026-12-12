@@ -4143,22 +4143,30 @@ read before any prefix test (task 1364). A restriction with no `first`
 throws `NullPointerException` there; only a join's `EQUAL null` makes
 one, at execution (prepare time sees `KNOWN_VALUE`), where `loadDocs`
 catches it: no rows for that join row. A BINARY value's text is the
-blob's `toString()`. For a stored or bound binary that is a segment record
-id (`RecordId.toString`, `String.format("%s.%08x", segmentId,
+blob's `toString()`. For a stored binary that is a segment record id
+(`RecordId.toString`, `String.format("%s.%08x", segmentId,
 recordNumber)`, read from the image's `oak-segment-tar` jar), parsed on
 the default field `""`, which no Oak document has, so it matches nothing.
-A bound binary is written by the caller's `ValueFactory` to a fresh
-segment with a random id; per the plan's thread-race policy froe prints
-one record id Oak could have produced for that write
-(`native::BOUND_BINARY_RECORD_ID`, record 0 of a data segment id with the
-version-4 and data bits), so its EXPLAIN is that id parsed. A literal or
-bind value CAST or converted to BINARY is instead a `StringBasedBlob`
-(`Conversions.convert(…).toBinary()`), whose `toString()` is the string
-itself (`StringBasedBlob.toString` returns its value, read from the
-image's `oak-store-spi` jar), which the prefix tests and the parser then
-read. froe tells the forms apart (task 1365): `BinaryReference::Bytes` is
-the `StringBasedBlob`, `BinaryReference::Created` a bound binary
-(`query::run` makes every BINARY bind value one), `Stored` a store's.
+A literal or bind value CAST or converted to BINARY is instead a
+`StringBasedBlob` (`Conversions.convert(…).toBinary()`), whose
+`toString()` is the string itself (`StringBasedBlob.toString` returns its
+value, read from the image's `oak-store-spi` jar), which the prefix tests
+and the parser then read. So is a BINARY bind value made from text,
+`ValueFactory.createValue(text, PropertyType.BINARY)` (what `froe query
+--bind NAME=Binary:TEXT` binds): `PartialValueFactory` makes
+`BinaryPropertyState.binaryProperty("", text)`, a `StringBasedBlob`, and
+`QueryManagerImpl.convertMap` hands that blob on; nothing is written to a
+segment, so `native('lucene', $v)` bound to `Binary:title:hello` parses
+`title:hello` (probed, task 1375, `fixtures/query-review-1375/`). Only a
+binary the caller first wrote to the session's segment store
+(`ValueFactory.createBinary(InputStream)`) lands in a fresh segment with a
+random id; per the plan's thread-race policy froe prints one record id
+Oak could have produced for that write (`native::BOUND_BINARY_RECORD_ID`,
+record 0 of a data segment id with the version-4 and data bits). froe
+tells the forms apart: `BinaryReference::Bytes` is the `StringBasedBlob`,
+`BinaryReference::Created` a binary the caller wrote first (froe itself
+never makes one; a library caller binding such a value does), `Stored` a
+store's.
 `Filter::native_value` gives a `StringBasedBlob`'s string, so a
 `CAST('mlt?…' AS BINARY)` (or `spellcheck?`/`suggest?`) reaches that
 helper's branch in both versions, as a string would (the compatVersion 1
@@ -4434,6 +4442,11 @@ async lane, then compare.
 18. **`option(index name qtest)` / `option(index tag x)`** with `tags` set and
     with `selectionPolicy=tag`: which definition plans.
 
+**As run against the image (task 1370).** The phase's other definitions
+(`qrel`, `qsync`, `ftTest`) undercut `qtest` on cost, so its cases name
+their index (`option(index name …)`). A single-node `issamenode(…)`
+(#2, #7) always plans traversal (`oneNode`).
+
 ### 8.3 Full-text parsing
 
 Store setup for all: an `nt:unstructured` tree under `/content/ft` with
@@ -4473,6 +4486,10 @@ case runs the query and `EXPLAIN` and compares rows (paths, order,
     without (path-transformed to `:fulltext`).
 16. `contains(*, '?{"inferenceModelConfig":"m"}?hello')` — the prefix is
     stripped for `*` but not for a named property.
+
+**As run against the image (task 1370).** `ftNoScope` (no node-scope
+property) gives no plan for `contains(*, …)`, so #12 (a) falls to another
+plan or traversal rather than the vacuous match-all.
 
 ### 8.4 Lucene search semantics (scoring, ties, paging, sorting)
 
@@ -4567,6 +4584,24 @@ image and the async lane awaited before comparing.
 17. **X2 oak:scoreExplanation** for a two-term full-text query.
 18. **H1 hybrid**: an `async = [async, nrt]` index; add content, query
     before and after the async cycle; froe must match the "after" state.
+
+**As run against the image (task 1372 and its fixture follow-up).**
+All 18 cases agree (41 comparisons). What the cases above leave out:
+
+* `includedPaths` does not confine planning: another definition can
+  undercut the case's own, so the facet, vector and spellcheck cases name
+  their index (`option(index name …)`); unnamed, both sides give 0 rows.
+* E2 and E4 as written (`[rep:excerpt(jcr:title)]`) throw
+  `IllegalArgumentException: Invalid path` while iterating, in Oak and froe
+  alike.
+* S1's positive result (apple, apply, apricot) needs `nodeScopeIndex` on
+  `jcr:title`, not `useInSuggest`: under a compatVersion 2 rule the
+  spellcheck suggestions are re-checked on `:fulltext`, which only
+  node-scope properties feed.
+* Escaping: E2's Highlighter path encodes with `SimpleHTMLEncoder`
+  (`a&#x2F;b &amp; …`, proven by the `auxEscape` index); E3's node excerpt
+  comes from the postings highlighter, built with `escape = false` (§6.2
+  step 1), so it escapes nothing.
 
 ---
 

@@ -1450,7 +1450,10 @@ Fixtures (all `nt:unstructured` unless said):
   `propertyIndex` + `ordered` + `type = Long`, `kind` `propertyIndex`,
   `evaluatePathRestrictions = true`.
 * **F6** — 1200 children under `/content/qe/big` (so the counter index
-  samples them).
+  may sample them). The counter samples at random with a seed that
+  differs per store, so after the lane the 1200 children are sampled in
+  some stores and not in others (both observed, task 1369); #43's
+  sampled answer is also taken on 110 000 children, which are.
 
 | # | Setup | Statement | Checks |
 | --- | --- | --- | --- |

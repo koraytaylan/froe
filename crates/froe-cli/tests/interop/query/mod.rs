@@ -14,6 +14,7 @@
 use super::*;
 
 pub(crate) mod fixtures;
+mod lane_wait;
 pub(crate) mod oracle;
 pub(crate) mod phases;
 

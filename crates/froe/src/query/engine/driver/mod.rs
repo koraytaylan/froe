@@ -39,7 +39,7 @@
 )]
 
 mod columns;
-mod kinds;
+mod parse;
 mod restrict;
 mod selector;
 mod shape;
@@ -52,7 +52,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::query::engine::evaluate::{StoreBinaries, StoreMapper};
-use crate::query::engine::normalise::{self, Initialised};
+use crate::query::engine::normalise::Initialised;
 use crate::query::engine::results::union::{Union as UnionParams, UnionSide, union_rows};
 use crate::query::engine::results::{
     Peeked, ResultRow, RowColumns, RowList, RowOrder, RowStream, Rows, combined_filter,
@@ -62,24 +62,32 @@ use crate::query::engine::selection::explain::{
 };
 use crate::query::engine::selection::join::{JoinTree, Prepared};
 use crate::query::engine::selection::{can_sort_by_index, verify_not_potentially_slow};
-use crate::query::language::sql2::{self, Dialect, PARSE_EXCEPTION, ParseOptions};
-use crate::query::language::xpath;
+use crate::query::language::sql2::{self, PARSE_EXCEPTION};
 use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
 use crate::query::model::values::{JavaText, PropertyValue};
 use crate::query::{
-    Language, QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
+    QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
 };
 
+use parse::parse_query;
 use columns::{DeliveredRow, RowOrigin, current_row, query_columns, row_columns, row_path};
 use selector::{Env, QueryParts, QuerySelectors};
 use shape::contains_unfiltered_full_text;
-use validator::QueryValidator;
 
 /// `java.io.IOException`: the sink could not take a row. The caller's
 /// own failure, which it reports in place of this error.
 const IO_EXCEPTION: &str = "java.io.IOException";
+/// `java.lang.NullPointerException`.
+const NULL_POINTER_EXCEPTION: &str = "java.lang.NullPointerException";
+/// The image's helpful `NullPointerException` text for a variable left
+/// unbound once another was bound (`convertMap`'s `value.getType()`).
+const UNBOUND_VARIABLE: &str =
+    "Cannot invoke \"javax.jcr.Value.getType()\" because \"value\" is null";
+/// `QueryConstants.REP_FACET + "("`, the start of a facet column's name
+/// (`FacetMerger.hasFacets`).
+const FACET_COLUMN_PREFIX: &str = "rep:facet(";
 
 /// Answers `request` over the store of `cx` with the offered `indexes`
 /// (in the index provider's order), as `QueryManager.createQuery(…)
@@ -139,7 +147,10 @@ pub(crate) fn execute(
 /// (`QueryManagerImpl.parse` → `QueryEngineImpl.getBindVariableNames`,
 /// this module's `parse_query`), and a name the first query does not use
 /// is `IllegalArgumentException("Variable name <name> is not a valid
-/// variable in this query")`.
+/// variable in this query")`. Then `execute`: a variable no binding sets
+/// is the `NullPointerException` of `QueryManagerImpl.convertMap` (with no
+/// binding at all `parse()` never ran, the map is empty, and the engine's
+/// own `Bind variable value not set` is raised later).
 ///
 /// # Errors
 ///
@@ -179,90 +190,29 @@ pub(crate) fn check_bind_names(
         .flat_map(|initialised| &initialised.bind_variable_names)
         .map(String::as_str)
         .collect();
-    match request
+    if let Some((name, _)) = request
         .bindings
         .iter()
         .find(|(name, _)| !names.contains(name.as_str()))
     {
-        Some((name, _)) => Err(QueryError::new(
+        return Err(QueryError::new(
             ILLEGAL_ARGUMENT,
             format!("Variable name {name} is not a valid variable in this query"),
         )
-        .while_iterating()),
-        None => Ok(()),
+        .while_iterating());
     }
-}
-
-/// `QueryEngineImpl.parseQuery`: the length limit, the validator, the
-/// parser for the language, the alternative, then `init` of each query.
-fn parse_query(
-    env: &Env<'_, '_>,
-    request: &QueryRequest,
-) -> Result<Vec<(Statement, Vec<Initialised>)>, QueryError> {
-    let settings = env.settings();
-    let statement = request.statement.as_str();
-    let units: Vec<u16> = statement.encode_utf16().collect();
-    sql2::check_query_length(&units, settings)?;
-    QueryValidator::load(&env.cx.root)?.check_statement(statement)?;
-    let root = &env.cx.root;
-    let allow_literals = !request.no_literals;
-    let parsed = match request.language {
-        Language::Sql2 | Language::Sql => {
-            let dialect = if request.language == Language::Sql {
-                Dialect::Sql1
-            } else {
-                Dialect::Sql2
-            };
-            sql2::parse(
-                &units,
-                ParseOptions {
-                    dialect,
-                    allow_literals,
-                },
-                root,
-                settings,
-            )?
-        }
-        Language::XPath => {
-            let converted = xpath::convert(statement, settings)?;
-            let options = ParseOptions {
-                dialect: Dialect::XPath,
-                allow_literals,
-            };
-            sql2::parse(&converted, options, root, settings)
-                .map_err(|error| xpath::converted_to_sql2(statement, error))?
-        }
-    };
-    let mut queries = vec![];
-    let alternative = match &parsed {
-        Statement::Query(query) if settings.sql2_optimisation && !query.internal => {
-            normalise::alternative(query, settings)?
-        }
-        _ => None,
-    };
-    queries.push(parsed);
-    queries.extend(alternative);
-    let mut out = Vec::with_capacity(queries.len());
-    for mut query in queries {
-        match normalise::init(&mut query) {
-            Ok(initialised) => out.push((query, initialised)),
-            Err(error) if error.refusal.is_some() => return Err(error),
-            Err(error) => {
-                let mut message = JavaText::from(format!("{}: ", statement_text(&query)));
-                message.push_text(&error.message);
-                return Err(QueryError::new(PARSE_EXCEPTION, message).caused_by(error));
-            }
-        }
+    // `parse()` put every variable in `bindVariableMap` with `null`, so a
+    // variable no `bindValue` set reaches `QueryManagerImpl.convertMap`'s
+    // `PropertyStates.createProperty("", null)` first thing in `execute`:
+    // the helpful `NullPointerException`, which nothing maps (probed,
+    // `tests/fixtures/query-review-1375/`, `partial-*`).
+    if names
+        .iter()
+        .any(|name| !request.bindings.iter().any(|(bound, _)| bound == name))
+    {
+        return Err(QueryError::new(NULL_POINTER_EXCEPTION, UNBOUND_VARIABLE));
     }
-    Ok(out)
-}
-
-/// `Query.getStatement()`: a query's text as given, a union's `toString()`.
-fn statement_text(statement: &Statement) -> String {
-    match statement {
-        Statement::Query(query) => query.statement.clone(),
-        Statement::Union(union) => union.to_string(),
-    }
+    Ok(())
 }
 
 /// `QueryEngineImpl.getValue`: the caller's value, refused when negative,
@@ -351,6 +301,7 @@ impl<'e, 'a> Plan<'e, 'a> {
                     selector_names: Vec::new(),
                     bind_variable_names: Vec::new(),
                     distinct_columns: Vec::new(),
+                    same_node_bound_elsewhere: false,
                 });
                 Self::Query(Box::new(QueryRun::new(env, query, init, bindings)))
             }
@@ -524,6 +475,7 @@ impl<'e, 'a> QueryRun<'e, 'a> {
             .collect();
         let columns = row_columns(&query.columns);
         let parts = QueryParts {
+            same_node_bound_elsewhere: init.same_node_bound_elsewhere,
             statement: query.statement,
             options: query.options.clone(),
             columns: query.columns,
@@ -833,8 +785,19 @@ fn rows<'e, 'a>(
                 .iter()
                 .map(|column| column.column_name.clone())
                 .collect();
-            let (left_rows, left_measured) = rows(env, union.left, false)?;
-            let (right_rows, right_measured) = rows(env, union.right, false)?;
+            // `setMeasure` reaches both sides, so `left.getRows()` and
+            // `right.getRows()` are measuring iterators. Without facet
+            // columns the union reads their delegates, the plain rows;
+            // with them `FacetMerger` reads the measuring iterators' own
+            // rows, which have only MEASURE's columns, and fails on
+            // `rep:facet(…)` (`Column not found`, wrapped by
+            // `FacetResult`).
+            let measured_sides = union.measure
+                && left_names
+                    .iter()
+                    .any(|name| name.starts_with(FACET_COLUMN_PREFIX));
+            let (left_rows, left_measured) = rows(env, union.left, measured_sides)?;
+            let (right_rows, right_measured) = rows(env, union.right, measured_sides)?;
             let order_by = (!union.orderings.is_empty())
                 .then(|| RowOrder::new(descending(&union.orderings), env.binaries));
             let merged = union_rows(
