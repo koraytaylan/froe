@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe --test query_api_tests'
-status: planned
-merged_as: ""
+status: done
+merged_as: "0eaa1ed6"
 ---
 # Wire The Query API
 
