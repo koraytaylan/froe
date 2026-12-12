@@ -1792,6 +1792,15 @@ stated): `/content/t` with children `a{p='a', n=1, d=DATE 2020-01-01T00:00:00.00
 3. `SELECT * FROM [nt:unstructured] WHERE [p] IN('c', 'a', 'b', 'a') AND ISDESCENDANTNODE('/content')` — `EXPLAIN` shows the HashSet-ordered `in(…)`.
 4. `EXPLAIN SELECT * FROM [nt:unstructured] AS s WHERE s.[p] = 'a' OR s.[n] = 2` — the alternative union and its order (§10.4).
 5. `SELECT * FROM [nt:unstructured] WHERE [p] = 'a' OR [n] = 2` — row order of the union without `ORDER BY`.
+
+   In the pinned image neither #4 nor #5 is a union: the `nodetype` index
+   serves `[nt:unstructured]` for the original OR and each side alike, and
+   with no index on either side (`[nt:base]`) the original OR runs as one
+   traversal, because the union costs more (§1.2 step 7). Neither #3's
+   `nodetype` plan nor the traversal plan over `[nt:base]` prints the
+   `in(…)` list, so #3's `EXPLAIN` shows no HashSet order in the image;
+   that order shows only in a plan whose index prints its restriction,
+   such as a property index on `p` (task 1368).
 6. `SELECT * FROM [nt:unstructured] WHERE ISCHILDNODE('/content/t') ORDER BY [n] DESC` — nulls last when descending.
 7. Same with `ORDER BY [n]` — nulls first; `n` mixed with `p` string ordering by type tag.
 8. `SELECT * FROM [nt:unstructured] WHERE [n] > 1.5` — DECIMAL literal against LONG.
@@ -1809,7 +1818,7 @@ stated): `/content/t` with children `a{p='a', n=1, d=DATE 2020-01-01T00:00:00.00
 20. `SELECT * FROM [nt:unstructured] AS s WHERE CONTAINS(s.*, 'hello')` — without a full-text index: no rows; with the default Lucene index: rows and `[jcr:score]` **(C)**.
 21. `SELECT [rep:excerpt] FROM [nt:unstructured] WHERE CONTAINS(*, 'hello')` **(C)**.
 22. `SELECT * FROM [nt:unstructured] WHERE ISDESCENDANTNODE('/content') OPTION(LIMIT 2, OFFSET 1)`.
-23. `SELECT * FROM [nt:unstructured] OPTION(TRAVERSAL FAIL)` **(E)** — `java.lang.IllegalArgumentException: Traversal query (query without index): …` text up to `; called by` (caller is environment-specific, §16).
+23. `SELECT * FROM [nt:unstructured] OPTION(TRAVERSAL FAIL)` **(E)** — `java.lang.IllegalArgumentException: Traversal query (query without index): …` text up to `; called by` (caller is environment-specific, §16). In the pinned image the `nodetype` index serves `[nt:unstructured]`, so this statement answers rows; the traversal text needs a selector no index serves, such as `SELECT * FROM [nt:base] WHERE [x] = 1 OPTION(TRAVERSAL FAIL)` (task 1368).
 24. Error texts **(E)**: `SELECT * FROM [nt:base] WHERE name =>'Hello'`, `select * fro`, `SELECT * FROM [nt:nope]`, `SELECT * FROM [nt:base] WHERE [x] = +'a'`, `SELECT * FROM [nt:base] OPTION(INDEX TAG [a-b])`, `SELECT * FROM [nt:base] OPTION(TRAVERSAL MAYBE)`, `SELECT * FROM [nt:base] WHERE CONTAINS(., 'x')`, an unterminated `'abc` and `[abc`.
 25. `SELECT * FROM [nt:base] AS a UNION SELECT * FROM [nt:base] AS b` **(E)** — the shared selector map.
 26. `SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, 'a OR')` **(E)** and `CONTAINS(*, '"abc')` — full-text syntax errors at execution.
@@ -1875,7 +1884,11 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
   control filtering of rows; froe answers for an admin session without
   remappings.
 * **Caller names** — the `; called by <caller>` part of the traversal message
-  is the Java stack frame of the caller (`IndexUtils.getCaller`).
+  is the Java stack frame of the caller (`IndexUtils.getCaller`). In the
+  pinned image the text read
+  `; called by (<function not configured>); consider creating an index`
+  for a statement run through the query probe (task 1368), so the caller
+  there is not a stack frame.
 * **Live index state** — asynchronous Lucene indexes lag the content; results
   of queries answered by an async index depend on the last indexing cycle.
 * **JDK texts** — messages of `NumberFormatException`, `BigDecimal` and enum
