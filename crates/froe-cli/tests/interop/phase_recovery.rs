@@ -385,6 +385,16 @@ pub(crate) fn interop_full() {
     // `property_reindex` is: froe's direct commits run none of Oak's index
     // editors, so afterwards the fixture is legitimately short an entry.
     lucene_reindex();
+    // `froe query` against Oak's own query engine (plan 0013). Each phase
+    // boots its own Sling on its own volume, port and container, builds its
+    // own fixtures there and only reads the copies it takes, so none reads
+    // or changes the fixture store; they run here, before `content_edit`,
+    // because they only read.
+    crate::query::phases::languages::languages();
+    crate::query::phases::engine::query_engine();
+    crate::query::phases::lucene::query_lucene();
+    crate::query::phases::scoring::query_scoring();
+    crate::query::phases::auxiliary::auxiliary_features_match_oak();
     // Compares two copies of one Oak-built start store, so it reads the
     // fixture only; before `commit` all the same, so the start store's
     // synchronous indexes are exactly Oak's.
@@ -482,12 +492,43 @@ fn run_record_header(seconds_since_epoch: u64, oak_version: &str, store_version:
 /// turns from what froe does to Oak's store to what it does beside it.
 fn run_record_phases(verdicts: &Verdicts<'_>) -> String {
     format!(
-        "{}{}{}",
+        "{}{}{}{}",
         run_record_reading_phases(verdicts),
         run_record_lucene_reindex_phase(verdicts.canonical_lucene),
+        RUN_RECORD_QUERY_PHASES,
         run_record_writing_phases(),
     )
 }
+
+/// The five query phases' entries (plan 0013). Each compares `froe query`
+/// with Oak's JCR query API in the same image, case by case: the column
+/// names, the rows in order, every value as Oak's `Value.getString()`, the
+/// `EXPLAIN` row, and the exception text the caller sees.
+const RUN_RECORD_QUERY_PHASES: &str = "\x20 languages   froe query answered QL §14 #1–38 (78 cases: JCR-SQL2,\n\
+     \x20             XPath and JCR 1.0 SQL, their conversions, literals,\n\
+     \x20             functions, joins, full-text and the error texts, Oak's\n\
+     \x20             traversal caller included) as the query probe's Oak did,\n\
+     \x20             each value's JCR type held to Oak's PropertyType; #38 on a\n\
+     \x20             store over 100 000 nodes\n\
+     \x20 query_      QE §14 #1–45 and QI §8.1 #1–19 (193 cases, rows and\n\
+     \x20 engine      EXPLAIN) over four stages of one store: the engine, the\n\
+     \x20             property, node-type and reference indexes, the counter\n\
+     \x20             before and after it samples, and the read limit over\n\
+     \x20             110 000 nodes\n\
+     \x20 query_      QI §8.2 #1–18 and §8.3 #1–16 (138 cases, rows and EXPLAIN):\n\
+     \x20 lucene      Lucene planning, query construction and full-text\n\
+     \x20             parsing, over two stores, one with a compatVersion 1\n\
+     \x20             definition; the copied store named the paused lane's\n\
+     \x20             checkpoint, so both sides read the same index\n\
+     \x20 query_      QI §8.4 #1–15 (48 cases): every score as Double.toString,\n\
+     \x20 scoring     tie order across segments, idf over deleted documents,\n\
+     \x20             paging and sorting, over a one-segment store and a\n\
+     \x20             two-segment store with a deleted document\n\
+     \x20 auxiliary   QI §8.5 #1–18 (41 comparisons): excerpts, facets,\n\
+     \x20             spellcheck, suggest, similar nodes, native queries and\n\
+     \x20             score explanations, with an unselected rep:excerpt column\n\
+     \x20             read through Row.getValue and a hybrid index asked after\n\
+     \x20             its async cycle and a restart\n";
 
 /// The figures a run records that no phase's own text can carry: the two
 /// canonicality verdicts and the Lucene document count.

@@ -83,6 +83,9 @@ $ scripts/interop-fixture.sh
 # A single phase (generate runs first, in its own cargo process):
 $ scripts/interop-fixture.sh compact
 
+# A query phase (it builds its own store, so generate does not run):
+$ scripts/interop-fixture.sh query_engine
+
 # Re-run one phase against a fixture an earlier run already built, without
 # regenerating it — this is the debugging loop after a failure:
 $ cargo test -p froe-cli --features interop -- --ignored --nocapture phase_maintenance::compact
@@ -221,6 +224,17 @@ lucene_reindex
    │  reindex produces, which is the whole claim of `froe index reindex`
    │  for a lucene definition. Runs before commit for the reason
    │  property_reindex does.
+   ▼
+languages, query_engine, query_lucene, query_scoring,
+auxiliary_features_match_oak
+   │  `froe query` answers every case of the query specifications as
+   │  Oak's own JCR query API answers it in the same image: columns, rows
+   │  in order, every value, the EXPLAIN plan and the exception text
+   │  If this fails: `froe query` answers a statement differently from
+   │  Oak, which is the whole claim of plan 0013. Each phase builds and
+   │  reads a store of its own and never touches the fixture, so its
+   │  position is free; it runs here, before content_edit, because it
+   │  only reads.
    ▼
 content_edit
    │  froe apply and Oak's own JCR commit of every case — session,
@@ -1146,6 +1160,107 @@ different binary from the one that produced the index above. The defect
 itself is neutralized against the analysis module's own hand-computed
 vectors, which is where a wrong increment is caught first; this proves the
 *comparison* would not let one through.
+
+### The query phases
+
+Plan 0013's oracle for `froe query`: the same statement asked of Oak's own
+JCR query API inside the pinned image and of `froe query` over a copy of the
+store Oak answered from, case by case, for every case the query
+specifications list (QL = `docs/analysis/query-languages.md`, QE =
+`docs/analysis/query-engine.md`, QI = `docs/analysis/query-indexes.md`).
+The code is `crates/froe-cli/tests/interop/query/`.
+
+**The probe.** `probe/query_probe.jsp`, installed into the booted Sling
+(`query::install_query_probe`), runs one statement through
+`QueryManager.createQuery` in any of the three languages, with a limit, an
+offset and typed bind values, and answers every column name, every row's
+values with an explicit null and each value's `PropertyType`, the `EXPLAIN`
+row, and the exception class, message and cause chain instead of a 500. Each
+answer line is a tag and tab-separated fields escaped so that any Java
+string round-trips, unpaired surrogates included. Empty parameters are sent
+inline (`probe_parameter`): an empty `--data-urlencode name@file` makes
+curl write `&&limit=`, and Sling then drops `limit`. A second probe,
+`probe/oracle_probe.jsp`, reaches what only Oak's own objects can answer —
+the JVM's properties, `Row.getValue` of a column the statement did not
+select, `XMLChar`, Lucene's escaper — for the open-question checks
+(`query::oracle`) and for QI §8.5 #5.
+
+**The fixtures.** `query::fixtures` builds each specification's store (QL
+§14 S1, QE §14 F1–F6, QI §8.1–§8.5) through the edit probe, one JCR save a
+stage, each followed by a wait for the `async` lane. A stage is skipped when
+its sentinel node exists, so a rerun rebuilds nothing. The variants a phase
+makes by editing a definition or restarting, and the stores over 100 000
+nodes (`build_wide`), are built by the phase that needs them.
+
+**The comparison** (`query::phases::compare_case`). `froe query --format
+text` is parsed back from its text format and set beside Oak's answer: the
+column names, the rows in order, every value as Oak's `Value.getString()`
+(`jcr:score` as `Double.toString`, a multi-valued value joined with a
+space), the `EXPLAIN` row, and the exception the JCR caller sees
+(`<class>: <message>`) after the rows Oak produced before it. A failing case
+reports its first difference with both outputs, and a phase fails naming
+every failing case, so none hides behind another. Cases select
+`[jcr:path]` where `SELECT *` would hide the rows' identity.
+
+**Quiet lanes.** Before Oak answers, every phase waits for the `async`
+lane to index its writes and then pauses every lane
+(`lucene_reindex_lanes::pause_lanes`, `IndexStatsMBean.pause`): the lane
+wait's own last nudge is still unindexed, and a cycle indexing it while Oak
+answers changes Lucene's `maxDoc`, and so the scores, between Oak's answer
+and the copy froe reads. The Lucene and scoring phases also require the
+copied store to name the paused lane's checkpoint.
+
+| Phase | Port | Container | Cases | Stores |
+| --- | ---: | --- | --- | --- |
+| `languages` | 8168 | `froe-query-languages` | QL §14 #1–38, each value's JCR type also held to Oak's `PropertyType` through `--format json` | S1 with #37's validator, loaded by a restart; #38 on that store with `build_wide`'s children added |
+| `query_engine` | 8124 | `froe-query-engine` | QE §14 #1–45, QI §8.1 #1–19, rows and `EXPLAIN` | four stages of one volume: `before` (F6 with every lane paused), `plain`, `indexed`, `wide` (110 000 nodes) |
+| `query_lucene` | 8130 | `froe-query-lucene` | QI §8.2 #1–18, §8.3 #1–16, rows and `EXPLAIN` | A: the planning and full-text fixtures and their variants, after a restart; B: A with a compatVersion 1 definition |
+| `query_scoring` | 8150 | `froe-query-scoring` | QI §8.4 #1–15, rows and `EXPLAIN` | A: one segment; B: a second segment and a deleted document, plus `scoringWide` |
+| `auxiliary_features_match_oak` | 8127 | `froe-query-auxiliary` | QI §8.5 #1–18 | QI §8.5's store; #18's hybrid index asked again after its async cycle and a restart |
+
+Each phase boots its own Sling on a volume of its own, under its own port
+and container name, bootstraps it as the other phases do
+(`phase_lucene_reindex::bootstrap_volume`), and removes the container and
+the volume when it ends, so the five run in `interop_full`'s order without
+colliding with each other or with the phases around them. None reads or
+changes `generate`'s fixture, which is why the script runs them without
+`generate`, and why their position in the chain is free.
+
+Where the image plans or answers differently from a specification's sketch,
+the phase module says so with the evidence and keeps the specification's
+statement beside a companion that isolates the case (for instance
+`OPTION(INDEX NAME …)` where another definition of the store would win the
+plan). Each phase's module documentation lists its choices.
+
+**Booting.** After a restart, Sling can report every bundle active while
+the probe scripts' resource type does not yet resolve and Oak's lane
+service comes and goes. The engine phase therefore waits up to 1 200 s for
+the console and then needs six consecutive answers from the edit and lane
+probes; the Lucene phase waits for the `async` lane's checkpoint after
+`wait_for_sling`.
+
+**Recorded (2026-12-12, plan 0013 task 1373 on `1d354c95`; the pinned
+image with `--pull=never`, Podman on macOS arm64).** Each phase ran alone
+through `scripts/interop-fixture.sh <phase>`, one container at a time, and
+passed; no container or volume was left behind. Seconds are the test's own:
+
+| Phase | s | Compared, all the same as Oak |
+| --- | ---: | --- |
+| languages | 1 486 | 78 cases, #23's traversal text with Oak's caller `(<function not configured>)` exactly |
+| query_engine | 1 917 | 193 cases over the four stages |
+| query_lucene | 520 | 138 cases over stores A and B |
+| query_scoring | 347 | 48 cases over stores A and B |
+| auxiliary_features_match_oak | 293 | 41 comparisons |
+
+**The facet heap bound.** `R-query-heap` refuses a facet queue above
+`1 << 26` entries (`topChildren`), because where Lucene's
+`TopOrdAndIntQueue` (`new Object[topN + 1]`) runs out of heap depends on
+the JVM. In a booted Sling of the pinned image (`MaxHeapSize` 2 074 083 328,
+ergonomic) a throwaway script allocated `Object[topN + 1]` inside Sling's
+own JVM: 2^26, 2^27, 2^28 and 402 653 184 allocated, and 516 947 963, which
+an otherwise empty JVM still allocates, threw `OutOfMemoryError: Java heap
+space`. During the auxiliary phase the live heap's use peaked near 300 MB.
+The bound therefore sits at least six times below where the live JVM fails.
 
 ### content_edit
 
