@@ -40,7 +40,7 @@ use crate::index::lucene::search::api::Query;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ParserLimits {
     /// How deeply parentheses may nest before the text is refused with
-    /// `R-query-stack-depth`: `Settings::nesting_depth_limit`. Java's
+    /// `R-query-stack-depth`: `Settings::native_nesting_limit`. Java's
     /// recursive descent overflows its thread stack instead, at a depth
     /// froe cannot know (the image answered 2000 and overflowed at 2250,
     /// QL §13.5).

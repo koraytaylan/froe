@@ -10,8 +10,10 @@
 //! * `xpath` — the `XPath` tokenizer and parser, its conversion and
 //!   rendering to SQL-2, and the statement optimisation (QL §7, §15);
 //! * `fulltext` — the full-text expression grammar, `LIKE` patterns and
-//!   the simple excerpt (QL §8, §12.8; QI §4.2).
+//!   the simple excerpt (QL §8, §12.8; QI §4.2);
+//! * `nesting` — the recursion bounds shared by the parsers (QL §13.5).
 
 pub(crate) mod fulltext;
+pub(crate) mod nesting;
 pub(crate) mod sql2;
 pub(crate) mod xpath;

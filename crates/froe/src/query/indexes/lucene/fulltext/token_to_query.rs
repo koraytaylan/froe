@@ -114,7 +114,7 @@ pub(super) fn token_to_query(
     let units: Vec<u16> = text.encode_utf16().collect();
     let rewritten = rewrite_query_text(&units);
     let limits = ParserLimits {
-        nesting_depth: settings.nesting_depth_limit,
+        nesting_depth: settings.fulltext_nesting_limit,
         max_clause_count: settings.boolean_clause_limit,
     };
     parse_units(&rewritten, field, analyzer, limits).map_err(parse_error)

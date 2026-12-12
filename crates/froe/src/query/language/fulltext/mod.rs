@@ -46,6 +46,11 @@ const PARSE_EXCEPTION: &str = "java.text.ParseException";
 /// `java.lang.StringIndexOutOfBoundsException`.
 const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
 
+/// The deepest inference configuration (`?{"a":[[…]]}?…`) froe checks
+/// before refusing with `R-query-stack-depth`: the image answered 8000
+/// levels (task 1318, QL §13.5) and was not seen to overflow.
+pub(crate) const INFERENCE_NESTING_LIMIT: usize = 8000;
+
 /// `FullTextSearchImpl.getFullTextConstraint` (QL §8.1, QI §4.1), from the
 /// static operand's string value on.
 ///
@@ -65,9 +70,11 @@ pub(crate) fn full_text_constraint(
     property_name: Option<&str>,
     raw_text: &str,
     operand_text: &str,
-    settings: &Settings,
+    // The frozen interface's; no setting bears on the grammar since the
+    // inference nesting bound became [`INFERENCE_NESTING_LIMIT`].
+    _settings: &Settings,
 ) -> Result<FullTextExpression, QueryError> {
-    let query_text = vector_query_text(raw_text, settings)?;
+    let query_text = vector_query_text(raw_text)?;
     let base = parser::parse(property_name, &query_text).map_err(|error| {
         QueryError::new(
             ILLEGAL_ARGUMENT_EXCEPTION,
@@ -98,9 +105,9 @@ pub(crate) fn full_text_constraint(
 /// `StringIndexOutOfBoundsException` for a text that trims to `?` alone
 /// (`text.charAt(0)` of the empty rest; message probed in the image's JDK
 /// 21), and `R-query-stack-depth` for a configuration nested deeper than
-/// [`Settings::nesting_depth_limit`], where Oak's recursive JSON check
-/// would at some depth overflow the stack.
-pub(crate) fn vector_query_text(text: &str, settings: &Settings) -> Result<String, QueryError> {
+/// [`INFERENCE_NESTING_LIMIT`], where Oak's recursive JSON check would at
+/// some depth overflow the stack.
+pub(crate) fn vector_query_text(text: &str) -> Result<String, QueryError> {
     let trimmed = text.trim_matches(|character| character <= ' ');
     let Some(rest) = trimmed.strip_prefix(INFERENCE_PREFIX) else {
         return Ok(trimmed.to_owned());
@@ -117,7 +124,7 @@ pub(crate) fn vector_query_text(text: &str, settings: &Settings) -> Result<Strin
             let mut candidate = 0;
             while let Some(found) = rest[candidate + 1..].find(INFERENCE_PREFIX) {
                 candidate += 1 + found;
-                if is_valid_json_object(&rest[..candidate], settings.nesting_depth_limit)? {
+                if is_valid_json_object(&rest[..candidate], INFERENCE_NESTING_LIMIT)? {
                     json_end = candidate;
                     break;
                 }
@@ -325,45 +332,47 @@ fn validate_container(
     depth: usize,
     depth_limit: usize,
 ) -> Result<bool, QueryError> {
-    if depth > depth_limit {
-        return Err(QueryError::refused(
-            "R-query-stack-depth",
-            format!(
-                "the inference configuration of a full-text expression is nested deeper than {depth_limit}"
-            ),
-        ));
-    }
-    let mut first = true;
-    while !reader.matches(Token::Punctuation(close)) {
-        if !first && !reader.matches(Token::Punctuation(b',')) {
+    let check_depth = |depth: usize| -> Result<(), QueryError> {
+        if depth > depth_limit {
+            return Err(QueryError::refused(
+                "R-query-stack-depth",
+                format!(
+                    "the inference configuration of a full-text expression is nested deeper than {depth_limit}"
+                ),
+            ));
+        }
+        Ok(())
+    };
+    check_depth(depth)?;
+    let mut stack = vec![(close, true)];
+    while let Some(&mut (close, ref mut first)) = stack.last_mut() {
+        if reader.matches(Token::Punctuation(close)) {
+            stack.pop();
+            continue;
+        }
+        if !*first && !reader.matches(Token::Punctuation(b',')) {
             return Ok(false);
         }
+        *first = false;
         if close == b'}'
             && !(reader.matches(Token::String) && reader.matches(Token::Punctuation(b':')))
         {
             return Ok(false);
         }
-        if !read_json_value(reader, depth, depth_limit)? {
-            return Ok(false);
+        match reader.read() {
+            Token::String | Token::Scalar => {}
+            Token::Punctuation(b'{') => {
+                check_depth(depth + stack.len())?;
+                stack.push((b'}', true));
+            }
+            Token::Punctuation(b'[') => {
+                check_depth(depth + stack.len())?;
+                stack.push((b']', true));
+            }
+            _ => return Ok(false),
         }
-        first = false;
     }
     Ok(true)
-}
-
-/// `readJsonValue`: a string, number, `true`, `false`, `null`, object or
-/// array, inside a container `depth` levels deep.
-fn read_json_value(
-    reader: &mut Tokenizer<'_>,
-    depth: usize,
-    depth_limit: usize,
-) -> Result<bool, QueryError> {
-    match reader.read() {
-        Token::String | Token::Scalar => Ok(true),
-        Token::Punctuation(b'{') => validate_container(reader, b'}', depth + 1, depth_limit),
-        Token::Punctuation(b'[') => validate_container(reader, b']', depth + 1, depth_limit),
-        _ => Ok(false),
-    }
 }
 
 #[cfg(test)]
@@ -371,11 +380,11 @@ mod tests {
     use super::*;
 
     fn stripped(text: &str) -> String {
-        vector_query_text(text, &Settings::IMAGE).expect("strips")
+        vector_query_text(text).expect("strips")
     }
 
     fn valid(json: &str) -> bool {
-        is_valid_json_object(json, Settings::IMAGE.nesting_depth_limit).expect("checks")
+        is_valid_json_object(json, INFERENCE_NESTING_LIMIT).expect("checks")
     }
 
     #[test]
@@ -399,7 +408,7 @@ mod tests {
     #[test]
     fn a_lone_prefix_fails_with_string_index_out_of_bounds() {
         for text in ["?", "  ?\t"] {
-            let error = vector_query_text(text, &Settings::IMAGE).expect_err("fails");
+            let error = vector_query_text(text).expect_err("fails");
             assert_eq!(
                 error.java_class,
                 "java.lang.StringIndexOutOfBoundsException"
@@ -452,7 +461,7 @@ mod tests {
 
     #[test]
     fn deep_nesting_is_refused_by_name() {
-        let limit = Settings::IMAGE.nesting_depth_limit;
+        let limit = INFERENCE_NESTING_LIMIT;
         // An object holding `limit - 1` nested arrays is `limit` deep.
         let at_limit = format!(
             "{{\"a\":{}{}}}",
@@ -461,7 +470,7 @@ mod tests {
         );
         assert!(valid(&at_limit));
         let deeper = format!("?{{\"a\":{}{}}}?q", "[".repeat(limit), "]".repeat(limit));
-        let error = vector_query_text(&deeper, &Settings::IMAGE).expect_err("refused");
+        let error = vector_query_text(&deeper).expect_err("refused");
         assert_eq!(error.refusal, Some("R-query-stack-depth"));
         assert!(error.to_string().starts_with("R-query-stack-depth: "));
         let error =

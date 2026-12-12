@@ -655,3 +655,16 @@ fn the_deepest_or_chain_answers_on_the_query_thread() {
     }
     assert_eq!(run(&probe.store(), &[], &statement), rows(&[]));
 }
+
+// A 10-step nested `XPath` path union (1024 statements / 1023 unions, which
+// the image answered cold and warm) answers end-to-end on `froe query`'s
+// sized query thread.
+#[test]
+fn the_deepest_xpath_union_answers_on_the_query_thread() {
+    let probe = ProbeStore::new("deepest-xpath");
+    let statement = format!("/jcr:root/content/t{}", "/(a|b)".repeat(10));
+    assert_eq!(
+        run(&probe.store(), &["--language", "xpath"], &statement),
+        rows(&[])
+    );
+}

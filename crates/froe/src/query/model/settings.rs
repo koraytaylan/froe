@@ -64,15 +64,15 @@ pub(crate) struct Settings {
     /// `oak.query.length.error.limit`: a statement longer than this many
     /// UTF-16 units fails with a `ParseException` (QL §1.2, QE §2.1 step 1).
     pub(crate) query_length_error_limit: usize,
-    /// The deepest nesting froe parses before refusing with
-    /// `R-query-stack-depth` (SCOPE, ARCHITECTURE invariant 5): one bound
-    /// for the SQL-2, SQL, `XPath`, full-text and Lucene query parsers.
-    ///
-    /// Oak has no such limit: past the JVM's thread stack it throws
-    /// `StackOverflowError`, at a depth froe cannot know. The bound stays
-    /// below the shallowest overflow the image shows for any of those
-    /// parsers ([`NESTING_DEPTH_LIMIT`], measured by 1318).
-    pub(crate) nesting_depth_limit: usize,
+    /// The deepest the Lucene standard query parser nests parentheses
+    /// in a full-text expression (`CONTAINS`, `jcr:contains`) before froe
+    /// refuses with `R-query-stack-depth` (ARCHITECTURE invariant 5):
+    /// [`FULLTEXT_NESTING_LIMIT`].
+    pub(crate) fulltext_nesting_limit: usize,
+    /// The deepest the Lucene classic query parser nests parentheses in
+    /// a native query (`NATIVE(s, 'lucene', …)`, `rep:native`) before froe
+    /// refuses with `R-query-stack-depth`: [`NATIVE_NESTING_LIMIT`].
+    pub(crate) native_nesting_limit: usize,
     /// `getPrefetchCount()`: `oak.prefetchCount` is `-1`, which
     /// `FT_OAK-10490` (off) maps to 0 — no prefetch cursor (QE §1.3).
     pub(crate) prefetch_count: usize,
@@ -133,7 +133,8 @@ impl Settings {
         boolean_clause_limit: 1024,
         query_length_warn_limit: 1024 * 1024,
         query_length_error_limit: 100 * 1024 * 1024,
-        nesting_depth_limit: NESTING_DEPTH_LIMIT,
+        fulltext_nesting_limit: FULLTEXT_NESTING_LIMIT,
+        native_nesting_limit: NATIVE_NESTING_LIMIT,
         prefetch_count: 0,
         strict_path_restriction: StrictPathRestriction::Disable,
         fast_query_size: true,
@@ -159,20 +160,18 @@ impl Default for Settings {
     }
 }
 
-/// The frozen nesting bound of `R-query-stack-depth`
-/// ([`Settings::nesting_depth_limit`]).
-///
-/// Measured in the pinned image (`settle-the-open-questions-against-oak`,
-/// task 1318; QL §13.5; `crates/froe-cli/tests/interop/query/oracle.rs`
-/// `nesting_bounds`): on a request thread of the JVM's default 1 MiB
-/// stack, the shallowest parser overflow is `XPath` function nesting
-/// (`fn:lower-case(` repeated), which answered at 700 on a cold JVM and
-/// threw `StackOverflowError` at 1000; SQL-2 functions overflowed at 1500,
-/// SQL-2 and `XPath` parentheses at 2000–2250, Lucene native parentheses at
-/// 2250 and full-text parentheses at 5000 (each first reached in an
-/// ascending scan; a JIT-warmed JVM reaches several times deeper). 500
-/// stays safely below every one.
-pub(crate) const NESTING_DEPTH_LIMIT: usize = 500;
+/// [`Settings::fulltext_nesting_limit`]: the deepest full-text
+/// parentheses (`CONTAINS(s.*, '((…alpha…))')`) the image answers, as a
+/// cold JVM's first query on a request thread of the JVM's default 1 MiB
+/// stack (QL §13.5, `crates/froe/tests/fixtures/query-review-1375/depth/`).
+/// Oak has no limit of its own: past the stack it throws
+/// `StackOverflowError`.
+pub(crate) const FULLTEXT_NESTING_LIMIT: usize = 4000;
+
+/// [`Settings::native_nesting_limit`]: the deepest native Lucene
+/// parentheses (`NATIVE(s, 'lucene', '((…alpha…))')`) the image answers,
+/// measured as [`FULLTEXT_NESTING_LIMIT`] is.
+pub(crate) const NATIVE_NESTING_LIMIT: usize = 2000;
 
 #[cfg(test)]
 mod tests {

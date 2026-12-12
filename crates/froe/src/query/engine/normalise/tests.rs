@@ -95,7 +95,7 @@ fn sql2(statement: &str) -> Result<Statement, QueryError> {
         allow_literals: true,
     };
     let units: Vec<u16> = statement.encode_utf16().collect();
-    parse(&units, options, &root, &Settings::IMAGE)
+    parse(&units, options, &root)
 }
 
 /// The parsed query of a statement without `UNION`.

@@ -13,7 +13,7 @@ use crate::query::model::values::{PropertyType, PropertyValue, Value, decimal};
 
 use super::Dialect;
 use super::lexer::{TokenType, text};
-use super::parser::{Parser, is_function, value_text};
+use super::parser::{FUNCTION, Parser, is_function, value_text};
 
 impl Parser<'_> {
     /// `parseConditionFunctionIf(functionName)`, after the `(`: the
@@ -162,9 +162,9 @@ impl Parser<'_> {
         &mut self,
         name: &str,
     ) -> Result<DynamicOperand, QueryError> {
-        self.enter()?;
+        self.enter(FUNCTION)?;
         let operand = self.expression_function(name)?;
-        self.leave();
+        self.leave(FUNCTION);
         Ok(operand)
     }
 
@@ -290,7 +290,7 @@ impl Parser<'_> {
             return Ok(boolean(false));
         }
         if self.read_if("CAST")? {
-            self.enter()?;
+            self.enter(FUNCTION)?;
             self.read_expected("(")?;
             let StaticOperand::Literal(value) = self.parse_static_operand()? else {
                 return Err(self.syntax_error("literal"));
@@ -298,15 +298,15 @@ impl Parser<'_> {
             self.read_expected("AS")?;
             let value = self.parse_cast_as(&value)?;
             self.read_expected(")")?;
-            self.leave();
+            self.leave(FUNCTION);
             return Ok(StaticOperand::Literal(value));
         }
         if self.dialect == Dialect::Sql1 && self.read_if("TIMESTAMP")? {
-            self.enter()?;
+            self.enter(FUNCTION)?;
             let StaticOperand::Literal(value) = self.parse_static_operand()? else {
                 return Err(self.syntax_error("literal"));
             };
-            self.leave();
+            self.leave(FUNCTION);
             let date = value
                 .value_as(PropertyType::Date, Origin::Memory, NO_STORE)
                 .map_err(ValueError::into_query_error)?;

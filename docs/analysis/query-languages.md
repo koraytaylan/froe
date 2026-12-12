@@ -1731,53 +1731,58 @@ loaded the same ones depends on when they were written (§16).
 
 Oak has no nesting limit: past the request thread's stack it throws
 `StackOverflowError` (an `Error`, not wrapped by §1.3). froe refuses
-deeper statements by name instead, with bounds set safely below the
-shallowest overflow observed in the pinned image (task 1318). The image's
+deeper statements by name instead, with bounds derived per construct
+from cold and JIT-warmed probes of the pinned image (`task 1318` and
+review finding F6 of `task 1375`, recorded in
+`crates/froe/tests/fixtures/query-review-1375/depth/raw.tsv`). The image's
 request threads have the JVM's default 1 MiB stack (`ThreadStackSize`
-1024, no `-Xss`; QE §1.4). Each shape was run at ascending depths on a
-freshly started JVM until the first failure; a JIT-warmed JVM reaches
-several times deeper (SQL-2 parentheses answered at 14551 after warm-up),
-so the cold figures are the binding ones:
+1024, no `-Xss`; QE §1.4). Both cold JVMs (first query interpreted) and
+warmed JVMs (JIT-compiled frames, which are smaller for some shapes and
+larger for others — `xpath-functions` answered 2125 cold vs 775 warm;
+`xpath-list` 1150 cold vs 825 ascending) were measured:
 
-| Shape | Answered at | `StackOverflowError` at |
-| --- | --- | --- |
-| SQL-2 parentheses `((…s.[x] = 1…))` | 2000 | 2250 |
-| SQL-2 `NOT NOT …` | 8000 | — |
-| SQL-2 nested functions `LOWER(LOWER(…NAME(s)…))` | 1250 | 1500 |
-| SQL-1 parentheses | 8000 | — |
-| XPath parentheses | 1750 | 2000 |
-| XPath `not(not(…))` | 1750 | 2000 |
-| XPath nested functions `fn:lower-case(…)` | 750 (700 as a cold JVM's first query) | 1000 |
-| full-text parentheses in `CONTAINS` | 4000 | 5000 |
-| full-text `OR` chain, implicit `AND` chain | 4000 | — |
-| native Lucene parentheses (with and without `+`) | 2000 | 2250 |
-| inference configuration JSON nesting `?{"a":[[…]]}?` | 8000 | — |
-| XPath `and` chain over one property | 1000 | 2000 |
-| XPath `or` chain over distinct properties | 500 | 1000 |
-| XPath `or` chain over one property (folded into `in(…)`) | 32000 | — |
-| XPath path list `(a0\|a1\|…)` | 500 | 1000 |
-| XPath nested path unions `/(a\|b)` × n | n = 8 (256 statements) | n = 10 (1024) |
-| SQL-2 `UNION` chain | 500 | 1000 |
-| SQL-2 `OR` chain over distinct properties | 4000 (285 s: `OrImpl.simplify` is super-linear) | — |
-| SQL-2 `AND` chain | not measured: `AndImpl.convertToUnion`/`getAllAndConditions` is super-linear and held a request thread for over ten minutes at a few hundred terms | — |
-| node-type index `NodeTypeIndexLookup.isIndexed` over an `ISDESCENDANTNODE` path of n elements no node-type index covers (`[nt:unstructured]`, plan 0013 follow-up) | 4000 (cold), 4750 (`-Xint`), 8000 (warmed) | 5000 |
+| Shape | Cold answered / SOE | Warm answered / SOE | Chosen bound |
+| --- | --- | --- | --- |
+| SQL-2 parentheses `((…s.[x] = 1…))` | 2125 / — | 2225 / 2250 | 2000 (`sql2::PARENS`) |
+| SQL-2 `NOT NOT …` | 8000 / 8500 | 8000 / 8000 | 8000 (`sql2::NOT_DEPTH_LIMIT`) |
+| SQL-2 nested functions `LOWER(LOWER(…NAME(s)…))` | 1250 / — | 1275–1350 / 1300 | 1250 (`sql2::FUNCTION`) |
+| SQL-1 parentheses | 8000 / — | 8000 / — | 8000 (`sql2::SQL1_PARENS`) |
+| `XPath` parentheses | 1750, 2500 / 3100 | 1875 / 1900 | 1750 (`xpath::PARENS`) |
+| `XPath` `not(not(…))` | 1700 / — | 1700 / 1725 | 1600 (`xpath::NOT`, matching SQL-2 `NOT (` share `1/2000 + 1/8000`) |
+| `XPath` nested functions `fn:lower-case(…)` | 2125 / 2150 | 775 / 800 | 775 (`xpath::FUNCTION`) |
+| full-text parentheses in `CONTAINS` | 4000 / — | 5300–5500 / 5400 | 4000 (`FULLTEXT_NESTING_LIMIT`) |
+| full-text `OR` chain, implicit `AND` chain | 4000 / — | — | iterative / 4000 |
+| native Lucene parentheses (with and without `+`) | 2000 / — | 2050–2100 / 2075 | 2000 (`NATIVE_NESTING_LIMIT`) |
+| inference configuration JSON nesting `?{"a":[[…]]}?` | 8000 / — | — | 8000 (`INFERENCE_NESTING_LIMIT`, iterative in froe) |
+| `XPath` `and` chain | 2000 / — | 2200 / 2500 | 2000 (`CONDITION_DEPTH_LIMIT` operators) |
+| `XPath` `or` chain over distinct properties (`<= 1001` splits, `>= 1002` stays whole) | 1001 (3/3) / — | 826 / 851 (split); 2902 / — (whole) | 1001 split (`UNION_STATEMENTS_LIMIT` = 1024), 2000 whole (`CONDITION_DEPTH_LIMIT`) |
+| `XPath` `or` chain over one property (folded into `in(…)`) | 32000 / — | — | unbounded (`in` list) |
+| `XPath` path list `(a0\|a1\|…)` | 1150 / 1275 | 825, 1600 / 850 | 1024 (`PATH_STATEMENTS_LIMIT`) |
+| `XPath` nested path unions `/(a\|b)` × k (`2^k` statements) | k = 10 (1024) / k = 11 (2048) | k = 10 / k = 11 | 1024 statements (`PATH_STATEMENTS_LIMIT` / `UNION_STATEMENTS_LIMIT`) |
+| SQL-2 `UNION` chain | 1024 / 1500 | 1975–2000 / 2000 | 1023 unions = 1024 statements (`UNION_LIMIT`) |
+| SQL-2 `OR` / `AND` / join chains | 4000 (285 s) / — | — | 3999 operators (`CHAIN_DEPTH_LIMIT`) |
+| node-type index `NodeTypeIndexLookup.isIndexed` (`[nt:unstructured]`) | 4000 / 5000 | 8500 / — | 2000 (`IS_INDEXED_DEPTH_LIMIT`) |
 
-froe's bounds, from these: `Settings::nesting_depth_limit` = **500** for
-parser recursion (below the XPath functions' 700), and the XPath
-converter's `TREE_DEPTH_LIMIT` = **250** for chains, `|` lists and the
-number of union statements (below 500). The image never exhausted its
-heap on the converter's one exponential shape, nested path unions: it
-overflows the stack at 1024 statements first, so `CONVERTED_UNITS_LIMIT`
-(`R-query-heap`) keeps Java's array limit and never binds under the tree
-bound. The SQL-2 `UNION` chain and the super-linear SQL-2 `AND`/`OR`
-chains belong to the SQL-2 parser's and the normaliser's own bounds
-(tasks 1322 and 1325). The node-type index's `isIndexed` recursion is
-bounded by `IS_INDEXED_DEPTH_LIMIT` = **2000** levels (under half the
-5000 that overflowed, for a Sling request thread's own frames), measured
-through a JCR query by `crates/froe/tests/fixtures/query-exact/`
-(`ExactProbe depth`, `out/depth-*.tsv`), which runs on the `main` thread
-with the same default stack. `crates/froe-cli/tests/interop/query/oracle.rs` `nesting_bounds`
-re-checks every other shape at froe's bounds in the image.
+**Counting rules (`Nesting<N>`):** Constructs that recurse together inside a
+single parser (`sql2::NESTING` `[2000, 1250, 8000, 8000]` for parentheses,
+functions/casts, SQL-1 parentheses, and leading `NOT`s; `xpath::NESTING`
+`[1750, 1600, 775]` for parentheses, `not(…)`, and functions/`+n`/nested
+path unions) share a linear stack budget: `n` levels of a construct with
+bound `b` spend `n / b` of the stack, so a single construct reaches its
+exact bound `b` and mixed constructs share proportionally. In `XPath`,
+`and`/`or` tree depth counts operators along the deepest path
+(`CONDITION_DEPTH_LIMIT` = 2000; folded `in(…)` lists are flat), while
+path-union and OR-split unions count converted statements
+(`PATH_STATEMENTS_LIMIT` = `UNION_STATEMENTS_LIMIT` = 1024, answering
+both `/(a|b)^10` at 1024 statements and `or` splits up to `max_union + 1`
+= 1001, and matching `sql2::UNION_LIMIT` = 1023). The image overflows
+its stack at 2048 union statements (`/(a|b)^11`) before exhausting heap,
+so `CONVERTED_UNITS_LIMIT` (`R-query-heap`) keeps Java's array limit
+(`0x7FFF_FFF7`) and never binds under `UNION_STATEMENTS_LIMIT`. The
+node-type index's `isIndexed` recursion is bounded by
+`IS_INDEXED_DEPTH_LIMIT` = **2000** levels. `deep::` unit tests and
+`query_image_probe_tests` verify these bounds end-to-end on froe's
+128 MiB query thread (`STACK_SIZE`) in debug builds.
 
 ---
 

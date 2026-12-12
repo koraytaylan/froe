@@ -192,7 +192,7 @@ fn visit_term(
     let field = field_names::lucene_field_name(property, plan.is_path_transformed());
     let stripped;
     let text = if property.is_none() {
-        stripped = vector_query_text(text, settings)?;
+        stripped = vector_query_text(text)?;
         stripped.as_str()
     } else {
         text

@@ -788,7 +788,7 @@ fn the_plan_text_continues_with_the_request_and_the_order() {
 #[test]
 fn deep_full_text_nesting_runs_on_the_sized_thread() {
     let scratch = committed();
-    let depth = Settings::IMAGE.nesting_depth_limit - 1;
+    let depth = Settings::IMAGE.fulltext_nesting_limit - 1;
     let text = format!("{}apple{}", "(".repeat(depth), ")".repeat(depth));
     // Parsing the language's expression is the engine's work, on its own
     // sized thread; the index parses the text again on its own.

@@ -80,7 +80,7 @@ use crate::query::model::values::{BinaryReference, PropertyValue, Value};
 /// similar, spellcheck and suggest.
 const OTHER_PREFIXES: [&str; 3] = ["mlt?", "spellcheck?", "suggest?"];
 
-/// The refusal of a parse nested past `nesting_depth_limit`.
+/// The refusal of a parse nested past `native_nesting_limit`.
 const STACK_DEPTH: &str = "R-query-stack-depth";
 
 /// The record id froe gives a BINARY bind value (module docs, *A BINARY
@@ -206,7 +206,7 @@ impl LuceneFeature for Native {
             }
         };
         let limits = ParserLimits {
-            nesting_depth: cx.settings.nesting_depth_limit,
+            nesting_depth: cx.settings.native_nesting_limit,
             max_clause_count: cx.settings.boolean_clause_limit,
         };
         parse_units(&units, &self.analyzer, limits)
@@ -651,7 +651,7 @@ mod tests {
         with_context(&settings, |cx| {
             let feature = native();
             let limits = ParserLimits {
-                nesting_depth: settings.nesting_depth_limit,
+                nesting_depth: settings.native_nesting_limit,
                 max_clause_count: settings.boolean_clause_limit,
             };
             for (reference, text) in [
@@ -711,10 +711,10 @@ mod tests {
 
     #[test]
     fn the_settings_bound_the_parse() {
-        // `nesting_depth_limit` refuses a deeper nesting by name; the
+        // `native_nesting_limit` refuses a deeper nesting by name; the
         // clause limit is `BooleanQuery.maxClauseCount`.
         let settings = Settings {
-            nesting_depth_limit: 3,
+            native_nesting_limit: 3,
             boolean_clause_limit: 2,
             ..Settings::IMAGE
         };

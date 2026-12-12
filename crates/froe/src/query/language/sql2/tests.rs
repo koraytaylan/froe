@@ -4,7 +4,10 @@
 //! `sql2.txt` among them), the error vectors of `sql2.txt` itself, and the
 //! bounds of QL §13.5.
 
-use super::parser::{CHAIN_DEPTH_LIMIT, STACK_DEPTH, UNION_LIMIT};
+use super::parser::{
+    CHAIN_DEPTH_LIMIT, FUNCTION, NEGATION_RUN, NESTING, NOT_DEPTH_LIMIT, PARENS, SQL1_PARENS,
+    STACK_DEPTH, UNION_LIMIT,
+};
 use super::*;
 use crate::content::property::PropertyType;
 use crate::query::model::ast::{Constraint, Query, Traversal};
@@ -104,7 +107,7 @@ pub(super) fn parse_in(mode: &str, statement: &[u16]) -> Result<Statement, Query
         dialect,
         allow_literals,
     };
-    parse(statement, options, &root, &Settings::IMAGE)
+    parse(statement, options, &root)
 }
 
 /// A SQL-2 statement's parse.
@@ -358,44 +361,81 @@ fn assert_too_deep(statement: &str) {
 
 #[test]
 fn deep_nesting_is_refused_by_name() {
-    let limit = Settings::IMAGE.nesting_depth_limit;
-    let nested = |depth: usize| {
-        format!(
-            "select * from [nt:base] where {}[x] = 1{}",
-            "(".repeat(depth),
-            ")".repeat(depth)
-        )
+    // Each construct nests to its own bound, measured in the image alone
+    // (QL §13.5), and no further.
+    let check = || {
+        let nested = |depth: usize| {
+            format!(
+                "select * from [nt:base] where {}[x] = 1{}",
+                "(".repeat(depth),
+                ")".repeat(depth)
+            )
+        };
+        let limit = NESTING.bound(PARENS);
+        sql2(&nested(limit)).unwrap();
+        assert_too_deep(&nested(limit + 1));
+        let sql1 = |depth: usize| {
+            let statement = format!(
+                "select * from nt:base where {}x = 1{}",
+                "(".repeat(depth),
+                ")".repeat(depth)
+            );
+            parse_in("sql1", &statement.encode_utf16().collect::<Vec<_>>())
+        };
+        let limit = NESTING.bound(SQL1_PARENS);
+        sql1(limit).unwrap();
+        let error = sql1(limit + 1).expect_err("refused");
+        assert_eq!(error.refusal, Some(STACK_DEPTH), "{error}");
+        let not = |depth: usize| {
+            format!(
+                "select * from [nt:base] where {}[x] = 1",
+                "not ".repeat(depth)
+            )
+        };
+        assert_eq!(NESTING.bound(NEGATION_RUN), NOT_DEPTH_LIMIT);
+        sql2(&not(NOT_DEPTH_LIMIT)).unwrap();
+        assert_too_deep(&not(NOT_DEPTH_LIMIT + 1));
+        let limit = NESTING.bound(FUNCTION);
+        let lower = |depth: usize| {
+            format!(
+                "select * from [nt:base] where {}name(){} = 'a'",
+                "lower(".repeat(depth - 1),
+                ")".repeat(depth - 1)
+            )
+        };
+        sql2(&lower(limit)).unwrap();
+        assert_too_deep(&lower(limit + 1));
+        let cast = |depth: usize| {
+            format!(
+                "select * from [nt:base] where [x] = {}'1'{}",
+                "cast(".repeat(depth),
+                " as long)".repeat(depth)
+            )
+        };
+        sql2(&cast(limit)).unwrap();
+        assert_too_deep(&cast(limit + 1));
+        // A mixed nesting shares the stack: half the parentheses and half
+        // the functions fill it.
+        let mixed = |parens: usize, functions: usize| {
+            format!(
+                "select * from [nt:base] where {}{}name(){} = 'a'{}",
+                "(".repeat(parens),
+                "lower(".repeat(functions),
+                ")".repeat(functions),
+                ")".repeat(parens)
+            )
+        };
+        let (parens, functions) = (NESTING.bound(PARENS) / 2, NESTING.bound(FUNCTION) / 2);
+        sql2(&mixed(parens, functions - 1)).unwrap();
+        assert_too_deep(&mixed(parens, functions + 1));
     };
-    sql2(&nested(limit)).unwrap();
-    assert_too_deep(&nested(limit + 1));
-    // `NOT`s cost no nesting level (Oak answered 8000, QL §13.5); their
-    // tree depth is bounded as the chains' is.
-    let not = |depth: usize| {
-        format!(
-            "select * from [nt:base] where {}[x] = 1",
-            "not ".repeat(depth)
-        )
-    };
-    sql2(&not(CHAIN_DEPTH_LIMIT)).unwrap();
-    assert_too_deep(&not(CHAIN_DEPTH_LIMIT + 1));
-    let lower = |depth: usize| {
-        format!(
-            "select * from [nt:base] where {}name(){} = 'a'",
-            "lower(".repeat(depth - 1),
-            ")".repeat(depth - 1)
-        )
-    };
-    sql2(&lower(limit)).unwrap();
-    assert_too_deep(&lower(limit + 1));
-    let cast = |depth: usize| {
-        format!(
-            "select * from [nt:base] where [x] = {}'1'{}",
-            "cast(".repeat(depth),
-            " as long)".repeat(depth)
-        )
-    };
-    sql2(&cast(limit)).unwrap();
-    assert_too_deep(&cast(limit + 1));
+    // The deep `NOT` tree is dropped by recursion: a thread with room.
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
@@ -499,35 +539,37 @@ fn a_32000_item_in_list_parses() {
 /// SQL-2 bounds.
 #[test]
 fn xpath_output_at_its_bounds_parses() {
-    let limit = Settings::IMAGE.nesting_depth_limit;
+    use crate::query::language::xpath::limits as x;
     let converted = |xpath: &str| crate::query::language::xpath::convert(xpath, &Settings::IMAGE);
     let values: Vec<String> = (0..32_000).map(|i| format!("@x = {i}")).collect();
+    let (parens, not, functions) = (
+        x::NESTING.bound(x::PARENS),
+        x::NESTING.bound(x::NOT),
+        x::NESTING.bound(x::FUNCTION),
+    );
+    let terms = |count: usize, separator: &str| {
+        (0..count)
+            .map(|i| format!("@p{i}"))
+            .collect::<Vec<_>>()
+            .join(separator)
+    };
     let shapes = [
-        format!("//*[{}@a{}]", "(".repeat(limit), ")".repeat(limit)),
-        format!(
-            "//*[{}@a{}]",
-            "not(".repeat(limit - 1),
-            ")".repeat(limit - 1)
-        ),
+        format!("//*[{}@a{}]", "(".repeat(parens), ")".repeat(parens)),
+        format!("//*[{}@a{}]", "not(".repeat(not), ")".repeat(not)),
         format!(
             "//*[{}@a{} = 'x']",
-            "fn:lower-case(".repeat(limit - 1),
-            ")".repeat(limit - 1)
+            "fn:lower-case(".repeat(functions - 1),
+            ")".repeat(functions - 1)
         ),
         format!("//*[{}]", values.join(" or ")),
+        format!("//*[{}]", terms(x::CONDITION_DEPTH_LIMIT + 1, " and ")),
+        format!("//*[{}]", terms(x::CONDITION_DEPTH_LIMIT + 1, " or ")),
         format!(
-            "//*[{}]",
-            (0..248)
-                .map(|i| format!("@p{i}"))
+            "/jcr:root/({})",
+            (0..x::UNION_STATEMENTS_LIMIT)
+                .map(|i| format!("a{i}"))
                 .collect::<Vec<_>>()
-                .join(" and ")
-        ),
-        format!(
-            "//*[{}]",
-            (0..248)
-                .map(|i| format!("@p{i}"))
-                .collect::<Vec<_>>()
-                .join(" or ")
+                .join("|")
         ),
     ];
     for xpath in &shapes {

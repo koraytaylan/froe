@@ -14,27 +14,25 @@
 //!
 //! Depth: the expression optimisation recurses over the expression tree as
 //! Oak's does, one frame per level of an `and`/`or` chain, on the stack the
-//! converter sizes for [`Limits::tree_depth`]. The walks Oak recurses over
+//! converter sizes for [`Limits::condition_depth`]. The walks Oak recurses over
 //! in this step — `getAllAndConditions`, `getMostSpecificNodeType`,
 //! `addToUnionList` and `UnionStatement.optimize` — are iterative here. An
 //! `and` tree this step builds and Oak then recurses over
 //! (`new AndCondition(and.left, or.left)` over `pullOrRight`'s chain), and
-//! the union tree it returns, are refused past [`Limits::tree_depth`]
-//! (`and`/`or` operators, and statements along the deepest union) as
+//! the union tree it returns, are refused past [`Limits::condition_depth`]
+//! (`and`/`or` operators) and [`Limits::union_statements`] (statements
+//! along the deepest union) as
 //! `R-query-stack-depth`, as the parser refuses the trees it builds. A
 //! folded `in(…)` list is flat and never counts against it.
 //! (`containsFullTextCondition` is never called in Oak 1.90.0.)
 
 use std::rc::Rc;
 
-use super::Limits;
+use super::{Limits, too_deep_condition, too_many_statements};
 use super::render::{Body, Expr, Expression, Kind, Order, SelectorId, Selectors, Statement};
 use super::tokenizer::units;
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
-
-/// The refusal past [`Limits::tree_depth`] (as the parser's).
-const STACK_DEPTH: &str = "R-query-stack-depth";
 
 /// `statement.optimize(!settings.isOptimizeXPathUnionEnabled())`; new
 /// selectors (Oak's `new Selector(s)` copies) go into `arena`. The result's
@@ -52,22 +50,11 @@ pub(super) fn optimise(
         convert_or_to_union: !settings.optimize_xpath_union,
     };
     let result = optimiser.statement(statement)?;
-    // `union_depth + 1` statements along the deepest union
-    if result.union_depth >= limits.tree_depth {
-        return Err(too_deep_tree(&limits));
+    // `unions + 1` statements
+    if result.unions >= limits.union_statements {
+        return Err(too_many_statements(limits.union_statements));
     }
     Ok(recount(result, optimiser.arena))
-}
-
-/// The refusal past [`Limits::tree_depth`].
-fn too_deep_tree(limits: &Limits) -> QueryError {
-    QueryError::refused(
-        STACK_DEPTH,
-        format!(
-            "the XPath statement builds a condition or union deeper than {}",
-            limits.tree_depth
-        ),
-    )
 }
 
 /// What `Statement.optimize` reads besides the statement.
@@ -254,8 +241,8 @@ impl Optimiser<'_> {
                 Work::Condition(condition) => condition,
                 Work::And(left, right) => {
                     let and = Expression::and(left, right);
-                    if and.depth > self.limits.tree_depth {
-                        return Err(too_deep_tree(&self.limits));
+                    if and.depth > self.limits.condition_depth {
+                        return Err(too_deep_condition(&self.limits));
                     }
                     and
                 }
@@ -518,6 +505,7 @@ mod tests {
     use super::super::tokenizer::PARSE_EXCEPTION;
     use super::super::{Limits, convert, convert_with};
     use crate::query::QueryError;
+    use crate::query::language::nesting::Spent;
     use crate::query::model::settings::Settings;
 
     /// Java's `String.trim()`.
@@ -585,9 +573,9 @@ mod tests {
         let settings = Settings::IMAGE;
         let mut arena = Selectors::default();
         let query: Vec<u16> = xpath.encode_utf16().collect();
-        let limits = Limits::image(&settings);
+        let limits = Limits::IMAGE;
         let Ok(statement) =
-            Converter::new(&settings, limits, &mut arena, 0).convert_to_statement(&query)
+            Converter::new(&settings, limits, &mut arena, Spent::default()).convert_to_statement(&query)
         else {
             return;
         };
@@ -775,8 +763,9 @@ mod tests {
         // `MAX_UNION` lies past the image's tree bound (`TREE_DEPTH_LIMIT`):
         // these trees are checked under a wider one.
         let wide = Limits {
-            tree_depth: 2000,
-            ..Limits::image(&Settings::IMAGE)
+            condition_depth: 2000,
+            union_statements: 2000,
+            ..Limits::IMAGE
         };
         let selects = |xpath: &str| {
             let converted = convert_with(xpath, &Settings::IMAGE, wide).expect("converts");
@@ -796,21 +785,34 @@ mod tests {
             .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
             .collect();
         assert_eq!(selects(&format!("//*[{}]", ors.join(" and "))), 512);
-        // the image refuses the split's union past its tree bound
-        let refused = convert(&or_chain(1001), &Settings::IMAGE).expect_err("refused");
-        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
-        // a split whose condition is shallow is bounded by its union alone:
-        // 2^7 members convert, 2^8 pass the image's tree bound (250)
+        // Under `Limits::IMAGE` (`UNION_STATEMENTS_LIMIT = 1024`),
+        // `or_chain(1001)` and `pairs(9)` (512) convert cleanly, while
+        // `or_chain(1002)` and `pairs(10)` stay whole past `max_union`.
         let pairs = |count: usize| {
             let ors: Vec<String> = (0..count)
                 .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
                 .collect();
             format!("//*[{}]", ors.join(" and "))
         };
-        let converted = convert(&pairs(7), &Settings::IMAGE).expect("converts");
-        let text = String::from_utf16(&converted).expect("text");
-        assert_eq!(text.matches("select ").count(), 128);
-        let refused = convert(&pairs(8), &Settings::IMAGE).expect_err("refused");
+        assert_eq!(
+            String::from_utf16(&convert(&or_chain(1001), &Settings::IMAGE).expect("converts"))
+                .expect("text")
+                .matches("select ")
+                .count(),
+            1001
+        );
+        assert_eq!(
+            String::from_utf16(&convert(&pairs(9), &Settings::IMAGE).expect("converts"))
+                .expect("text")
+                .matches("select ")
+                .count(),
+            512
+        );
+        // Combining a path union with an OR split past
+        // `UNION_STATEMENTS_LIMIT` (2 * 513 = 1026 statements) is refused.
+        let half_split: Vec<String> = (0..513).map(|i| format!("@p{i} = 1")).collect();
+        let combined = format!("/jcr:root/(a|b)/*[{}]", half_split.join(" or "));
+        let refused = convert(&combined, &Settings::IMAGE).expect_err("refused");
         assert_eq!(refused.refusal, Some("R-query-stack-depth"));
     }
 
@@ -822,8 +824,9 @@ mod tests {
     #[test]
     fn trees_the_split_builds_are_depth_bounded() {
         let limits = Limits {
-            tree_depth: 40,
-            ..Limits::image(&Settings::IMAGE)
+            condition_depth: 40,
+            union_statements: 40,
+            ..Limits::IMAGE
         };
         // two chains of 30 within the bound, flattened into one of 60
         let a: Vec<String> = (0..30).map(|i| format!("@a{i} = 1")).collect();
@@ -848,7 +851,7 @@ mod tests {
         let plain = convert(&or_chain(3), &Settings::IMAGE).expect("converts");
         let limits = Limits {
             converted_units: plain.len() - 1,
-            ..Limits::image(&Settings::IMAGE)
+            ..Limits::IMAGE
         };
         assert_eq!(refusal(&or_chain(3), limits).refusal, Some("R-query-heap"));
     }

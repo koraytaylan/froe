@@ -13,6 +13,7 @@
 //! and [`UNION_LIMIT`] (QL §13.5, `R-query-stack-depth`).
 
 use crate::java_hash::JavaHashMap;
+use crate::query::language::nesting::{Nesting, Spent};
 use crate::query::QueryError;
 use crate::query::model::ast::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
@@ -25,11 +26,12 @@ use super::{Dialect, TypeLookup, set_limit, set_measure, set_offset, set_options
 /// The refusal past a nesting or tree-depth bound.
 pub(crate) const STACK_DEPTH: &str = "R-query-stack-depth";
 
-/// The most `UNION`s a statement may chain: 500 statements. Oak builds the
-/// chain in a loop and recurses over it later (`init`, `toString`,
-/// `prepare`), one frame per union: the image answered a 500-long chain
-/// and overflowed at 1000 (QL §13.5).
-pub(super) const UNION_LIMIT: usize = 499;
+/// The most `UNION`s a statement may chain: 1024 statements (1023
+/// unions). Oak builds the chain in a loop and recurses over it later
+/// (`init`, `toString`, `prepare`), one frame per union: the image
+/// answered 1024 statements cold (`sql2-union:1024`, `xpath-binary:10`)
+/// and overflowed at 1500 cold and at 2000 (QL §13.5).
+pub(crate) const UNION_LIMIT: usize = 1023;
 
 /// The deepest `AND`/`OR` (and `NOT`) tree, and the longest join chain,
 /// the parser accepts, in operators along the deepest path. Oak builds
@@ -40,13 +42,45 @@ pub(super) const UNION_LIMIT: usize = 499;
 /// measured depth and refuses past it.
 pub(super) const CHAIN_DEPTH_LIMIT: usize = 3999;
 
+/// [`NESTING`]'s construct: a parenthesised SQL-2 constraint.
+pub(crate) const PARENS: usize = 0;
+/// [`NESTING`]'s construct: a function's operand, `CAST(…)` or SQL-1's
+/// `TIMESTAMP` (casts and `TIMESTAMP` unmeasured alone, counted as the
+/// functions they recurse like).
+pub(crate) const FUNCTION: usize = 1;
+/// [`NESTING`]'s construct: a parenthesised SQL-1 constraint.
+pub(super) const SQL1_PARENS: usize = 2;
+/// [`NESTING`]'s construct: a leading `NOT`, which Oak's `parseCondition`
+/// recurses on.
+pub(crate) const NEGATION_RUN: usize = 3;
+
+/// The parser recursion's bound, per construct: the deepest each nests in
+/// the image alone, as a cold JVM's first query (QL §13.5).
+pub(crate) const NESTING: Nesting<4> = Nesting::new([2000, 1250, 8000, NOT_DEPTH_LIMIT]);
+
 /// `QueryEngine.INTERNAL_SQL2_QUERY`.
 const INTERNAL_SQL2_QUERY: &str = " /* oak-internal */";
 
-/// A constraint and the depth of its `AND`/`OR`/`NOT` tree.
+/// The deepest run of `NOT`s the parser accepts. Oak recurses once per
+/// `NOT` (`parseCondition`) and then over the `NotImpl` chain: the image
+/// answered 8000 (QL §13.5); deeper runs were not measured.
+pub(super) const NOT_DEPTH_LIMIT: usize = 8000;
+
+/// [`CHAINS`]' construct: an `AND` or `OR` operator.
+const OPERATOR: usize = 0;
+/// [`CHAINS`]' construct: a `NOT`.
+const NEGATION: usize = 1;
+
+/// The trees the engine recurses over: [`CHAIN_DEPTH_LIMIT`] operators or
+/// [`NOT_DEPTH_LIMIT`] `NOT`s along the deepest path, a mix sharing the
+/// stack.
+const CHAINS: Nesting<2> = Nesting::new([CHAIN_DEPTH_LIMIT, NOT_DEPTH_LIMIT]);
+
+/// A constraint and the stack its `AND`/`OR`/`NOT` tree spends along its
+/// deepest path ([`CHAINS`]).
 pub(super) struct Node {
     pub(super) constraint: Constraint,
-    pub(super) depth: usize,
+    pub(super) depth: Spent,
 }
 
 impl Node {
@@ -54,7 +88,7 @@ impl Node {
     pub(super) fn leaf(constraint: Constraint) -> Self {
         Self {
             constraint,
-            depth: 0,
+            depth: Spent::default(),
         }
     }
 }
@@ -83,10 +117,10 @@ pub(super) struct Parser<'a> {
     /// `selectors`: selector name → the Oak node-type name it reads, a
     /// `HashMap` for the whole statement (QL §4.1).
     selectors: JavaHashMap<String>,
-    /// Enclosing recursive constructs.
-    depth: usize,
-    /// `nesting_depth_limit`.
-    nesting_limit: usize,
+    /// The stack the enclosing recursive constructs spend.
+    depth: Spent,
+    /// The parser recursion's bound, per construct ([`NESTING`]).
+    nesting: Nesting<4>,
     /// A chain past [`CHAIN_DEPTH_LIMIT`] was cut short.
     too_deep: bool,
     /// The statement chains more than [`UNION_LIMIT`] unions.
@@ -99,38 +133,52 @@ impl<'a> Parser<'a> {
         lexer: Lexer,
         lookup: &'a dyn TypeLookup,
         dialect: Dialect,
-        nesting_limit: usize,
+        nesting: Nesting<4>,
     ) -> Self {
         Self {
             lexer,
             lookup,
             dialect,
             selectors: JavaHashMap::new(),
-            depth: 0,
-            nesting_limit,
+            depth: Spent::default(),
+            nesting,
             too_deep: false,
             too_many_unions: false,
         }
     }
 
-    /// Enters one recursive construct; past the bound, the refusal.
-    pub(super) fn enter(&mut self) -> Result<(), QueryError> {
-        self.depth += 1;
-        if self.depth > self.nesting_limit {
+    /// Enters one recursive construct of `kind` ([`PARENS`] or
+    /// [`FUNCTION`]); past the stack the bounds allow, the refusal.
+    pub(super) fn enter(&mut self, kind: usize) -> Result<(), QueryError> {
+        let kind = self.kind(kind);
+        let Some(depth) = self.nesting.enter(self.depth, kind) else {
             return Err(QueryError::refused(
                 STACK_DEPTH,
                 format!(
-                    "the statement nests deeper than {} levels, past the stack Oak's parser has in the image",
-                    self.nesting_limit
+                    "the statement nests deeper than the stack Oak's parser has in the image \
+                     ({} parentheses or {} functions alone)",
+                    self.nesting.bound(self.kind(PARENS)),
+                    self.nesting.bound(FUNCTION)
                 ),
             ));
-        }
+        };
+        self.depth = depth;
         Ok(())
     }
 
-    /// Leaves a recursive construct.
-    pub(super) fn leave(&mut self) {
-        self.depth -= 1;
+    /// Leaves a recursive construct of `kind`.
+    pub(super) fn leave(&mut self, kind: usize) {
+        self.depth = self.nesting.leave(self.depth, self.kind(kind));
+    }
+
+    /// The construct `kind` is in this dialect: SQL-1's parentheses are
+    /// [`SQL1_PARENS`].
+    fn kind(&self, kind: usize) -> usize {
+        if kind == PARENS && self.dialect == Dialect::Sql1 {
+            SQL1_PARENS
+        } else {
+            kind
+        }
     }
 
     /// `readIf`.
@@ -494,11 +542,10 @@ impl<'a> Parser<'a> {
     /// `left <operator> right`, left-deep; a tree past
     /// [`CHAIN_DEPTH_LIMIT`] is cut short and refused once parsed.
     fn combine(&mut self, left: Node, right: Node, or: bool) -> Node {
-        let depth = 1 + left.depth.max(right.depth);
-        if depth > CHAIN_DEPTH_LIMIT {
+        let Some(depth) = CHAINS.enter(left.depth.max(right.depth), OPERATOR) else {
             self.too_deep = true;
             return right;
-        }
+        };
         let children = vec![left.constraint, right.constraint];
         Node {
             constraint: if or {
@@ -538,9 +585,15 @@ impl<'a> Parser<'a> {
     fn parse_condition(&mut self) -> Result<Node, QueryError> {
         let mut nots = 0_usize;
         while self.read_if("NOT")? {
+            // Oak's `parseCondition` recursion, one level per `NOT`.
+            self.enter(NEGATION_RUN)?;
             nots += 1;
         }
-        let mut node = self.parse_unnegated_condition()?;
+        let parsed = self.parse_unnegated_condition();
+        for _ in 0..nots {
+            self.leave(NEGATION_RUN);
+        }
+        let mut node = parsed?;
         for _ in 0..nots {
             node = self.not(node);
         }
@@ -550,10 +603,10 @@ impl<'a> Parser<'a> {
     /// `parseCondition()` past its leading `NOT`s.
     fn parse_unnegated_condition(&mut self) -> Result<Node, QueryError> {
         if self.read_if("(")? {
-            self.enter()?;
+            self.enter(PARENS)?;
             let inner = self.parse_constraint()?;
             self.read_expected(")")?;
-            self.leave();
+            self.leave(PARENS);
             return Ok(inner);
         }
         if self.lexer.token_type == TokenType::Identifier {
@@ -595,11 +648,10 @@ impl<'a> Parser<'a> {
 
     /// `NotImpl(inner)`, one level deeper.
     fn not(&mut self, inner: Node) -> Node {
-        let depth = inner.depth + 1;
-        if depth > CHAIN_DEPTH_LIMIT {
+        let Some(depth) = CHAINS.enter(inner.depth, NEGATION) else {
             self.too_deep = true;
             return inner;
-        }
+        };
         Node {
             constraint: Constraint::Not(Box::new(inner.constraint)),
             depth,

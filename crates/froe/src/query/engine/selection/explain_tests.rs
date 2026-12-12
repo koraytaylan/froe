@@ -85,7 +85,7 @@ fn with_statement(statement: &str, check: impl FnOnce(AstStatement, &QueryContex
         dialect: Dialect::Sql2,
         allow_literals: true,
     };
-    let parsed = parse(&units, options, &root, &settings).expect("a statement");
+    let parsed = parse(&units, options, &root).expect("a statement");
     let cx = QueryContext {
         provider: root.provider(),
         root,
@@ -819,7 +819,7 @@ fn sql2_measure_cases() {
                 dialect: Dialect::Sql2,
                 allow_literals: true,
             };
-            let error = parse(&units, options, &root, &Settings::IMAGE).unwrap_err();
+            let error = parse(&units, options, &root).unwrap_err();
             assert_eq!(
                 [format!("{}: {}", error.java_class, error.message.lossy())],
                 expected.as_slice()

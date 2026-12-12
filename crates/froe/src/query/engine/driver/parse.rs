@@ -44,7 +44,6 @@ pub(super) fn parse_query(
                     allow_literals,
                 },
                 root,
-                settings,
             )?
         }
         Language::XPath => {
@@ -53,7 +52,7 @@ pub(super) fn parse_query(
                 dialect: Dialect::XPath,
                 allow_literals,
             };
-            sql2::parse(&converted, options, root, settings)
+            sql2::parse(&converted, options, root)
                 .map_err(|error| xpath::converted_to_sql2(statement, error))?
         }
     };

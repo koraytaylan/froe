@@ -45,10 +45,13 @@ use crate::query::QueryError;
 use crate::query::indexes::property::unreadable;
 use crate::query::indexes::type_registry::{SelectorTypeSets, TypeRegistry, selector_type_sets};
 use crate::query::model::ast::{Ordering, QueryOptions, Statement, Union};
+use crate::query::language::nesting::Nesting;
 use crate::query::model::settings::Settings;
 
 use lexer::Lexer;
 pub(crate) use lexer::PARSE_EXCEPTION;
+#[cfg(test)]
+pub(crate) use parser::{NEGATION_RUN, NESTING, PARENS};
 
 /// The language the parser reads (QL §1.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,15 +107,13 @@ pub(crate) fn parse(
     statement: &[u16],
     options: ParseOptions,
     root: &NodeState<'_>,
-    settings: &Settings,
 ) -> Result<Statement, QueryError> {
     let store = StoreLookup {
         root,
         registry: TypeRegistry::new(root).map_err(|error| unreadable(&error))?,
     };
-    let stack =
-        STACK_BASE.saturating_add(settings.nesting_depth_limit.saturating_mul(STACK_PER_LEVEL));
-    let nesting = settings.nesting_depth_limit;
+    let nesting = parser::NESTING;
+    let stack = STACK_BASE.saturating_add(nesting.deepest().saturating_mul(STACK_PER_LEVEL));
     let (request_sender, requests) = mpsc::channel::<Request>();
     let (answer_sender, answers) = mpsc::channel::<Result<Answer, QueryError>>();
     let remote = ChannelLookup {
@@ -147,7 +148,7 @@ fn parse_with(
     statement: &[u16],
     options: ParseOptions,
     lookup: &dyn TypeLookup,
-    nesting: usize,
+    nesting: Nesting<4>,
 ) -> Result<Statement, QueryError> {
     let lexer = Lexer::new(
         statement,

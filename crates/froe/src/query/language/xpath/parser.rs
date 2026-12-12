@@ -34,7 +34,9 @@ use super::render::{
     Body, Expr, Expression, Kind, Order, Selector, SelectorId, Selectors, Statement,
 };
 use super::tokenizer::{TokenType, Tokenizer, java_trim, message_text, units};
-use super::{Limits, too_large};
+use super::limits::{FUNCTION, NOT, PARENS};
+use super::{Limits, too_deep_condition, too_large, too_many_statements};
+use crate::query::language::nesting::Spent;
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
 
@@ -55,8 +57,9 @@ pub(super) struct Converter<'a> {
     current: SelectorId,
     /// `selectors`.
     selectors: Vec<SelectorId>,
-    /// The recursion depth so far (the enclosing conversions' included).
-    depth: usize,
+    /// The stack the parser recursion has spent so far (the enclosing
+    /// conversions' included).
+    depth: Spent,
 }
 
 /// `PathUtils.concat(parent, sub)`.
@@ -92,7 +95,7 @@ impl<'a> Converter<'a> {
         settings: &'a Settings,
         limits: Limits,
         arena: &'a mut Selectors,
-        depth: usize,
+        depth: Spent,
     ) -> Self {
         let current = arena.add(Selector::default());
         Self {
@@ -106,57 +109,58 @@ impl<'a> Converter<'a> {
         }
     }
 
-    /// Enters one level of recursion, refusing past the bound.
-    fn enter(&mut self) -> Result<(), QueryError> {
-        self.depth += 1;
-        if self.depth > self.limits.parse_depth {
+    /// Enters one level of construct `kind` ([`PARENS`], [`NOT`] or
+    /// [`FUNCTION`]), refusing past the stack the bounds allow.
+    fn enter(&mut self, kind: usize) -> Result<(), QueryError> {
+        let nesting = self.limits.nesting;
+        let Some(depth) = nesting.enter(self.depth, kind) else {
             return Err(QueryError::refused(
                 STACK_DEPTH,
                 format!(
-                    "the XPath statement nests deeper than {}",
-                    self.limits.parse_depth
+                    "the XPath statement nests deeper than the stack Oak has in the image \
+                     ({} parentheses, {} not(…) or {} functions alone)",
+                    nesting.bound(PARENS),
+                    nesting.bound(NOT),
+                    nesting.bound(FUNCTION)
                 ),
             ));
-        }
+        };
+        self.depth = depth;
         Ok(())
     }
 
-    /// `parse` one nesting level down: `(…)` or `not(…)`, a function
-    /// argument or the number after `+`.
-    fn nested(
-        &mut self,
-        parse: fn(&mut Self) -> Result<Expr, QueryError>,
-    ) -> Result<Expr, QueryError> {
-        self.enter()?;
-        let result = parse(self)?;
-        self.depth -= 1;
-        Ok(result)
+    /// Leaves one level of construct `kind`.
+    fn leave(&mut self, kind: usize) {
+        self.depth = self.limits.nesting.leave(self.depth, kind);
     }
 
-    /// The refusal past [`Limits::tree_depth`].
-    fn too_deep_tree(&self) -> QueryError {
-        QueryError::refused(
-            STACK_DEPTH,
-            format!(
-                "the XPath statement builds a condition or union deeper than {}",
-                self.limits.tree_depth
-            ),
-        )
+    /// `parse` one nesting level of construct `kind` down: `(…)`,
+    /// `not(…)`, a function argument or the number after `+`.
+    fn nested(
+        &mut self,
+        kind: usize,
+        parse: fn(&mut Self) -> Result<Expr, QueryError>,
+    ) -> Result<Expr, QueryError> {
+        self.enter(kind)?;
+        let result = parse(self)?;
+        self.leave(kind);
+        Ok(result)
     }
 
     /// `expr`, refused if its tree is deeper than the bound.
     fn checked(&self, expr: Expr) -> Result<Expr, QueryError> {
-        if expr.depth > self.limits.tree_depth {
-            return Err(self.too_deep_tree());
+        if expr.depth > self.limits.condition_depth {
+            return Err(too_deep_condition(&self.limits));
         }
         Ok(expr)
     }
 
-    /// `statement`, refused past the size bound or past the tree bound in
-    /// statements, all together or along the deepest union.
+    /// `statement`, refused past the size bound or past
+    /// [`Limits::path_statements`], its path unions' statements all
+    /// together.
     fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
-        if statement.union_depth.max(statement.unions) >= self.limits.tree_depth {
-            return Err(self.too_deep_tree());
+        if statement.unions >= self.limits.path_statements {
+            return Err(too_many_statements(self.limits.path_statements));
         }
         if statement.units > self.limits.converted_units {
             return Err(too_large(&self.limits));
@@ -677,7 +681,7 @@ impl<'a> Converter<'a> {
     fn parse_condition(&mut self) -> Result<Expr, QueryError> {
         let a = if self.read_if("fn:not")? || self.read_if("not")? {
             self.read_expected("(")?;
-            let inner = self.nested(Self::parse_constraint)?;
+            let inner = self.nested(NOT, Self::parse_constraint)?;
             let a = match &inner.kind {
                 Kind::Condition {
                     left: Some(left),
@@ -689,7 +693,7 @@ impl<'a> Converter<'a> {
             self.read_expected(")")?;
             a
         } else if self.read_if("(")? {
-            let a = self.nested(Self::parse_constraint)?;
+            let a = self.nested(PARENS, Self::parse_constraint)?;
             self.read_expected(")")?;
             a
         } else {
@@ -766,7 +770,7 @@ impl<'a> Converter<'a> {
             if self.tok.token_type != TokenType::Number {
                 return Err(self.syntax_error());
             }
-            return self.nested(Self::parse_expression);
+            return self.nested(FUNCTION, Self::parse_expression);
         }
         self.parse_property_or_function()
     }
@@ -822,16 +826,16 @@ impl<'a> Converter<'a> {
         let current = self.current;
         let expr = match name.as_str() {
             "jcr:like" => {
-                let left = self.nested(Self::parse_expression)?;
+                let left = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(",")?;
-                let right = self.nested(Self::parse_expression)?;
+                let right = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::condition(left, "like", Some(right))
             }
             "jcr:contains" | "rep:similar" => {
-                let left = self.nested(Self::parse_expression)?;
+                let left = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(",")?;
-                let right = self.nested(Self::parse_expression)?;
+                let right = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 if name == "jcr:contains" {
                     Expression::new(Kind::Contains { left, right })
@@ -847,14 +851,14 @@ impl<'a> Converter<'a> {
                 Expression::function("score", vec![Expression::new(Kind::SelectorExpr(current))])
             }
             "xs:dateTime" => {
-                let expr = self.nested(Self::parse_expression)?;
+                let expr = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(Kind::Cast { expr, to: "date" })
             }
             "fn:coalesce" => {
-                let first = self.nested(Self::parse_expression)?;
+                let first = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(",")?;
-                let second = self.nested(Self::parse_expression)?;
+                let second = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::function("coalesce", vec![first, second])
             }
@@ -865,7 +869,7 @@ impl<'a> Converter<'a> {
                     "fn:upper-case" => "upper",
                     _ => "length",
                 };
-                let param = self.nested(Self::parse_expression)?;
+                let param = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::function(function, vec![param])
             }
@@ -884,9 +888,9 @@ impl<'a> Converter<'a> {
             "jcr:deref" => return Err(self.tok.syntax_error(Some("jcr:deref is not supported"))),
             "rep:native" => {
                 let selector = self.arena.get(current).name;
-                let language = self.nested(Self::parse_expression)?;
+                let language = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(",")?;
-                let expression = self.nested(Self::parse_expression)?;
+                let expression = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(Kind::Native {
                     selector,
@@ -895,7 +899,7 @@ impl<'a> Converter<'a> {
                 })
             }
             "rep:spellcheck" | "rep:suggest" => {
-                let term = self.nested(Self::parse_expression)?;
+                let term = self.nested(FUNCTION, Self::parse_expression)?;
                 self.read_expected(")")?;
                 Expression::new(if name == "rep:spellcheck" {
                     Kind::Spellcheck(term)
@@ -968,7 +972,7 @@ impl<'a> Converter<'a> {
         let mut result: Option<Statement> = None;
         let mut order_list = Vec::new();
         let mut query_options = None;
-        self.enter()?;
+        self.enter(FUNCTION)?;
         for part in parts {
             let mut q = begin.to_vec();
             q.extend(part);
@@ -986,7 +990,7 @@ impl<'a> Converter<'a> {
                 }
             });
         }
-        self.depth -= 1;
+        self.leave(FUNCTION);
         let mut result = result.unwrap_or_default();
         result.order_list = order_list;
         result.query_options = query_options;

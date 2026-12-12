@@ -328,7 +328,7 @@ fn native(
         return Ok(None);
     }
     let limits = ParserLimits {
-        nesting_depth: request.settings.nesting_depth_limit,
+        nesting_depth: request.settings.native_nesting_limit,
         max_clause_count: request.settings.boolean_clause_limit,
     };
     qs.push(parse_units(&units, request.analyzer, limits).map_err(parse_error)?);

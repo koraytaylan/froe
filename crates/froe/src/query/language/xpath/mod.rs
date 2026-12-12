@@ -27,7 +27,7 @@
 )]
 
 pub(crate) mod iso9075;
-mod limits;
+pub(crate) mod limits;
 mod optimise;
 mod parser;
 mod render;
@@ -36,15 +36,17 @@ mod tokenizer;
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
 use limits::HEAP;
-pub(crate) use limits::{Limits, too_large};
+pub(crate) use limits::{Limits, too_deep_condition, too_large, too_many_statements};
+use crate::query::language::nesting::Spent;
 use render::Selectors;
 
-/// The stack per level of [`Limits::parse_depth`]: the descent
+/// The stack per level of [`Limits::nesting`]: the descent
 /// spends several frames per level, and unoptimised builds spend up to
 /// about 32 KiB on them (measured); the rest is headroom.
 const STACK_PER_PARSE_LEVEL: usize = 128 * 1024;
 
-/// The stack per level of [`Limits::tree_depth`]: one frame of
+/// The stack per level of [`Limits::condition_depth`],
+/// [`Limits::path_statements`] or [`Limits::union_statements`]: one frame of
 /// `optimize_expression`, `Expression::text` or `common_left_part` per
 /// level, at most about 1.6 KiB in unoptimised builds (measured on a
 /// 5,000-term `or` chain); the rest is headroom. The stack is reserved,
@@ -61,7 +63,7 @@ const STACK_BASE: usize = 4 * 1024 * 1024;
 /// thread of its own whose stack is sized from them, whatever the caller's
 /// thread and the build profile.
 pub(crate) fn convert(statement: &str, settings: &Settings) -> Result<Vec<u16>, QueryError> {
-    convert_with(statement, settings, Limits::image(settings))
+    convert_with(statement, settings, Limits::IMAGE)
 }
 
 /// [`convert`] under `limits`.
@@ -71,8 +73,13 @@ fn convert_with(
     limits: Limits,
 ) -> Result<Vec<u16>, QueryError> {
     let stack = STACK_BASE
-        .saturating_add(limits.parse_depth.saturating_mul(STACK_PER_PARSE_LEVEL))
-        .saturating_add(limits.tree_depth.saturating_mul(STACK_PER_TREE_LEVEL));
+        .saturating_add(limits.nesting.deepest().saturating_mul(STACK_PER_PARSE_LEVEL))
+        .saturating_add(
+            (limits.condition_depth)
+                .max(limits.path_statements)
+                .max(limits.union_statements)
+                .saturating_mul(STACK_PER_TREE_LEVEL),
+        );
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("froe-xpath".to_owned())
@@ -101,7 +108,7 @@ fn convert_here(
     let mut arena = Selectors::default();
     let query: Vec<u16> = statement.encode_utf16().collect();
     let converted =
-        parser::Converter::new(settings, limits, &mut arena, 0).convert_to_statement(&query)?;
+        parser::Converter::new(settings, limits, &mut arena, Spent::default()).convert_to_statement(&query)?;
     let optimised = optimise::optimise(converted, settings, limits, &mut arena)?;
     if optimised.units > limits.converted_units {
         return Err(too_large(&limits));

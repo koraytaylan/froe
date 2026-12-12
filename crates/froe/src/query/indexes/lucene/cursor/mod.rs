@@ -41,7 +41,7 @@
 //! plan is executed, and keeps the outcome: an exception is replayed where
 //! the first `loadDocs` would have thrown it, which Oak catches (no rows).
 //! The full-text query runs on a thread whose stack holds the standard
-//! parser's nesting bound (`Settings::nesting_depth_limit`).
+//! parser's nesting bound (`Settings::fulltext_nesting_limit`).
 //!
 //! # Rows Oak reads lazily
 //!

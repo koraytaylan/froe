@@ -18,7 +18,7 @@ const VECTORS: &str =
 
 /// The image's limits.
 const LIMITS: ParserLimits = ParserLimits {
-    nesting_depth: Settings::IMAGE.nesting_depth_limit,
+    nesting_depth: Settings::IMAGE.native_nesting_limit,
     max_clause_count: Settings::IMAGE.boolean_clause_limit,
 };
 
@@ -375,7 +375,7 @@ fn deep_nesting_is_refused_by_name() {
         "{error}"
     );
     // The image's own bound, and far past any stack.
-    let image = Settings::IMAGE.nesting_depth_limit;
+    let image = Settings::IMAGE.native_nesting_limit;
     let text = format!("{}a{}", "+(".repeat(image), ")".repeat(image));
     assert_eq!(
         query_to_string(&parse(&text, &analyzer, LIMITS).expect("at 500")),

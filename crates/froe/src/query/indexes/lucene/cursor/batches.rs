@@ -78,7 +78,7 @@ const PATH_FIELD: &str = ":path";
 const STACK_BASE: usize = 4 * 1024 * 1024;
 
 /// The stack per nesting level of the standard parser, its processors and
-/// the outer tree (`Settings::nesting_depth_limit` levels).
+/// the outer tree (`Settings::fulltext_nesting_limit` levels).
 const STACK_PER_LEVEL: usize = 256 * 1024;
 
 /// The request a plan executes, built once (module docs of [`super`]).
@@ -659,7 +659,7 @@ fn full_text(
         full_text_query(expression, facts, &analyzer, settings).map(Some)
     };
     let stack =
-        STACK_BASE.saturating_add(settings.nesting_depth_limit.saturating_mul(STACK_PER_LEVEL));
+        STACK_BASE.saturating_add(settings.fulltext_nesting_limit.saturating_mul(STACK_PER_LEVEL));
     std::thread::scope(|scope| {
         match std::thread::Builder::new()
             .name("froe-fulltext".to_owned())

@@ -289,7 +289,7 @@ pub(crate) fn replay(caller: &str, answer: impl Fn(&Analyzer, &str) -> String) {
 #[test]
 fn the_classic_parser_answers_every_analyzer_failure_as_the_image() {
     let limits = classic_parser::ParserLimits {
-        nesting_depth: Settings::IMAGE.nesting_depth_limit,
+        nesting_depth: Settings::IMAGE.native_nesting_limit,
         max_clause_count: Settings::IMAGE.boolean_clause_limit,
     };
     replay("classic", |analyzer, text| {
@@ -306,7 +306,7 @@ fn the_classic_parser_answers_every_analyzer_failure_as_the_image() {
 #[test]
 fn the_standard_parser_answers_every_analyzer_failure_as_the_image() {
     let limits = standard_parser::ParserLimits {
-        nesting_depth: Settings::IMAGE.nesting_depth_limit,
+        nesting_depth: Settings::IMAGE.native_nesting_limit,
         max_clause_count: Settings::IMAGE.boolean_clause_limit,
     };
     replay("standard", |analyzer, text| {
@@ -344,7 +344,7 @@ fn the_real_chain_streams_as_the_image() {
 #[test]
 fn a_null_clause_prints_null_and_fails_the_rewrite() {
     let limits = classic_parser::ParserLimits {
-        nesting_depth: Settings::IMAGE.nesting_depth_limit,
+        nesting_depth: Settings::IMAGE.native_nesting_limit,
         max_clause_count: Settings::IMAGE.boolean_clause_limit,
     };
     let query =
