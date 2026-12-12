@@ -319,6 +319,19 @@ fn aggregated(hits: &[String]) -> Vec<String> {
 // ---------------------------------------------------------------------------
 // QI §8.2 #4: the version gate.
 
+// The engine's type tests on the selector's index: `AggregateIndex
+// implements AdvanceFulltextQueryIndex` and is no `NativeQueryIndex`;
+// `LucenePropertyIndex extends FulltextIndex`, which is both.
+#[test]
+fn the_aggregate_index_is_full_text_but_not_native() {
+    let aggregate = AggregateLuceneIndex::new(NO_STORE);
+    assert!(aggregate.is_full_text_query_index());
+    assert!(!aggregate.is_native_query_index());
+    let lucene = LucenePropertyIndex::new(NO_STORE);
+    assert!(lucene.is_full_text_query_index());
+    assert!(lucene.is_native_query_index());
+}
+
 #[test]
 fn a_compat_version_1_definition_is_answered_by_the_aggregate_lucene_index() {
     let scratch = committed();
@@ -591,4 +604,126 @@ fn a_relative_parent_property_is_an_illegal_argument() {
     };
     assert_eq!(error.java_class, "java.lang.IllegalArgumentException");
     assert_eq!(error.message, "Relative parent is not supported:../x");
+}
+
+// ---------------------------------------------------------------------------
+// QI §8.2 #4 end to end: the engine trusts the `aggregate lucene` rows.
+
+/// The paths of the rows `query::run` delivers.
+#[derive(Default)]
+struct Paths(Vec<String>);
+
+impl crate::query::RowSink for Paths {
+    fn columns(&mut self, _: &crate::query::QueryColumns) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn row(&mut self, row: &crate::query::QueryRow) -> std::io::Result<()> {
+        self.0.push(row.path.clone().unwrap_or_default());
+        Ok(())
+    }
+}
+
+/// A store whose only full-text definition is `old` (compatVersion 1),
+/// with `z1`–`z3` as the image's `qv1` phase writes them and an `nt:file`
+/// whose own node holds no text.
+fn version_one_only() -> Scratch {
+    let scratch = Scratch::new("lucene-compat-engine");
+    let mut types = standard_types();
+    types.push(TypeDef::primary("nt:file"));
+    let old = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .prop("compatVersion", ContentType::Long, "1")
+        .boolean("reindex", true);
+    disk_store(
+        &scratch.0,
+        &types,
+        vec![
+            (
+                "oak:index",
+                Node::typed("nt:unstructured").child("old", old),
+            ),
+            ("content", Node::typed("nt:unstructured")),
+        ],
+    );
+    let lines = vec![
+        add("/content/v", "nt:unstructured", None),
+        add("/content/v/z1", "nt:unstructured", Some("zebra hello")),
+        add("/content/v/z2", "nt:unstructured", Some("zebra")),
+        add("/content/v/z3", "nt:unstructured", Some("zebra crossing")),
+        add("/content/v/file", "nt:file", None),
+        add(
+            "/content/v/file/jcr:content",
+            "nt:unstructured",
+            Some("zebra"),
+        ),
+    ];
+    commit(&scratch, &lines);
+    scratch
+}
+
+/// The paths `statement` (SQL-2) gives over `repository`.
+fn run_paths(repository: &Repository, statement: &str) -> Vec<String> {
+    let request = crate::query::QueryRequest {
+        statement: statement.to_owned(),
+        language: crate::query::Language::Sql2,
+        no_literals: false,
+        limit: None,
+        offset: None,
+        bindings: Vec::new(),
+        data_store: None,
+    };
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(crate::query::STACK_SIZE)
+            .spawn_scoped(scope, || {
+                let mut paths = Paths::default();
+                crate::query::run(repository, &repository.head(), &request, &mut paths)
+                    .expect("Oak answers");
+                paths.0
+            })
+            .expect("the query thread starts")
+            .join()
+            .expect("no panic")
+    })
+}
+
+// Every row the V1 cursor yields stands, though evaluating `CONTAINS` on
+// the node would reject `/content/v/file` (its text is its `jcr:content`'s)
+// and, without `fullTextComparisonWithoutIndex`, every node; that
+// evaluation's `evaluateStop` would also have ended the cursor after the
+// first row.
+#[test]
+fn the_engine_keeps_every_aggregated_row() {
+    let scratch = version_one_only();
+    let repository = Repository::open(&scratch.0).expect("the store");
+    let plan = run_paths(
+        &repository,
+        "EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra')",
+    );
+    assert_eq!(plan.len(), 1);
+    let rows = run_paths(
+        &repository,
+        "SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra')",
+    );
+    let found: HashSet<&str> = rows.iter().map(String::as_str).collect();
+    for path in [
+        "/content/v/z1",
+        "/content/v/z2",
+        "/content/v/z3",
+        "/content/v/file",
+    ] {
+        assert!(found.contains(path), "{path} in {rows:?}");
+    }
+    let either = run_paths(
+        &repository,
+        "SELECT [jcr:path] FROM [nt:base] AS s \
+         WHERE CONTAINS(s.*, 'zebra') OR CONTAINS(s.*, 'crossing')",
+    );
+    assert_eq!(either.len(), rows.len(), "{either:?}");
+    let hello = run_paths(
+        &repository,
+        "SELECT [jcr:path] FROM [nt:unstructured] AS s WHERE CONTAINS(s.*, 'hello')",
+    );
+    assert_eq!(hello, ["/content/v/z1"]);
 }

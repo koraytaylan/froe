@@ -179,6 +179,12 @@ impl QueryIndex for AggregateLuceneIndex<'_> {
         INDEX_NAME
     }
 
+    /// `AggregateIndex implements AdvanceFulltextQueryIndex`; it is no
+    /// `NativeQueryIndex`.
+    fn is_full_text_query_index(&self) -> bool {
+        true
+    }
+
     fn minimum_cost(&self) -> f64 {
         MINIMUM_COST
     }
