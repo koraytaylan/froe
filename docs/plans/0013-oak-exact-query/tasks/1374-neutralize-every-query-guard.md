@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'git diff --check'
-status: planned
-merged_as: ""
+status: done
+merged_as: "1a314683"
 ---
 # Neutralize Every Query Guard
 
