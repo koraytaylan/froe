@@ -1,7 +1,10 @@
 //! End to end with test indexes offered beside the store's own: the
 //! columns an index row computes only when read (the 1338 follow-up's
 //! lazy `IndexRow` columns) and the tie-break between advanced plans of
-//! equal cost whose name is `null` (a compatVersion 1 `LuceneIndex` plan).
+//! equal cost whose name is `null` (a compatVersion 1 `LuceneIndex` plan),
+//! and the type tests on the selector's index (`FulltextQueryIndex`,
+//! `NativeQueryIndex`) that decide whether a full-text or native condition
+//! is evaluated on the node.
 //! Oak's texts were probed in the image (`tests/fixtures/query-engine/`).
 
 use crate::query::indexes::lucene::cursor::{ExcerptMap, ResultRow, fail_virtual_row_columns};
@@ -21,6 +24,10 @@ struct OfferedIndex {
     plan_name: &'static str,
     entries: i64,
     rows: Vec<IndexRow>,
+    /// `instanceof FulltextQueryIndex`.
+    full_text: bool,
+    /// `instanceof NativeQueryIndex`.
+    native: bool,
 }
 
 impl OfferedIndex {
@@ -29,6 +36,8 @@ impl OfferedIndex {
             plan_name,
             entries: 1,
             rows,
+            full_text: false,
+            native: false,
         }
     }
 }
@@ -54,6 +63,14 @@ impl Cursor for OfferedRows {
 impl QueryIndex for OfferedIndex {
     fn index_name(&self) -> &'static str {
         "offered"
+    }
+
+    fn is_full_text_query_index(&self) -> bool {
+        self.full_text
+    }
+
+    fn is_native_query_index(&self) -> bool {
+        self.native
     }
 
     fn minimum_cost(&self) -> f64 {
@@ -339,4 +356,89 @@ fn a_null_plan_name_in_an_exact_tie_throws_before_the_rows() {
         cheaper.values()[0][0],
         "[nt:base] as [nt:base] /* offered  */"
     );
+}
+
+/// An [`OfferedIndex`] of the given kind returning `/content/t/a`, `b` and
+/// `c`, none of whose nodes holds the word `zebra`.
+fn kinded(full_text: bool, native: bool) -> OfferedIndex {
+    let mut index = OfferedIndex::new(
+        "/oak:index/offered",
+        vec![
+            row("/content/t/a"),
+            row("/content/t/b"),
+            row("/content/t/c"),
+        ],
+    );
+    index.full_text = full_text;
+    index.native = native;
+    index
+}
+
+// `FullTextSearchImpl.evaluate`: under a `FulltextQueryIndex` (compatVersion
+// 1's `AggregateIndex` is one, whatever its name) the index's rows stand,
+// though the nodes would fail the condition; `CONTAINS(s.[p], …)` still
+// asks that the property exist.
+#[test]
+fn a_full_text_index_is_trusted_whatever_its_name() {
+    for native in [false, true] {
+        let index = kinded(true, native);
+        let run = run_offering(
+            s1(),
+            &request("SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra')"),
+            &Settings::IMAGE,
+            &[&index],
+        );
+        assert_eq!(run.ok(), 3);
+        assert_eq!(
+            run.paths(),
+            ["/content/t/a", "/content/t/b", "/content/t/c"]
+        );
+        let either = run_offering(
+            s1(),
+            &request(
+                "SELECT [jcr:path] FROM [nt:base] AS s \
+                 WHERE CONTAINS(s.*, 'zebra') OR CONTAINS(s.*, 'crossing')",
+            ),
+            &Settings::IMAGE,
+            &[&index],
+        );
+        assert_eq!(either.ok(), 3);
+        let property = run_offering(
+            s1(),
+            &request("SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.title, 'zebra')"),
+            &Settings::IMAGE,
+            &[&index],
+        );
+        assert_eq!(property.paths(), ["/content/t/c"]);
+    }
+}
+
+// Under any other index the node is evaluated, which fails without
+// `fullTextComparisonWithoutIndex`, and `evaluateStop` then ends the
+// selector's cursor: one row read, none returned. This is what stopped
+// compatVersion 1's rows after the first while froe keyed on the name.
+#[test]
+fn a_full_text_condition_under_another_index_stops_at_the_first_row() {
+    let index = kinded(false, false);
+    let run = run_offering(
+        s1(),
+        &request("MEASURE SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra')"),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert_eq!(run.values(), [["query", "0"], ["s", "1"]]);
+}
+
+// `NativeFunctionImpl.evaluate` asks for a `NativeQueryIndex`: compatVersion
+// 1's `AggregateIndex` is a `FulltextQueryIndex` but not one, so a native
+// condition rejects every row it returns.
+#[test]
+fn a_native_condition_needs_a_native_index() {
+    let statement = "SELECT [jcr:path] FROM [nt:base] AS s WHERE NATIVE(s, 'lucene', 'zebra')";
+    let native = kinded(true, true);
+    let run = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&native]);
+    assert_eq!(run.ok(), 3);
+    let aggregate = kinded(true, false);
+    let run = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&aggregate]);
+    assert_eq!(run.ok(), 0);
 }

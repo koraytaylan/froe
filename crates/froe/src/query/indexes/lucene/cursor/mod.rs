@@ -193,6 +193,16 @@ impl QueryIndex for LucenePropertyIndex<'_> {
         planner::INDEX_NAME
     }
 
+    /// `FulltextIndex implements NativeQueryIndex,
+    /// AdvanceFulltextQueryIndex`, whatever the definition indexes.
+    fn is_full_text_query_index(&self) -> bool {
+        true
+    }
+
+    fn is_native_query_index(&self) -> bool {
+        true
+    }
+
     fn minimum_cost(&self) -> f64 {
         planner::MINIMUM_COST
     }

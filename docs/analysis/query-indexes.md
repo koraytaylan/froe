@@ -87,7 +87,11 @@ index, columns such as `jcr:score`. The engine re-evaluates every condition
 of the statement on each row, **except** full-text conditions on rows from a
 full-text index (`FullTextSearchImpl.evaluate`: when the selector's index is
 a `FulltextQueryIndex` it returns true, checking only property existence for
-`contains([prop], …)`). Consequences for this document:
+`contains([prop], …)`). The test is on the index's type, not its name: both
+`LucenePropertyIndex` (`lucene-property`) and compatVersion 1's
+`AggregateIndex` (`aggregate lucene`) are `FulltextQueryIndex`es. Only the
+first is a `NativeQueryIndex`, so `NativeFunctionImpl.evaluate` rejects every
+row of the second. Consequences for this document:
 
 * an index returning a **superset** is harmless for correctness (the engine
   filters), but changes `getSize`, facets and cost;

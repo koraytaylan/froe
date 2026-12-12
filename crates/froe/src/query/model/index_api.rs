@@ -73,6 +73,14 @@ pub(crate) trait RowView {
     /// Whether the selector's index is a `FulltextQueryIndex` (QI §1): its
     /// rows already satisfy the full-text conditions.
     fn uses_full_text_index(&self, selector: usize) -> bool;
+    /// Whether the selector's index is a `NativeQueryIndex`, the only kind
+    /// whose rows `NativeFunctionImpl.evaluate` accepts. In the image every
+    /// `NativeQueryIndex` is a `FulltextQueryIndex`, but compatVersion 1's
+    /// `AggregateIndex` is a `FulltextQueryIndex` and no `NativeQueryIndex`:
+    /// a view that can run it answers this itself (the driver's rows do).
+    fn uses_native_query_index(&self, selector: usize) -> bool {
+        self.uses_full_text_index(selector)
+    }
     /// The registry, for type tests during evaluation.
     fn node_types(&self) -> &dyn NodeTypeInfo;
 }
@@ -291,6 +299,19 @@ pub(crate) trait Cursor {
 pub(crate) trait QueryIndex {
     /// `getIndexName()`.
     fn index_name(&self) -> &'static str;
+    /// `instanceof FulltextQueryIndex`: the full-text, spellcheck, suggest
+    /// and similar conditions of the selector trust this index's rows
+    /// (`FullTextSearchImpl.evaluate` and `evaluateStop`; QE §4.5, QI §1).
+    /// In the image `AggregateIndex` and `LucenePropertyIndex` are.
+    fn is_full_text_query_index(&self) -> bool {
+        false
+    }
+    /// `instanceof NativeQueryIndex`: `NativeFunctionImpl.evaluate` trusts
+    /// this index's rows. In the image only `LucenePropertyIndex` is;
+    /// `AggregateIndex` is not, so a native condition fails on its rows.
+    fn is_native_query_index(&self) -> bool {
+        false
+    }
     /// `getMinimumCost()`: the indexes are tried in ascending order of it
     /// and the loop stops past the best cost (QE §5.1).
     fn minimum_cost(&self) -> f64;

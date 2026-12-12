@@ -220,13 +220,15 @@ impl Evaluator<'_> {
                 *negated,
             ),
             // `SpellcheckImpl`, `SuggestImpl`: the index decided; any other
-            // index cannot (QE §9). `NativeFunctionImpl` asks for a
-            // `NativeQueryIndex`, which every `FulltextQueryIndex` is and no
-            // other index of the image is.
+            // index cannot (QE §9).
             Constraint::Spellcheck { selector_name, .. }
-            | Constraint::Suggest { selector_name, .. }
-            | Constraint::Native { selector_name, .. } => {
+            | Constraint::Suggest { selector_name, .. } => {
                 Ok(row.uses_full_text_index(self.selector(selector_name)?))
+            }
+            // `NativeFunctionImpl` asks for a `NativeQueryIndex`, which
+            // compatVersion 1's `AggregateIndex` is not.
+            Constraint::Native { selector_name, .. } => {
+                Ok(row.uses_native_query_index(self.selector(selector_name)?))
             }
             Constraint::Similar {
                 selector_name,
