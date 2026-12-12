@@ -130,10 +130,11 @@ const EXCERPT_MAP_NULL: &str = "Cannot invoke \"java.util.Map.get(Object)\" beca
 const NULL_POINTER_EXCEPTION: &str = "java.lang.NullPointerException";
 
 /// `PropertyValues.newString(null)`: `requireNonNull` throws a
-/// `NullPointerException` without a message (probed in the image; froe
-/// writes Java's `null` message as `""`).
+/// `NullPointerException` with a `null` message, which `Throwable.toString`
+/// prints as the bare class name (probed in the image,
+/// `fixtures/query-lucene-review/out/`, c1).
 pub(crate) fn null_string_column() -> QueryError {
-    QueryError::new(NULL_POINTER_EXCEPTION, "")
+    QueryError::java(NULL_POINTER_EXCEPTION, None)
 }
 
 /// Reading an excerpt column of a row whose excerpt map is `null`.

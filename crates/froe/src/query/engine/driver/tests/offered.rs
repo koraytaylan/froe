@@ -137,7 +137,7 @@ fn document(explanation: Option<&str>, excerpts: ExcerptMap) -> IndexRow {
 }
 
 fn null_message_npe() -> String {
-    "java.lang.NullPointerException: ".to_owned()
+    "java.lang.NullPointerException".to_owned()
 }
 
 // `IndexResultRow.getValue` of a Lucene document (probed, `row-*`): a
@@ -189,7 +189,7 @@ fn a_failing_column_throws_only_where_it_is_read() {
         let mut row = row(path);
         row.fail_column(
             "oak:scoreExplanation",
-            QueryError::new(NULL_POINTER, String::new()),
+            QueryError::java(NULL_POINTER, None),
         );
         row
     };
