@@ -508,6 +508,22 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `HighlightError::Runtime`;
       - a binary or multi-valued `jcr:primaryType` in the aggregator;
       - distinguish a CAST binary (`StringBasedBlob`: the string) from a stored or bound one (record id) in `BinaryReference`, for V1 and V2 native queries.
+  - **From 1365 (`d76d8d9b`):** `froe::query::run` is wired to the engine. It offers indexes in Oak's provider order (property, nodeType, reference, aggregate lucene, lucene-property) and answers `froe query` end to end, with 13 API tests.
+    - **Interface extensions:**
+      - `QueryError.null_message` and `QueryError::java(class, Option<String>)`; Display follows `Throwable.toString()`.
+      - `BinaryReference::Created`: a bound binary, printed as its record id. `Bytes` is now a `StringBasedBlob`, printed as its string.
+    - **Missing segments:** these now give Oak's `SegmentNotFoundException` text. Malformed records and record cycles stay `R-query-store-unreadable`; 1375 confirms this against SCOPE.
+    - **Binary-bind EXPLAIN:** prints one record id Oak could have produced (`BOUND_BINARY_RECORD_ID`), per the thread-race policy.
+    - **Handed on:**
+      - **Probe follow-up 2:**
+        - an external binary's `readString` and FileDataStore values via `--data-store`;
+        - `[id]` paths in NAME conversions (`IdentifierManager`).
+      - **CLI follow-up:** Name, Path, Reference, WeakReference and URI bind validation, with ValueFactory texts and a clean-room `java.net.URI`.
+      - **UTF-16 model follow-up:**
+        - the stored DECIMAL's lazy NFE (an unparsed decimal value);
+        - UTF-16 in messages, plan text and excerpts.
+      - **V1 follow-up 2:** the `unwrap_or_default` null messages in compat.
+      - **1375:** native EXPLAIN over a multi-valued or external-blob value (`not_built("1375")`).
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
