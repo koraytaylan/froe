@@ -582,7 +582,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
   - **From 1371 (`d6d2bd6c`, merged in `beac08d6`; the task stays open):** the scoring phase compares all of QI §8.4 #1–15 across two stores. 46 of 48 comparisons agree, covering scores, cross-segment tie order, idf counting deleted documents, NaN when sorting by a property, sort-type mismatch, the 1025-value IN and the score explanation.
     - **Fails:** #12 with limit 70 / offset 45. Oak plans `/oak:index/scoring` (cost 130); froe caps entry counts at offset+limit (QE §5.2), the costs tie, and froe picks `/oak:index/lucene`.
       - Oak's debug log shows uncapped costs even with `setLimit(115)`, although the 1.90 bytecode reads `limit` in the plan loop.
-      - Root cause open. Owner: the limit-planning follow-up (launched now). 1371 is recorded done when the phase passes.
+      - **Resolved by the limit-planning follow-up (`a2999852`):** a harness bug, not Oak.
+        - The probe client's empty `--data-urlencode name@file` (no bind values) produced `&&limit=`, and Sling dropped `limit`.
+        - Oak does apply the offset+limit cap, so froe's selection was right.
+        - `probe_parameter` sends empty values inline, and the scoring phase passes 48/48, so 1371 is done.
+        - Any comparison that used a window without bind values before `a2999852` ran against Oak without its limit.
+        - `selection/tests.rs` pins the image's costs.
     - **QI §8.4 #8 corrected:** reaching the Boolean rewrite needs a summed docFreq below `(int)(0.001*maxDoc)`; the phase uses 4000+ documents.
   - **From 1370 (`4a472a8c`; the task stays open):** the Lucene phase compares every QI §8.2/§8.3 case (138, rows and EXPLAIN), with the variants built by editing and restarting. 134 match.
     - **Fails:** the 4 rows cases of §8.2 #4 (V1 `AggregateIndex`). The EXPLAINs match, but froe yields no rows.
@@ -605,7 +610,10 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - §14 #4–5 are not unions in the image;
       - §14 #3's EXPLAIN shows no `in(…)` list, so the HashSet order is left to 1369's property-index cases;
       - §14 #23 uses `[nt:base] WHERE [x] = 1`.
-    - **Caller text:** Oak prints `; called by (<function not configured>); consider creating an index`, not a stack frame, so SCOPE's `called by froe query` deviation rests on a false premise. The limit-planning follow-up (which owns `selection/`) is now to print Oak's text and drop the deviation. The languages phase still swaps the caller until then.
+    - **Caller text:** Oak prints `; called by (<function not configured>); consider creating an index`, not a stack frame, so SCOPE's `called by froe query` deviation rests on a false premise. **Fixed in `a2999852`:**
+      - `CALLER` is Oak's `(<function not configured>)`. `classNamesIgnoredInCallTrace` is empty in the image.
+      - The SCOPE deviation is removed, and the languages phase compares the text exactly.
+      - The languages phase has not been rerun since; 1373's chain covers it.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
