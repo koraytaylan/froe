@@ -614,6 +614,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `CALLER` is Oak's `(<function not configured>)`. `classNamesIgnoredInCallTrace` is empty in the image.
       - The SCOPE deviation is removed, and the languages phase compares the text exactly.
       - The languages phase has not been rerun since; 1373's chain covers it.
+  - **From 1369 (`1b87bac1`):** the engine phase passed in the image. It compares 193 cases (rows and EXPLAIN) over four stages (`before`, `plain`, `indexed`, `wide`), and fails if any QE §14 #1–45 or QI §8.1 #1–19 case is missing.
+    - **QE #43:** the phase pauses lanes through `IndexStatsMBean.pause`, because Sling starts `async` itself.
+    - **For 1375:** QE §14 F6's 1200 children are not always sampled, because the counter's seed differs per store.
+    - **For 1373:**
+      - after a restart, the probe scripts and the lane service can lag behind "bundles active". The phase's own boot waits up to 1200 s and needs six steady checks; the shared 300 s deadline failed once under load.
+      - `store_from_volume` copies with `alpine:latest`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
