@@ -568,7 +568,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `includedPaths` does not confine planning, so the facet, vector and spellcheck cases name their index; the unnamed forms give 0 rows on both sides.
       - `[rep:excerpt(jcr:title)]` throws `IllegalArgumentException: Invalid path` while iterating (E2/E4 as written).
       - Spellcheck needs a `useInSuggest` value to survive the re-check.
-    - **Auxiliary fixture follow-up (launched now):** make the positive paths testable, then prove them in the image:
+    - **Auxiliary fixture follow-up (`ba5c77ee`): done.**
+      - **Spellcheck:** `auxSpell` gained `nodeScopeIndex` on `jcr:title`; `useInSuggest` was the wrong premise. A compatVersion 2 full-text rule re-checks suggestions on `:fulltext`. The positive results (apple, apply, apricot) match.
+      - **Excerpts:** the new `auxEscape` proves E2's escaping (`a&#x2F;b &amp; …`). The node excerpt's postings path escapes nothing.
+      - **Guard:** a `POSITIVE` list makes the phase fail on empty answers. All 41 comparisons match.
+      - **1375 corrects:**
+        - the "useInSuggest" wording above and in QI §8.5;
+        - QI §6.2/§8.5 on what the postings path escapes.
+      - The items as originally launched:
       - add `useInSuggest` to `auxSpell` (1316's `qi_auxiliary`) for a positive spellcheck result;
       - add an unprefixed excerpt property holding `/` and the other entity characters for E2's `&#x2F;`;
       - correct the `qi_auxiliary` docs ("none plans another's case").
