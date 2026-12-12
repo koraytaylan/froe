@@ -187,10 +187,7 @@ fn a_lucene_row_throws_for_what_it_computes_lazily() {
 fn a_failing_column_throws_only_where_it_is_read() {
     let failing = |path: &str| {
         let mut row = row(path);
-        row.fail_column(
-            "oak:scoreExplanation",
-            QueryError::java(NULL_POINTER, None),
-        );
+        row.fail_column("oak:scoreExplanation", QueryError::java(NULL_POINTER, None));
         row
     };
     let index = OfferedIndex::new(
