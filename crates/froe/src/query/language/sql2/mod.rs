@@ -270,13 +270,9 @@ impl TypeLookup for StoreLookup<'_, '_> {
             .registry
             .node_type_info(name)
             .map_err(|error| unreadable(&error))?;
-        selector_type_sets(&node_type)
-            .map_err(|error| unreadable(&error))?
-            .ok_or_else(|| {
-                unreadable(&format!(
-                    "the node type {name} has no single NAME jcr:nodeTypeName"
-                ))
-            })
+        // A type node without a single NAME `jcr:nodeTypeName` gives a
+        // selector whose name is Oak's `null` (task 1375's F7b).
+        selector_type_sets(&node_type).map_err(|error| unreadable(&error))
     }
 
     fn wildcard_columns(&self, name: &str) -> Result<Vec<String>, QueryError> {

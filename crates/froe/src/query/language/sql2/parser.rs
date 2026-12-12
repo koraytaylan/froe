@@ -337,6 +337,7 @@ impl<'a> Parser<'a> {
             node_type_name: sets.node_type_name,
             selector_name,
             matches_all_types: sets.matches_all_types,
+            is_mixin: sets.is_mixin,
             supertypes: sets.supertypes,
             primary_types: sets.primary_types,
             mixin_types: sets.mixin_types,

@@ -43,7 +43,9 @@ pub(crate) mod text;
 use crate::java_hash::{GenericJavaHashSet, JavaListValuedHashMap};
 use crate::query::QueryError;
 use crate::query::indexes::property::unreadable;
-use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_type_sets};
+use crate::query::indexes::type_registry::{
+    SelectorTypeSets, TypeNode, TypeSet, null_in, selector_type_sets,
+};
 
 use super::ast::{FullTextExpression, QueryOptions};
 use super::values::conversion::{NO_STORE, Origin, text as value_text};
@@ -223,11 +225,15 @@ pub(crate) fn parent_path(path: &JavaText) -> JavaText {
 pub(crate) struct Filter {
     /// The selector's name.
     pub(crate) selector_name: String,
-    /// `getNodeType()`: the selector's `jcr:nodeTypeName`.
-    pub(crate) node_type_name: String,
+    /// `getNodeType()`: the selector's `jcr:nodeTypeName`; `None` is
+    /// Oak's `null` ([`SelectorTypeSets`]).
+    pub(crate) node_type_name: Option<String>,
     /// `matchesAllTypes()`: copied from the selector (`nt:base`), and
     /// overwritable.
     pub(crate) matches_all_types: bool,
+    /// The selector type's `isMixin()`: which set holds a `null` name
+    /// ([`Filter::null_in`]).
+    pub(crate) is_mixin: bool,
     /// `getSupertypes()`: the selector's set.
     pub(crate) supertypes: GenericJavaHashSet<String>,
     /// `getPrimaryTypes()`: the selector's set.
@@ -264,23 +270,17 @@ pub(crate) struct Filter {
     pub(crate) preparing: bool,
 }
 
-/// `selector_type_sets` as a selector's filter needs it: the sets, or a
-/// refusal where Oak would put `null` into them (a type node with no
-/// single-`NAME` `jcr:nodeTypeName`, which no registry Oak wrote has).
+/// `selector_type_sets` as a selector's filter needs it. A type node with
+/// no single-`NAME` `jcr:nodeTypeName` gives Oak's `null` name, which the
+/// filter carries ([`SelectorTypeSets`], task 1375's F7b).
 ///
 /// # Errors
 ///
 /// A registry read that misses a segment is Oak's
-/// `SegmentNotFoundException`; any other failed read and the `null` name
-/// are refused as `R-query-store-unreadable` (`property::unreadable`).
+/// `SegmentNotFoundException`; any other failed read is refused as
+/// `R-query-store-unreadable` (`property::unreadable`).
 pub(crate) fn type_sets(info: &TypeNode<'_>) -> Result<SelectorTypeSets, QueryError> {
-    selector_type_sets(info)
-        .map_err(|error| unreadable(&error))?
-        .ok_or_else(|| {
-            unreadable(
-                &"a node type in jcr:system/jcr:nodeTypes has no single NAME jcr:nodeTypeName",
-            )
-        })
+    selector_type_sets(info).map_err(|error| unreadable(&error))
 }
 
 impl Filter {
@@ -295,6 +295,7 @@ impl Filter {
             selector_name: selector.selector_name.clone(),
             node_type_name: selector.node_type_name.clone(),
             matches_all_types: selector.matches_all_types,
+            is_mixin: selector.is_mixin,
             supertypes: selector.supertypes.clone(),
             primary_types: selector.primary_types.clone(),
             mixin_types: selector.mixin_types.clone(),
@@ -330,6 +331,7 @@ impl Filter {
             selector_name,
             node_type_name: sets.node_type_name,
             matches_all_types: sets.matches_all_types,
+            is_mixin: sets.is_mixin,
             supertypes: sets.supertypes,
             primary_types: sets.primary_types,
             mixin_types: sets.mixin_types,
@@ -362,7 +364,8 @@ impl Filter {
         Self {
             selector_name: filter.selector_name.clone(),
             node_type_name: filter.node_type_name.clone(),
-            matches_all_types: filter.node_type_name == NT_BASE,
+            matches_all_types: filter.node_type_name.as_deref() == Some(NT_BASE),
+            is_mixin: filter.is_mixin,
             supertypes: filter.supertypes.clone(),
             primary_types: filter.primary_types.clone(),
             mixin_types: filter.mixin_types.clone(),
@@ -378,6 +381,12 @@ impl Filter {
             distinct: filter.distinct,
             preparing: false,
         }
+    }
+
+    /// Whether Oak's `set` of this filter holds `null` (a selector type
+    /// without a single-`NAME` `jcr:nodeTypeName`, [`SelectorTypeSets`]).
+    pub(crate) fn null_in(&self, set: TypeSet) -> bool {
+        null_in(self.node_type_name.as_deref(), self.is_mixin, set)
     }
 
     /// `setAlwaysFalse()`: the restrictions cleared (the map keeps its
@@ -470,9 +479,10 @@ mod tests {
     fn selector(name: &str) -> Selector {
         Selector {
             node_type: name.to_owned(),
-            node_type_name: name.to_owned(),
+            node_type_name: Some(name.to_owned()),
             selector_name: "s".to_owned(),
             matches_all_types: name == NT_BASE,
+            is_mixin: false,
             supertypes: GenericJavaHashSet::new(),
             primary_types: GenericJavaHashSet::new(),
             mixin_types: GenericJavaHashSet::new(),
@@ -742,7 +752,7 @@ mod tests {
             )
             .expect("named type");
             assert_eq!(filter.selector_name, "f");
-            assert_eq!(filter.node_type_name, "nt:folder");
+            assert_eq!(filter.node_type_name.as_deref(), Some("nt:folder"));
             assert!(!filter.matches_all_types);
             assert!(
                 filter
@@ -767,19 +777,29 @@ mod tests {
         });
     }
 
+    /// Task 1375 review finding F7b: a type node without a single `NAME`
+    /// `jcr:nodeTypeName` (and a missing one, which reads the same) gives
+    /// Oak's `null` name, which the filter carries instead of the refusal
+    /// this test used to expect: not `nt:base`, `null` in the supertypes
+    /// and the primary types.
     #[test]
-    fn a_type_node_without_a_name_is_refused() {
+    fn a_type_node_without_a_name_carries_a_null_name() {
         with_registry(|registry| {
             for name in ["qe:Nameless", "qe:Missing"] {
                 let info = registry.node_type_info(name).expect("readable");
-                let error = Filter::for_type_node(
+                let filter = Filter::for_type_node(
                     "s".to_owned(),
                     &info,
                     "q".to_owned(),
                     QueryOptions::default(),
                 )
-                .expect_err("no single NAME jcr:nodeTypeName");
-                assert_eq!(error.refusal, Some("R-query-store-unreadable"));
+                .expect("a null name");
+                assert_eq!(filter.node_type_name, None);
+                assert!(!filter.matches_all_types);
+                assert!(filter.null_in(TypeSet::Supertypes));
+                assert!(filter.null_in(TypeSet::PrimaryTypes));
+                assert!(!filter.null_in(TypeSet::MixinTypes));
+                assert!(!Filter::copy_of(&filter).matches_all_types);
             }
         });
     }

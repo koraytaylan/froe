@@ -566,8 +566,11 @@ fn size(current: &Current, binaries: &dyn BinaryContent) -> Result<i64, ValueErr
     };
     let length = if current.value.property_type == PropertyType::Binary {
         match value {
-            Value::Binary(BinaryReference::Stored(stored)) => {
-                binaries.length(stored).map_err(ValueError::Read)?
+            Value::Binary(
+                binary @ (BinaryReference::Stored(_) | BinaryReference::StoredExternal { .. }),
+            ) => {
+                let stored = binary.stored().expect("a stored binary");
+                binaries.length(&stored).map_err(ValueError::Read)?
             }
             other => bytes(other, binaries)?.len() as u64,
         }

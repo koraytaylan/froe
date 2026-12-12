@@ -514,7 +514,8 @@ mod tests {
     fn filter() -> Filter {
         let selector = Selector {
             node_type: "nt:base".to_owned(),
-            node_type_name: "nt:base".to_owned(),
+            node_type_name: Some("nt:base".to_owned()),
+            is_mixin: false,
             selector_name: "s".to_owned(),
             matches_all_types: true,
             supertypes: GenericJavaHashSet::new(),

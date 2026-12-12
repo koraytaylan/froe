@@ -201,12 +201,16 @@ pub(crate) enum Source {
 pub(crate) struct Selector {
     /// The Oak node-type name as written (`FROM [nt:base]`).
     pub(crate) node_type: String,
-    /// The type node's `jcr:nodeTypeName` (`getNodeType()`).
-    pub(crate) node_type_name: String,
+    /// The type node's `jcr:nodeTypeName` (`getNodeType()`); `None` is
+    /// Oak's `null`, for a type node without a single `NAME` one
+    /// ([`SelectorTypeSets`](crate::query::indexes::type_registry::SelectorTypeSets)).
+    pub(crate) node_type_name: Option<String>,
     /// The selector name; the Oak node-type name when no `AS` is given.
     pub(crate) selector_name: String,
     /// `nt:base`: every node matches and the three sets are empty.
     pub(crate) matches_all_types: bool,
+    /// The type's `isMixin()`: which set holds a `null` name.
+    pub(crate) is_mixin: bool,
     /// `rep:supertypes` and the type itself, as a `HashSet` built in
     /// stored order (QE §4.1).
     pub(crate) supertypes: GenericJavaHashSet<String>,

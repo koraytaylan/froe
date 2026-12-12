@@ -74,6 +74,16 @@ pub enum BinaryReference {
     /// A binary property of the store: inline in a segment or held by an
     /// external blob store under its identifier.
     Stored(BinaryValue),
+    /// A binary property of the store held by an external blob store, read
+    /// from a node with the value record that names it: Oak's
+    /// `SegmentBlob.toString()` is that record's id, as for an inline one
+    /// (probed, `tests/fixtures/query-review-1375-3/out/values.tsv`).
+    StoredExternal {
+        /// The value record holding the blob identifier.
+        record_identifier: crate::segment::record::RecordIdentifier,
+        /// The identifier under which the blob store knows the binary.
+        blob_identifier: String,
+    },
     /// A binary made from a string, as its UTF-8 bytes: a string literal
     /// or bind value cast or converted to BINARY, or a BINARY bind value
     /// the JCR caller made with `ValueFactory.createValue(text,
@@ -87,6 +97,24 @@ pub enum BinaryReference {
     /// `SegmentBlob`, whose `toString()` is a fresh record id. froe never
     /// makes one itself; only a library caller binding such a value does.
     Created(Vec<u8>),
+}
+
+impl BinaryReference {
+    /// The stored binary whose content the store reads: [`Self::Stored`]'s
+    /// own, or a [`Self::StoredExternal`]'s blob; `None` for an in-memory
+    /// binary.
+    #[must_use]
+    pub(crate) fn stored(&self) -> Option<BinaryValue> {
+        match self {
+            Self::Stored(stored) => Some(stored.clone()),
+            Self::StoredExternal {
+                blob_identifier, ..
+            } => Some(BinaryValue::External {
+                blob_identifier: blob_identifier.clone(),
+            }),
+            Self::Bytes(_) | Self::Created(_) => None,
+        }
+    }
 }
 
 /// One value of a [`PropertyValue`].

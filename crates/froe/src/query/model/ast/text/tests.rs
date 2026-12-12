@@ -54,7 +54,8 @@ fn equals(operand: DynamicOperand, value: StaticOperand) -> Constraint {
 fn selector(node_type_name: &str, name: &str) -> Selector {
     Selector {
         node_type: node_type_name.into(),
-        node_type_name: node_type_name.into(),
+        node_type_name: Some(node_type_name.into()),
+        is_mixin: false,
         selector_name: name.into(),
         matches_all_types: node_type_name == "nt:base",
         supertypes: GenericJavaHashSet::new(),

@@ -256,7 +256,8 @@ fn filter(request: &str) -> Filter {
     restrictions.put(FUNCTION.into(), restriction);
     Filter {
         selector_name: "a".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         matches_all_types: true,
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),

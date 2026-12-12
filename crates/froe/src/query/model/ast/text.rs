@@ -242,9 +242,17 @@ impl JavaString for Source {
 /// `SelectorImpl.toString()`: `[nodeTypeName] as [sel]`, the type node's
 /// `jcr:nodeTypeName` (`NodeTypeInfo.getNodeTypeName()`), not the name as
 /// written.
+/// A `null` name (task 1375's F7b) is `quote(null)`'s
+/// `NullPointerException` in Oak, which `Display` cannot raise; it prints
+/// `null` instead. Oak reads this text only for a union's statement and
+/// plan, after `getPlan()`, whose selector text fails first
+/// (`engine::selection::explain`), so the stand-in is never shown.
 impl JavaString for Selector {
     fn write_java(&self, out: &mut JavaText) {
-        quote_str(out, &self.node_type_name);
+        match &self.node_type_name {
+            Some(name) => quote_str(out, name),
+            None => out.push_str("null"),
+        }
         out.push_str(" as ");
         quote_str(out, &self.selector_name);
     }

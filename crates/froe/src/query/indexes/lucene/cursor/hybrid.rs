@@ -33,7 +33,10 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::planner::PlanResult;
 use crate::query::indexes::property::mirror::MirrorQuery;
 use crate::query::indexes::property::unique::UniqueQuery;
-use crate::query::indexes::property::{ChainedPaths, IndexPaths, PathIterable, unreadable};
+use crate::query::indexes::property::{
+    ChainedPaths, IndexPaths, NULL_POINTER_EXCEPTION, PathIterable, unreadable,
+};
+use crate::query::indexes::type_registry::TypeSet;
 use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{IndexPlan, QueryContext};
 use crate::query::model::settings::Settings;
@@ -91,8 +94,17 @@ pub(super) fn paths<'a>(
         lookup.query(&index_result.property_name, values.map(|set| encode(&set)))?
     } else {
         // `Validate.checkState(pr.evaluateSyncNodeTypeRestriction())`.
-        let names = |types: &crate::java_hash::GenericJavaHashSet<String>| {
-            // `newName(types).getValue(STRINGS)` into `SetUtils.toSet`.
+        let names = |types: &crate::java_hash::GenericJavaHashSet<String>, null: bool| {
+            // `newName(types).getValue(STRINGS)` into `SetUtils.toSet`,
+            // then `PropertyIndexUtil.encode`, whose `v.isEmpty()` throws
+            // on the `null` of a nameless selector type (task 1375's F7b);
+            // nothing else in it throws, so where `null` sits is moot.
+            if null {
+                return Err(QueryError::new(
+                    NULL_POINTER_EXCEPTION,
+                    crate::query::indexes::node_type::ENCODE_NULL_MESSAGE,
+                ));
+            }
             let mut set = JavaHashSet::<String>::new();
             for name in types.iter() {
                 set.insert(name.clone());
@@ -101,10 +113,13 @@ pub(super) fn paths<'a>(
                 .iter()
                 .map(|name| name.encode_utf16().collect())
                 .collect();
-            encode(&units)
+            Ok(encode(&units))
         };
-        let mut iterables = lookup.query(PRIMARY_TYPE, Some(names(&plan.filter.primary_types)))?;
-        iterables.extend(lookup.query(MIXIN_TYPES, Some(names(&plan.filter.mixin_types)))?);
+        let filter = &plan.filter;
+        let primary = names(&filter.primary_types, filter.null_in(TypeSet::PrimaryTypes))?;
+        let mut iterables = lookup.query(PRIMARY_TYPE, Some(primary))?;
+        let mixin = names(&filter.mixin_types, filter.null_in(TypeSet::MixinTypes))?;
+        iterables.extend(lookup.query(MIXIN_TYPES, Some(mixin))?);
         iterables
     };
     Ok(Some(Box::new(HybridPaths {

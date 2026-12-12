@@ -266,7 +266,8 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
     restrictions.put(FUNCTION.into(), restriction);
     Filter {
         selector_name: "a".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         matches_all_types: true,
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),
@@ -550,4 +551,55 @@ fn the_recheck_answers_every_analyzer_failure_as_the_image() {
             Err(error) => format!("refused: {error}"),
         }
     });
+}
+
+/// Review follow-up 3 (task 1375): the image's helpful
+/// `NullPointerException` texts (`tests/fixtures/query-review-1375-3/
+/// out/npe.tsv`) for a request without `term` (`new Term(":spellcheck",
+/// null)`) and for a suggestion the analyzer drops, whose `null` re-check
+/// query the search throws on — directly, or as the `MUST` clause of the
+/// `:ancestors` wrap.
+#[test]
+fn the_null_pointers_carry_the_image_s_texts() {
+    use crate::index::lucene::search::scoring::searcher::IndexSearcher;
+    let missing = spellcheck_query("x=1").expect_err("no term");
+    assert_eq!(
+        missing.message,
+        "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null"
+    );
+    let case = Case {
+        title: &[("analyzed", true), ("useInSpellcheck", true)],
+        analyzer: Some("org.apache.lucene.analysis.en.EnglishAnalyzer"),
+        ..Case::default()
+    };
+    let (segments, root) = store("english", &case);
+    let root = NodeState::new(&segments, root);
+    let (node, definition, rules) = read_definition(&root);
+    let spellcheck =
+        Spellcheck::new(&definition, &rules, Some(FUNCTION.to_owned())).expect("the feature");
+    let data = open_index_directory(&segments, &node, &definition, ":data", None)
+        .expect("a read")
+        .expect(":data");
+    let reader = IndexReaderView::open(&data)
+        .expect("the reader")
+        .expect("a commit");
+    let searcher = IndexSearcher::new(&reader, Settings::IMAGE.boolean_clause_limit);
+    let stop: Vec<u16> = "the".encode_utf16().collect();
+    let rewrite = "Cannot invoke \"org.apache.lucene.search.Query.rewrite(\
+                   org.apache.lucene.index.IndexReader)\" because ";
+    let direct = spellcheck
+        .accessible(&searcher, &stop, None)
+        .expect_err("a null query");
+    assert_eq!(direct.java_class, "java.lang.NullPointerException");
+    assert_eq!(direct.message, format!("{rewrite}\"query\" is null"));
+    let wrapped = spellcheck
+        .accessible(&searcher, &stop, Some("/content"))
+        .expect_err("a null clause");
+    assert_eq!(
+        wrapped.message,
+        format!(
+            "{rewrite}the return value of \"org.apache.lucene.search.BooleanClause.getQuery()\" \
+             is null"
+        )
+    );
 }

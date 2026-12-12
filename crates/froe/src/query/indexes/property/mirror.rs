@@ -12,9 +12,31 @@
 //! ([`crate::index::property::mirror`]) sorts what it reads for
 //! comparison, so this walk reads the nodes directly; it shares that
 //! reader's `match` test ([`crate::index::strict_boolean`], Oak's
-//! `getBoolean`) and its refusal of a node-record cycle.
+//! `getBoolean`).
+//!
+//! **A node-record cycle** below the storage node (a node record that is
+//! its own descendant, which no store Oak writes holds) is walked as Oak
+//! walks it: `PathIterator` keeps no record of where it has been, so each
+//! lap of the cycle repeats below the last with a longer path (review
+//! follow-up 3 of task 1375, probed over a cyclic node state in
+//! `tests/fixtures/query-review-1375-3/out/cycle-*.tsv`). As in the image:
+//!
+//! * a lap the `ALL_CHILDREN` pruning cuts ends the walk normally;
+//! * a lap that reaches a `match` node counts reads, so the read limit
+//!   stops the walk (`RuntimeNodeTraversalException` at the multiple of
+//!   `TRAVERSING_WARN` past `limitReads`) unless the heap runs out first:
+//!   every path the cursor returns is kept (`PathCursor`'s distinct set,
+//!   and `knownPaths` when the path contains the value), each longer than
+//!   the last. froe refuses as `R-query-heap` once the paths a cyclic walk
+//!   has kept exceed [`CYCLE_RETAINED_LIMIT`], far below the probed
+//!   failure;
+//! * a lap that reaches no `match` and that pruning can no longer cut
+//!   counts and returns nothing, so Oak walks on, its path and iterator
+//!   stack deepening, until its heap is exhausted (the probe was still
+//!   walking after 120 s); froe refuses it as `R-query-heap` at the record
+//!   that closes the second such lap.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::NodeState;
 use crate::index::strict_boolean;
@@ -23,7 +45,7 @@ use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::settings::Settings;
 use crate::segment::record::RecordIdentifier;
 
-use super::counting::{CountingNodeVisitor, count_sync, cycle, estimated_node_count, long_value};
+use super::counting::{CountingNodeVisitor, count_sync, estimated_node_count, long_value};
 use super::{
     ENTRY_COUNT_PROPERTY_NAME, IndexPaths, KEY_COUNT_PROPERTY_NAME, PathIterable, check_read_limit,
     concat, first_element, is_ancestor, parent_path, relativize, unreadable,
@@ -32,6 +54,18 @@ use super::{
 /// `ContentMirrorStoreStrategy.TRAVERSING_WARN` (`oak.traversing.warn`,
 /// unset in the image): the read limit is checked at every multiple.
 pub(crate) const TRAVERSING_WARN: i32 = 10_000;
+
+/// The refusal of a walk whose memory grows past the image's heap.
+const HEAP_RULE: &str = "R-query-heap";
+
+/// The path bytes a walk that has met a node-record cycle may keep in the
+/// cursor's distinct set and `knownPaths` before froe refuses it as
+/// `R-query-heap` (module docs). A 768 MiB heap in the image ran out after
+/// keeping about 773 million characters of such paths (27 802 rows,
+/// `tests/fixtures/query-review-1375-3/out/cycle-self.tsv`), while the
+/// probed cycle that reaches the read limit kept 12 527 454
+/// (`cycle-wide.tsv`); 32 MiB sits between, far below the failure.
+pub(crate) const CYCLE_RETAINED_LIMIT: u64 = 32 * 1024 * 1024;
 
 /// `10 * NodeCounterEditor.DEFAULT_RESOLUTION`: the entries assumed per
 /// key, and what a key without an approximate count adds.
@@ -102,7 +136,9 @@ impl<'a> PathIterable<'a> for MirrorQuery<'a> {
     fn iterator(&self) -> Result<Box<dyn IndexPaths + 'a>, QueryError> {
         let mut iterator = PathIterator {
             frames: Vec::new(),
-            on_path: HashSet::new(),
+            on_path: HashMap::new(),
+            cyclic: false,
+            retained: 0,
             filter_path: self.filter_path.clone(),
             path_prefix: self.path_prefix.clone(),
             prepend_path_prefix: self.prepend_path_prefix,
@@ -121,12 +157,12 @@ impl<'a> PathIterable<'a> for MirrorQuery<'a> {
                 iterator.path_contains_value = true;
                 match &self.index {
                     Some(index) => {
-                        let record = index.record_identifier();
-                        iterator.on_path.insert(record);
+                        // The storage node is not entered (its `match` is
+                        // never read), so it starts no lap.
                         let entries = index
                             .child_node_entries()
                             .map_err(|error| unreadable(&error))?;
-                        iterator.enqueue(entries, Some(record));
+                        iterator.enqueue(entries, None);
                     }
                     None => iterator.enqueue(Vec::new(), None),
                 }
@@ -154,6 +190,16 @@ struct Frame<'a> {
     record: Option<RecordIdentifier>,
 }
 
+/// The entry of a node record on the walk's current path.
+#[derive(Clone, Copy)]
+struct Lap {
+    /// `readCount` when the node was entered, before its own `match`.
+    read_count: i32,
+    /// Whether pruning can cut nothing below it: there is no filter path,
+    /// or its mirrored path is the filter path or below it.
+    settled: bool,
+}
+
 /// `ContentMirrorStoreStrategy.PathIterator` (QI §2.3.2).
 #[expect(
     clippy::struct_excessive_bools,
@@ -161,7 +207,14 @@ struct Frame<'a> {
 )]
 pub(crate) struct PathIterator<'a> {
     frames: Vec<Frame<'a>>,
-    on_path: HashSet<RecordIdentifier>,
+    /// The entries of each node record on the current path (a record met
+    /// again below itself has several).
+    on_path: HashMap<RecordIdentifier, Vec<Lap>>,
+    /// Whether the walk has re-entered a node record (a cycle).
+    cyclic: bool,
+    /// The path bytes kept by the cursor's distinct set and `knownPaths`
+    /// ([`CYCLE_RETAINED_LIMIT`]).
+    retained: u64,
     filter_path: String,
     path_prefix: String,
     prepend_path_prefix: bool,
@@ -210,9 +263,11 @@ impl<'a> PathIterator<'a> {
                     .to_owned();
                 let relative = relativize(&value, &current).map_err(QueryError::while_iterating)?;
                 self.current_path = Some(relative.clone());
+                let length = relative.len() as u64;
                 if !self.known_paths.insert(relative) {
                     continue;
                 }
+                self.retain(length)?;
             }
             return Ok(());
         }
@@ -223,8 +278,10 @@ impl<'a> PathIterator<'a> {
         while let Some(frame) = self.frames.last_mut() {
             let Some((name, node)) = frame.entries.next() else {
                 let frame = self.frames.pop().expect("the last frame");
-                if let Some(record) = frame.record {
-                    self.on_path.remove(&record);
+                if let Some(record) = frame.record
+                    && let Some(laps) = self.on_path.get_mut(&record)
+                {
+                    laps.pop();
                 }
                 self.parent_path = parent_path(&self.parent_path).to_owned();
                 continue;
@@ -239,9 +296,7 @@ impl<'a> PathIterator<'a> {
                 continue;
             }
             let record = node.record_identifier();
-            if !self.on_path.insert(record) {
-                return Err(cycle(record));
-            }
+            self.enter(record, &current)?;
             let entries = node
                 .child_node_entries()
                 .map_err(|error| unreadable(&error))?;
@@ -262,10 +317,67 @@ impl<'a> PathIterator<'a> {
         Ok(())
     }
 
-    /// The `ALL_CHILDREN` pruning test: whether the mirror node at
-    /// `current` addresses content that is neither the filter path, nor an
-    /// ancestor of it, nor below it.
-    fn pruned(&self, current: &str) -> Result<bool, QueryError> {
+    /// Puts the node record entered at `current` on the path. Met again
+    /// below an entry from which pruning could cut nothing and since which
+    /// no read was counted, the lap between the two repeats forever
+    /// without a read or a row: Oak walks on until its heap is exhausted
+    /// (module docs).
+    fn enter(&mut self, record: RecordIdentifier, current: &str) -> Result<(), QueryError> {
+        let settled = self.settled(current)?;
+        let read_count = self.read_count;
+        let laps = self.on_path.entry(record).or_default();
+        if let Some(previous) = laps.last() {
+            if previous.settled && previous.read_count == read_count {
+                return Err(QueryError::refused(
+                    HEAP_RULE,
+                    format!(
+                        "node record {record} lies in its own subtree below an index node and a \
+                         lap of the cycle reaches no match: the image walks it lap after lap, its \
+                         path and stack growing, without end"
+                    ),
+                )
+                .while_iterating());
+            }
+            self.cyclic = true;
+        }
+        laps.push(Lap {
+            read_count,
+            settled,
+        });
+        Ok(())
+    }
+
+    /// Counts `length` more path bytes kept for a returned path, and
+    /// refuses a cyclic walk past [`CYCLE_RETAINED_LIMIT`].
+    fn retain(&mut self, length: u64) -> Result<(), QueryError> {
+        self.retained = self.retained.saturating_add(length);
+        if self.cyclic && self.retained > CYCLE_RETAINED_LIMIT {
+            return Err(QueryError::refused(
+                HEAP_RULE,
+                format!(
+                    "an index node's records form a cycle whose paths grow with every lap: the \
+                     image keeps each returned path until its heap is exhausted (froe stops past \
+                     {CYCLE_RETAINED_LIMIT} bytes)"
+                ),
+            )
+            .while_iterating());
+        }
+        Ok(())
+    }
+
+    /// Whether pruning can cut nothing at or below `current`: no filter
+    /// path, or the mirrored path is the filter path or below it.
+    fn settled(&self, current: &str) -> Result<bool, QueryError> {
+        if self.filter_path.is_empty() {
+            return Ok(true);
+        }
+        let path = self.mirrored(current)?;
+        Ok(path == self.filter_path || is_ancestor(&self.filter_path, &path))
+    }
+
+    /// The content path the mirror node at `current` addresses, as the
+    /// pruning test spells it.
+    fn mirrored(&self, current: &str) -> Result<String, QueryError> {
         let mut path = current.to_owned();
         if self.path_contains_value {
             let value = first_element(&path)
@@ -278,7 +390,14 @@ impl<'a> PathIterator<'a> {
         } else {
             &self.path_prefix
         };
-        let path = concat(prefix, &path).map_err(QueryError::while_iterating)?;
+        concat(prefix, &path).map_err(QueryError::while_iterating)
+    }
+
+    /// The `ALL_CHILDREN` pruning test: whether the mirror node at
+    /// `current` addresses content that is neither the filter path, nor an
+    /// ancestor of it, nor below it.
+    fn pruned(&self, current: &str) -> Result<bool, QueryError> {
+        let path = self.mirrored(current)?;
         Ok(!path.is_empty()
             && path != self.filter_path
             && !is_ancestor(&path, &self.filter_path)
@@ -312,6 +431,8 @@ impl IndexPaths for PathIterator<'_> {
         } else {
             current
         };
+        // `PathCursor` keeps every path it is given.
+        self.retain(result.len() as u64)?;
         self.fetch_next()?;
         Ok(result)
     }
@@ -475,470 +596,4 @@ fn scale_by_path(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{MirrorQuery, count};
-    use crate::content::NodeState;
-    use crate::content::property::PropertyType;
-    use crate::query::QueryError;
-    use crate::query::indexes::property::test_support::{
-        at, depth_first, filter, hash_set_order, mirror_key, with_cyclic_index, with_root,
-    };
-    use crate::query::indexes::property::{ChainedPaths, PathCursor, PathIterable};
-    use crate::query::model::filter::{Filter, PathRestriction};
-    use crate::query::model::index_api::Cursor;
-    use crate::query::model::settings::Settings;
-    use crate::writer::content_edit::fixture::Node;
-
-    /// The 30 `foo = 'x'` paths of QI §8.1 #1: varying depths and sibling
-    /// names, `a` indexed above its own indexed descendants, and the
-    /// multi-valued `m` of #3.
-    const X_PATHS: [&str; 30] = [
-        "content/t1/a",
-        "content/t1/a/b",
-        "content/t1/a/b/c",
-        "content/t1/a/zz",
-        "content/t1/m",
-        "content/t1/n1",
-        "content/t1/n2",
-        "content/t1/n3",
-        "content/t1/n4",
-        "content/t1/n5",
-        "content/t1/n6",
-        "content/t1/n7",
-        "content/t1/n8",
-        "content/t1/n9",
-        "content/t1/q/r",
-        "content/t1/q/s",
-        "content/t1/q/t",
-        "content/t1/q/u/v",
-        "content/t1/q/u/w",
-        "content/t1/alpha",
-        "content/t1/beta",
-        "content/t1/gamma",
-        "content/t1/delta",
-        "content/t1/epsilon",
-        "content/t1/zeta",
-        "content/t1/eta",
-        "content/t1/theta",
-        "content/t1/iota",
-        "content/t1/kappa",
-        "content/t1/lambda",
-    ];
-
-    /// The five `foo = 'y'` paths, `m` among them.
-    const Y_PATHS: [&str; 5] = [
-        "content/t1/y1",
-        "content/t1/m",
-        "content/t1/y2/y3",
-        "content/t1/a/y4",
-        "content/t1/y5",
-    ];
-
-    /// `/oak:index/foo` with `:index` holding `keys`.
-    fn store(keys: Vec<(&str, Node)>) -> Node {
-        let mut index = Node::default();
-        for (key, node) in keys {
-            index = index.child(key, node);
-        }
-        let definition = Node::typed("oak:QueryIndexDefinition")
-            .string("type", "property")
-            .names("propertyNames", &["foo"])
-            .child(":index", index);
-        Node::default().child(
-            "oak:index",
-            Node::typed("nt:unstructured").child("foo", definition),
-        )
-    }
-
-    fn x_and_y() -> Node {
-        store(vec![
-            ("x", mirror_key(&X_PATHS)),
-            ("y", mirror_key(&Y_PATHS)),
-        ])
-    }
-
-    fn definition<'p>(root: &NodeState<'p>) -> NodeState<'p> {
-        at(root, "oak:index/foo")
-    }
-
-    /// The rows `PropertyIndexPlan.execute` would give for `values` over
-    /// the mirror strategy alone: the strategy's iterable in a chain, in a
-    /// distinct `PathCursor`.
-    fn rows(
-        root: &NodeState<'_>,
-        filter: &Filter,
-        values: Option<&[&str]>,
-        settings: &Settings,
-    ) -> Result<Vec<String>, QueryError> {
-        let values = values.map(|values| values.iter().map(|value| (*value).to_owned()).collect());
-        let query = MirrorQuery::new(filter, &definition(root), ":index", values, settings)?;
-        let chain = ChainedPaths::new(vec![Box::new(query)]);
-        let mut cursor = PathCursor::new(Box::new(chain), settings);
-        let mut rows = Vec::new();
-        while let Some(row) = cursor.next_row()? {
-            rows.push(row.path);
-        }
-        Ok(rows)
-    }
-
-    fn no_restriction() -> Filter {
-        filter(PathRestriction::NoRestriction, "/")
-    }
-
-    fn key_order(root: &NodeState<'_>, key: &str) -> Vec<String> {
-        let mut expected = Vec::new();
-        depth_first(
-            &at(&definition(root), &format!(":index/{key}")),
-            "",
-            &mut expected,
-        );
-        expected
-    }
-
-    /// QI §8.1 #1: one key, depth-first in raw child order.
-    #[test]
-    fn equality_walks_one_key_depth_first_in_stored_order() {
-        with_root(&x_and_y(), |root| {
-            let rows =
-                rows(root, &no_restriction(), Some(&["x"][..]), &Settings::IMAGE).expect("rows");
-            assert_eq!(rows, key_order(root, "x"));
-            assert_eq!(rows.len(), 30);
-            let mut sorted = rows.clone();
-            sorted.sort();
-            assert_ne!(rows, sorted, "the map record's order is not sorted");
-            let position = |path: &str| rows.iter().position(|row| row == path).expect("a row");
-            assert!(position("/content/t1/a") < position("/content/t1/a/b"));
-            assert!(position("/content/t1/a/b") < position("/content/t1/a/b/c"));
-        });
-    }
-
-    /// QI §8.1 #2 and #3: keys in reverse `HashSet` order, whichever order
-    /// the `IN` list was written in, and a path under both keys once, at
-    /// its first (`y`) position.
-    #[test]
-    fn in_visits_keys_in_reverse_hash_set_order_and_returns_a_path_once() {
-        let written = hash_set_order(&["x", "y"]);
-        assert_eq!(written, hash_set_order(&["y", "x"]));
-        assert_eq!(written, ["x", "y"], "the plan prints 'x', 'y'");
-        with_root(&x_and_y(), |root| {
-            let values: Vec<&str> = written.iter().map(String::as_str).collect();
-            let rows = rows(
-                root,
-                &no_restriction(),
-                Some(values.as_slice()),
-                &Settings::IMAGE,
-            )
-            .expect("rows");
-            let y_rows = key_order(root, "y");
-            let x_rows: Vec<String> = key_order(root, "x")
-                .into_iter()
-                .filter(|path| !y_rows.contains(path))
-                .collect();
-            assert_eq!(rows, [y_rows.clone(), x_rows].concat());
-            assert_eq!(rows.len(), 34);
-            assert_eq!(rows.iter().filter(|row| *row == "/content/t1/m").count(), 1);
-            let m = rows
-                .iter()
-                .position(|row| row == "/content/t1/m")
-                .expect("m");
-            assert!(m < y_rows.len(), "m is at its y-key position");
-        });
-    }
-
-    /// QI §8.1 #4 and §2.3.2 consequence 3: `= ''` reaches the hidden `:`
-    /// key; every-value walks skip it, strip the key, and drop repeats.
-    #[test]
-    fn the_empty_value_is_found_by_equality_only() {
-        let root = store(vec![
-            ("x", mirror_key(&["content/a", "content/both"])),
-            (":", mirror_key(&["content/e"])),
-            ("y", mirror_key(&["content/both", "content/b"])),
-        ]);
-        with_root(&root, |root| {
-            let equal =
-                rows(root, &no_restriction(), Some(&[":"][..]), &Settings::IMAGE).expect("rows");
-            assert_eq!(equal, ["/content/e"]);
-            let every = rows(root, &no_restriction(), None, &Settings::IMAGE).expect("rows");
-            assert!(!every.contains(&"/content/e".to_owned()));
-            let mut expected = Vec::new();
-            for (key, _) in definition(root)
-                .child_node(":index")
-                .expect("readable")
-                .expect("present")
-                .child_node_entries()
-                .expect("readable")
-            {
-                if key.starts_with(':') {
-                    continue;
-                }
-                for path in key_order(root, &key) {
-                    if !expected.contains(&path) {
-                        expected.push(path);
-                    }
-                }
-            }
-            assert_eq!(every, expected);
-            assert_eq!(every.len(), 3);
-        });
-    }
-
-    /// QI §2.3.2 consequences 4 and 5: `ALL_CHILDREN` keeps the filter
-    /// path, its ancestors and its descendants; a hit on the key node is
-    /// the root.
-    #[test]
-    fn all_children_prunes_other_branches_and_the_key_node_is_the_root() {
-        let key = mirror_key(&[
-            "",
-            "content",
-            "content/t1",
-            "content/t1/a/b",
-            "content/t2/c",
-            "other",
-        ]);
-        with_root(&store(vec![("x", key)]), |root| {
-            let under = filter(PathRestriction::AllChildren, "/content/t1");
-            let pruned = rows(root, &under, Some(&["x"][..]), &Settings::IMAGE).expect("rows");
-            let mut kept = pruned.clone();
-            kept.sort();
-            assert_eq!(kept, ["/", "/content", "/content/t1", "/content/t1/a/b"]);
-            let every = rows(root, &under, None, &Settings::IMAGE).expect("rows");
-            assert_eq!(every, pruned);
-            for restriction in [PathRestriction::Exact, PathRestriction::DirectChildren] {
-                let unpruned = filter(restriction, "/content/t1");
-                let all = rows(root, &unpruned, Some(&["x"][..]), &Settings::IMAGE).expect("rows");
-                assert_eq!(all.len(), 6);
-            }
-        });
-    }
-
-    /// QI §2.3.2 consequence 6: the check at every 10000th hit throws once
-    /// the count passes `limitReads`. The iterator fetches one path ahead,
-    /// so the `next()` that would return the hit before the failing one
-    /// throws instead.
-    #[test]
-    fn the_read_limit_fires_after_the_same_rows() {
-        let paths: Vec<String> = (0..10_001).map(|index| format!("n{index}")).collect();
-        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-        let settings = Settings {
-            limit_reads: 9_999,
-            ..Settings::IMAGE
-        };
-        with_root(&store(vec![("x", mirror_key(&paths))]), |root| {
-            let query = MirrorQuery::new(
-                &no_restriction(),
-                &definition(root),
-                ":index",
-                Some(vec!["x".to_owned()]),
-                &settings,
-            )
-            .expect("query");
-            let mut iterator = query.iterator().expect("iterator");
-            let mut delivered = 0;
-            let error = loop {
-                match iterator.has_next().and_then(|more| {
-                    assert!(more, "the limit is reached first");
-                    iterator.next()
-                }) {
-                    Ok(_) => delivered += 1,
-                    Err(error) => break error,
-                }
-            };
-            assert_eq!(delivered, 9_998);
-            assert_eq!(
-                error.java_class,
-                "org.apache.jackrabbit.oak.query.RuntimeNodeTraversalException"
-            );
-            assert_eq!(
-                error.message,
-                "The query read or traversed more than 9999 nodes. To avoid affecting other \
-                 tasks, processing was stopped."
-            );
-            assert_eq!(error.phase, crate::query::ErrorPhase::WhileIterating);
-        });
-    }
-
-    #[test]
-    fn a_path_prefix_is_prepended_and_pruned_against() {
-        with_root(&store(vec![("x", mirror_key(&["a", "b/c"]))]), |root| {
-            let under = filter(PathRestriction::AllChildren, "/p/b");
-            let query = MirrorQuery::new(
-                &under,
-                &definition(root),
-                ":index",
-                Some(vec!["x".to_owned()]),
-                &Settings::IMAGE,
-            )
-            .expect("query")
-            .with_path_prefix("/p", true);
-            let mut iterator = query.iterator().expect("iterator");
-            let mut paths = Vec::new();
-            while iterator.has_next().expect("has next") {
-                paths.push(iterator.next().expect("next"));
-            }
-            assert_eq!(paths, ["/p/b/c"]);
-        });
-    }
-
-    fn long(node: Node, name: &str, value: i64) -> Node {
-        node.prop(name, PropertyType::Long, &value.to_string())
-    }
-
-    fn count_of(root: &NodeState<'_>, filter: Option<&Filter>, values: Option<&[&str]>) -> i64 {
-        let values: Option<Vec<String>> =
-            values.map(|values| values.iter().map(|value| (*value).to_owned()).collect());
-        count(
-            filter,
-            root,
-            &definition(root),
-            ":index",
-            values.as_deref(),
-            100,
-        )
-        .expect("a count")
-    }
-
-    /// QI §8.1 #12: `entryCount` and `keyCount` on the definition.
-    #[test]
-    fn entry_and_key_counts_decide_the_count() {
-        let mut root = x_and_y();
-        let foo = &mut root.children[0].1.children[0].1;
-        *foo = long(
-            long(std::mem::take(foo), "entryCount", 1_000_000),
-            "keyCount",
-            100,
-        );
-        with_root(&root, |root| {
-            assert_eq!(count_of(root, None, Some(&["x"][..])), 10_001);
-            assert_eq!(count_of(root, None, Some(&["x", "y"][..])), 10_002);
-            assert_eq!(count_of(root, None, None), 1_000_000);
-            assert_eq!(count_of(root, None, Some(&[][..])), 0);
-        });
-    }
-
-    /// QI §8.1 #1 and #11: no counters, so the visitor counts; at the
-    /// maximum the estimate scales by `Math.pow(1.1, averageDepth)`.
-    #[test]
-    fn the_visitor_counts_keys_without_counters() {
-        with_root(&x_and_y(), |root| {
-            assert_eq!(count_of(root, None, Some(&["x"][..])), 30);
-            assert_eq!(count_of(root, None, Some(&["x", "y"][..])), 35);
-            assert_eq!(count_of(root, None, Some(&["absent"][..])), 0);
-            // From `:index`, every `match` node of both keys: 30 + 5.
-            assert_eq!(count_of(root, None, None), 35);
-        });
-        let paths: Vec<String> = (0..150)
-            .map(|index| format!("content/t1/n{index}/leaf"))
-            .collect();
-        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-        with_root(&store(vec![("x", mirror_key(&paths))]), |root| {
-            // 100 found at depth 4 below the key: 100 * 1.1^4 = 146.41.
-            assert_eq!(count_of(root, None, Some(&["x"][..])), 146);
-            // From `:index` they are at depth 5: 100 * 1.1^5 = 161.05, then
-            // ten times that for "is not null".
-            assert_eq!(count_of(root, None, None), 1_610);
-        });
-    }
-
-    /// QI §2.3.3 step 3: the approximate counts, where a key without one
-    /// adds 10000 only after a key with one.
-    #[test]
-    fn approximate_counts_are_summed_in_set_order() {
-        let index_counter = |node: Node| long(node, ":count_1", 1_000);
-        let mut root = store(vec![
-            ("x", mirror_key(&["content/a"])),
-            ("y", long(mirror_key(&["content/b"]), ":count_7", 50)),
-        ]);
-        let index = &mut root.children[0].1.children[0].1.children[0].1;
-        *index = index_counter(std::mem::take(index));
-        with_root(&root, |root| {
-            assert_eq!(count_of(root, None, Some(&["x", "y"][..])), 50);
-            assert_eq!(count_of(root, None, Some(&["y", "x"][..])), 10_050);
-            assert_eq!(count_of(root, None, None), 1_000);
-        });
-    }
-
-    /// QI §2.3.3 path scaling and §8.1 #6: by the counter's estimates.
-    #[test]
-    fn all_children_scales_the_count_by_the_counter_index() {
-        let mut root = x_and_y();
-        let foo = &mut root.children[0].1.children[0].1;
-        *foo = long(std::mem::take(foo), "entryCount", 1_000_000);
-        let counter_data = long(
-            Node::default().child(
-                "content",
-                Node::default().child("t1", long(Node::default(), ":cnt", 1_000)),
-            ),
-            ":cnt",
-            10_000,
-        );
-        let counter = Node::typed("oak:QueryIndexDefinition")
-            .string("type", "counter")
-            .child(":index", counter_data);
-        root.children[0].1 = std::mem::take(&mut root.children[0].1).child("counter", counter);
-        root = root.child("content", Node::default().child("t1", Node::default()));
-        with_root(&root, |root| {
-            let under = filter(PathRestriction::AllChildren, "/content/t1");
-            // 10001 entries; the subtree holds 1100 of 10100 nodes:
-            // min(10001, 880) = 880, max(880, 1089) = 1089.
-            assert_eq!(count_of(root, Some(&under), Some(&["x"][..])), 1_089);
-            let nowhere = filter(PathRestriction::AllChildren, "/nowhere");
-            assert_eq!(count_of(root, Some(&nowhere), Some(&["x"][..])), 0);
-            let exact = filter(PathRestriction::Exact, "/content/t1");
-            assert_eq!(count_of(root, Some(&exact), Some(&["x"][..])), 10_001);
-        });
-    }
-
-    #[test]
-    fn a_missing_storage_node_has_no_paths() {
-        with_root(&store(vec![]), |root| {
-            let empty = definition(root);
-            assert!(empty.child_node(":index").expect("readable").is_some());
-        });
-        let root = Node::default().child(
-            "oak:index",
-            Node::default().child("foo", Node::typed("oak:QueryIndexDefinition")),
-        );
-        with_root(&root, |root| {
-            let query = MirrorQuery::new(
-                &no_restriction(),
-                &definition(root),
-                ":index",
-                None,
-                &Settings::IMAGE,
-            )
-            .expect("query");
-            assert!(
-                !query
-                    .iterator()
-                    .expect("iterator")
-                    .has_next()
-                    .expect("has next")
-            );
-            assert_eq!(count_of(root, None, None), 0);
-        });
-    }
-
-    /// A node record that is its own child: Oak's iterator walks it
-    /// forever; froe refuses at the record that closes the cycle.
-    #[test]
-    fn a_node_record_cycle_is_refused() {
-        with_cyclic_index(|meta| {
-            let query = MirrorQuery::new(&no_restriction(), meta, ":index", None, &Settings::IMAGE)
-                .expect("query");
-            let mut iterator = query.iterator().expect("iterator");
-            let mut delivered = 0;
-            let error = loop {
-                assert!(delivered < 50, "no refusal after {delivered} paths");
-                match iterator.has_next().and_then(|more| {
-                    assert!(more, "the cycle never ends");
-                    iterator.next()
-                }) {
-                    Ok(_) => delivered += 1,
-                    Err(error) => break error,
-                }
-            };
-            assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
-            assert!(error.message.lossy().contains("form a cycle"), "{error}");
-        });
-    }
-}
+mod tests;

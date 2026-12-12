@@ -287,7 +287,15 @@ impl<'definition> Spellcheck<'definition> {
         descendant: Option<&str>,
     ) -> Result<bool, QueryError> {
         let Some(query) = self.recheck_query(suggestion, descendant)? else {
-            return Err(QueryError::new("java.lang.NullPointerException", ""));
+            // `createPhraseQuery` gave `null`; the search throws on it, or
+            // on the `MUST` clause `addDescendantClauseIfRequired` wrapped
+            // it in.
+            let text = if descendant.is_some() {
+                NULL_CLAUSE_QUERY_TEXT
+            } else {
+                NULL_QUERY_TEXT
+            };
+            return Err(QueryError::new("java.lang.NullPointerException", text));
         };
         let top = searcher
             .search(&query, None, RECHECK_HITS)
@@ -440,8 +448,29 @@ pub(crate) fn spellcheck_query_units(query: &[u16]) -> Result<Vec<u16>, QueryErr
             }
         }
     }
-    text.ok_or_else(|| QueryError::new("java.lang.NullPointerException", ""))
+    text.ok_or_else(|| QueryError::new("java.lang.NullPointerException", NULL_TERM_TEXT))
 }
+
+/// The image's `NullPointerException` text of `new Term(":spellcheck",
+/// null)` (`BytesRef(CharSequence)` reads its length), probed in
+/// `tests/fixtures/query-review-1375-3/out/npe.tsv` (`spellcheck-no-term`).
+pub(crate) const NULL_TERM_TEXT: &str =
+    "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
+
+/// The image's `NullPointerException` text of `searcher.search(null, 100)`:
+/// `IndexSearcher.rewrite` calls `query.rewrite` on its `null` argument
+/// (`out/npe.tsv`, `search-null`).
+pub(crate) const NULL_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)\" \
+     because \"query\" is null";
+
+/// The same search when `addDescendantClauseIfRequired` wrapped the `null`
+/// query as a `MUST` clause beside the `:ancestors` term:
+/// `BooleanQuery.rewrite` rewrites each clause's query (`out/npe.tsv`,
+/// `search-null-descendant`).
+pub(crate) const NULL_CLAUSE_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)\" \
+     because the return value of \"org.apache.lucene.search.BooleanClause.getQuery()\" is null";
 
 /// `SuggestWord`: one suggestion of the spell checker.
 #[derive(Clone, Debug, PartialEq)]

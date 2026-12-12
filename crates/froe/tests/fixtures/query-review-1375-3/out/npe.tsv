@@ -1,0 +1,14 @@
+jvm	version	21.0.10
+jvm	maxMemory	805306368
+npe	suggest-query-no-term	null
+npe	suggest-null	java.lang.RuntimeException: could not handle Suggest query null || cause java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.plugins.index.lucene.util.SuggestHelper$SuggestQuery.getText()" because "suggestQuery" is null
+npe	spellcheck-no-term	java.lang.NullPointerException: Cannot invoke "java.lang.CharSequence.length()" because "text" is null
+npe	search-null	java.lang.NullPointerException: Cannot invoke "org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)" because "query" is null
+npe	search-null-descendant	java.lang.NullPointerException: Cannot invoke "org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)" because the return value of "org.apache.lucene.search.BooleanClause.getQuery()" is null
+npe	v1-tokenize-and-poll	java.lang.NullPointerException: Cannot invoke "java.util.List.isEmpty()" because "tokens" is null
+npe	v1-token-to-query	java.lang.NullPointerException: Cannot invoke "java.util.List.isEmpty()" because "tokens" is null
+npe	v1-no-rule	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.plugins.index.search.IndexDefinition$IndexingRule.getConfig(String)" because "rule" is null
+npe	replica-equality-tokenize	java.lang.NullPointerException: Cannot invoke "java.util.List.iterator()" because the return value of "FollowUpProbe.tokenize(String, org.apache.lucene.analysis.Analyzer)" is null
+npe	replica-like-no-first	java.lang.NullPointerException: Cannot invoke "String.replace(char, char)" because "first" is null
+npe	native-no-first	java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyValue.getType()" because "pr.first" is null
+# end
