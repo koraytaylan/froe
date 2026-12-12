@@ -45,7 +45,7 @@ use std::rc::Rc;
 use crate::java::unicode::character;
 use crate::java_hash::{GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
 use crate::query::QueryError;
-use crate::query::model::ast::{Constraint, Query, Statement, Union};
+use crate::query::model::ast::{Constraint, DynamicOperand, Ordering, Query, Statement, Union};
 use crate::query::model::settings::Settings;
 
 use super::{STACK_DEPTH, on_sized_thread};
@@ -134,7 +134,7 @@ fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryErro
             offset: None,
         };
         copy.statement = recomposer.recompose(&copy)?;
-        copy.orderings.clone_from(&query.orderings);
+        copy.orderings = query.orderings.iter().map(copied_ordering).collect();
         Ok(copy)
     };
     let union = |left: Query, right: Statement| {
@@ -164,6 +164,77 @@ fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryErro
     match (left, right) {
         (Some(left), Some(right)) => Ok(union(left, right)),
         _ => unreachable!("an alternative has two members or more"),
+    }
+}
+
+/// `copyElementAndCheckReference(c)`: `c.copyOf()`, whose comparisons
+/// and `IN`s copy their dynamic operand with `createCopy()`.
+fn copied_constraint(constraint: &Constraint) -> Constraint {
+    match constraint {
+        Constraint::And(children) => {
+            Constraint::And(children.iter().map(copied_constraint).collect())
+        }
+        Constraint::Or(children) => {
+            Constraint::Or(children.iter().map(copied_constraint).collect())
+        }
+        Constraint::Not(child) => Constraint::Not(Box::new(copied_constraint(child))),
+        Constraint::Comparison {
+            operand1,
+            operator,
+            operand2,
+        } => Constraint::Comparison {
+            operand1: copied_operand(operand1),
+            operator: *operator,
+            operand2: operand2.clone(),
+        },
+        Constraint::In { operand1, operand2 } => Constraint::In {
+            operand1: copied_operand(operand1),
+            operand2: operand2.clone(),
+        },
+        other => other.clone(),
+    }
+}
+
+/// `OrderingImpl.createCopy()`, as `UnionQueryImpl.setOrderings` copies
+/// each ordering for each side.
+fn copied_ordering(ordering: &Ordering) -> Ordering {
+    Ordering {
+        operand: copied_operand(&ordering.operand),
+        descending: ordering.descending,
+    }
+}
+
+/// `DynamicOperandImpl.createCopy()`: `PropertyValueImpl`'s keeps the
+/// selector and the name but not the type of `PROPERTY(p, 'type')`
+/// (`new PropertyValueImpl(selectorName, propertyName)`); the functions
+/// copy their operands; the rest copy whole.
+fn copied_operand(operand: &DynamicOperand) -> DynamicOperand {
+    match operand {
+        DynamicOperand::PropertyValue {
+            selector_name,
+            property_name,
+            ..
+        } => DynamicOperand::PropertyValue {
+            selector_name: selector_name.clone(),
+            property_name: property_name.clone(),
+            property_type: None,
+        },
+        DynamicOperand::Length(inner) => DynamicOperand::Length(Box::new(copied_operand(inner))),
+        DynamicOperand::LowerCase(inner) => {
+            DynamicOperand::LowerCase(Box::new(copied_operand(inner)))
+        }
+        DynamicOperand::UpperCase(inner) => {
+            DynamicOperand::UpperCase(Box::new(copied_operand(inner)))
+        }
+        DynamicOperand::First(inner) => DynamicOperand::First(Box::new(copied_operand(inner))),
+        DynamicOperand::Coalesce(first, second) => DynamicOperand::Coalesce(
+            Box::new(copied_operand(first)),
+            Box::new(copied_operand(second)),
+        ),
+        DynamicOperand::NodeName(_)
+        | DynamicOperand::NodeLocalName(_)
+        | DynamicOperand::Path(_)
+        | DynamicOperand::Score(_) => operand.clone(),
     }
 }
 
@@ -335,7 +406,7 @@ impl<'a> Node<'a> {
     /// The constraint the node stands for (`copyElementAndCheckReference`).
     fn to_constraint(&self) -> Constraint {
         match self {
-            Self::Tree(constraint) => (*constraint).clone(),
+            Self::Tree(constraint) => copied_constraint(constraint),
             Self::And(and) => Constraint::And(and.items.iter().map(Node::to_constraint).collect()),
         }
     }
