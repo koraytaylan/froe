@@ -1050,7 +1050,14 @@ definition.
 2. **Sort** (if `orderBy`): read everything into a list, `checkMemoryLimit`
    after each add; when the list exceeds `2 × max` (`max = min(MAX_INT,
    min(MAX_INT, offset) + min(MAX_INT, limit))`), `Collections.sort` (stable
-   TimSort) and keep the first `max`; at the end sort and keep `max`.
+   TimSort) and keep the first `max`; at the end sort and keep `max`. The
+   first comparison that throws (§7.2: a DATE text shorter than 23
+   characters, an unreadable binary) ends the sort with its exception, and
+   an inconsistent comparator (DATE texts compared partly by text, partly
+   by instant) can make TimSort throw `IllegalArgumentException:
+   Comparison method violates its general contract!`; both depend on
+   TimSort's exact comparator calls, which froe reproduces
+   (`crate::java::tim_sort`, probed in the image).
 3. **Offset**: skip `offset` rows.
 4. **Limit**: at most `limit` rows (only if `limit < Long.MAX_VALUE`).
 

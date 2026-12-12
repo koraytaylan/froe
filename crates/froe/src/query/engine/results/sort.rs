@@ -3,25 +3,27 @@
 //!
 //! # The sort
 //!
-//! Oak sorts with `Collections.sort`, the JDK's stable `TimSort`. For a
-//! comparator that is a total preorder every stable sort gives the same
-//! order, so froe merges stably (a bottom-up merge sort that never
-//! panics, whatever the comparator answers). `PropertyStateValue.compareTo`
-//! is a total preorder over the values a store holds; it can fail to be
-//! one only for DATE texts that are not `ISO8601.format` output (a
-//! comparison by text against one by instant), and it throws only for a
-//! DATE text shorter than 23 characters or an unreadable stored binary.
-//! In those cases the comparisons `TimSort` makes, and so the order or the
-//! exception, can differ from froe's; Oak never stores such a DATE, and an
-//! unreadable binary is a corrupt store. (Open question for 1375: a
-//! clean-room `TimSort` would close it.)
+//! Oak sorts with `Collections.sort`, the JDK's stable `TimSort`, and so
+//! does froe: [`crate::java::tim_sort`] makes the same comparator calls in
+//! the same order, with the same argument first (probed in the pinned
+//! image). `PropertyStateValue.compareTo` throws for a DATE text shorter
+//! than 23 characters or an unreadable stored binary, and is not a total
+//! preorder for DATE texts that are not `ISO8601.format` output (compared
+//! partly by text, partly by instant); froe therefore fails on the same
+//! pair, orders an inconsistent list the same way, and reports
+//! `IllegalArgumentException: Comparison method violates its general
+//! contract!` where `TimSort` does.
 
 use std::cmp::Ordering;
 
 use super::{ResultRow, RowStream, Rows, check_memory_limit, value_error};
+use crate::java::tim_sort::{self, SortError};
 use crate::query::QueryError;
 use crate::query::model::values::compare::compare;
 use crate::query::model::values::conversion::BinaryContent;
+
+/// `java.lang.IllegalArgumentException`.
+const ILLEGAL_ARGUMENT: &str = "java.lang.IllegalArgumentException";
 
 /// `ResultRowImpl.getComparator(orderings)`: for each ordering in turn,
 /// both values null are equal, a null sorts before a value, two values
@@ -67,40 +69,22 @@ impl<'a> RowOrder<'a> {
         Ok(Ordering::Equal)
     }
 
-    /// `Collections.sort(list, orderBy)`: stable (module docs). The first
-    /// comparison that throws ends the sort with its exception.
+    /// `Collections.sort(list, orderBy)` (module docs). The first
+    /// comparison that throws ends the sort with its exception; `rows` is
+    /// then left as it was.
     pub(crate) fn sort(&self, rows: &mut Vec<ResultRow>) -> Result<(), QueryError> {
-        let length = rows.len();
-        if length < 2 {
-            return Ok(());
-        }
-        let mut order: Vec<usize> = (0..length).collect();
-        let mut merged: Vec<usize> = Vec::with_capacity(length);
-        let mut width = 1;
-        while width < length {
-            merged.clear();
-            let mut start = 0;
-            while start < length {
-                let middle = (start + width).min(length);
-                let end = (start + 2 * width).min(length);
-                let (mut left, mut right) = (start, middle);
-                while left < middle && right < end {
-                    // The right row goes first only when strictly smaller.
-                    if self.compare(&rows[order[right]], &rows[order[left]])? == Ordering::Less {
-                        merged.push(order[right]);
-                        right += 1;
-                    } else {
-                        merged.push(order[left]);
-                        left += 1;
-                    }
-                }
-                merged.extend_from_slice(&order[left..middle]);
-                merged.extend_from_slice(&order[right..end]);
-                start = end;
-            }
-            std::mem::swap(&mut order, &mut merged);
-            width *= 2;
-        }
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        tim_sort::sort(&mut order, |&first, &second| {
+            self.compare(&rows[first], &rows[second])
+        })
+        .map_err(|error| match error {
+            SortError::Compare(error) => error,
+            SortError::ContractViolation => QueryError::java(
+                ILLEGAL_ARGUMENT,
+                Some(tim_sort::CONTRACT_VIOLATION.to_owned()),
+            )
+            .while_iterating(),
+        })?;
         let mut taken: Vec<Option<ResultRow>> = rows.drain(..).map(Some).collect();
         rows.extend(order.iter().filter_map(|&index| taken[index].take()));
         Ok(())
