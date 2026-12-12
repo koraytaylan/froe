@@ -578,6 +578,17 @@ best if  c < bestCost
      or (c == bestCost && bestPlan != null && p.getPlanName().compareTo(bestPlan.getPlanName()) < 0)
 ```
 
+**Contradicted in the pinned image (task 1371 of plan 0013, open):** a JCR
+`Query.setLimit`/`setOffset` does not reach this cap. With `QueryImpl` at
+debug level, `… ISDESCENDANTNODE(s, '/content/sc') AND CONTAINS(s.*,
+'banana')` on QI §8.4's store logs `cost for [/oak:index/scoring] … is
+130.00` and `cost for [/oak:index/lucene] … is 8410.00`. It logs the same
+for no limit, for `setLimit(115)` and for `setLimit(1)`, so Oak plans
+`scoring` every time. With the cap as written above, both plans would cost
+the same, and the name tie-break would pick `/oak:index/lucene`. The image's
+bytecode matches the source quoted here, so why `limit` is still empty when
+the query is planned has not been found.
+
 The tie-break compares plan names (`String.compareTo`, UTF-16) and needs a
 previous **advanced** best plan: a plan costing exactly what a non-advanced
 index (property, node type, reference) costs does **not** displace it, and a
