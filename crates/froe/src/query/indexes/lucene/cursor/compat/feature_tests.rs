@@ -523,6 +523,15 @@ fn constructor_failures_are_worded_as_java_words_them() {
     assert!(regex.refusal.is_none(), "{regex:?}");
     assert_eq!(regex.java_class, "java.util.regex.PatternSyntaxException");
     assert_eq!(regex.message, "Unclosed group near index 2\na(");
+    // A pattern nested past froe's regex bound compiles in Java on a stack
+    // froe cannot know: refused, not worded as an exception.
+    let nested = planning_failure(&broken("compat-regex-nested", |node| {
+        node.string(
+            "valueRegex",
+            &format!("{}a{}", "(".repeat(101), ")".repeat(101)),
+        )
+    }));
+    assert!(nested.refusal.is_some(), "{nested:?}");
 
     // An `isRegexp` property name: `NamePattern` compiles its last element.
     let name = planning_failure(&broken("compat-name-pattern", |node| {

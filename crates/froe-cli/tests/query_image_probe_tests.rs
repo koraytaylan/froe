@@ -639,3 +639,19 @@ fn bind_values_pass_the_value_factory_as_in_the_image() {
         );
     }
 }
+
+// The deepest statement froe answers, the 3999-operator `OR` chain over
+// distinct properties (QL §13.5: the image answered it), recurses deeper
+// than a process's main thread allows in a debug build: `froe query`
+// answers it on a thread of `froe::query::STACK_SIZE`; on the main
+// thread the process dies of a stack overflow.
+#[test]
+fn the_deepest_or_chain_answers_on_the_query_thread() {
+    let probe = ProbeStore::new("deepest-or");
+    let mut statement = String::from("SELECT [jcr:path] FROM [nt:base] WHERE [p0] = 1");
+    for property in 1..=3999 {
+        use std::fmt::Write as _;
+        write!(statement, " OR [p{property}] = 1").expect("a String takes the text");
+    }
+    assert_eq!(run(&probe.store(), &[], &statement), rows(&[]));
+}

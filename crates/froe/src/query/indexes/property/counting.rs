@@ -475,7 +475,9 @@ mod tests {
     };
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
-    use crate::query::indexes::property::test_support::{ImageOutcome, as_outcome, image_outcome};
+    use crate::query::indexes::property::test_support::{
+        ImageOutcome, as_outcome, image_outcome, with_cyclic_index,
+    };
     use crate::writer::content_edit::fixture::{self, Node};
 
     fn with_root(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
@@ -794,6 +796,23 @@ mod tests {
         );
         with_root(&empty, |root| {
             assert_eq!(estimated_node_count(root, "/").expect("estimate"), 2000);
+        });
+    }
+
+    /// A node record that is its own child: Oak's visitor recurses
+    /// forever; froe refuses at the record that closes the cycle, before
+    /// `maxCount` is reached.
+    #[test]
+    fn a_node_record_cycle_is_refused() {
+        with_cyclic_index(|meta| {
+            let index = meta
+                .child_node(":index")
+                .expect("readable")
+                .expect("present");
+            let mut visitor = CountingNodeVisitor::new(5);
+            let error = visitor.visit(Some(&index)).expect_err("refused");
+            assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
+            assert!(error.message.contains("form a cycle"), "{error}");
         });
     }
 }

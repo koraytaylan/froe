@@ -579,6 +579,20 @@ fn an_oversized_alternative_is_refused() {
             .unwrap()
             .is_none()
     );
+    // Two products of 3600 within the limit, past it once an `OR` joins
+    // them.
+    let product = |a: &str, b: &str| {
+        let left: Vec<String> = (0..60).map(|i| format!("[{a}{i}] = 1")).collect();
+        let right: Vec<String> = (0..60).map(|i| format!("[{b}{i}] = 1")).collect();
+        format!("(({}) and ({}))", left.join(" or "), right.join(" or "))
+    };
+    let statement = format!(
+        "select * from [nt:base] where {} or {}",
+        product("a", "b"),
+        product("c", "d")
+    );
+    let error = alternative(&query(&statement), &Settings::IMAGE).unwrap_err();
+    assert_eq!(error.refusal, Some(STACK_DEPTH));
 }
 
 /// Equal children of the `OR`s are expanded once: Oak's 2^40 calls end in

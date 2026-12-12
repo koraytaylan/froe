@@ -368,5 +368,15 @@ mod tests {
                 .expect_err("refused, not answered");
             assert_eq!(error.refusal, Some(STACK_DEPTH_RULE));
         });
+        // A pattern nested past the regex parser's bound (100 groups) is
+        // refused as the validator loads it, not compiled.
+        let nested = format!("{}a{}", "(".repeat(101), ")".repeat(101));
+        let root = validator_root(&[("n", pattern(&nested, true))]);
+        with_root(&root, |root| {
+            let error = QueryValidator::load(root)
+                .err()
+                .expect("refused, not loaded");
+            assert_eq!(error.refusal, Some(STACK_DEPTH_RULE));
+        });
     }
 }

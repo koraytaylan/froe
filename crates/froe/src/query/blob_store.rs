@@ -304,4 +304,32 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// A record that is a symbolic link out of the data store is not read:
+    /// the binary is refused as one in no data store froe was given.
+    #[cfg(unix)]
+    #[test]
+    fn a_record_linked_outside_the_data_store_is_refused() {
+        let root = scratch("linked");
+        let outside = scratch("linked-outside");
+        let digest = PROBED.split_once('#').expect("length").0;
+        let directory = root
+            .join(&digest[0..2])
+            .join(&digest[2..4])
+            .join(&digest[4..6]);
+        std::fs::create_dir_all(&directory).expect("directory");
+        let target = outside.join("record");
+        std::fs::write(&target, b"outside bytes").expect("target");
+        std::os::unix::fs::symlink(&target, directory.join(digest)).expect("link");
+        assert_eq!(
+            content(Some(&root), PROBED).map_err(|error| error.refusal),
+            Err(Some(QUERY_EXTERNAL_BLOB_RULE))
+        );
+        assert_eq!(
+            length(Some(&root), digest).map_err(|error| error.refusal),
+            Err(Some(QUERY_EXTERNAL_BLOB_RULE))
+        );
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
 }
