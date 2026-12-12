@@ -630,6 +630,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - decide whether `store_from_volume`'s `alpine:latest` falls under the pinned-image rule;
       - add the CLI sized-thread test;
       - consider moving 1369's boot robustness into `podman.rs`.
+  - **From 1374 (`639dcaf8`):** the guard table has 55 rows, each neutralized alone and observed failing.
+    - Regressions that stayed green were strengthened, and both outcomes are recorded. These were:
+      - the SQL-2 chain and the XPath union depth;
+      - the validator regex, the normaliser OR members, and the compat read/memory/clause/regex limits;
+      - the V2 memory limit, data-store symlinks, record cycles, `valuePattern` and postings `read_length`.
+    - The CLI sized-thread regression now exists (`the_deepest_or_chain_answers_on_the_query_thread`).
+    - **For 1375:**
+      - the Safety-case paragraph still says "task 1356 neutralizes each";
+      - the layered guards (XPath `CONVERTED_UNITS` ×3, discovery regex, postings) are recorded as layered;
+      - `long_mixed_chains_finish` is flaky (seen again).
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
