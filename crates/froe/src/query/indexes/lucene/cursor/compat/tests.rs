@@ -29,7 +29,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::auxiliary::similar::definition_analyzer;
 use crate::query::indexes::lucene::cursor::LucenePropertyIndex;
 use crate::query::indexes::lucene::planner::index_node_of_any_version;
-use crate::query::language::fulltext::full_text_constraint;
+use crate::query::language::fulltext::full_text_constraint_str as full_text_constraint;
 use crate::query::model::ast::{Operator, QueryOptions, Selector};
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, NodeTypeInfo, QueryContext, QueryIndex};
@@ -185,7 +185,8 @@ pub(super) fn filter(property: Option<&str>, text: &str) -> Filter {
     supertypes.insert("nt:base".to_owned());
     let selector = Selector {
         node_type: "nt:base".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         selector_name: "a".to_owned(),
         matches_all_types: true,
         supertypes,
@@ -556,7 +557,7 @@ fn the_request_is_lucene_index_s_own() {
     // the parent, and the path is left to the engine.
     let mut relative = filter(Some("jcr:content/text"), "hello");
     relative.path_restriction = PathRestriction::Exact;
-    "/content/f/file1".clone_into(&mut relative.path);
+    relative.path = "/content/f/file1".into();
     assert_eq!(
         description(&cx, &relative),
         r#"aggregate text:hello ft:(jcr:content/text:"hello") parent:jcr:content"#
@@ -565,7 +566,7 @@ fn the_request_is_lucene_index_s_own() {
     // of a type the rule does not include is left to the engine.
     let mut exact = filter(None, "hello");
     exact.path_restriction = PathRestriction::Exact;
-    "/content/f/plain".clone_into(&mut exact.path);
+    exact.path = "/content/f/plain".into();
     exact
         .restrict_property(
             "text",

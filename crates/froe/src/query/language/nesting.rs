@@ -41,9 +41,9 @@ impl<const N: usize> Nesting<N> {
 
     /// The whole stack: the product of the bounds.
     fn budget(&self) -> u128 {
-        self.bounds
-            .iter()
-            .fold(1_u128, |product, &bound| product.saturating_mul(bound.max(1) as u128))
+        self.bounds.iter().fold(1_u128, |product, &bound| {
+            product.saturating_mul(bound.max(1) as u128)
+        })
     }
 
     /// One level of construct `kind` more than `spent`, or `None` past the
@@ -69,13 +69,11 @@ mod tests {
     /// How many levels of `kinds`, in turn, `nesting` takes.
     fn levels(nesting: &Nesting<3>, kinds: &[usize]) -> usize {
         let mut spent = Spent::default();
-        let mut count = 0;
-        for &kind in kinds.iter().cycle() {
+        for (count, &kind) in kinds.iter().cycle().enumerate() {
             match nesting.enter(spent, kind) {
                 Some(next) => spent = next,
                 None => return count,
             }
-            count += 1;
         }
         unreachable!()
     }

@@ -360,41 +360,49 @@ fn regular_expressions_are_checked_as_they_are_built() {
 
 #[test]
 fn deep_nesting_is_refused_by_name() {
-    let limits = ParserLimits {
-        nesting_depth: 8,
-        max_clause_count: 1024,
+    let check = || {
+        let limits = ParserLimits {
+            nesting_depth: 8,
+            max_clause_count: 1024,
+        };
+        let analyzer = analyzer("default");
+        let nested = |depth: usize| format!("{}a b{}", "(".repeat(depth), ")".repeat(depth));
+        let at_bound = parse(&nested(8), &analyzer, limits).expect("at the bound");
+        assert_eq!(query_to_string(&at_bound), "a b");
+        let error = parse(&nested(9), &analyzer, limits).expect_err("past the bound");
+        assert!(matches!(error, ClassicParseError::TooDeep { limit: 8 }));
+        assert!(
+            error.to_string().starts_with("R-query-stack-depth"),
+            "{error}"
+        );
+        // The image's own bound, and far past any stack.
+        let image = Settings::IMAGE.native_nesting_limit;
+        let text = format!("{}a{}", "+(".repeat(image), ")".repeat(image));
+        assert_eq!(
+            query_to_string(&parse(&text, &analyzer, LIMITS).expect("at image bound")),
+            format!("{}+a{}", "+(".repeat(image - 1), ")".repeat(image - 1))
+        );
+        let text = format!("{}a{}", "+(".repeat(image + 1), ")".repeat(image + 1));
+        let error = parse(&text, &analyzer, LIMITS).expect_err("past image bound");
+        assert!(matches!(error, ClassicParseError::TooDeep { limit } if limit == image));
+        let deep = "(".repeat(1_000_000);
+        let error = parse(&deep, &analyzer, LIMITS).expect_err("refused");
+        assert!(matches!(error, ClassicParseError::TooDeep { limit } if limit == image));
+        // What Java rejects before it nests that deep is rejected as Java does.
+        let error = parse(&format!("] {deep}"), &analyzer, LIMITS).expect_err("lexical");
+        assert!(
+            error
+                .to_string()
+                .contains("Lexical error at line 1, column 1."),
+            "{error}"
+        );
     };
-    let analyzer = analyzer("default");
-    let nested = |depth: usize| format!("{}a b{}", "(".repeat(depth), ")".repeat(depth));
-    let at_bound = parse(&nested(8), &analyzer, limits).expect("at the bound");
-    assert_eq!(query_to_string(&at_bound), "a b");
-    let error = parse(&nested(9), &analyzer, limits).expect_err("past the bound");
-    assert!(matches!(error, ClassicParseError::TooDeep { limit: 8 }));
-    assert!(
-        error.to_string().starts_with("R-query-stack-depth"),
-        "{error}"
-    );
-    // The image's own bound, and far past any stack.
-    let image = Settings::IMAGE.native_nesting_limit;
-    let text = format!("{}a{}", "+(".repeat(image), ")".repeat(image));
-    assert_eq!(
-        query_to_string(&parse(&text, &analyzer, LIMITS).expect("at 500")),
-        format!("{}+a{}", "+(".repeat(image - 1), ")".repeat(image - 1))
-    );
-    let text = format!("{}a{}", "+(".repeat(image + 1), ")".repeat(image + 1));
-    let error = parse(&text, &analyzer, LIMITS).expect_err("past 500");
-    assert!(matches!(error, ClassicParseError::TooDeep { limit } if limit == image));
-    let deep = "(".repeat(1_000_000);
-    let error = parse(&deep, &analyzer, LIMITS).expect_err("refused");
-    assert!(matches!(error, ClassicParseError::TooDeep { limit } if limit == image));
-    // What Java rejects before it nests that deep is rejected as Java does.
-    let error = parse(&format!("] {deep}"), &analyzer, LIMITS).expect_err("lexical");
-    assert!(
-        error
-            .to_string()
-            .contains("Lexical error at line 1, column 1."),
-        "{error}"
-    );
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]

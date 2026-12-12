@@ -35,9 +35,9 @@
 //!
 //! Only what it cannot word as Java does (`not-built`): a constructor
 //! failure past froe's own bounds (a pattern nested deeper than froe
-//! compiles); a binary stored under a full-text field name, which Oak
-//! never stores; and the plan text of a native query over an external
-//! binary, whose record id froe does not keep. An external binary
+//! compiles); and a binary stored under a full-text field name, which Oak
+//! never stores. A native query over an external binary reads its value
+//! record's id, as Oak's `SegmentBlob.toString()` does. An external binary
 //! `jcr:primaryType` the aggregator reads is the query's
 //! `R-query-external-blob` refusal.
 //!
@@ -306,9 +306,11 @@ impl AggregateLuceneIndex<'_> {
             binaries: self.binaries,
         })?
         .into_query()?;
-        let condition = expression.map_or_else(|| "null".to_owned(), FullTextExpression::text_form);
+        let condition = expression.map_or_else(|| "null".into(), FullTextExpression::text_form);
         let mut text = query_to_text(&query);
-        text.push_str(&format!(" ft:({condition})"));
+        text.push_str(" ft:(");
+        text.push_text(&condition);
+        text.push(')');
         if !parent.is_empty() {
             text.push_str(" parent:");
             text.push_str(&parent);
@@ -706,7 +708,11 @@ fn relative_paths(expression: &FullTextExpression) -> Result<JavaHashSet<String>
     while let Some(expression) = pending.pop() {
         match expression {
             FullTextExpression::Contains { base, .. } => pending.push(base),
-            FullTextExpression::Term { property, .. } => terms.push(property.as_deref()),
+            // A relative parent holding an unpaired surrogate reads as
+            // U+FFFD here (compatVersion 1 only).
+            FullTextExpression::Term { property, .. } => {
+                terms.push(property.as_ref().map(JavaText::lossy));
+            }
             FullTextExpression::And(list) | FullTextExpression::Or(list) => {
                 pending.extend(list.iter().rev());
             }

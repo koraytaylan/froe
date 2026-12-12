@@ -65,7 +65,11 @@ fn text(value: Option<&PropertyValue>) -> String {
 
 impl RowSink for Rows {
     fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()> {
-        self.columns.clone_from(&columns.column_names);
+        self.columns = columns
+            .column_names
+            .iter()
+            .map(|name| name.lossy().to_owned())
+            .collect();
         Ok(())
     }
 

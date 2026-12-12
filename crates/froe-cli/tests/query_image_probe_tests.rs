@@ -665,6 +665,10 @@ fn the_deepest_xpath_union_answers_on_the_query_thread() {
     let statement = format!("/jcr:root/content/t{}", "/(a|b)".repeat(10));
     assert_eq!(
         run(&probe.store(), &["--language", "xpath"], &statement),
-        rows(&[])
+        (
+            0,
+            "jcr:path\tjcr:score\tjcr:primaryType\n".to_owned(),
+            String::new()
+        )
     );
 }

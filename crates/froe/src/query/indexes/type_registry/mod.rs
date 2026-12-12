@@ -60,7 +60,7 @@ use crate::content::NodeState;
 use crate::content::node::PropertyValues;
 use crate::content::property::{PropertyType, PropertyValue};
 use crate::error::Result;
-use crate::java_hash::GenericJavaHashSet;
+use crate::java_hash::{GenericJavaHashSet, JavaHashed};
 use crate::query::model::index_api::NodeTypeInfo;
 
 /// `NT_BASE`: the selector type that matches every node.
@@ -240,12 +240,29 @@ impl NodeTypeInfo for TypeRegistry<'_> {
 /// The type sets a selector carries (`SelectorImpl` constructor, QE §4.1):
 /// what its filter's `getSupertypes`, `getPrimaryTypes` and
 /// `getMixinTypes` answer and what `evaluateTypeMatch` tests.
+///
+/// **A `null` name** (task 1375 review finding F7b). A type node with no
+/// single-`NAME` `jcr:nodeTypeName` gives `getNodeTypeName()` = `null`,
+/// which is not `nt:base`, and the constructor adds that `null` to
+/// `supertypes` and to `primaryTypes` (or `mixinTypes` for a mixin). The
+/// sets here hold the stored names only; [`SelectorTypeSets::null_in`]
+/// says which of Oak's sets also hold `null`, and [`with_null`] gives such
+/// a set's iteration order. No content node has a `null` type, so the
+/// membership tests answer alike (the type's own nodes no longer match
+/// it, only its subtypes'); the readers that print the name or iterate a
+/// set reach the `null` (`tests/fixtures/query-review-1375-f7b/`):
+/// `SelectorImpl.toString()`'s `quote(null)` in every plan text, the node
+/// type index's and the hybrid index's `PropertyIndexUtil.encode`, and a
+/// Lucene rule's node-type terms.
 #[derive(Clone, Debug)]
 pub(crate) struct SelectorTypeSets {
-    /// `nodeTypeName`: `getNodeTypeName()`.
-    pub(crate) node_type_name: String,
+    /// `nodeTypeName`: `getNodeTypeName()`; `None` is Oak's `null`.
+    pub(crate) node_type_name: Option<String>,
     /// `matchesAllTypes`: the type is `nt:base`.
     pub(crate) matches_all_types: bool,
+    /// `isMixin()` as the constructor read it (false for `nt:base`, where
+    /// it is not read): the set a `null` name went into.
+    pub(crate) is_mixin: bool,
     /// `getSuperTypes()` plus the type itself; empty for `nt:base`.
     pub(crate) supertypes: GenericJavaHashSet<String>,
     /// `getPrimarySubTypes()` plus the type itself when it is not a mixin;
@@ -254,6 +271,76 @@ pub(crate) struct SelectorTypeSets {
     /// `getMixinSubTypes()` plus the type itself when it is a mixin; empty
     /// for `nt:base`.
     pub(crate) mixin_types: GenericJavaHashSet<String>,
+}
+
+impl SelectorTypeSets {
+    /// Whether Oak's `set` holds `null` ([`null_in`]).
+    pub(crate) fn null_in(&self, set: TypeSet) -> bool {
+        null_in(self.node_type_name.as_deref(), self.is_mixin, set)
+    }
+}
+
+/// One of the three type sets of a selector or its filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TypeSet {
+    /// `supertypes`.
+    Supertypes,
+    /// `primaryTypes`.
+    PrimaryTypes,
+    /// `mixinTypes`.
+    MixinTypes,
+}
+
+/// Whether Oak's `set` holds `null`, for a selector whose
+/// `getNodeTypeName()` was `node_type_name` and `isMixin()` `is_mixin`.
+pub(crate) fn null_in(node_type_name: Option<&str>, is_mixin: bool, set: TypeSet) -> bool {
+    node_type_name.is_none()
+        && match set {
+            TypeSet::Supertypes => true,
+            TypeSet::PrimaryTypes => !is_mixin,
+            TypeSet::MixinTypes => is_mixin,
+        }
+}
+
+/// A member of a type set as Oak holds it: a name, or `null` (`hashCode`
+/// 0, equal only to itself).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NullableName(Option<String>);
+
+impl JavaHashed for NullableName {
+    fn java_hash_code(&self) -> i32 {
+        self.0.as_ref().map_or(0, JavaHashed::java_hash_code)
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        match (&self.0, &other.0) {
+            (Some(left), Some(right)) => left.java_compare_to(right),
+            _ => None,
+        }
+    }
+}
+
+/// Oak's set: the names of `set` plus `null` when `null` is true, in the
+/// image's iteration order (`None` is the `null`).
+///
+/// Oak added `null` after the names. A `HashMap` lists its slots in order
+/// and each slot's keys in insertion order, and a resize keeps that order
+/// within each slot it splits, so adding the names in `set`'s own
+/// iteration order and then `null` to a fresh set gives Oak's table and
+/// order.
+pub(crate) fn with_null(set: &GenericJavaHashSet<String>, null: bool) -> Vec<Option<String>> {
+    let mut nullable = GenericJavaHashSet::new();
+    for name in set.iter() {
+        nullable.insert(NullableName(Some(name.clone())));
+    }
+    if null {
+        nullable.insert(NullableName(None));
+    }
+    nullable.iter().map(|name| name.0.clone()).collect()
 }
 
 /// The `SelectorImpl` constructor's reads and sets, in its order:
@@ -272,39 +359,43 @@ pub(crate) struct SelectorTypeSets {
 ///
 /// The added name goes in after the stored ones, so it can change the
 /// table size and the order the stored names iterate in. A read failure is
-/// the constructor's. `Ok(None)` when the type node has no single-`NAME`
-/// `jcr:nodeTypeName`: Oak then adds `null` to the sets, which froe's
-/// `String` sets cannot hold, so the caller refuses (a registry Oak wrote
-/// always names its types).
-pub(crate) fn selector_type_sets(info: &TypeNode<'_>) -> Result<Option<SelectorTypeSets>> {
-    let Some(node_type_name) = info.node_type_name()? else {
-        return Ok(None);
-    };
-    if node_type_name == NT_BASE {
-        return Ok(Some(SelectorTypeSets {
+/// the constructor's. A `null` name (no single-`NAME`
+/// `jcr:nodeTypeName`) is recorded rather than added
+/// ([`SelectorTypeSets`]).
+pub(crate) fn selector_type_sets(info: &TypeNode<'_>) -> Result<SelectorTypeSets> {
+    let node_type_name = info.node_type_name()?;
+    if node_type_name.as_deref() == Some(NT_BASE) {
+        return Ok(SelectorTypeSets {
             node_type_name,
             matches_all_types: true,
+            is_mixin: false,
             supertypes: GenericJavaHashSet::new(),
             primary_types: GenericJavaHashSet::new(),
             mixin_types: GenericJavaHashSet::new(),
-        }));
+        });
     }
     let mut supertypes = info.supertypes()?;
-    supertypes.insert(node_type_name.clone());
+    if let Some(name) = &node_type_name {
+        supertypes.insert(name.clone());
+    }
     let mut primary_types = info.primary_subtypes()?;
     let mut mixin_types = info.mixin_subtypes()?;
-    if info.is_mixin()? {
-        mixin_types.insert(node_type_name.clone());
-    } else {
-        primary_types.insert(node_type_name.clone());
+    let is_mixin = info.is_mixin()?;
+    if let Some(name) = &node_type_name {
+        if is_mixin {
+            mixin_types.insert(name.clone());
+        } else {
+            primary_types.insert(name.clone());
+        }
     }
-    Ok(Some(SelectorTypeSets {
+    Ok(SelectorTypeSets {
         node_type_name,
         matches_all_types: false,
+        is_mixin,
         supertypes,
         primary_types,
         mixin_types,
-    }))
+    })
 }
 
 #[cfg(test)]
@@ -315,7 +406,10 @@ mod tests {
     //! `(h ^ h >>> 16) & (n - 1)` of a table that starts at 16 and doubles
     //! past three quarters full, then insertion order within a bucket.
 
-    use super::{NT_BASE, NodeTypeInfo, SelectorTypeSets, TypeRegistry, selector_type_sets};
+    use super::{
+        NT_BASE, NodeTypeInfo, NullableName, SelectorTypeSets, TypeRegistry, TypeSet,
+        selector_type_sets, with_null,
+    };
     use crate::content::NodeState;
     use crate::content::property::PropertyType;
     use crate::error::Error;
@@ -429,6 +523,14 @@ mod tests {
                         PropertyType::Name,
                         "jcr:title",
                     ),
+            )
+            .child(
+                "qe:Nameless",
+                Node::typed("rep:NodeType")
+                    .string("jcr:nodeTypeName", "qe:Nameless")
+                    .boolean("jcr:isMixin", false)
+                    .names("rep:supertypes", &["nt:folder", NT_BASE])
+                    .names("rep:primarySubtypes", &["qe:NamelessChild"]),
             );
         Node::typed("rep:root").child(
             "jcr:system",
@@ -448,9 +550,7 @@ mod tests {
 
     /// The `SelectorImpl` constructor's sets for `name`.
     fn sets(registry: &TypeRegistry<'_>, name: &str) -> SelectorTypeSets {
-        selector_type_sets(&registry.node_type_info(name).unwrap())
-            .unwrap()
-            .unwrap()
+        selector_type_sets(&registry.node_type_info(name).unwrap()).unwrap()
     }
 
     fn node_type_name(registry: &TypeRegistry<'_>, name: &str) -> Option<String> {
@@ -650,10 +750,62 @@ mod tests {
                 Some("sling:Folder")
             );
             // No single-NAME jcr:nodeTypeName: Oak's null, which the
-            // caller refuses.
-            let loose = registry.node_type_info("qe:Loose").unwrap();
-            assert!(selector_type_sets(&loose).unwrap().is_none());
+            // selector carries (it used to be refused, task 1375's F7b).
+            let loose = sets(registry, "qe:Loose");
+            assert_eq!(loose.node_type_name, None);
+            assert!(!loose.matches_all_types);
+            assert!(loose.supertypes.is_empty() && loose.mixin_types.is_empty());
+            assert!(loose.null_in(TypeSet::Supertypes));
+            assert!(loose.null_in(TypeSet::PrimaryTypes));
+            assert!(!loose.null_in(TypeSet::MixinTypes));
         });
+    }
+
+    /// Task 1375 review finding F7b: a type node whose `jcr:nodeTypeName`
+    /// is a STRING (`tests/fixtures/query-review-1375-f7b/`). Its stored
+    /// sets are read as for any type; `null` stands in for its own name, so
+    /// its own nodes match only through a subtype.
+    #[test]
+    fn a_nameless_type_carries_null_in_place_of_its_name() {
+        with_registry(|registry| {
+            let sets = sets(registry, "qe:Nameless");
+            assert_eq!(sets.node_type_name, None);
+            assert!(!sets.matches_all_types && !sets.is_mixin);
+            assert_eq!(names(&sets.supertypes), ["nt:folder", "nt:base"]);
+            assert_eq!(names(&sets.primary_types), ["qe:NamelessChild"]);
+            assert!(sets.mixin_types.is_empty());
+            assert!(sets.null_in(TypeSet::Supertypes));
+            assert!(sets.null_in(TypeSet::PrimaryTypes));
+            assert!(!sets.null_in(TypeSet::MixinTypes));
+            // `null` hashes to slot 0, after the names already there.
+            let order = with_null(&sets.primary_types, true);
+            assert_eq!(order.len(), 2);
+            assert!(order.contains(&None));
+            assert!(with_null(&sets.mixin_types, false).is_empty());
+        });
+    }
+
+    /// [`with_null`] re-adds a set's names in its own order then `null`;
+    /// that is the order of the set Oak built by adding the names in their
+    /// original order then `null`, across the resizes the `null` causes.
+    #[test]
+    fn with_null_matches_adding_null_last() {
+        use crate::java_hash::GenericJavaHashSet as Set;
+        for count in 0..40 {
+            // Scrambled insertion order, some names sharing a slot.
+            let names: Vec<String> = (0..count)
+                .map(|index| format!("ns{}:T{}", (index * 7) % 5, (index * 13) % 41))
+                .collect();
+            let mut stored = Set::new();
+            let mut oak = Set::new();
+            for name in &names {
+                stored.insert(name.clone());
+                oak.insert(NullableName(Some(name.clone())));
+            }
+            oak.insert(NullableName(None));
+            let expected: Vec<Option<String>> = oak.iter().map(|name| name.0.clone()).collect();
+            assert_eq!(with_null(&stored, true), expected, "{count} names");
+        }
     }
 
     #[test]

@@ -8,7 +8,9 @@
 //! `Highlighter`, JVM 21.0.10 linux/amd64), configured as `LuceneIndex`
 //! configures its highlighter.
 
-use super::request::{NULL_TERM_TEXT, Reader, Request, lucene_request, tokenize_stream};
+use super::request::{
+    NULL_RULE_TEXT, Reader, Request, is_excluded_property, lucene_request, tokenize_stream,
+};
 use super::tests::{OLD, committed, context, filter, plan_of};
 use super::{AggregateLuceneIndex, definition_node};
 use crate::content::property::PropertyType as ContentType;
@@ -25,6 +27,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::auxiliary::similar::{
     definition_analyzer, more_like_this_query,
 };
+use crate::query::indexes::lucene::auxiliary::spellcheck::NULL_TERM_TEXT;
 use crate::query::indexes::lucene::planner::index_node_of_any_version;
 use crate::query::model::ast::Operator;
 use crate::query::model::filter::Filter;
@@ -301,7 +304,7 @@ fn a_live_more_like_this_request_is_the_helper_s_query() {
     let similar = more_like_this_query(
         &views,
         &analyzer,
-        parameters,
+        &crate::java_text::JavaText::from(parameters),
         cx.settings.boolean_clause_limit,
     )
     .expect("the helper's query")
@@ -672,4 +675,24 @@ fn the_aggregator_reads_jcr_primary_type_as_a_segment_property_state_does() {
     assert_eq!(error.java_class, "java.lang.IllegalStateException");
     assert_eq!(error.message, "");
     assert!(error.null_message);
+}
+
+/// Review follow-up 3 (task 1375): a definition without an `nt:base` rule
+/// throws `isExcludedProperty`'s helpful `NullPointerException` for a
+/// restriction on a plain name, as the image does (`v1-no-rule` in
+/// `tests/fixtures/query-review-1375-3/out/npe.tsv`); a relative name is
+/// excluded before the rule is read.
+#[test]
+fn a_definition_without_an_nt_base_rule_throws_the_image_s_null_pointer() {
+    use crate::query::model::filter::PropertyRestriction;
+    let mut restriction = PropertyRestriction::new("p".to_owned());
+    restriction.first = Some(PropertyValue::single(
+        PropertyType::String,
+        Value::String("a".into()),
+    ));
+    let error = is_excluded_property(&restriction, None).expect_err("an NPE");
+    assert_eq!(error.java_class, "java.lang.NullPointerException");
+    assert_eq!(error.message, NULL_RULE_TEXT);
+    restriction.property_name = "a/p".into();
+    assert_eq!(is_excluded_property(&restriction, None), Ok(true));
 }

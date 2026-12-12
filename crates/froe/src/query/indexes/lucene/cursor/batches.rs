@@ -658,8 +658,11 @@ fn full_text(
             crate::query::indexes::lucene::auxiliary::similar::definition_analyzer(rules, path)?;
         full_text_query(expression, facts, &analyzer, settings).map(Some)
     };
-    let stack =
-        STACK_BASE.saturating_add(settings.fulltext_nesting_limit.saturating_mul(STACK_PER_LEVEL));
+    let stack = STACK_BASE.saturating_add(
+        settings
+            .fulltext_nesting_limit
+            .saturating_mul(STACK_PER_LEVEL),
+    );
     std::thread::scope(|scope| {
         match std::thread::Builder::new()
             .name("froe-fulltext".to_owned())
@@ -832,12 +835,13 @@ fn should_include(doc_path: &str, plan: &IndexPlan) -> Result<bool, QueryError> 
 
 /// `getPathRestriction(plan)`: the filter's path, relative to a non-empty
 /// path prefix.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
+    let path = plan.filter.path.lossy();
     if plan.path_prefix.is_empty() {
-        return Ok(plan.filter.path.clone());
+        return Ok(path.to_owned());
     }
-    Ok(format!(
-        "/{}",
-        relativize(&plan.path_prefix, &plan.filter.path)?
-    ))
+    Ok(format!("/{}", relativize(&plan.path_prefix, path)?))
 }

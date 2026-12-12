@@ -7,13 +7,15 @@
 
 use crate::java::unicode::character;
 use crate::query::QueryError;
-use crate::query::model::ast::{Constraint, DynamicOperand, StaticOperand};
+use crate::query::model::ast::{
+    Column, Constraint, DynamicOperand, Operator, StaticOperand, Traversal,
+};
 use crate::query::model::values::conversion::{NO_STORE, Origin, ValueError, cast};
-use crate::query::model::values::{PropertyType, PropertyValue, Value, decimal};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value, decimal};
 
 use super::Dialect;
 use super::lexer::{TokenType, text};
-use super::parser::{FUNCTION, Parser, is_function, value_text};
+use super::parser::{ColumnOrWildcard, FUNCTION, Node, Parser};
 
 impl Parser<'_> {
     /// `parseConditionFunctionIf(functionName)`, after the `(`: the
@@ -99,16 +101,21 @@ impl Parser<'_> {
     /// The `name`, `name.*` and `selector.property` targets of `CONTAINS`
     /// and a named `SIMILAR`, with the `,` and the expression.
     fn full_text_target(&mut self) -> Result<Constraint, QueryError> {
-        let name = self.read_name()?;
+        let name = self.read_java_name()?;
         if self.read_if(".")? {
+            let selector = name.into_lossy();
             if self.read_if("*")? {
                 self.read_expected(",")?;
-                return Ok(full_text_search(name, None, self.parse_static_operand()?));
+                return Ok(full_text_search(
+                    selector,
+                    None,
+                    self.parse_static_operand()?,
+                ));
             }
-            let property = self.read_name()?;
+            let property = self.read_java_name()?;
             self.read_expected(",")?;
             return Ok(full_text_search(
-                name,
+                selector,
                 Some(property),
                 self.parse_static_operand()?,
             ));
@@ -124,14 +131,14 @@ impl Parser<'_> {
 
     /// `ISSAMENODE`/`ISCHILDNODE`/`ISDESCENDANTNODE`: `selector, path` (the
     /// path absolute) or a lone path of the only selector (unchecked).
-    fn selector_and_path(&mut self) -> Result<(String, String), QueryError> {
-        let name = self.read_name()?;
+    fn selector_and_path(&mut self) -> Result<(String, JavaText), QueryError> {
+        let name = self.read_java_name()?;
         if self.read_if(",")? {
-            let path = self.read_name()?;
-            if !path.starts_with('/') {
+            let path = self.read_java_name()?;
+            if !path.lossy().starts_with('/') {
                 return Err(self.syntax_error("absolute path"));
             }
-            return Ok((name, path));
+            return Ok((name.into_lossy(), path));
         }
         Ok((self.only_selector_name()?, name))
     }
@@ -149,9 +156,10 @@ impl Parser<'_> {
     /// `parseDynamicOperand()`.
     pub(super) fn parse_dynamic_operand(&mut self) -> Result<DynamicOperand, QueryError> {
         let identifier = self.lexer.token_type == TokenType::Identifier;
-        let name = self.read_name()?;
+        let name = self.read_java_name()?;
         if identifier && self.read_if("(")? {
-            return self.parse_expression_function(&name);
+            // A function name is ASCII: a lone surrogate matches none.
+            return self.parse_expression_function(name.lossy());
         }
         self.parse_property_value(name)
     }
@@ -192,7 +200,7 @@ impl Parser<'_> {
         } else if is_function(name, "UPPER") {
             DynamicOperand::UpperCase(Box::new(self.parse_dynamic_operand()?))
         } else if is_function(name, "PROPERTY") {
-            let name = self.read_name()?;
+            let name = self.read_java_name()?;
             let DynamicOperand::PropertyValue {
                 selector_name,
                 property_name,
@@ -228,9 +236,9 @@ impl Parser<'_> {
     }
 
     /// `parsePropertyValue(name)`.
-    fn parse_property_value(&mut self, name: String) -> Result<DynamicOperand, QueryError> {
+    fn parse_property_value(&mut self, name: JavaText) -> Result<DynamicOperand, QueryError> {
         let (selector_name, property_name) = if self.read_if(".")? {
-            (name, self.read_name()?)
+            (name.into_lossy(), self.read_java_name()?)
         } else {
             (self.only_selector_name()?, name)
         };
@@ -350,17 +358,20 @@ fn boolean(value: bool) -> StaticOperand {
 /// property path splits at its last `/`, and `*` is no property.
 fn full_text_search(
     selector_name: String,
-    property: Option<String>,
+    property: Option<JavaText>,
     expression: StaticOperand,
 ) -> Constraint {
     let (relative_path, property_name) = match property {
-        Some(property) => match property.rfind('/') {
-            Some(slash) => (
-                Some(property[..slash].to_owned()),
-                property[slash + 1..].to_owned(),
-            ),
-            None => (None, property),
-        },
+        Some(property) => {
+            let units = property.units();
+            match units.iter().rposition(|&unit| unit == u16::from(b'/')) {
+                Some(slash) => (
+                    Some(JavaText::from_units(&units[..slash])),
+                    JavaText::from_units(&units[slash + 1..]),
+                ),
+                None => (None, property.clone()),
+            }
+        }
         None => {
             return Constraint::FullTextSearch {
                 selector_name,
@@ -434,6 +445,118 @@ pub(super) fn to_upper_case_english(units: &[u16]) -> Vec<u16> {
         }
     }
     out
+}
+
+/// `ComparisonImpl(left, operator, right)`.
+pub(super) fn comparison(
+    operand1: DynamicOperand,
+    operator: Operator,
+    operand2: StaticOperand,
+) -> Node {
+    Node::leaf(Constraint::Comparison {
+        operand1,
+        operator,
+        operand2,
+    })
+}
+
+/// `AstElementFactory.column`: a `FacetColumnImpl` for a `rep:facet…`
+/// property.
+pub(super) fn make_column(
+    selector_name: String,
+    property_name: JavaText,
+    column_name: JavaText,
+) -> Column {
+    Column {
+        facet: property_name.lossy().starts_with("rep:facet"),
+        selector_name,
+        property_name,
+        column_name,
+    }
+}
+
+/// `addColumnIfNecessary(list, name, name)` (SQL-1, QL §6).
+pub(super) fn add_column_if_necessary(list: &mut Vec<ColumnOrWildcard>, name: &str) {
+    if list.iter().any(|column| {
+        column
+            .column_name
+            .as_ref()
+            .is_some_and(|column| column == name)
+    }) {
+        return;
+    }
+    list.push(ColumnOrWildcard {
+        selector_name: None,
+        property_name: Some(name.into()),
+        column_name: Some(name.into()),
+    });
+}
+
+/// `namePathMapper.getJcrName(oakName)` without session remappings: the
+/// name itself, after `checkArgument` refuses a hidden (`:…`) or expanded
+/// (`{ns}…`) name with an `IllegalArgumentException` whose message is the
+/// name.
+pub(super) fn jcr_name(name: String) -> Result<String, QueryError> {
+    let expanded = name.strip_prefix('{').is_some_and(|rest| {
+        rest.find('}').is_some_and(|brace| {
+            let namespace = &rest[..brace];
+            namespace.is_empty() || namespace == "internal" || namespace.contains(':')
+        })
+    });
+    if name.starts_with(':') || expanded {
+        return Err(QueryError::new("java.lang.IllegalArgumentException", name));
+    }
+    Ok(name)
+}
+
+/// `getValue(Type.STRING)` of a literal.
+pub(super) fn value_text(value: &PropertyValue) -> Result<JavaText, QueryError> {
+    let Some(first) = value.values.first() else {
+        return Ok(JavaText::new());
+    };
+    crate::query::model::values::conversion::text(first, NO_STORE)
+        .map_err(ValueError::into_query_error)
+}
+
+/// `name.equalsIgnoreCase(function)`.
+pub(super) fn is_function(name: &str, function: &str) -> bool {
+    crate::java::equals_ignore_case(name, function)
+}
+
+/// `Traversal.valueOf(name.toUpperCase(Locale.ENGLISH))`; any other name
+/// is `IllegalArgumentException("No enum constant …")` (QL §4.10).
+pub(super) fn traversal(name: &[u16]) -> Result<Traversal, QueryError> {
+    let upper = super::lexer::text(&to_upper_case_english(name));
+    match upper.as_str() {
+        "OK" => Ok(Traversal::Ok),
+        "WARN" => Ok(Traversal::Warn),
+        "FAIL" => Ok(Traversal::Fail),
+        "DEFAULT" => Ok(Traversal::Default),
+        _ => Err(QueryError::new(
+            "java.lang.IllegalArgumentException",
+            format!(
+                "No enum constant org.apache.jackrabbit.oak.query.QueryOptions.Traversal.{upper}"
+            ),
+        )),
+    }
+}
+
+/// The class `left.getClass().getName()` names.
+pub(super) fn class_name(operand: &DynamicOperand) -> &'static str {
+    match operand {
+        DynamicOperand::PropertyValue { .. } => {
+            "org.apache.jackrabbit.oak.query.ast.PropertyValueImpl"
+        }
+        DynamicOperand::Length(_) => "org.apache.jackrabbit.oak.query.ast.LengthImpl",
+        DynamicOperand::NodeName(_) => "org.apache.jackrabbit.oak.query.ast.NodeNameImpl",
+        DynamicOperand::NodeLocalName(_) => "org.apache.jackrabbit.oak.query.ast.NodeLocalNameImpl",
+        DynamicOperand::Path(_) => "org.apache.jackrabbit.oak.query.ast.PathImpl",
+        DynamicOperand::Score(_) => "org.apache.jackrabbit.oak.query.ast.FullTextSearchScoreImpl",
+        DynamicOperand::LowerCase(_) => "org.apache.jackrabbit.oak.query.ast.LowerCaseImpl",
+        DynamicOperand::UpperCase(_) => "org.apache.jackrabbit.oak.query.ast.UpperCaseImpl",
+        DynamicOperand::Coalesce(..) => "org.apache.jackrabbit.oak.query.ast.CoalesceImpl",
+        DynamicOperand::First(_) => "org.apache.jackrabbit.oak.query.ast.FirstImpl",
+    }
 }
 
 #[cfg(test)]

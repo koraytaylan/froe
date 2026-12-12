@@ -91,6 +91,21 @@ impl JavaHashed for String {
     }
 }
 
+/// `String` as a Java string, which may hold an unpaired surrogate.
+impl JavaHashed for crate::java_text::JavaText {
+    fn java_hash_code(&self) -> i32 {
+        self.hash_code()
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self == other
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// What the `HashMap` model stores: a key and the [`JavaHashed`] view it is
 /// looked up and ordered by. Every [`StoredKey`] is one; the generic
 /// collections wrap their keys.

@@ -97,7 +97,7 @@ impl Evaluator<'_> {
         property: &str,
     ) -> Result<Option<Current>, QueryError> {
         let selector = self.selector(selector)?;
-        self.current_named_property(row, selector, property, None)
+        self.current_named_property(row, selector, &property.into(), None)
     }
 
     /// `JoinConditionImpl.evaluate()` for the current rows (QE §8.1).
@@ -176,7 +176,7 @@ impl Evaluator<'_> {
                         Some(p1) => Ok(Some(p1) == p2),
                     };
                 }
-                let selector2_path = self.oak_path(selector2_path)?;
+                let selector2_path = self.oak_path_str(selector2_path)?;
                 let Some(p2) = p2 else {
                     return Err(null_string("isEmpty()", "parentPath"));
                 };
@@ -202,7 +202,7 @@ impl Evaluator<'_> {
         if selector2_path == "." {
             return Err(null_string("equals(Object)", "p1"));
         }
-        self.oak_path(selector2_path)?;
+        self.oak_path_str(selector2_path)?;
         Err(null_string("isEmpty()", "parentPath"))
     }
 
@@ -236,7 +236,7 @@ impl Evaluator<'_> {
                     // Unknown: always restricted, to "is not null".
                     out.push(JoinRestriction::Property {
                         origin,
-                        property_name: self.oak_property_name(property1)?,
+                        property_name: self.oak_property_name_str(property1)?,
                         operator: if value.is_some() {
                             Operator::Equal
                         } else {
@@ -249,7 +249,7 @@ impl Evaluator<'_> {
                     let (value, origin) = self.join_value(row, filter, selector1, property1)?;
                     out.push(JoinRestriction::Property {
                         origin,
-                        property_name: self.oak_property_name(property2)?,
+                        property_name: self.oak_property_name_str(property2)?,
                         operator: Operator::Equal,
                         value,
                     });
@@ -289,7 +289,7 @@ impl Evaluator<'_> {
                         if dot {
                             same(p2)
                         } else {
-                            concat(p2, &self.oak_path(selector2_path)?).map(Some)
+                            concat(p2, &self.oak_path_str(selector2_path)?).map(Some)
                         }
                     })?;
                 }
@@ -377,7 +377,7 @@ pub(crate) fn join_push_down(condition: &JoinCondition, selector_name: &str) -> 
     };
     Some(Constraint::PropertyExistence {
         selector_name: selector_name.to_owned(),
-        property_name: property.clone(),
+        property_name: property.into(),
     })
 }
 /// An in-memory row over QL §14's store S1, for the evaluation tests.
@@ -825,7 +825,7 @@ mod tests {
         };
         let similar = |path: &str, property: Option<&str>| Constraint::Similar {
             selector_name: "s".into(),
-            property_name: property.map(str::to_owned),
+            property_name: (property.map(str::to_owned)).map(crate::java_text::JavaText::from),
             path_expression: StaticOperand::Literal(string(path)),
         };
         for constraint in [&spellcheck, &native, &similar("/content/t/c", None)] {

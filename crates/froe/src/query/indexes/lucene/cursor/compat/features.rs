@@ -40,8 +40,11 @@ use crate::index::lucene::search::text::fallback_highlight::{
 use crate::index::lucene::writer::StoredValue;
 use crate::java_number::{double_to_string, float_to_string};
 use crate::query::QueryError;
+pub(super) use crate::query::indexes::lucene::auxiliary::spellcheck::NULL_QUERY_TEXT;
 use crate::query::indexes::lucene::auxiliary::spellcheck::{recheck_phrase, suggest_similar};
-use crate::query::indexes::lucene::auxiliary::suggest::lookup;
+use crate::query::indexes::lucene::auxiliary::suggest::{
+    NULL_QUERY_TEXT as NULL_SUGGEST_QUERY_TEXT, lookup,
+};
 use crate::query::indexes::property::{ILLEGAL_ARGUMENT_EXCEPTION, NULL_POINTER_EXCEPTION};
 
 use super::NOT_BUILT;
@@ -68,13 +71,6 @@ const SUGGESTIONS: usize = 10;
 
 /// `java.lang.RuntimeException`.
 const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
-
-/// The image's `NullPointerException` text for `searcher.search(null,
-/// 100)` (`CompatVectors.java`): `IndexSearcher.rewrite` calls
-/// `query.rewrite`.
-pub(super) const NULL_QUERY_TEXT: &str = "Cannot invoke \
-     \"org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)\" \
-     because \"query\" is null";
 
 /// `getExcerpt(analyzer, searcher, doc)` for the batch's `query`.
 ///
@@ -240,7 +236,10 @@ pub(super) fn suggest(
                     RUNTIME_EXCEPTION,
                     "could not handle Suggest query null",
                 )
-                .caused_by(QueryError::new(NULL_POINTER_EXCEPTION, "")));
+                .caused_by(QueryError::new(
+                    NULL_POINTER_EXCEPTION,
+                    NULL_SUGGEST_QUERY_TEXT,
+                )));
             };
             lookup(suggester, analyzer, text).map_err(|cause| {
                 if cause.refusal.is_some() {

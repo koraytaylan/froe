@@ -27,9 +27,9 @@
 
 use crate::hashing::utf16_string_hash;
 use crate::query::QueryError;
-use crate::query::engine::evaluate::concat;
-use crate::query::engine::normalise::{OakNames, normalize_property_name};
+use crate::query::engine::normalise::{OakNames, concat, normalize_property_name};
 use crate::query::model::ast::{Constraint, DynamicOperand};
+use crate::query::model::values::JavaText;
 
 /// A `PropertyExistenceImpl`: `[selector].[property] IS NOT NULL`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,20 +37,20 @@ pub(super) struct Existence {
     /// `selectorName`.
     pub(super) selector_name: String,
     /// `propertyName`, as written.
-    pub(super) property_name: String,
+    pub(super) property_name: JavaText,
     /// Whether the condition is the statement's own, bound to the query
     /// (module docs, *Names*).
     pub(super) bound: bool,
     /// The name the condition hashes and restricts with: the Oak form
     /// when bound, as written otherwise.
-    pub(super) key: String,
+    pub(super) key: JavaText,
 }
 
 impl Existence {
     /// A condition on `property_name` of `selector_name`.
     fn new(
         selector_name: &str,
-        property_name: String,
+        property_name: JavaText,
         bound: bool,
         names: &dyn OakNames,
     ) -> Result<Self, QueryError> {
@@ -72,7 +72,7 @@ impl Existence {
     fn java_hash(&self) -> i32 {
         utf16_string_hash(&self.selector_name)
             .wrapping_mul(31)
-            .wrapping_add(utf16_string_hash(&self.key))
+            .wrapping_add(self.key.hash_code())
     }
 
     /// Whether a `HashSet` holding `known` finds it for `self` (the

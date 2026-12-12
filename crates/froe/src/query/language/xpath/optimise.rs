@@ -28,9 +28,9 @@
 
 use std::rc::Rc;
 
-use super::{Limits, too_deep_condition, too_many_statements};
 use super::render::{Body, Expr, Expression, Kind, Order, SelectorId, Selectors, Statement};
 use super::tokenizer::units;
+use super::{Limits, too_deep_condition, too_many_statements};
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
 
@@ -574,8 +574,8 @@ mod tests {
         let mut arena = Selectors::default();
         let query: Vec<u16> = xpath.encode_utf16().collect();
         let limits = Limits::IMAGE;
-        let Ok(statement) =
-            Converter::new(&settings, limits, &mut arena, Spent::default()).convert_to_statement(&query)
+        let Ok(statement) = Converter::new(&settings, limits, &mut arena, Spent::default())
+            .convert_to_statement(&query)
         else {
             return;
         };

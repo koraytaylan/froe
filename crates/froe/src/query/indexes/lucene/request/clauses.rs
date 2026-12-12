@@ -16,7 +16,8 @@ use crate::index::lucene::analysis::numeric::date_to_long;
 use crate::index::lucene::search::api::{NumericBounds, Occur, Query, SearchError, Term};
 use crate::index::lucene::search::reader::segment::index_error;
 use crate::query::QueryError;
-use crate::query::indexes::property::{parent_path, relativize};
+use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, parent_path, relativize};
+use crate::query::indexes::type_registry::{TypeSet, with_null};
 use crate::query::model::filter::{PathRestriction, PropertyRestriction};
 use crate::query::model::index_api::IndexPlan;
 use crate::query::model::values::conversion::{
@@ -81,7 +82,11 @@ pub(crate) fn add_non_full_text_constraints(
     add_path_constraint(qs, plan, plan_result, limit)?;
 
     for restriction in filter.property_restrictions.values() {
-        let name = restriction.property_name.as_str();
+        // A name holding an unpaired surrogate is none of the names below
+        // and has no definition: no stored name holds one.
+        let Some(name) = restriction.property_name.as_str() else {
+            continue;
+        };
         if SKIPPED[..3].contains(&name) {
             continue;
         }
@@ -122,6 +127,13 @@ pub(crate) fn add_non_full_text_constraints(
     Ok(())
 }
 
+/// The image JDK's helpful message for Lucene 4.7.2's
+/// `BytesRef.copyChars(text)` over `null` (`text.length()`), the form the
+/// image's other helpful messages take; derived from the Lucene source,
+/// as no caller shows it.
+const TERM_NULL_MESSAGE: &str =
+    "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
+
 /// `addNodeTypeConstraints`: a `SHOULD` term per primary type when the
 /// rule indexes `jcr:primaryType`, then per mixin when it indexes
 /// `jcr:mixinTypes`, each in the filter's `HashSet` order; nothing when
@@ -134,15 +146,34 @@ fn add_node_type_constraints(
 ) -> Result<(), QueryError> {
     let filter = &plan.filter;
     let mut clauses = Vec::new();
-    if plan_result.primary_type_indexed() {
-        for name in filter.primary_types.iter() {
-            let query = text_term_query(JCR_PRIMARY_TYPE, name);
-            add_clause(&mut clauses, query, Occur::Should, limit)?;
+    for (indexed, field, set) in [
+        (
+            plan_result.primary_type_indexed(),
+            JCR_PRIMARY_TYPE,
+            TypeSet::PrimaryTypes,
+        ),
+        (
+            plan_result.mixin_types_indexed(),
+            JCR_MIXIN_TYPES,
+            TypeSet::MixinTypes,
+        ),
+    ] {
+        if !indexed {
+            continue;
         }
-    }
-    if plan_result.mixin_types_indexed() {
-        for name in filter.mixin_types.iter() {
-            let query = text_term_query(JCR_MIXIN_TYPES, name);
+        let names = match set {
+            TypeSet::PrimaryTypes => &filter.primary_types,
+            _ => &filter.mixin_types,
+        };
+        for name in with_null(names, filter.null_in(set)) {
+            // `new Term(field, null)`: Lucene's `BytesRef(CharSequence)`
+            // reads `text.length()` (task 1375's F7b). `loadDocs` catches
+            // it (no rows); a plan text fails on the selector's own `null`
+            // name first, so its message is never shown.
+            let Some(name) = name else {
+                return Err(QueryError::new(NULL_POINTER_EXCEPTION, TERM_NULL_MESSAGE));
+            };
+            let query = text_term_query(field, &name);
             add_clause(&mut clauses, query, Occur::Should, limit)?;
         }
     }
@@ -222,14 +253,15 @@ fn push_path_term(qs: &mut Vec<Query>, path: &str, plan_result: &dyn RequestPlan
 ///
 /// `relativize`'s `IllegalArgumentException` for a path outside the
 /// prefix.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 pub(crate) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
+    let path = plan.filter.path.lossy();
     if plan.path_prefix.is_empty() {
-        return Ok(plan.filter.path.clone());
+        return Ok(path.to_owned());
     }
-    Ok(format!(
-        "/{}",
-        relativize(&plan.path_prefix, &plan.filter.path)?
-    ))
+    Ok(format!("/{}", relativize(&plan.path_prefix, path)?))
 }
 
 /// `PathUtils.getDepth(path)`: 0 for `""` and `/`, else the number of

@@ -16,11 +16,10 @@
 
 use std::fmt;
 
-use crate::hashing::compare_utf16_strings;
 use crate::query::QueryError;
-use crate::query::model::values::PropertyValue;
 use crate::query::model::values::compare::internal_string;
 use crate::query::model::values::conversion::{BinaryContent, ValueError};
+use crate::query::model::values::{JavaText, PropertyValue};
 
 use super::{Filter, PathRestriction, PropertyRestriction};
 
@@ -65,13 +64,13 @@ impl Filter {
     /// `getPathPlan()`: the path (empty for `/`) and its restriction, then
     /// ` && ` and the join placeholders when there are any — `/a//*`, `*`,
     /// `/a/b`.
-    pub(crate) fn path_plan_text(&self) -> String {
-        let path = if self.path == "/" {
-            ""
+    pub(crate) fn path_plan_text(&self) -> JavaText {
+        let mut text = if self.path == "/" {
+            JavaText::default()
         } else {
-            self.path.as_str()
+            self.path.clone()
         };
-        let mut text = format!("{path}{}", self.path_restriction);
+        text.push_str(self.path_restriction.java_text());
         if let Some(plan) = &self.path_plan {
             text.push_str(" && ");
             text.push_str(plan);
@@ -94,23 +93,23 @@ impl Filter {
             return Ok(out);
         }
         push(&mut out, "Filter(query=");
-        push(&mut out, &self.query_statement);
+        out.extend_from_slice(&self.query_statement.units());
         if let Some(full_text) = &self.full_text_constraint {
             push(&mut out, " fullText=");
-            push(&mut out, &full_text.text_form());
+            out.extend_from_slice(&full_text.text_form().units());
         }
         push(&mut out, ", path=");
-        push(&mut out, &self.path_plan_text());
+        out.extend_from_slice(&self.path_plan_text().units());
         if !self.property_restrictions.is_empty() {
             push(&mut out, ", property=[");
-            let mut entries: Vec<(&String, &[PropertyRestriction])> =
+            let mut entries: Vec<(&JavaText, &[PropertyRestriction])> =
                 self.property_restrictions.iter().collect();
-            entries.sort_by(|a, b| compare_utf16_strings(a.0, b.0));
+            entries.sort_by(|a, b| a.0.cmp(b.0));
             for (index, (name, list)) in entries.into_iter().enumerate() {
                 if index > 0 {
                     push(&mut out, ", ");
                 }
-                push(&mut out, name);
+                out.extend_from_slice(&name.units());
                 push(&mut out, "=[");
                 for (position, restriction) in list.iter().enumerate() {
                     if position > 0 {
@@ -247,7 +246,8 @@ mod tests {
     fn filter(statement: &str) -> Filter {
         let selector = Selector {
             node_type: "nt:base".to_owned(),
-            node_type_name: "nt:base".to_owned(),
+            node_type_name: Some("nt:base".to_owned()),
+            is_mixin: false,
             selector_name: "a".to_owned(),
             matches_all_types: true,
             supertypes: GenericJavaHashSet::new(),
@@ -413,7 +413,7 @@ mod tests {
         }
         filter.set_full_text_constraint(Some(FullTextExpression::Term {
             property: None,
-            text: "t".to_owned(),
+            text: "t".into(),
             not: false,
             escaped: false,
             boost: None,

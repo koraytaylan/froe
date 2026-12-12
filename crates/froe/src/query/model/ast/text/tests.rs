@@ -3,6 +3,7 @@
 
 use super::super::{QueryOptions, Traversal};
 use super::*;
+use crate::hashing::utf16_string_hash;
 use crate::java_number::BigDecimal;
 use crate::query::model::values::{BinaryReference, Value};
 
@@ -53,7 +54,8 @@ fn equals(operand: DynamicOperand, value: StaticOperand) -> Constraint {
 fn selector(node_type_name: &str, name: &str) -> Selector {
     Selector {
         node_type: node_type_name.into(),
-        node_type_name: node_type_name.into(),
+        node_type_name: Some(node_type_name.into()),
+        is_mixin: false,
         selector_name: name.into(),
         matches_all_types: node_type_name == "nt:base",
         supertypes: GenericJavaHashSet::new(),
@@ -85,7 +87,7 @@ fn query(source: Source, constraint: Option<Constraint>, orderings: Vec<Ordering
             traversal: Traversal::Default,
             ..QueryOptions::default()
         },
-        statement: String::new(),
+        statement: crate::java_text::JavaText::from(String::new()),
         limit: None,
         offset: None,
     }

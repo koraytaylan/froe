@@ -269,7 +269,7 @@ pub(crate) fn facet_column(field: &str) -> String {
 fn facet_restriction_columns(filter: &Filter) -> Vec<String> {
     filter
         .property_restrictions
-        .get(&REP_FACET.to_owned())
+        .get(&REP_FACET.into())
         .iter()
         .filter_map(
             |restriction| match restriction.first.as_ref()?.values.first()? {
@@ -398,7 +398,7 @@ impl LuceneFeature for Facets<'_> {
     fn wants(&self, filter: &Filter) -> bool {
         !filter
             .property_restrictions
-            .get(&REP_FACET.to_owned())
+            .get(&REP_FACET.into())
             .is_empty()
     }
 

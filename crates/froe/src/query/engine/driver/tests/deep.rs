@@ -41,7 +41,10 @@ fn the_deepest_parentheses_answer() {
     // An even number of `NOT`s, each in its parentheses: as many levels
     // as the parser's stack takes (each spends a parenthesis's share and
     // a `NOT`'s).
-    let (parens, nots) = (sql2::NESTING.bound(sql2::PARENS), sql2::NESTING.bound(sql2::NEGATION_RUN));
+    let (parens, nots) = (
+        sql2::NESTING.bound(sql2::PARENS),
+        sql2::NESTING.bound(sql2::NEGATION_RUN),
+    );
     let depth = parens * nots / (parens + nots) / 2 * 2;
     let statement = format!(
         "SELECT [jcr:path] FROM [nt:base] WHERE {}[p] = 1{}",

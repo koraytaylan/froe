@@ -12,7 +12,7 @@
 //! order (WSS §4.2).
 
 use crate::content::property::PropertyValue as StoredValue;
-use crate::content::{NodeState, PropertyState, PropertyValues};
+use crate::content::{BinaryValue, NodeState, PropertyState, PropertyValues};
 use crate::query::QueryError;
 use crate::query::engine::evaluate::Evaluator;
 use crate::query::engine::evaluate::operands::{RowNodes, path_elements};
@@ -141,7 +141,11 @@ impl RowNodes for StoreRow<'_, '_> {
         }
         let node = self.existing(path)?;
         match node.property(name).map_err(|error| unreadable(&error))? {
-            Some(state) => stored_value(&state).map(Some),
+            Some(state) => {
+                let mut value = stored_value(&state)?;
+                external_records(&node, name, &mut value)?;
+                Ok(Some(value))
+            }
             None => Ok(None),
         }
     }
@@ -228,6 +232,41 @@ fn ordered_child_names<'n>(listed: impl Iterator<Item = &'n str>, all: Vec<Strin
     names.extend(read_ahead);
     names.extend(all);
     names
+}
+
+/// Gives each external binary of the stored property `name` its value
+/// record ([`BinaryReference::StoredExternal`]), whose id is the
+/// `SegmentBlob`'s `toString()` a native query's text prints (probed,
+/// `tests/fixtures/query-review-1375-3/out/values.tsv`).
+fn external_records(
+    node: &NodeState<'_>,
+    name: &str,
+    value: &mut PropertyValue,
+) -> Result<(), QueryError> {
+    let external = |value: &Value| {
+        matches!(
+            value,
+            Value::Binary(BinaryReference::Stored(BinaryValue::External { .. }))
+        )
+    };
+    if !value.values.iter().any(external) {
+        return Ok(());
+    }
+    let records = node
+        .property_value_records(name)
+        .map_err(|error| unreadable(&error))?
+        .unwrap_or_default();
+    for (single, record_identifier) in value.values.iter_mut().zip(records) {
+        if let Value::Binary(BinaryReference::Stored(BinaryValue::External { blob_identifier })) =
+            single
+        {
+            *single = Value::Binary(BinaryReference::StoredExternal {
+                record_identifier,
+                blob_identifier: std::mem::take(blob_identifier),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// A stored property as a query value (`Origin::Segment`): names, paths,

@@ -94,7 +94,7 @@ fn restricted(restrictions: &[(&str, Operator, Option<&str>)]) -> Filter {
     let mut filter = filter(PathRestriction::NoRestriction, "/");
     for (name, operator, value) in restrictions {
         filter
-            .restrict_property(name, *operator, value.map(string), None, NO_STORE)
+            .restrict_property(*name, *operator, value.map(string), None, NO_STORE)
             .expect("restricted");
     }
     filter
@@ -551,7 +551,7 @@ fn the_cost_gates() {
         let mut full_text = equal("foo", "x");
         full_text.full_text_constraint = Some(FullTextExpression::Term {
             property: None,
-            text: "x".to_owned(),
+            text: "x".into(),
             not: false,
             escaped: false,
             boost: None,

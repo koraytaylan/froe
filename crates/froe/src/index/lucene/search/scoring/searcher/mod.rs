@@ -172,7 +172,6 @@ impl<'r, 'd> IndexSearcher<'r, 'd> {
                 }
                 let field = field
                     .as_ref()
-                    .map(JavaText::lossy)
                     .ok_or_else(|| misuse("a multi-phrase without a field"))?;
                 Box::new(PhraseWeight::multi_phrase(
                     self.reader,
@@ -399,7 +398,7 @@ impl<'l> LeafCollector<'l> for TopFieldCollector<'l> {
 /// `MultiTermQueryWrapperFilter(query)`: the documents of every term the
 /// multi-term query accepts, leaf by leaf (QI §5.6.1's filter path).
 struct MultiTermFilter {
-    field: String,
+    field: JavaText,
     accepted: AcceptedTerms,
 }
 
@@ -411,9 +410,9 @@ impl MultiTermFilter {
             Query::Prefix { prefix: term, .. }
             | Query::Wildcard { term, .. }
             | Query::Regexp { term, .. }
-            | Query::Fuzzy { term, .. } => term.field.lossy().to_owned(),
-            Query::TermRange { field, .. } => field.lossy().to_owned(),
-            Query::NumericRange { field, .. } => field.clone(),
+            | Query::Fuzzy { term, .. } => term.field.clone(),
+            Query::TermRange { field, .. } => field.clone(),
+            Query::NumericRange { field, .. } => JavaText::from(field),
             _ => return Err(misuse("a multi-term filter over a query of another class")),
         };
         let accepted = AcceptedTerms::of(query)?
@@ -430,13 +429,16 @@ impl LeafFilter for MultiTermFilter {
         &'a self,
         leaf: &'a dyn LeafReaderView,
     ) -> Result<Option<Box<dyn DocIdSetIterator + 'a>>, SearchError> {
+        let Some(field) = self.field.as_str() else {
+            return Ok(None);
+        };
         let mut terms = Vec::new();
         self.accepted.visit(leaf, &mut |term, _, _| {
             terms.push(term.to_vec());
             Ok(Visit::Continue)
         })?;
         let mut accepted = terms.into_iter();
-        let set = multi_term_doc_id_set(leaf, &self.field, |enumerator: &mut dyn TermsEnum| {
+        let set = multi_term_doc_id_set(leaf, field, |enumerator: &mut dyn TermsEnum| {
             let Some(term) = accepted.next() else {
                 return Ok(false);
             };

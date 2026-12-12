@@ -265,15 +265,16 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
     restriction.first_including = true;
     restriction.last_including = true;
     let mut restrictions = JavaListValuedHashMap::new();
-    restrictions.put(FUNCTION.to_owned(), restriction);
+    restrictions.put(FUNCTION.into(), restriction);
     Filter {
         selector_name: "a".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         matches_all_types: true,
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),
         mixin_types: GenericJavaHashSet::new(),
-        path: under.unwrap_or("/").to_owned(),
+        path: under.unwrap_or("/").into(),
         path_restriction: if under.is_some() {
             PathRestriction::AllChildren
         } else {
@@ -284,7 +285,7 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
         fulltext_conditions: Vec::new(),
         full_text_constraint: None,
         always_false: false,
-        query_statement: String::new(),
+        query_statement: crate::java_text::JavaText::default(),
         query_options: QueryOptions::default(),
         distinct: false,
         preparing: false,
@@ -452,7 +453,7 @@ fn only_a_suggest_request_is_wanted() {
     let value = PropertyValue::single(PropertyType::String, Value::String("suggest?term=a".into()));
     second.first = Some(value.clone());
     second.last = Some(value);
-    two.property_restrictions.put(FUNCTION.to_owned(), second);
+    two.property_restrictions.put(FUNCTION.into(), second);
     assert!(!suggest.wants(&two));
     let without = Suggest::new(&definition, &rules, None).expect("feature");
     assert!(!without.wants(&filter("suggest?term=a", None)));
@@ -833,4 +834,49 @@ fn the_recheck_answers_every_analyzer_failure_as_the_image() {
         })
         .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Review follow-up 3 (task 1375): a request without `term` against a live
+/// suggester is `SuggestHelper`'s `RuntimeException` around the JVM's
+/// helpful `NullPointerException` text for `suggestQuery.getText()`, as
+/// the image words it (`tests/fixtures/query-review-1375-3/out/npe.tsv`).
+#[test]
+fn a_request_without_a_term_throws_the_image_s_null_pointer() {
+    let (segments, root) = store("plain", &[]);
+    let root = NodeState::new(&segments, root);
+    let (node, definition, rules) = read_definition(&root);
+    let suggest =
+        Suggest::new(&definition, &rules, Some(FUNCTION.to_owned())).expect("the feature");
+    let data = open_index_directory(&segments, &node, &definition, ":data", None)
+        .expect("a read")
+        .expect(":data");
+    let reader = IndexReaderView::open(&data)
+        .expect("the reader")
+        .expect("a commit");
+    let leaf_views: Vec<LeafView<'_>> = reader.leaves().collect();
+    let leaves: Vec<&dyn LeafReaderView> = leaf_views
+        .iter()
+        .map(|leaf| leaf as &dyn LeafReaderView)
+        .collect();
+    let settings = Settings::IMAGE;
+    let cx = QueryContext {
+        provider: &segments,
+        root,
+        settings: &settings,
+        node_types: &NoTypes,
+        data_store: None,
+    };
+    let plan = IndexPlan::new(DEFINITION.to_owned(), filter("suggest?x=1", None));
+    let error = suggest
+        .virtual_rows(&plan, &leaves, &cx)
+        .expect_err("no term");
+    assert_eq!(error.java_class, "java.lang.RuntimeException");
+    assert_eq!(error.message, "could not handle Suggest query null");
+    let cause = error.cause.expect("the cause");
+    assert_eq!(cause.java_class, "java.lang.NullPointerException");
+    assert_eq!(
+        cause.message,
+        "Cannot invoke \"org.apache.jackrabbit.oak.plugins.index.lucene.util.\
+         SuggestHelper$SuggestQuery.getText()\" because \"suggestQuery\" is null"
+    );
 }

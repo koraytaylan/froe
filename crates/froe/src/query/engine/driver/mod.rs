@@ -63,7 +63,7 @@ use crate::query::engine::selection::explain::{
 use crate::query::engine::selection::join::{JoinTree, Prepared};
 use crate::query::engine::selection::{can_sort_by_index, verify_not_potentially_slow};
 use crate::query::language::sql2::{self, PARSE_EXCEPTION};
-use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
+use crate::query::model::ast::{JavaString, Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
 use crate::query::model::values::{JavaText, PropertyValue};
@@ -244,7 +244,7 @@ struct QueryRun<'e, 'a> {
     /// `OPTION(TRAVERSAL ...)`.
     traversal: crate::query::model::ast::Traversal,
     /// `toString()`.
-    text: String,
+    text: JavaText,
     distinct_columns: Vec<bool>,
     columns: Rc<RowColumns>,
     sorted_by_index: bool,
@@ -393,7 +393,7 @@ impl<'e, 'a> Plan<'e, 'a> {
     }
 
     /// `getStatement()`: a query's text, a union's `toString()`.
-    fn statement(&self) -> String {
+    fn statement(&self) -> JavaText {
         match self {
             Self::Query(run) => run.selectors.parts.statement.clone(),
             Self::Union(_) => self.text(),
@@ -401,16 +401,19 @@ impl<'e, 'a> Plan<'e, 'a> {
     }
 
     /// `toString()`: the queries' AST texts.
-    fn text(&self) -> String {
+    fn text(&self) -> JavaText {
         match self {
             Self::Query(run) => run.text.clone(),
-            Self::Union(union) => format!(
-                "{} union {}{}{}",
-                union.left.text(),
-                if union.all { "all " } else { "" },
-                union.right.text(),
-                order_by_text(&union.orderings)
-            ),
+            Self::Union(union) => {
+                let mut text = union.left.text();
+                text.push_str(" union ");
+                if union.all {
+                    text.push_str("all ");
+                }
+                text.push_text(&union.right.text());
+                text.push_text(&order_by_text(&union.orderings));
+                text
+            }
         }
     }
 
@@ -443,12 +446,13 @@ impl<'e, 'a> Plan<'e, 'a> {
 }
 
 /// ` order by <o>, …` of a union's `toString()`.
-fn order_by_text(orderings: &[Ordering]) -> String {
-    if orderings.is_empty() {
-        return String::new();
+fn order_by_text(orderings: &[Ordering]) -> JavaText {
+    let mut text = JavaText::default();
+    for (index, ordering) in orderings.iter().enumerate() {
+        text.push_str(if index == 0 { " order by " } else { ", " });
+        ordering.write_java(&mut text);
     }
-    let texts: Vec<String> = orderings.iter().map(ToString::to_string).collect();
-    format!(" order by {}", texts.join(", "))
+    text
 }
 
 impl<'e, 'a> QueryRun<'e, 'a> {
@@ -458,7 +462,7 @@ impl<'e, 'a> QueryRun<'e, 'a> {
         init: Initialised,
         bindings: &[(String, PropertyValue)],
     ) -> Self {
-        let text = query.to_string();
+        let text = query.java_text();
         let (tree, names) = JoinTree::from_ast(&query.source);
         let mut found = Vec::new();
         source_selectors(&query.source, &mut found);
@@ -620,7 +624,7 @@ impl RowStream for MeasureRows<'_, '_> {
             let columns = Rc::new(RowColumns {
                 names: crate::query::engine::selection::explain::MEASURE_COLUMNS
                     .iter()
-                    .map(|name| (*name).to_owned())
+                    .map(|&name| name.into())
                     .collect(),
             });
             let rows = self
@@ -774,12 +778,12 @@ fn rows<'e, 'a>(
                 return Ok((explain_rows(explain.values()), measured));
             }
             let (left_columns, _) = union.left.columns();
-            let left_names: Vec<String> = left_columns
+            let left_names: Vec<JavaText> = left_columns
                 .iter()
                 .map(|column| column.column_name.clone())
                 .collect();
             let (right_columns, _) = union.right.columns();
-            let right_names: Vec<String> = right_columns
+            let right_names: Vec<JavaText> = right_columns
                 .iter()
                 .map(|column| column.column_name.clone())
                 .collect();
@@ -793,7 +797,7 @@ fn rows<'e, 'a>(
             let measured_sides = union.measure
                 && left_names
                     .iter()
-                    .any(|name| name.starts_with(FACET_COLUMN_PREFIX));
+                    .any(|name| name.lossy().starts_with(FACET_COLUMN_PREFIX));
             let (left_rows, left_measured) = rows(env, union.left, measured_sides)?;
             let (right_rows, right_measured) = rows(env, union.right, measured_sides)?;
             let order_by = (!union.orderings.is_empty())
@@ -866,10 +870,7 @@ fn descending(orderings: &[Ordering]) -> Vec<bool> {
 /// The one row of an `EXPLAIN`, without trees.
 fn explain_rows<'e>(values: Vec<Option<PropertyValue>>) -> Rows<'e> {
     let columns = Rc::new(RowColumns {
-        names: EXPLAIN_COLUMNS
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect(),
+        names: EXPLAIN_COLUMNS.iter().map(|&name| name.into()).collect(),
     });
     Box::new(RowList::new(vec![ResultRow {
         columns,

@@ -52,8 +52,9 @@ use super::property::stored::{lookup_names, stored_text};
 use super::property::unique::{self, UniqueQuery};
 use super::property::{
     ChainedPaths, ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, INDEX_CONTENT_NODE_NAME,
-    PathCursor, PathIterable, unreadable,
+    NULL_POINTER_EXCEPTION, PathCursor, PathIterable, unreadable,
 };
+use super::type_registry::{TypeSet, with_null};
 use reference::string_value;
 
 /// `NodeTypeIndex.getIndexName()` — with a capital `T`, unlike the
@@ -131,7 +132,7 @@ impl QueryIndex for NodeTypeIndex {
         plan: &IndexPlan,
         _cx: &QueryContext<'_>,
     ) -> Result<crate::query::model::values::JavaText, QueryError> {
-        Ok(plan_text(&plan.filter).into())
+        Ok(plan_text(&plan.filter))
     }
 
     fn cost_info(&self, plan: &IndexPlan) -> String {
@@ -162,8 +163,8 @@ pub(crate) fn cost(filter: &Filter, root: &NodeState<'_>) -> Result<f64, QueryEr
     if !is_indexed(root, &filter.path, filter)? {
         return Ok(f64::INFINITY);
     }
-    let primary = lookup_cost(root, filter, JCR_PRIMARY_TYPE, &filter.primary_types)?;
-    let mixin = lookup_cost(root, filter, JCR_MIXIN_TYPES, &filter.mixin_types)?;
+    let primary = lookup_cost(root, filter, JCR_PRIMARY_TYPE, TypeSet::PrimaryTypes)?;
+    let mixin = lookup_cost(root, filter, JCR_MIXIN_TYPES, TypeSet::MixinTypes)?;
     Ok(primary + mixin)
 }
 
@@ -189,22 +190,22 @@ fn query<'a>(
     settings: &'a Settings,
 ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
     if filter.matches_all_types || !is_indexed(root, &filter.path, filter)? {
-        let filter_text = filter.to_java_string(NO_STORE)?;
-        return Err(QueryError::new(
-            ILLEGAL_STATE_EXCEPTION,
-            format!(
-                "NodeType index is used even when no index is available for filter {filter_text}"
-            ),
-        ));
+        let filter_text =
+            crate::query::model::values::JavaText::from_units(&filter.java_text(NO_STORE)?);
+        let mut message = crate::query::model::values::JavaText::from(
+            "NodeType index is used even when no index is available for filter ",
+        );
+        message.push_text(&filter_text);
+        return Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, message));
     }
     let primary = lookup_query(
         root,
         filter,
         JCR_PRIMARY_TYPE,
-        &filter.primary_types,
+        TypeSet::PrimaryTypes,
         settings,
     )?;
-    let mixin = lookup_query(root, filter, JCR_MIXIN_TYPES, &filter.mixin_types, settings)?;
+    let mixin = lookup_query(root, filter, JCR_MIXIN_TYPES, TypeSet::MixinTypes, settings)?;
     let paths = ChainedPaths::new(vec![primary, mixin]);
     Ok(Box::new(PathCursor::new(Box::new(paths), settings)))
 }
@@ -212,13 +213,15 @@ fn query<'a>(
 /// `NodeTypeIndex.getPlan(filter, root)` (QI §2.5.3): the path and the two
 /// type sets as `AbstractCollection.toString` prints them, in the sets'
 /// iteration order of the un-encoded names.
-pub(crate) fn plan_text(filter: &Filter) -> String {
-    format!(
-        "nodeType\n    path: {}\n    primaryTypes: {}\n    mixinTypes: {}\n",
-        filter.path,
+pub(crate) fn plan_text(filter: &Filter) -> crate::query::model::values::JavaText {
+    let mut text = crate::query::model::values::JavaText::from("nodeType\n    path: ");
+    text.push_text(&filter.path);
+    text.push_str(&format!(
+        "\n    primaryTypes: {}\n    mixinTypes: {}\n",
         collection_text(&filter.primary_types),
         collection_text(&filter.mixin_types)
-    )
+    ));
+    text
 }
 
 /// `AbstractCollection.toString()`: `[a, b]`, `[]` when empty.
@@ -243,8 +246,18 @@ fn collection_text(set: &GenericJavaHashSet<String>) -> String {
 /// it), and that read can throw. So the levels are replayed in order,
 /// each node's two answers kept once read. A level past
 /// [`IS_INDEXED_DEPTH_LIMIT`] is refused, where Oak's stack overflows.
-fn is_indexed(root: &NodeState<'_>, path: &str, filter: &Filter) -> Result<bool, QueryError> {
-    let elements: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+pub(crate) fn is_indexed(
+    root: &NodeState<'_>,
+    path: &crate::query::model::values::JavaText,
+    filter: &Filter,
+) -> Result<bool, QueryError> {
+    let slash = u16::from(b'/');
+    let units = path.units();
+    let elements: Vec<crate::query::model::values::JavaText> = units
+        .split(|&unit| unit == slash)
+        .filter(|name| !name.is_empty())
+        .map(crate::query::model::values::JavaText::from_units)
+        .collect();
     let mut walk = IndexedWalk {
         filter,
         elements: &elements,
@@ -282,7 +295,7 @@ fn is_indexed(root: &NodeState<'_>, path: &str, filter: &Filter) -> Result<bool,
 /// read once each, and each node's `getIndexNode` answers once asked.
 struct IndexedWalk<'f, 'e, 'p> {
     filter: &'f Filter,
-    elements: &'e [&'e str],
+    elements: &'e [crate::query::model::values::JavaText],
     /// The node at each depth; `None` below a node that does not exist.
     nodes: Vec<Option<NodeState<'p>>>,
     /// Per depth: whether a definition answers `jcr:primaryType` and
@@ -324,12 +337,12 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
     fn node(&mut self, depth: usize) -> Result<Option<NodeState<'p>>, QueryError> {
         while self.nodes.len() <= depth {
             let parent = self.nodes.last().copied().flatten();
-            let name = self.elements[self.nodes.len() - 1];
-            let child = match parent {
-                Some(parent) => parent
+            let name = &self.elements[self.nodes.len() - 1];
+            let child = match (parent, name.as_str()) {
+                (Some(parent), Some(name)) => parent
                     .child_node(name)
                     .map_err(|error| unreadable(&error))?,
-                None => None,
+                _ => None,
             };
             self.nodes.push(child);
         }
@@ -341,7 +354,11 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
         if depth == 0 {
             "/".to_owned()
         } else {
-            format!("/{}", self.elements[..depth].join("/"))
+            let names: Vec<&str> = self.elements[..depth]
+                .iter()
+                .filter_map(crate::java_text::JavaText::as_str)
+                .collect();
+            format!("/{}", names.join("/"))
         }
     }
 }
@@ -431,14 +448,14 @@ fn lookup_cost(
     root: &NodeState<'_>,
     filter: &Filter,
     property_name: &str,
-    types: &GenericJavaHashSet<String>,
+    types: TypeSet,
 ) -> Result<f64, QueryError> {
     let Some(definition) = index_node(root, "/", property_name, filter)? else {
         return Ok(f64::INFINITY);
     };
     let unique = is_unique(&definition.node)?;
     let pattern = PlannerPattern::read(&definition.node)?;
-    let values = encode(types, &pattern)?;
+    let values = encode(filter, types, &pattern)?;
     let count = if unique {
         unique::count(
             &definition.node,
@@ -470,7 +487,7 @@ fn lookup_query<'a>(
     root: &NodeState<'a>,
     filter: &Filter,
     property_name: &str,
-    types: &GenericJavaHashSet<String>,
+    types: TypeSet,
     settings: &'a Settings,
 ) -> Result<Box<dyn PathIterable<'a> + 'a>, QueryError> {
     let Some(definition) = index_node(root, "/", property_name, filter)? else {
@@ -481,7 +498,7 @@ fn lookup_query<'a>(
     };
     let pattern = PlannerPattern::read(&definition.node)?;
     let unique = is_unique(&definition.node)?;
-    let values = encode(types, &pattern)?;
+    let values = encode(filter, types, &pattern)?;
     Ok(if unique {
         Box::new(UniqueQuery::new(
             &definition.node,
@@ -518,16 +535,40 @@ fn is_unique(definition: &NodeState<'_>) -> Result<bool, QueryError> {
 /// the `StringIndexOutOfBoundsException` of a `\b{g}` read past the end,
 /// or the `NullPointerException` of a single non-`STRING` prefix (the
 /// image's `pattern/nodetype/*` cases).
+///
+/// **A `null` type** (a selector type without a single-`NAME`
+/// `jcr:nodeTypeName`, task 1375's F7b). `ValuePattern.matches(null)` is
+/// true, so the read keeps it, in the order Oak's set holds it
+/// ([`with_null`]), after every other name has been tested; then
+/// `encode`'s `v.isEmpty()` on it is the `NullPointerException` the image
+/// shows (`tests/fixtures/query-review-1375-f7b/out/indexed.tsv`). Nothing
+/// before it in that loop throws, so a query whose selector the node-type
+/// index serves fails while it is costed.
 fn encode(
-    types: &GenericJavaHashSet<String>,
+    filter: &Filter,
+    types: TypeSet,
     pattern: &PlannerPattern,
 ) -> Result<Vec<String>, QueryError> {
+    let names = match types {
+        TypeSet::PrimaryTypes => &filter.primary_types,
+        TypeSet::MixinTypes => &filter.mixin_types,
+        TypeSet::Supertypes => &filter.supertypes,
+    };
     let mut read = GenericJavaHashSet::new();
-    for name in types.iter() {
-        let units: Vec<u16> = name.encode_utf16().collect();
-        if pattern.matches(&units)? {
-            read.insert(name.clone());
+    let mut null = false;
+    for name in with_null(names, filter.null_in(types)) {
+        match name {
+            Some(name) => {
+                let units: Vec<u16> = name.encode_utf16().collect();
+                if pattern.matches(&units)? {
+                    read.insert(name);
+                }
+            }
+            None => null = true,
         }
+    }
+    if null {
+        return Err(QueryError::new(NULL_POINTER_EXCEPTION, ENCODE_NULL_MESSAGE));
     }
     let mut encoded = GenericJavaHashSet::new();
     for name in read.iter() {
@@ -535,6 +576,12 @@ fn encode(
     }
     Ok(encoded.iter().cloned().collect())
 }
+
+/// The image's helpful message for `PropertyIndexUtil.encode` over a set
+/// holding `null`: its loop calls `v.isEmpty()` (probed,
+/// `tests/fixtures/query-review-1375-f7b/out/indexed.tsv`).
+pub(crate) const ENCODE_NULL_MESSAGE: &str =
+    "Cannot invoke \"String.isEmpty()\" because \"v\" is null";
 
 #[cfg(test)]
 mod tests;

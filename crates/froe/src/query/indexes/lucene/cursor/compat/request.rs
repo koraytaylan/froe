@@ -11,7 +11,6 @@
 //! restriction whose type the rule's `includePropertyTypes` does not name
 //! — all of them, by default — is left to the engine.
 
-use crate::content::value::BinaryValue;
 use crate::index::lucene::analysis::custom::{
     AnalysisError, JavaException, StreamStage, unsupported_rule,
 };
@@ -28,21 +27,15 @@ use crate::query::indexes::lucene::auxiliary::similar::more_like_this_query;
 use crate::query::indexes::lucene::auxiliary::spellcheck::spellcheck_query;
 use crate::query::indexes::lucene::auxiliary::suggest::suggest_query;
 use crate::query::indexes::lucene::planner::LuceneDefinition;
-use crate::query::indexes::lucene::request::{boolean, perform_additional_wraps};
-use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, parent_path, unreadable};
+use crate::query::indexes::lucene::request::{boolean, native, perform_additional_wraps};
+use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, unreadable};
 use crate::query::model::ast::FullTextExpression;
-use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
+use crate::query::model::filter::{
+    Filter, PathRestriction, PropertyRestriction, parent_path as filter_parent_path,
+};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::conversion::{self, BinaryContent, Origin, ValueError};
-use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
-
-use super::name_of;
-
-/// The `NullPointerException` text of `new Term(field, null)` in the
-/// image (`CompatVectors.java`): `BytesRef(CharSequence)` reads its
-/// length.
-pub(super) const NULL_TERM_TEXT: &str =
-    "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
+use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// The `NullPointerException` text of `pr.first.getValue(STRING)` for a
 /// skip-tokenization property (`jcr:uuid`, …) restricted by an upper bound
@@ -187,82 +180,21 @@ pub(super) fn lucene_request(request: &Request<'_, '_, '_>) -> Result<LuceneRequ
     perform_additional_wraps(qs, request.settings.boolean_clause_limit).map(LuceneRequest::Query)
 }
 
-/// The native text `String.valueOf(pr.first.getValue(pr.first.getType()))`.
-enum NativeText {
-    /// The text, as UTF-16 units.
-    Known(Vec<u16>),
-    /// A blob's `toString()` froe cannot spell: the record id of a binary
-    /// bound or converted by the query (a fresh segment's), or of an
-    /// external binary's value record. It never starts with a prefix the
-    /// branch tests, and its parse is on the default field `""`, which no
-    /// Oak document has.
-    RecordId,
-}
-
-/// The native text of `restriction`'s `first` value.
+/// The native text `String.valueOf(pr.first.getValue(pr.first.getType()))`
+/// of `restriction`'s `first` value (`native::native_units`: a single
+/// value's text, a blob's `toString()`, an array's `[e1, e2]`); without a
+/// `first`, the image's `NullPointerException`.
 fn native_text(
     restriction: &PropertyRestriction,
     request: &Request<'_, '_, '_>,
-) -> Result<NativeText, QueryError> {
-    let first = restriction.first.as_ref().ok_or_else(null_pointer)?;
-    if !first.is_array {
-        if let [Value::Binary(binary)] = first.values.as_slice() {
-            return Ok(blob_text(binary));
-        }
-        if let Some(text) = request.filter.native_value(NATIVE) {
-            return Ok(NativeText::Known(
-                restriction
-                    .value_units
-                    .clone()
-                    .unwrap_or_else(|| text.units().into_owned()),
-            ));
-        }
-    }
-    // `getValue(Type.STRINGS…)` is the property's `List`, whose
-    // `AbstractCollection.toString` is `[e1, e2]`, each element its own
-    // `toString` (the converters' text, a blob's record id).
-    let mut text: Vec<u16> = vec![u16::from(b'[')];
-    for (index, value) in first.values.iter().enumerate() {
-        if index > 0 {
-            text.extend(", ".encode_utf16());
-        }
-        match value {
-            Value::Binary(binary) => match blob_text(binary) {
-                NativeText::Known(units) => text.extend_from_slice(&units),
-                NativeText::RecordId => return Ok(NativeText::RecordId),
-            },
-            value => text.extend_from_slice(
-                &conversion::text(value, request.binaries)
-                    .map_err(ValueError::into_query_error)?
-                    .units(),
-            ),
-        }
-    }
-    text.push(u16::from(b']'));
-    Ok(NativeText::Known(text))
-}
-
-/// `Blob.toString()` of a binary value: a segment blob's record id
-/// (`Record.toString`, `<segment>.<record number as %08x>`), which froe
-/// knows for a binary stored inline, and gives a bound binary the caller
-/// wrote to the segment store (`Created`) as
-/// `native::BOUND_BINARY_RECORD_ID`; a `StringBasedBlob`'s string itself
-/// (a cast, or a BINARY bind value made from text, task 1375).
-fn blob_text(binary: &BinaryReference) -> NativeText {
-    match binary {
-        BinaryReference::Stored(BinaryValue::Inline {
-            record_identifier, ..
-        }) => NativeText::Known(record_identifier.to_string().encode_utf16().collect()),
-        BinaryReference::Bytes(bytes) => {
-            NativeText::Known(String::from_utf8_lossy(bytes).encode_utf16().collect())
-        }
-        BinaryReference::Created(_) => NativeText::Known(
-            crate::query::indexes::lucene::request::native::BOUND_BINARY_RECORD_ID
-                .encode_utf16()
-                .collect(),
-        ),
-        BinaryReference::Stored(BinaryValue::External { .. }) => NativeText::RecordId,
-    }
+) -> Result<Vec<u16>, QueryError> {
+    let first = restriction.first.as_ref().ok_or_else(|| {
+        QueryError::java(
+            "java.lang.NullPointerException",
+            Some(native::NO_FIRST_TEXT.into()),
+        )
+    })?;
+    native::native_units(first, restriction.value_units.as_deref(), request.binaries)
 }
 
 /// The `native*lucene` branch. `mlt?` adds `MoreLikeThisHelper`'s query
@@ -276,21 +208,7 @@ fn native(
     request: &Request<'_, '_, '_>,
     qs: &mut Vec<Query>,
 ) -> Result<Option<LuceneRequest>, QueryError> {
-    let units = match native_text(restriction, request)? {
-        NativeText::Known(units) => units,
-        NativeText::RecordId => {
-            return match request.reader {
-                // Its parse is on the field `""`: it matches nothing.
-                Reader::Empty | Reader::Open(_) => {
-                    qs.push(term_query(term("", &[])));
-                    Ok(None)
-                }
-                // Its EXPLAIN text is a record id froe does not keep
-                // (owner: task 1375).
-                Reader::Plan => Err(QueryError::not_built("1375")),
-            };
-        }
-    };
+    let units = native_text(restriction, request)?;
     let text = String::from_utf16_lossy(&units);
     let leaves: Option<Vec<LeafView<'_>>> = match request.reader {
         Reader::Plan => None,
@@ -304,7 +222,7 @@ fn native(
             .iter()
             .map(|leaf| leaf as &dyn LeafReaderView)
             .collect();
-        let parameters = text.replace(MLT, "");
+        let parameters = JavaText::from(text.replace(MLT, ""));
         if let Some(query) = more_like_this_query(
             &views,
             request.analyzer,
@@ -338,15 +256,9 @@ fn native(
 /// `SpellcheckHelper.getSpellcheckQuery(parameters, reader)`: the last
 /// `term`; a part that is no key-value pair throws, and no `term` is the
 /// `NullPointerException` of `new Term(":spellcheck", null)`, as the
-/// image words it (`CompatVectors.java`).
+/// image words it (`spellcheck::NULL_TERM_TEXT`).
 fn spellcheck_request(parameters: &str) -> Result<LuceneRequest, QueryError> {
-    match spellcheck_query(parameters) {
-        Ok(text) => Ok(LuceneRequest::Spellcheck(text)),
-        Err(error) if error.java_class == NULL_POINTER_EXCEPTION => {
-            Err(QueryError::new(NULL_POINTER_EXCEPTION, NULL_TERM_TEXT))
-        }
-        Err(error) => Err(error),
-    }
+    spellcheck_query(parameters).map(LuceneRequest::Spellcheck)
 }
 
 /// What escapes `QueryParser.parse` with Oak's rethrow, or froe's refusal.
@@ -387,16 +299,42 @@ pub(super) fn analysis_refusal(error: &AnalysisError) -> QueryError {
     }
 }
 
-/// A `NullPointerException`, whose message the image's helpful messages
-/// would spell out; no caller shows it. Its callers are a spellcheck or
-/// suggest request made into a query, which needs a reader; a native
-/// restriction without a value, which is always EQUAL; and `tokenize`'s
-/// `null`, which only an `IOException` thrown while streaming gives — and
-/// no analyzer an Oak definition can build throws one there
-/// (`tests/fixtures/lucene-query-analyzer-failures/README.md`).
+/// A `NullPointerException` for the two states Oak's code cannot reach and
+/// froe's types still name: a spellcheck or suggest request made into a
+/// query (it needs a reader), and a STRING conversion that is not a
+/// string. Every reachable site carries the image's helpful text.
 fn null_pointer() -> QueryError {
     QueryError::new(NULL_POINTER_EXCEPTION, "")
 }
+
+/// A `NullPointerException` with the image's helpful `text`.
+fn null_pointer_text(text: &'static str) -> impl FnOnce() -> QueryError {
+    move || QueryError::new(NULL_POINTER_EXCEPTION, text)
+}
+
+/// `tokens.isEmpty()` over `tokenize`'s `null` (its stream failed with an
+/// `IOException`), in `tokenToQuery` and `tokenizeAndPoll`
+/// (`tests/fixtures/query-review-1375-3/out/npe.tsv`, `v1-token-to-query`,
+/// `v1-tokenize-and-poll`).
+const NULL_TOKENS_TEXT: &str =
+    "Cannot invoke \"java.util.List.isEmpty()\" because \"tokens\" is null";
+
+/// The equality branch's `for (String t : tokenize(first, analyzer))` over
+/// `tokenize`'s `null`: the probe's replica text
+/// (`replica-equality-tokenize`) with Oak's class.
+const NULL_EQUALITY_TOKENS_TEXT: &str = "Cannot invoke \"java.util.List.iterator()\" because the \
+     return value of \"org.apache.jackrabbit.oak.plugins.index.lucene.LuceneIndex.tokenize(String, \
+     org.apache.lucene.analysis.Analyzer)\" is null";
+
+/// The LIKE branch's `first.replace('%', '*')` without a `first`
+/// (`replica-like-no-first`).
+const NULL_LIKE_FIRST_TEXT: &str =
+    "Cannot invoke \"String.replace(char, char)\" because \"first\" is null";
+
+/// `isExcludedProperty`'s `rule.getConfig(name)` without an `nt:base` rule
+/// (`v1-no-rule`).
+pub(super) const NULL_RULE_TEXT: &str = "Cannot invoke \"org.apache.jackrabbit.oak.plugins.index.search.\
+     IndexDefinition$IndexingRule.getConfig(String)\" because \"rule\" is null";
 
 /// `BooleanQuery.TooManyClauses`.
 fn too_many_clauses(settings: &Settings) -> QueryError {
@@ -421,7 +359,7 @@ fn add_clause(
 }
 
 /// `new Term(field, text)`: UTF-8, a lone surrogate as U+FFFD.
-fn term(field: &str, units: &[u16]) -> Term {
+fn term(field: impl Into<JavaText>, units: &[u16]) -> Term {
     Term {
         field: field.into(),
         bytes: String::from_utf16_lossy(units).into_bytes(),
@@ -485,14 +423,14 @@ fn full_text_query(
             ..
         } => {
             // `visitTerm`: a relative property searches its last element.
-            let field = property.as_deref().map(|name| {
-                if name.contains('/') {
-                    name_of(name)
-                } else {
-                    name
+            let field = property.as_ref().map(|name| {
+                let units = name.units();
+                match units.iter().rposition(|&unit| unit == u16::from(b'/')) {
+                    Some(slash) => JavaText::from_units(&units[slash + 1..]),
+                    None => name.clone(),
                 }
             });
-            let mut query = token_to_query(text, field, request)?;
+            let mut query = token_to_query(&text.units(), field.as_ref(), request)?;
             if let Some(boost) = boost {
                 let value = parse_float(boost).map_err(|error| {
                     QueryError::java(
@@ -529,17 +467,18 @@ fn set_boost(query: &mut Query, value: f32) {
 /// else a `TermQuery`; several the `MUST` clauses of the same when any
 /// holds a wildcard, else a `PhraseQuery`.
 fn token_to_query(
-    text: &str,
-    field: Option<&str>,
+    text: &[u16],
+    field: Option<&JavaText>,
     request: &Request<'_, '_, '_>,
 ) -> Result<Query, QueryError> {
     // `newFulltextTerm(token, field)`.
     let field = match field {
-        None | Some("*") => FULLTEXT,
-        Some(field) => field,
+        Some(field) if *field != "*" => field.clone(),
+        _ => JavaText::from(FULLTEXT),
     };
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let tokens = tokenize(&units, request.analyzer)?.ok_or_else(null_pointer)?;
+    let field = &field;
+    let tokens =
+        tokenize(text, request.analyzer)?.ok_or_else(null_pointer_text(NULL_TOKENS_TEXT))?;
     let wild = |token: &[u16]| token.iter().any(|unit| WILDCARDS.contains(unit));
     let single = |token: &[u16]| {
         if wild(token) {
@@ -699,7 +638,7 @@ fn tokenize_and_poll(
     let Some(token) = token else {
         return Ok(None);
     };
-    let tokens = tokenize(&token, analyzer)?.ok_or_else(null_pointer)?;
+    let tokens = tokenize(&token, analyzer)?.ok_or_else(null_pointer_text(NULL_TOKENS_TEXT))?;
     Ok(Some(tokens.into_iter().next().unwrap_or(token)))
 }
 
@@ -755,14 +694,14 @@ fn non_full_text_constraints(
         }
         qs.push(boolean(clauses));
     }
-    let path: Vec<u16> = filter.path.encode_utf16().collect();
+    let path = filter.path.units();
     match filter.path_restriction {
         PathRestriction::Exact => qs.push(term_query(path_term(&path))),
         PathRestriction::Parent if filter.path == "/" => {
             qs.push(term_query(term(PATH, &[u16::from(b'/'); 3])));
         }
         PathRestriction::Parent => {
-            let parent: Vec<u16> = parent_path(&filter.path).encode_utf16().collect();
+            let parent = filter_parent_path(&filter.path).units().into_owned();
             qs.push(term_query(path_term(&parent)));
         }
         PathRestriction::AllChildren
@@ -796,7 +735,9 @@ fn property_constraint(
     if is_excluded_property(restriction, rule)? {
         return Ok(());
     }
-    let name = restriction.property_name.as_str();
+    // Not excluded: a name the rule defines, which holds no unpaired
+    // surrogate.
+    let name = restriction.property_name.lossy();
     if SKIPPED.contains(&name) {
         return Ok(());
     }
@@ -828,7 +769,7 @@ fn property_constraint(
     if restriction.is_like {
         // Never a prefix query: Oak's guard compares an index with the
         // length (OAK-9881).
-        let mut pattern = first.ok_or_else(null_pointer)?;
+        let mut pattern = first.ok_or_else(null_pointer_text(NULL_LIKE_FIRST_TEXT))?;
         for unit in &mut pattern {
             if *unit == u16::from(b'%') {
                 *unit = u16::from(b'*');
@@ -852,7 +793,8 @@ fn property_constraint(
         } else if name == "*" {
             qs.push(reference_constraint(value, request)?);
         } else {
-            let tokens = tokenize(value, request.analyzer)?.ok_or_else(null_pointer)?;
+            let tokens = tokenize(value, request.analyzer)?
+                .ok_or_else(null_pointer_text(NULL_EQUALITY_TOKENS_TEXT))?;
             for token in tokens {
                 qs.push(term_query(term(name, &token)));
             }
@@ -878,15 +820,18 @@ fn property_constraint(
 /// no `index` definition for; a value type the rule's
 /// `includePropertyTypes` does not name — which, unset, excludes every
 /// type (`propertyTypes < 0`).
-fn is_excluded_property(
+pub(super) fn is_excluded_property(
     restriction: &PropertyRestriction,
     rule: Option<&IndexingRule>,
 ) -> Result<bool, QueryError> {
-    let name = restriction.property_name.as_str();
-    if name.contains('/') {
+    if restriction.property_name.lossy().contains('/') {
         return Ok(true);
     }
-    let rule = rule.ok_or_else(null_pointer)?;
+    let rule = rule.ok_or_else(null_pointer_text(NULL_RULE_TEXT))?;
+    // No definition names a property with an unpaired surrogate.
+    let Some(name) = restriction.property_name.as_str() else {
+        return Ok(true);
+    };
     let definition = rule
         .config_of(name)
         .map_err(|error| super::index_failure(&error, name))?;

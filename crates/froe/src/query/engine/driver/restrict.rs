@@ -25,11 +25,11 @@
 use crate::java_hash::JavaLinkedHashSet;
 use crate::query::QueryError;
 use crate::query::engine::evaluate::Evaluator;
-use crate::query::engine::selection::{FUNCTION_RESTRICTION_PREFIX, operand_function};
+use crate::query::engine::selection::{function_restriction, operand_function};
 use crate::query::language::fulltext::like::LikePattern;
 use crate::query::language::xpath::iso9075;
 use crate::query::model::ast::{
-    Constraint, DynamicOperand, FullTextExpression, Operator, StaticOperand,
+    Constraint, DynamicOperand, FullTextExpression, JavaString, Operator, StaticOperand,
 };
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::values::compare::internal_string;
@@ -90,7 +90,7 @@ impl Restrictor<'_> {
     /// `value.getValue(Type.STRING)` of a single value: a static
     /// operand's, a literal or bind value the caller gave as Rust text, so
     /// it holds no unpaired surrogate.
-    fn string(&self, value: &PropertyValue) -> Result<String, QueryError> {
+    fn string(&self, value: &PropertyValue) -> Result<JavaText, QueryError> {
         match value
             .value_as(
                 PropertyType::String,
@@ -99,7 +99,7 @@ impl Restrictor<'_> {
             )
             .map_err(ValueError::into_query_error)?
         {
-            Value::String(text) => Ok(text.into_lossy()),
+            Value::String(text) => Ok(text),
             _ => unreachable!("a STRING read yields a string"),
         }
     }
@@ -152,7 +152,7 @@ impl Restrictor<'_> {
                 check_conversion(Some(value.property_type), operand_type(operand1))?;
                 if *operator == Operator::Like {
                     let pattern = self.string(&value)?;
-                    let units: Vec<u16> = pattern.encode_utf16().collect();
+                    let units = pattern.units();
                     let like = LikePattern::new(&units);
                     match (like.lower_bound(), like.upper_bound()) {
                         (Some(lower), upper) if Some(lower) == upper => {
@@ -198,7 +198,8 @@ impl Restrictor<'_> {
             }
             Constraint::FullTextSearch { expression, .. } => {
                 let value = self.value(expression)?;
-                f.restrict_fulltext_condition(self.string(&value)?);
+                // The deprecated list, which no index of the image reads.
+                f.restrict_fulltext_condition(self.string(&value)?.into_lossy());
             }
             Constraint::SameNode {
                 selector_name,
@@ -249,7 +250,9 @@ impl Restrictor<'_> {
                         _ => MORE_LIKE_THIS_PREFIX,
                     };
                     let term = self.string(&self.value(expression)?)?;
-                    let value = string_value(format!("{prefix}{term}").into());
+                    let mut text = JavaText::from(prefix);
+                    text.push_text(&term);
+                    let value = string_value(text);
                     f.restrict_property(
                         NATIVE_LUCENE,
                         Operator::Equal,
@@ -267,7 +270,7 @@ impl Restrictor<'_> {
                 if on(f, selector_name) {
                     let value = self.value(expression)?;
                     f.restrict_property(
-                        &format!("{NATIVE_PREFIX}{language}"),
+                        format!("{NATIVE_PREFIX}{language}"),
                         Operator::Equal,
                         Some(value),
                         None,
@@ -397,7 +400,7 @@ impl Restrictor<'_> {
         let mut values: JavaLinkedHashSet<StaticOperand> = JavaLinkedHashSet::new();
         let mut multi_property_or = false;
         let mut ands: Vec<&[Constraint]> = Vec::new();
-        let same = |a: &DynamicOperand, b: &DynamicOperand| a.to_string() == b.to_string();
+        let same = |a: &DynamicOperand, b: &DynamicOperand| a.java_text() == b.java_text();
         for child in children {
             let selectors = constraint_selectors(child);
             if selectors.len() != 1 || selectors[0] != selector {
@@ -482,9 +485,7 @@ impl Restrictor<'_> {
         let binaries = self.evaluator.binaries;
         let names = self.evaluator.names();
         let function = |f: &Filter| operand_function(operand, &f.selector_name, &names);
-        let function_name = |fn_name: Option<String>| {
-            format!("{FUNCTION_RESTRICTION_PREFIX}{}", java_string(fn_name))
-        };
+        let function_name = |fn_name: Option<JavaText>| function_restriction(&java_string(fn_name));
         let not_equal_value = operator == Operator::NotEqual && value.is_some();
         match operand {
             DynamicOperand::PropertyValue {
@@ -547,7 +548,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::Long),
@@ -584,7 +585,7 @@ impl Restrictor<'_> {
                     }
                     let fn_name = function(f)?;
                     f.restrict_property(
-                        &function_name(fn_name),
+                        function_name(fn_name),
                         operator,
                         Some(value),
                         Some(PropertyType::String),
@@ -599,7 +600,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::String),
@@ -617,9 +618,9 @@ impl Restrictor<'_> {
                 let path = self.string(&value)?;
                 let fn_name = function(f)?;
                 f.restrict_property(
-                    &function_name(fn_name),
+                    function_name(fn_name),
                     operator,
-                    Some(string_value(path.into())),
+                    Some(string_value(path)),
                     None,
                     binaries,
                 )?;
@@ -630,7 +631,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::String),
@@ -676,31 +677,19 @@ impl Restrictor<'_> {
             DynamicOperand::LowerCase(inner) | DynamicOperand::UpperCase(inner) => {
                 self.restrict_operand(inner, f, Operator::NotEqual, None)?;
                 if optimize && let Some(name) = function(f)? {
-                    f.restrict_property_as_list(
-                        &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
-                        list,
-                        binaries,
-                    )?;
+                    f.restrict_property_as_list(function_restriction(&name), list, binaries)?;
                 }
             }
             DynamicOperand::NodeName(_)
             | DynamicOperand::NodeLocalName(_)
             | DynamicOperand::Path(_) => {
                 if optimize && let Some(name) = function(f)? {
-                    f.restrict_property_as_list(
-                        &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
-                        list,
-                        binaries,
-                    )?;
+                    f.restrict_property_as_list(function_restriction(&name), list, binaries)?;
                 }
             }
             DynamicOperand::Coalesce(..) | DynamicOperand::First(_) => {
                 let name = java_string(function(f)?);
-                f.restrict_property_as_list(
-                    &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
-                    list,
-                    binaries,
-                )?;
+                f.restrict_property_as_list(function_restriction(&name), list, binaries)?;
             }
         }
         Ok(())
@@ -817,8 +806,8 @@ impl Restrictor<'_> {
                 }
                 self.evaluator
                     .full_text_constraint(
-                        relative_path.as_deref(),
-                        property_name.as_deref(),
+                        relative_path.as_ref(),
+                        property_name.as_ref(),
                         expression,
                         *negated,
                     )
@@ -854,8 +843,8 @@ fn string_value(text: JavaText) -> PropertyValue {
 }
 
 /// Java's `"" + s` of a nullable string.
-fn java_string(text: Option<String>) -> String {
-    text.unwrap_or_else(|| "null".to_owned())
+fn java_string(text: Option<JavaText>) -> JavaText {
+    text.unwrap_or_else(|| "null".into())
 }
 
 /// The `NullPointerException` of `v.getValue(Type.STRING)` on a null

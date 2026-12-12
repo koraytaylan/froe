@@ -36,14 +36,15 @@
 //! [`JavaText`], `QueryIndex::plan_description` answers one, and the row
 //! carries it in `Value::String`, so a lone surrogate in the filter's
 //! `java_text` or a Lucene query's field name reaches the output exactly.
-//! Names and conditions the model holds as Rust text (the AST, the
-//! filter's path and property names) still show one as U+FFFD.
+//! The statement is a Java string too ([`JavaText`]), as are the AST's
+//! names, paths and literals.
 
 use std::rc::Rc;
 
 use crate::java_hash::JavaHashMap;
 use crate::java_number::double_to_string;
 use crate::query::QueryError;
+use crate::query::indexes::property::NULL_POINTER_EXCEPTION;
 use crate::query::indexes::traversal::TraversingIndex;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{QueryContext, QueryIndex};
@@ -52,6 +53,7 @@ use crate::regex::{Pattern, RegexError};
 
 use super::join::{JoinTree, Source};
 use super::{ChosenIndex, SelectorExecutionPlan};
+use crate::query::model::ast::JavaString;
 
 /// The selector name of the `EXPLAIN` columns (`new ColumnImpl("explain",
 /// …)`).
@@ -83,8 +85,8 @@ pub(crate) trait PlannedSelectors {
     /// `getSelectorName()`.
     fn selector_name(&self, selector: usize) -> &str;
     /// `nodeTypeName`: the type node's `jcr:nodeTypeName`, as
-    /// `SelectorImpl.toString()` prints it (QL §9).
-    fn node_type_name(&self, selector: usize) -> &str;
+    /// `SelectorImpl.toString()` prints it (QL §9); `None` is Oak's `null`.
+    fn node_type_name(&self, selector: usize) -> Option<&str>;
     /// `getExecutionPlan()`: the plan the selector keeps, `None` before it
     /// is prepared.
     fn execution_plan(&self, selector: usize) -> Option<Rc<SelectorExecutionPlan>>;
@@ -184,14 +186,19 @@ fn quote_json(out: &mut JavaText, name: &str) {
 
 /// `SourceImpl.toString()`: a selector's `[nodeType] as [name]`, a join's
 /// `<left> <joinType> <right> on <condition>`.
+///
+/// # Errors
+///
+/// [`write_selector_text`]'s `NullPointerException` for a `null` type
+/// name.
 pub(crate) fn source_text(
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
-) -> JavaText {
+) -> Result<JavaText, QueryError> {
     let mut out = JavaText::new();
-    write_source_text(&mut out, tree, source, selectors);
-    out
+    write_source_text(&mut out, tree, source, selectors)?;
+    Ok(out)
 }
 
 fn write_source_text(
@@ -199,28 +206,50 @@ fn write_source_text(
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
-) {
+) -> Result<(), QueryError> {
     match source {
         Source::Selector(selector) => write_selector_text(out, selector, selectors),
         Source::Join(join) => {
             let node = &tree.joins[join];
-            write_source_text(out, tree, node.left, selectors);
+            write_source_text(out, tree, node.left, selectors)?;
             out.push_str(" ");
             out.push_str(&node.join_type.to_string());
             out.push_str(" ");
-            write_source_text(out, tree, node.right, selectors);
+            write_source_text(out, tree, node.right, selectors)?;
             out.push_str(" on ");
-            out.push_str(&node.condition.to_string());
+            node.condition.write_java(out);
+            Ok(())
         }
     }
 }
 
+/// The image's helpful message for `quote(null)`: `AstElement.quote`
+/// calls `pathOrName.replaceAll("]", "]]")` (probed,
+/// `tests/fixtures/query-review-1375-f7b/out/types.tsv`).
+pub(crate) const QUOTE_NULL_MESSAGE: &str =
+    "Cannot invoke \"String.replaceAll(String, String)\" because \"pathOrName\" is null";
+
 /// `SelectorImpl.toString()`: `quote(nodeTypeName) + " as " +
 /// quote(selectorName)`.
-fn write_selector_text(out: &mut JavaText, selector: usize, selectors: &dyn PlannedSelectors) {
-    quote(out, selectors.node_type_name(selector));
+///
+/// # Errors
+///
+/// A `null` type name (a type node without a single-`NAME`
+/// `jcr:nodeTypeName`, task 1375's F7b) is `quote(null)`'s
+/// `NullPointerException`: every plan text of such a selector fails, in
+/// `getRows()`, before any index describes its plan.
+fn write_selector_text(
+    out: &mut JavaText,
+    selector: usize,
+    selectors: &dyn PlannedSelectors,
+) -> Result<(), QueryError> {
+    let Some(node_type_name) = selectors.node_type_name(selector) else {
+        return Err(QueryError::new(NULL_POINTER_EXCEPTION, QUOTE_NULL_MESSAGE));
+    };
+    quote(out, node_type_name);
     out.push_str(" as ");
     quote(out, selectors.selector_name(selector));
+    Ok(())
 }
 
 /// The plan of a simple index for the selector's filter as it is now
@@ -272,7 +301,7 @@ fn write_source_plan(
             out.push_str(" ");
             write_source_plan(out, tree, node.right, selectors, indexes)?;
             out.push_str(" on ");
-            out.push_str(&node.condition.to_string());
+            node.condition.write_java(out);
             Ok(())
         }
     }
@@ -288,7 +317,7 @@ fn write_selector_plan(
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
 ) -> Result<(), QueryError> {
-    write_selector_text(out, selector, selectors);
+    write_selector_text(out, selector, selectors)?;
     out.push_str(" /* ");
     match selectors.execution_plan(selector) {
         None => out.push_str("no-index\n"),
@@ -358,7 +387,7 @@ fn write_index_cost_info(
             Ok(())
         }
         Source::Join(join) => {
-            write_source_text(out, tree, source, selectors);
+            write_source_text(out, tree, source, selectors)?;
             let node = &tree.joins[join];
             out.push_str("{ ");
             write_index_cost_info(out, tree, node.left, selectors, indexes)?;
@@ -403,9 +432,9 @@ pub(crate) fn union_plan(left: &JavaText, all: bool, right: &JavaText) -> JavaTe
 ///
 /// A refusal where froe's regular expressions refuse a match whose
 /// outcome in Java depends on its stack; none is known for this pattern.
-pub(crate) fn explained_statement(statement: &str) -> Result<JavaText, QueryError> {
+pub(crate) fn explained_statement(statement: &JavaText) -> Result<JavaText, QueryError> {
     let pattern = Pattern::compile(EXPLAIN_KEYWORD).map_err(|error| regex_failure(&error))?;
-    let units: Vec<u16> = statement.encode_utf16().collect();
+    let units = statement.units();
     let replaced = pattern
         .matcher(&units)
         .replace_first(&[])
@@ -429,7 +458,7 @@ pub(crate) fn explain_query(
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
     measure: bool,
-    statement: &str,
+    statement: &JavaText,
 ) -> Result<ExplainRow, QueryError> {
     let mut plan = query_plan(tree, selectors, indexes)?;
     if measure {
@@ -452,7 +481,7 @@ pub(crate) fn explain_query(
 /// As [`explained_statement`].
 pub(crate) fn explain_union(
     union_plan_text: JavaText,
-    left_statement: &str,
+    left_statement: &JavaText,
 ) -> Result<ExplainRow, QueryError> {
     Ok(ExplainRow {
         plan: union_plan_text,

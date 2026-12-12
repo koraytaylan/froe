@@ -13,14 +13,19 @@
 //! and [`UNION_LIMIT`] (QL §13.5, `R-query-stack-depth`).
 
 use crate::java_hash::JavaHashMap;
-use crate::query::language::nesting::{Nesting, Spent};
 use crate::query::QueryError;
+use crate::query::language::nesting::{Nesting, Spent};
 use crate::query::model::ast::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
-    QueryOptions, Selector, Source, Statement, Traversal, Union,
+    QueryOptions, Selector, Source, Statement, Union,
 };
+use crate::query::model::values::JavaText;
 
 use super::lexer::{Lexer, TokenType, text, units};
+use super::operands::{
+    add_column_if_necessary, class_name, comparison, is_function, jcr_name, make_column, traversal,
+    value_text,
+};
 use super::{Dialect, TypeLookup, set_limit, set_measure, set_offset, set_options, set_orderings};
 
 /// The refusal past a nesting or tree-depth bound.
@@ -99,11 +104,11 @@ impl Node {
     reason = "the fields keep the names of `ColumnOrWildcard`'s"
 )]
 #[derive(Default)]
-struct ColumnOrWildcard {
-    selector_name: Option<String>,
+pub(super) struct ColumnOrWildcard {
+    pub(super) selector_name: Option<String>,
     /// `None` for a wildcard.
-    property_name: Option<String>,
-    column_name: Option<String>,
+    pub(super) property_name: Option<JavaText>,
+    pub(super) column_name: Option<JavaText>,
 }
 
 /// The parser's state (`SQL2Parser`).
@@ -353,7 +358,7 @@ impl<'a> Parser<'a> {
             measure: false,
             internal: false,
             options: QueryOptions::default(),
-            statement: text(self.lexer.statement()),
+            statement: JavaText::from_units(self.lexer.statement()),
             limit: None,
             offset: None,
         })
@@ -384,6 +389,7 @@ impl<'a> Parser<'a> {
             node_type_name: sets.node_type_name,
             selector_name,
             matches_all_types: sets.matches_all_types,
+            is_mixin: sets.is_mixin,
             supertypes: sets.supertypes,
             primary_types: sets.primary_types,
             mixin_types: sets.mixin_types,
@@ -410,9 +416,19 @@ impl<'a> Parser<'a> {
         Ok(text(&label))
     }
 
-    /// `readName()` (QL §4.12).
+    /// `readName()` (QL §4.12), as Rust text: for the names only a
+    /// statement's own text holds (selectors, node types, bind variables,
+    /// join conditions, index names), never a lone surrogate (the `XPath`
+    /// converter names its selectors and copies types undecoded; see
+    /// [`crate::query::model::ast`]).
     pub(super) fn read_name(&mut self) -> Result<String, QueryError> {
         Ok(text(&self.read_name_units()?))
+    }
+
+    /// `readName()` as the Java string it is: a property, column or path
+    /// name, which an `XPath` name escape can give a lone surrogate.
+    pub(super) fn read_java_name(&mut self) -> Result<JavaText, QueryError> {
+        Ok(JavaText::from_units(&self.read_name_units()?))
     }
 
     /// `readName()` as Java text.
@@ -610,16 +626,17 @@ impl<'a> Parser<'a> {
             return Ok(inner);
         }
         if self.lexer.token_type == TokenType::Identifier {
-            let identifier = self.read_name()?;
+            let identifier = self.read_java_name()?;
             if self.read_if("(")? {
-                if let Some(constraint) = self.parse_condition_function_if(&identifier)? {
+                // A function name is ASCII: a lone surrogate matches none.
+                if let Some(constraint) = self.parse_condition_function_if(identifier.lossy())? {
                     return Ok(Node::leaf(constraint));
                 }
-                let operand = self.parse_expression_function(&identifier)?;
+                let operand = self.parse_expression_function(identifier.lossy())?;
                 return self.parse_predicate(operand);
             }
             let (selector_name, property_name) = if self.read_if(".")? {
-                (identifier, self.read_name()?)
+                (identifier.into_lossy(), self.read_java_name()?)
             } else {
                 (self.only_selector_name()?, identifier)
             };
@@ -795,7 +812,7 @@ impl<'a> Parser<'a> {
             if self.read_if("*")? {
                 column.property_name = None;
             } else if self.read_if("EXCERPT")? {
-                column.property_name = Some("rep:excerpt".to_owned());
+                column.property_name = Some("rep:excerpt".into());
                 self.read_expected("(")?;
                 if !self.read_if(")")? {
                     if !self.read_if(".")? {
@@ -805,21 +822,23 @@ impl<'a> Parser<'a> {
                 }
                 self.read_optional_alias(&mut column)?;
             } else {
-                let name = self.read_name()?;
+                let name = self.read_java_name()?;
                 if name == "rep:spellcheck" {
                     column.property_name = Some(name);
                     if self.read_if("(")? {
                         self.read_expected(")")?;
-                        column.property_name = Some(":spellcheck".to_owned());
+                        column.property_name = Some(":spellcheck".into());
                     }
                     self.read_optional_alias(&mut column)?;
                 } else if self.read_if(".")? {
                     if self.read_if("*")? {
-                        column.selector_name = Some(name);
+                        column.selector_name = Some(name.into_lossy());
                     } else {
-                        let property = self.read_name()?;
-                        let default_name = format!("{name}.{property}");
-                        column.selector_name = Some(name);
+                        let property = self.read_java_name()?;
+                        let mut default_name = name.clone();
+                        default_name.push('.');
+                        default_name.push_text(&property);
+                        column.selector_name = Some(name.into_lossy());
                         column.property_name = Some(property);
                         if !self.read_optional_alias(&mut column)? {
                             column.column_name = Some(default_name);
@@ -840,7 +859,7 @@ impl<'a> Parser<'a> {
     /// `readOptionalAlias(column)`.
     fn read_optional_alias(&mut self, column: &mut ColumnOrWildcard) -> Result<bool, QueryError> {
         if self.read_if("AS")? {
-            column.column_name = Some(self.read_name()?);
+            column.column_name = Some(self.read_java_name()?);
             return Ok(true);
         }
         Ok(false)
@@ -903,15 +922,15 @@ impl<'a> Parser<'a> {
             };
             columns.push(make_column(
                 selector_name.to_owned(),
-                property_name,
-                column_name,
+                property_name.into(),
+                column_name.into(),
             ));
         }
         if columns.is_empty() {
             columns.push(make_column(
                 selector_name.to_owned(),
-                selector_name.to_owned(),
-                selector_name.to_owned(),
+                selector_name.into(),
+                selector_name.into(),
             ));
         }
         Ok(())
@@ -931,114 +950,5 @@ impl<'a> Parser<'a> {
             // `\'` is a quote: the text has no backslash.
             Err(self.syntax_error("only ESCAPE '' is supported"))
         }
-    }
-}
-
-/// `ComparisonImpl(left, operator, right)`.
-fn comparison(
-    operand1: DynamicOperand,
-    operator: Operator,
-    operand2: crate::query::model::ast::StaticOperand,
-) -> Node {
-    Node::leaf(Constraint::Comparison {
-        operand1,
-        operator,
-        operand2,
-    })
-}
-
-/// `AstElementFactory.column`: a `FacetColumnImpl` for a `rep:facet…`
-/// property.
-fn make_column(selector_name: String, property_name: String, column_name: String) -> Column {
-    Column {
-        facet: property_name.starts_with("rep:facet"),
-        selector_name,
-        property_name,
-        column_name,
-    }
-}
-
-/// `addColumnIfNecessary(list, name, name)` (SQL-1, QL §6).
-fn add_column_if_necessary(list: &mut Vec<ColumnOrWildcard>, name: &str) {
-    if list
-        .iter()
-        .any(|column| column.column_name.as_deref() == Some(name))
-    {
-        return;
-    }
-    list.push(ColumnOrWildcard {
-        selector_name: None,
-        property_name: Some(name.to_owned()),
-        column_name: Some(name.to_owned()),
-    });
-}
-
-/// `namePathMapper.getJcrName(oakName)` without session remappings: the
-/// name itself, after `checkArgument` refuses a hidden (`:…`) or expanded
-/// (`{ns}…`) name with an `IllegalArgumentException` whose message is the
-/// name.
-fn jcr_name(name: String) -> Result<String, QueryError> {
-    let expanded = name.strip_prefix('{').is_some_and(|rest| {
-        rest.find('}').is_some_and(|brace| {
-            let namespace = &rest[..brace];
-            namespace.is_empty() || namespace == "internal" || namespace.contains(':')
-        })
-    });
-    if name.starts_with(':') || expanded {
-        return Err(QueryError::new("java.lang.IllegalArgumentException", name));
-    }
-    Ok(name)
-}
-
-/// `getValue(Type.STRING)` of a literal.
-pub(super) fn value_text(
-    value: &crate::query::model::values::PropertyValue,
-) -> Result<crate::query::model::values::JavaText, QueryError> {
-    use crate::query::model::values::conversion::{NO_STORE, text};
-    let Some(first) = value.values.first() else {
-        return Ok(crate::query::model::values::JavaText::new());
-    };
-    text(first, NO_STORE)
-        .map_err(crate::query::model::values::conversion::ValueError::into_query_error)
-}
-
-/// `name.equalsIgnoreCase(function)`.
-pub(super) fn is_function(name: &str, function: &str) -> bool {
-    crate::java::equals_ignore_case(name, function)
-}
-
-/// `Traversal.valueOf(name.toUpperCase(Locale.ENGLISH))`; any other name
-/// is `IllegalArgumentException("No enum constant …")` (QL §4.10).
-fn traversal(name: &[u16]) -> Result<Traversal, QueryError> {
-    let upper = text(&super::operands::to_upper_case_english(name));
-    match upper.as_str() {
-        "OK" => Ok(Traversal::Ok),
-        "WARN" => Ok(Traversal::Warn),
-        "FAIL" => Ok(Traversal::Fail),
-        "DEFAULT" => Ok(Traversal::Default),
-        _ => Err(QueryError::new(
-            "java.lang.IllegalArgumentException",
-            format!(
-                "No enum constant org.apache.jackrabbit.oak.query.QueryOptions.Traversal.{upper}"
-            ),
-        )),
-    }
-}
-
-/// The class `left.getClass().getName()` names.
-fn class_name(operand: &DynamicOperand) -> &'static str {
-    match operand {
-        DynamicOperand::PropertyValue { .. } => {
-            "org.apache.jackrabbit.oak.query.ast.PropertyValueImpl"
-        }
-        DynamicOperand::Length(_) => "org.apache.jackrabbit.oak.query.ast.LengthImpl",
-        DynamicOperand::NodeName(_) => "org.apache.jackrabbit.oak.query.ast.NodeNameImpl",
-        DynamicOperand::NodeLocalName(_) => "org.apache.jackrabbit.oak.query.ast.NodeLocalNameImpl",
-        DynamicOperand::Path(_) => "org.apache.jackrabbit.oak.query.ast.PathImpl",
-        DynamicOperand::Score(_) => "org.apache.jackrabbit.oak.query.ast.FullTextSearchScoreImpl",
-        DynamicOperand::LowerCase(_) => "org.apache.jackrabbit.oak.query.ast.LowerCaseImpl",
-        DynamicOperand::UpperCase(_) => "org.apache.jackrabbit.oak.query.ast.UpperCaseImpl",
-        DynamicOperand::Coalesce(..) => "org.apache.jackrabbit.oak.query.ast.CoalesceImpl",
-        DynamicOperand::First(_) => "org.apache.jackrabbit.oak.query.ast.FirstImpl",
     }
 }

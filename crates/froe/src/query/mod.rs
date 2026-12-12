@@ -82,8 +82,9 @@ pub struct QueryRequest {
 /// §12.9).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueryColumns {
-    /// `getColumnNames()`.
-    pub column_names: Vec<String>,
+    /// `getColumnNames()`: Java strings, since a name an `XPath` escape
+    /// (`_xD800_`) made can hold an unpaired surrogate.
+    pub column_names: Vec<JavaText>,
     /// `getSelectorNames()`.
     pub selector_names: Vec<String>,
     /// `getColumnSelectorNames()`: the selector of each column.

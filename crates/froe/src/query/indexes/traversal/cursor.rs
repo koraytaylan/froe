@@ -128,8 +128,13 @@ impl<'a> TraversingCursor<'a> {
         let mut current_path = "/".to_owned();
         let mut parent = None::<NodeState<'a>>;
         let mut node = Some(root);
-        if filter.path != "/" {
-            for name in java_split(filter.path.get(1..).unwrap_or_default()) {
+        // No node's name holds an unpaired surrogate: such a path walks
+        // to no node.
+        let Some(filter_path) = filter.path.as_str() else {
+            return Ok(cursor);
+        };
+        if filter_path != "/" {
+            for name in java_split(filter_path.get(1..).unwrap_or_default()) {
                 let next_path = concat(&current_path, name)?;
                 parent_path = Some(std::mem::replace(&mut current_path, next_path));
                 parent = node;

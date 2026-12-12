@@ -606,13 +606,11 @@ fn condition_text_after_left(
             let mut text = if left_is_name && operator != "like" {
                 let Kind::Literal { raw, .. } = &right.kind else {
                     let shown = right.text(selectors)?;
-                    return Err(QueryError::new(
-                        ILLEGAL_ARGUMENT_EXCEPTION,
-                        format!(
-                            "Can only compare a name against a string literal, not {}",
-                            message_text(&shown)
-                        ),
-                    ));
+                    let mut message = crate::query::model::values::JavaText::from(
+                        "Can only compare a name against a string literal, not ",
+                    );
+                    message.push_text(&crate::query::model::values::JavaText::from_units(&shown));
+                    return Err(QueryError::new(ILLEGAL_ARGUMENT_EXCEPTION, message));
                 };
                 let decoded = iso9075::decode(raw);
                 let encoded = iso9075::encode(&decoded);

@@ -1,0 +1,5 @@
+jvm	version	21.0.10
+jvm	maxMemory	805306368
+cycle	limitReads	100000
+cycle	wide	org.apache.jackrabbit.oak.query.RuntimeNodeTraversalException: The query read or traversed more than 100000 nodes. To avoid affecting other tasks, processing was stopped.	rows 109998	chars 12527454	last 223	first /m0,/m1,/m2,/m3	ms 1255
+# end

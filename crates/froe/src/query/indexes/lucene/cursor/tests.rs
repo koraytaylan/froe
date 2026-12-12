@@ -24,7 +24,7 @@ use crate::java_hash::GenericJavaHashSet;
 use crate::query::QueryError;
 use crate::query::indexes::lucene::planner::plan_result;
 use crate::query::indexes::lucene::planner::text::description_head;
-use crate::query::language::fulltext::full_text_constraint;
+use crate::query::language::fulltext::full_text_constraint_str as full_text_constraint;
 use crate::query::model::ast::{Operator, QueryOptions, Selector};
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{
@@ -207,7 +207,8 @@ fn filter(node_type: &str, supertypes: &[&str]) -> Filter {
     }
     let selector = Selector {
         node_type: node_type.to_owned(),
-        node_type_name: node_type.to_owned(),
+        node_type_name: Some(node_type.to_owned()),
+        is_mixin: false,
         selector_name: "a".to_owned(),
         matches_all_types: node_type == "nt:base",
         supertypes: set,
@@ -244,7 +245,7 @@ fn contains(filter: &mut Filter, text: &str) {
 /// An ascending or descending order entry.
 fn order(name: &str, property_type: Option<PropertyType>, descending: bool) -> OrderEntry {
     OrderEntry {
-        property_name: name.to_owned(),
+        property_name: name.into(),
         property_type,
         descending,
     }

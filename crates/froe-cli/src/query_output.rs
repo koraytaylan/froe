@@ -144,7 +144,7 @@ impl<W: Write> RowSink for OutputSink<'_, W> {
             OutputFormat::Text => columns
                 .column_names
                 .iter()
-                .map(|name| escape_text(name))
+                .map(|name| escape_text(&name.printed()))
                 .collect::<Vec<_>>()
                 .join("\t"),
             OutputFormat::Json => {
@@ -153,7 +153,7 @@ impl<W: Write> RowSink for OutputSink<'_, W> {
                     if position > 0 {
                         line.push(',');
                     }
-                    push_json_string(&mut line, name);
+                    push_json_string(&mut line, &name.printed());
                 }
                 line.push_str("]}");
                 line
@@ -244,7 +244,12 @@ fn value_string(
         Value::Boolean(truth) => truth.to_string(),
         // `SegmentReader.readString` over the binary's record, which never
         // reads a blob store (`froe::query::blob_store`).
-        Value::Binary(BinaryReference::Stored(BinaryValue::External { blob_identifier })) => {
+        Value::Binary(
+            BinaryReference::Stored(BinaryValue::External { blob_identifier })
+            | BinaryReference::StoredExternal {
+                blob_identifier, ..
+            },
+        ) => {
             return Err(ValueFailure::Query(blob_store::read_string_error(
                 blob_identifier,
             )));
@@ -271,9 +276,10 @@ fn binary_bytes(
     };
     match binary {
         BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes) => Ok(bytes.clone()),
-        BinaryReference::Stored(BinaryValue::External { blob_identifier }) => {
-            external(blob_identifier)
-        }
+        BinaryReference::Stored(BinaryValue::External { blob_identifier })
+        | BinaryReference::StoredExternal {
+            blob_identifier, ..
+        } => external(blob_identifier),
         BinaryReference::Stored(BinaryValue::Inline {
             record_identifier, ..
         }) => {

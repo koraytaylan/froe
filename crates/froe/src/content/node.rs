@@ -371,6 +371,35 @@ impl<'provider> NodeState<'provider> {
         }
     }
 
+    /// The value records of the stored property `name`, in value order:
+    /// what Oak's `SegmentBlob.toString()` prints for a BINARY value (its
+    /// record id). `None` when the template has no such stored property
+    /// (`jcr:primaryType` and `jcr:mixinTypes` live in the template).
+    pub(crate) fn property_value_records(
+        &self,
+        name: &str,
+    ) -> Result<Option<Vec<RecordIdentifier>>> {
+        let template = self.template()?;
+        let Some((property_index, property)) = template.property_by_name(name) else {
+            return Ok(None);
+        };
+        let list_identifier = self.property_list_identifier(&template)?;
+        let value_identifier = uncounted_list_entry(
+            self.provider,
+            list_identifier,
+            template.properties.len() as u64,
+            property_index as u64,
+        )?;
+        if !property.is_multiple {
+            return Ok(Some(vec![value_identifier]));
+        }
+        let counted = read_counted_list(self.provider, value_identifier)?;
+        Ok(Some(match counted.body {
+            Some(body) => uncounted_list_entries(self.provider, body, u64::from(counted.size))?,
+            None => Vec::new(),
+        }))
+    }
+
     /// Reads the property at `property_index` of the template's property
     /// list.
     fn property_at(&self, template: &Template, property_index: usize) -> Result<PropertyState> {
@@ -468,6 +497,55 @@ mod tests {
     use crate::hashing::map_entry_hash;
     use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
     use crate::segment::record::RecordIdentifier;
+
+    /// The value records of a property are the records its values are
+    /// read from: an external binary's names its blob, in value order.
+    #[test]
+    fn property_value_records_name_each_value() {
+        use crate::content::property::read_property_value;
+        use crate::writer::content_edit::fixture::{self, Node};
+        let mut writer = fixture::writer();
+        let record = fixture::write(
+            &mut writer,
+            &Node::default()
+                .string("s", "x")
+                .external("one", &["b1#10"], false)
+                .external("two", &["b2#20", "b3#30"], true)
+                .external("none", &[], true),
+        );
+        let segments = writer.finish().expect("segments");
+        let node = NodeState::new(&segments, record);
+        let blobs = |name: &str| -> Vec<String> {
+            node.property_value_records(name)
+                .expect("readable")
+                .expect("stored")
+                .into_iter()
+                .map(|value| {
+                    match read_property_value(&segments, value, PropertyType::Binary)
+                        .expect("a value")
+                    {
+                        PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
+                            blob_identifier
+                        }
+                        other => panic!("{other:?}"),
+                    }
+                })
+                .collect()
+        };
+        assert_eq!(blobs("one"), ["b1#10"]);
+        assert_eq!(blobs("two"), ["b2#20", "b3#30"]);
+        assert!(blobs("none").is_empty());
+        assert_eq!(
+            node.property_value_records("s")
+                .expect("readable")
+                .map(|records| records.len()),
+            Some(1)
+        );
+        assert_eq!(
+            node.property_value_records("missing").expect("readable"),
+            None
+        );
+    }
 
     fn small_string_record(text: &str) -> Vec<u8> {
         let mut bytes = vec![text.len() as u8];

@@ -165,7 +165,7 @@ mod tests {
     fn long_chains_and_lists_convert_up_to_the_measured_bound() {
         // Oak recurses once per term over these and overflows past its
         // stack (QL §13.5); froe converts up to the measured bounds.
-        let terms: Vec<String> = (0..CONDITION_DEPTH_LIMIT + 1)
+        let terms: Vec<String> = (0..=CONDITION_DEPTH_LIMIT)
             .map(|i| format!("@p{i}"))
             .collect();
         let text = sql(&format!("//*[{}]", terms.join(" and ")));
@@ -187,11 +187,16 @@ mod tests {
         let or_split: Vec<String> = (0..split_count).map(|i| format!("@p{i}")).collect();
         let text = sql(&format!("//*[{}]", or_split.join(" or ")));
         assert_eq!(text.matches(" union ").count(), split_count - 1);
-        assert!(text.contains(&format!(" where [p{}] is not null /* xpath", split_count - 1)));
+        assert!(text.contains(&format!(
+            " where [p{}] is not null /* xpath",
+            split_count - 1
+        )));
 
         // A `|` path list converts up to `PATH_STATEMENTS_LIMIT` (1024)
         // statements and is refused past it.
-        let parts: Vec<String> = (0..PATH_STATEMENTS_LIMIT).map(|i| format!("a{i}")).collect();
+        let parts: Vec<String> = (0..PATH_STATEMENTS_LIMIT)
+            .map(|i| format!("a{i}"))
+            .collect();
         let text = sql(&format!("/jcr:root/({})", parts.join("|")));
         assert_eq!(text.matches(" union ").count(), PATH_STATEMENTS_LIMIT - 1);
         let over_parts: Vec<String> = (0..=PATH_STATEMENTS_LIMIT)
@@ -324,7 +329,8 @@ mod tests {
     fn every_measured_shape_answers_at_its_bound_and_is_refused_past_it() {
         // QL §13.5's XPath shapes, as measured. Parser recursion: each
         // construct answers at its own bound and is refused one past it.
-        let nested: [(usize, fn(usize) -> String); 3] = [
+        type Shape = (usize, fn(usize) -> String);
+        let nested: [Shape; 3] = [
             (NESTING.bound(PARENS), |n| {
                 measured(&format!("{}@x = 1{}", "(".repeat(n), ")".repeat(n)))
             }),
@@ -343,7 +349,10 @@ mod tests {
         // Trees: `and` chains at `CONDITION_DEPTH_LIMIT`, `or` chains at
         // `max_union + 1` (split) and `CONDITION_DEPTH_LIMIT` (whole), `|`
         // lists at `PATH_STATEMENTS_LIMIT`.
-        assert_answered(&measured(&vec!["@x = 1"; CONDITION_DEPTH_LIMIT].join(" and ")), true);
+        assert_answered(
+            &measured(&vec!["@x = 1"; CONDITION_DEPTH_LIMIT].join(" and ")),
+            true,
+        );
         assert_answered(
             &measured(&vec!["@x = 1"; CONDITION_DEPTH_LIMIT + 1].join(" and ")),
             false,
@@ -376,6 +385,9 @@ mod tests {
         assert_answered(&list(PATH_STATEMENTS_LIMIT + 1), false);
         // Nested path unions, in statements: 2^10 within the bound, 2^11 past.
         assert_answered(&format!("/jcr:root/froe-none{}", "/(a|b)".repeat(10)), true);
-        assert_answered(&format!("/jcr:root/froe-none{}", "/(a|b)".repeat(11)), false);
+        assert_answered(
+            &format!("/jcr:root/froe-none{}", "/(a|b)".repeat(11)),
+            false,
+        );
     }
 }

@@ -242,7 +242,8 @@ pub(crate) fn lucene_request(input: RequestInput<'_, '_, '_>) -> Result<Query, Q
             let restriction =
                 crate::query::model::filter::PropertyRestriction::new(entry.property_name.clone());
             qs.push(clauses::create_query(
-                &entry.property_name,
+                // An ordered definition's name: no unpaired surrogate.
+                entry.property_name.lossy(),
                 &restriction,
                 definition,
                 binaries,
@@ -255,11 +256,12 @@ pub(crate) fn lucene_request(input: RequestInput<'_, '_, '_>) -> Result<Query, Q
         if reader.is_none() || plan_result.evaluate_node_type_restriction() {
             return Ok(Query::MatchAll { boost: 1.0 });
         }
-        let filter_text = filter.to_java_string(binaries)?;
-        return Err(QueryError::new(
-            ILLEGAL_STATE,
-            format!("No query created for filter {filter_text}"),
+        let mut message =
+            crate::query::model::values::JavaText::from("No query created for filter ");
+        message.push_text(&crate::query::model::values::JavaText::from_units(
+            &filter.java_text(binaries)?,
         ));
+        return Err(QueryError::new(ILLEGAL_STATE, message));
     }
     perform_additional_wraps(qs, clause_limit)
 }

@@ -68,10 +68,13 @@
     reason = "the Lucene cursor (1357) constructs the feature per definition and calls it"
 )]
 
+mod recheck;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use recheck::accessible;
+#[cfg(test)]
+use recheck::{KeyQuery, key_query, phrase_documents, recheck_key_query};
 
 use super::spellcheck::java_error;
 use crate::content::node::NodeState;
@@ -80,7 +83,7 @@ use crate::index::definition::IndexDefinition;
 use crate::index::lucene::SUGGEST_DATA_CHILD_NAME;
 use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
 use crate::index::lucene::analysis::{
-    Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH, TokenStreamResult, field_names,
+    Analyzer, AnalyzerSettings, DEFAULT_MAXIMUM_FIELD_LENGTH, TokenStreamResult,
 };
 use crate::index::lucene::documents::rules::IndexingRules;
 use crate::index::lucene::search::api::{
@@ -125,7 +128,15 @@ const SUGGEST_COLUMN: &str = "rep:suggest()";
 
 /// The Java class of the exceptions `loadDocs` catches and logs; only a
 /// refusal or the rows queued before them ever reach the caller.
-const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
+pub(super) const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
+
+/// The image's `NullPointerException` text of `suggestQuery.getText()` in
+/// `SuggestHelper.getSuggestions` when `getSuggestQuery` answered `null`
+/// (no `term`), probed in `tests/fixtures/query-review-1375-3/out/npe.tsv`
+/// (`suggest-null`).
+pub(crate) const NULL_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.jackrabbit.oak.plugins.index.lucene.util.SuggestHelper$SuggestQuery.getText()\" \
+     because \"suggestQuery\" is null";
 
 /// The suggest feature of one Lucene definition: its function name, its
 /// analyzer and its `:suggest-data`.
@@ -167,13 +178,13 @@ impl<'definition> Suggest<'definition> {
     }
 
     /// The function restriction's value when it asks for suggestions.
-    fn suggest_request(&self, filter: &Filter) -> Option<String> {
+    ///
+    /// The request is a Java string, analysed exactly: an unpaired
+    /// surrogate reaches the analyzer as Oak's does.
+    fn suggest_request(&self, filter: &Filter) -> Option<JavaText> {
         let name = self.function_name.as_ref()?;
-        // The request is analysed as Rust text: an unpaired surrogate is
-        // U+FFFD here, as in the UTF-8 term bytes Lucene ends with
-        // (`UnicodeUtil.UTF16toUTF8`).
-        let value = native_value(filter, name)?.into_lossy();
-        value.starts_with(SUGGEST_PREFIX).then_some(value)
+        let value = native_value(filter, name)?;
+        value.lossy().starts_with(SUGGEST_PREFIX).then_some(value)
     }
 
     /// The `:ancestors` path `addDescendantClauseIfRequired` adds, if any.
@@ -250,7 +261,7 @@ impl LuceneFeature for Suggest<'_> {
             }
             None => None,
         };
-        let text = suggest_query(&request.replace(SUGGEST_PREFIX, ""))?;
+        let text = suggest_query_units(&replace_all_units(&request.units(), SUGGEST_PREFIX))?;
         let results = match (&reader, text) {
             (Some(reader), Some(text)) if reader.num_docs() > 0 => {
                 lookup(reader, &self.analyzer, &text)?
@@ -260,7 +271,10 @@ impl LuceneFeature for Suggest<'_> {
                     RUNTIME_EXCEPTION,
                     "could not handle Suggest query null",
                 )
-                .caused_by(QueryError::new("java.lang.NullPointerException", "")));
+                .caused_by(QueryError::new(
+                    "java.lang.NullPointerException",
+                    NULL_QUERY_TEXT,
+                )));
             }
             _ => Vec::new(),
         };
@@ -354,24 +368,76 @@ pub(super) fn java_split(text: &str, delimiter: char) -> Vec<&str> {
 ///
 /// A part that does not split into a key and a value.
 pub(crate) fn suggest_query(query: &str) -> Result<Option<Vec<u16>>, QueryError> {
+    suggest_query_units(&query.encode_utf16().collect::<Vec<_>>())
+}
+
+/// [`suggest_query`] of the query as Java's UTF-16 units.
+///
+/// # Errors
+///
+/// As [`suggest_query`].
+pub(crate) fn suggest_query_units(query: &[u16]) -> Result<Option<Vec<u16>>, QueryError> {
     let mut text = None;
-    for part in java_split(query, '&') {
-        match java_split(part, '=').as_slice() {
+    for part in java_split_units(query, u16::from(b'&')) {
+        match java_split_units(part, u16::from(b'=')).as_slice() {
             [key, value] => {
-                if *key == "term" {
-                    text = Some(value.encode_utf16().collect());
+                if *key == TERM {
+                    text = Some(value.to_vec());
                 }
             }
             _ => {
-                return Err(
-                    runtime(format!("could not build SuggestQuery {query}")).caused_by(runtime(
-                        format!("Unparsable native Lucene Suggest query: {query}"),
-                    )),
-                );
+                return Err(QueryError::new(
+                    RUNTIME_EXCEPTION,
+                    message("could not build SuggestQuery ", query),
+                )
+                .caused_by(QueryError::new(
+                    RUNTIME_EXCEPTION,
+                    message("Unparsable native Lucene Suggest query: ", query),
+                )));
             }
         }
     }
     Ok(text)
+}
+
+/// `term`, the key of the request's text.
+const TERM: [u16; 4] = [b't' as u16, b'e' as u16, b'r' as u16, b'm' as u16];
+
+/// `prefix + text`, a Java message.
+pub(super) fn message(prefix: &str, text: &[u16]) -> JavaText {
+    let mut message = JavaText::from(prefix);
+    message.push_text(&JavaText::from_units(text));
+    message
+}
+
+/// `String.split(String.valueOf(delimiter))` of UTF-16 units, as
+/// [`java_split`].
+pub(super) fn java_split_units(text: &[u16], delimiter: u16) -> Vec<&[u16]> {
+    if !text.contains(&delimiter) {
+        return vec![text];
+    }
+    let mut parts: Vec<&[u16]> = text.split(|&unit| unit == delimiter).collect();
+    while parts.last().is_some_and(|part| part.is_empty()) {
+        parts.pop();
+    }
+    parts
+}
+
+/// `String.replace(target, "")` of UTF-16 units: every occurrence of the
+/// ASCII `target`, left to right, removed.
+pub(crate) fn replace_all_units(text: &[u16], target: &str) -> Vec<u16> {
+    let target: Vec<u16> = target.encode_utf16().collect();
+    let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while at < text.len() {
+        if text[at..].starts_with(&target) {
+            at += target.len();
+        } else {
+            out.push(text[at]);
+            at += 1;
+        }
+    }
+    out
 }
 
 /// One clause of the lookup's conjunction.
@@ -663,231 +729,14 @@ pub(super) fn utf8_to_utf16(bytes: &[u8]) -> Result<Vec<u16>, SearchError> {
     Ok(units)
 }
 
-/// The re-check query over `:suggest` that `createFieldQuery` builds from
-/// the quoted key, as far as which documents match.
-enum KeyQuery {
-    /// No token: `parse` answers an empty `BooleanQuery`.
-    Nothing,
-    /// One token, or several at one position (`BooleanQuery` of `SHOULD`
-    /// terms), or a `MultiPhraseQuery` of one position, which rewrites to
-    /// that: any of the terms.
-    AnyOf(Vec<Vec<u8>>),
-    /// A `PhraseQuery` (one term a position) or `MultiPhraseQuery`, slop 0:
-    /// each position with its alternatives.
-    Phrase(Vec<(i32, Vec<Vec<u8>>)>),
-}
-
-/// `QueryBuilder.createFieldQuery(analyzer, SHOULD, ":suggest", key, quoted
-/// = true, slop 0)` (`QueryParserBase.getFieldQuery`).
-fn key_query(analyzed: &TokenStreamResult) -> KeyQuery {
-    let tokens = &analyzed.tokens;
-    let term = |index: usize| tokens[index].term.as_bytes().to_vec();
-    match tokens.len() {
-        0 => return KeyQuery::Nothing,
-        1 => return KeyQuery::AnyOf(vec![term(0)]),
-        _ => {}
-    }
-    let mut position_count = 0i32;
-    let mut several_at_one_position = false;
-    for token in tokens {
-        if token.position_increment == 0 {
-            several_at_one_position = true;
-        } else {
-            position_count = position_count.wrapping_add(token.position_increment);
-        }
-    }
-    if several_at_one_position && position_count == 1 {
-        return KeyQuery::AnyOf((0..tokens.len()).map(term).collect());
-    }
-    let mut slots: Vec<(i32, Vec<Vec<u8>>)> = Vec::new();
-    let mut position = -1i32;
-    let mut current: Vec<Vec<u8>> = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
-        let increment = token.position_increment;
-        if several_at_one_position && increment > 0 && !current.is_empty() {
-            slots.push((position, std::mem::take(&mut current)));
-        }
-        position = position.wrapping_add(increment);
-        if several_at_one_position {
-            current.push(term(index));
-        } else {
-            slots.push((position, vec![term(index)]));
-        }
-    }
-    if several_at_one_position {
-        slots.push((position, current));
-        // `MultiPhraseQuery.rewrite` of a single position.
-        if slots.len() == 1 {
-            let (_, terms) = slots.pop().unwrap_or_default();
-            return KeyQuery::AnyOf(terms);
-        }
-    }
-    KeyQuery::Phrase(slots)
-}
-
-/// The re-check query of the analyzed key, its failure as
-/// `createFieldQuery` meets it ([`TokenStreamResult::query_tokens`]): an
-/// `IOException` filling the token cache leaves no token, so a `null`
-/// field query, and `parse` answers an empty `BooleanQuery`, which matches
-/// nothing; one from `tokenStream` or `reset` is rethrown as
-/// `RuntimeException("Error analyzing query text", e)`; anything else
-/// propagates. Every exception ends `loadDocs`' loop; a `java.lang.Error`
-/// escapes it.
-fn recheck_key_query(analyzed: &TokenStreamResult) -> Result<KeyQuery, QueryError> {
-    match analyzed.query_tokens() {
-        Ok([]) => Ok(KeyQuery::Nothing),
-        Ok(_) => Ok(key_query(analyzed)),
-        Err(failure) => Err(match failure.query_builder_exception() {
-            Ok(exception) => java_error(&exception),
-            Err(refusal) => analysis_error(refusal),
-        }),
-    }
-}
-
-/// Whether the key's re-check finds a live document of `:data`, reading the
-/// first one's stored fields as `searcher.doc` does. Every path is
-/// accessible to the admin session.
-fn accessible(
-    leaves: &[&dyn LeafReaderView],
-    analyzer: &Analyzer,
-    key: &[u16],
-    descendant: Option<&str>,
-) -> Result<bool, QueryError> {
-    let stream = analyzer.tokens_units(field_names::SUGGEST, key);
-    let query = recheck_key_query(&stream)?;
-    found(leaves, &query, descendant).map_err(|error| search_error(&error))
-}
-
-/// Whether `query` matches a live document of `:data` (under
-/// `descendant`), whose stored fields are then read.
-fn found(
-    leaves: &[&dyn LeafReaderView],
-    query: &KeyQuery,
-    descendant: Option<&str>,
-) -> Result<bool, SearchError> {
-    for leaf in leaves {
-        let mut docs = match query {
-            KeyQuery::Nothing => Vec::new(),
-            KeyQuery::AnyOf(terms) => {
-                let mut union = std::collections::BTreeSet::new();
-                for term in terms {
-                    union.extend(term_documents(*leaf, field_names::SUGGEST, term)?);
-                }
-                union.into_iter().collect()
-            }
-            KeyQuery::Phrase(slots) => phrase_documents(*leaf, field_names::SUGGEST, slots)?,
-        };
-        if let Some(path) = descendant
-            && !docs.is_empty()
-        {
-            let ancestors = term_documents(*leaf, field_names::ANCESTORS, path.as_bytes())?;
-            docs.retain(|doc| ancestors.binary_search(doc).is_ok());
-        }
-        if let Some(&first) = docs.first() {
-            leaf.document(first)?;
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// One position's documents and their positions.
-type Positions = BTreeMap<i32, Vec<i32>>;
-
-/// The live documents matching an exact phrase (`ExactPhraseScorer`):
-/// some start `b >= 0` with a term of every slot at `b` plus the slot's
-/// position. Slots are opened in order as `PhraseWeight`/`MultiPhraseWeight`
-/// open them: a slot whose one term the leaf lacks ends the leaf, before
-/// a later slot's positions are asked for.
-fn phrase_documents(
-    leaf: &dyn LeafReaderView,
-    field: &str,
-    slots: &[(i32, Vec<Vec<u8>>)],
-) -> Result<Vec<i32>, SearchError> {
-    let mut opened: Vec<(i32, Positions)> = Vec::with_capacity(slots.len());
-    for (position, terms) in slots {
-        let mut merged = Positions::new();
-        let mut present = false;
-        for term in terms {
-            let Some(found) = term_positions(leaf, field, term)? else {
-                if terms.len() == 1 {
-                    return Ok(Vec::new());
-                }
-                continue;
-            };
-            present = true;
-            for (doc, positions) in found {
-                let entry = merged.entry(doc).or_default();
-                entry.extend(positions);
-                entry.sort_unstable();
-                entry.dedup();
-            }
-        }
-        if !present {
-            return Ok(Vec::new());
-        }
-        opened.push((*position, merged));
-    }
-    let Some(((first_position, first), rest)) = opened.split_first() else {
-        return Ok(Vec::new());
-    };
-    let mut docs = Vec::new();
-    for (doc, positions) in first {
-        let matches = positions.iter().any(|&at| {
-            let start = i64::from(at) - i64::from(*first_position);
-            start >= 0
-                && rest.iter().all(|(position, slot)| {
-                    let wanted = start + i64::from(*position);
-                    slot.get(doc).is_some_and(|positions| {
-                        i32::try_from(wanted)
-                            .is_ok_and(|wanted| positions.binary_search(&wanted).is_ok())
-                    })
-                })
-        });
-        if matches {
-            docs.push(*doc);
-        }
-    }
-    Ok(docs)
-}
-
-/// The positions of `term` in every live document of `leaf`, `None` when
-/// the field or the term is absent.
-///
-/// # Errors
-///
-/// [`SearchError::NoPositions`] for a field indexed without positions.
-fn term_positions(
-    leaf: &dyn LeafReaderView,
-    field: &str,
-    term: &[u8],
-) -> Result<Option<Positions>, SearchError> {
-    let Some(mut terms) = leaf.terms(field)? else {
-        return Ok(None);
-    };
-    if !terms.seek_exact(term)? {
-        return Ok(None);
-    }
-    let mut postings = terms.postings(PostingsFlags::Positions)?;
-    let mut found = Positions::new();
-    loop {
-        let doc = postings.next_doc()?;
-        if doc == NO_MORE_DOCS {
-            return Ok(Some(found));
-        }
-        let mut positions = Vec::new();
-        for _ in 0..postings.freq() {
-            positions.push(postings.next_position()?);
-        }
-        found.insert(doc, positions);
-    }
-}
-
 /// `FulltextIndex.getPathRestriction(plan)`: the filter's path, relative to
 /// a non-empty `pathPrefix` (`PathUtils.relativize`) and made absolute
 /// again.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 pub(super) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
-    let path = &plan.filter.path;
+    let path = &plan.filter.path.lossy().to_owned();
     let prefix = &plan.path_prefix;
     if prefix.is_empty() {
         return Ok(path.clone());

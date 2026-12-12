@@ -304,7 +304,8 @@ fn filter(node_type: &str, supertypes: &[&str]) -> Filter {
     }
     let selector = Selector {
         node_type: node_type.to_owned(),
-        node_type_name: node_type.to_owned(),
+        node_type_name: Some(node_type.to_owned()),
+        is_mixin: false,
         selector_name: "a".to_owned(),
         matches_all_types: node_type == "nt:base",
         supertypes: set,
@@ -563,7 +564,7 @@ fn a_compat_version_1_definition_never_plans_here() {
     let mut filter = unstructured();
     filter.full_text_constraint = Some(crate::query::model::ast::FullTextExpression::Term {
         property: None,
-        text: "t1".to_owned(),
+        text: "t1".into(),
         not: false,
         escaped: false,
         boost: None,
@@ -639,17 +640,17 @@ fn an_ordered_property_serves_the_sort_and_divides_the_cost() {
     let scratch = committed();
     let sort = [
         OrderEntry {
-            property_name: "count".to_owned(),
+            property_name: "count".into(),
             property_type: None,
             descending: false,
         },
         OrderEntry {
-            property_name: "jcr:score".to_owned(),
+            property_name: "jcr:score".into(),
             property_type: None,
             descending: false,
         },
         OrderEntry {
-            property_name: "title".to_owned(),
+            property_name: "title".into(),
             property_type: None,
             descending: false,
         },

@@ -8,6 +8,8 @@
 //! `FulltextIndex.isNodePath`, Apache-2.0, read at the
 //! `jackrabbit-oak-1.90.0` tag.
 
+use crate::java_text::JavaText;
+
 /// `FieldNames.FULLTEXT`: the node-scope field every analyzed value of a
 /// node goes into.
 pub(crate) const FULLTEXT: &str = ":fulltext";
@@ -38,48 +40,59 @@ pub(crate) fn analyzed_field_name(name: &str) -> String {
 ///   `:fulltext`;
 /// * any other `p` → `full:` + `p`, or `full:` + its last element when the
 ///   path is transformed.
-pub(crate) fn lucene_field_name(property: Option<&str>, path_transformed: bool) -> String {
+///
+/// The property is a Java string, and so is the field: a name an `XPath`
+/// escape made can hold an unpaired surrogate, which the field keeps.
+pub(crate) fn lucene_field_name(property: Option<&JavaText>, path_transformed: bool) -> JavaText {
     let Some(property) = property else {
-        return FULLTEXT.to_owned();
+        return FULLTEXT.into();
     };
-    let field = if property.ends_with("/*") {
+    let units = property.units();
+    let prefixed = |prefix: &str, rest: &[u16]| {
+        let mut field = JavaText::from(prefix);
+        field.push_text(&JavaText::from_units(rest));
+        field
+    };
+    let field = if units.ends_with(&[SLASH, u16::from(b'*')]) {
         if path_transformed {
-            name(property).to_owned()
+            JavaText::from_units(name(&units))
         } else {
-            format!("{FULLTEXT_RELATIVE_NODE}{}", parent_path(property))
+            prefixed(FULLTEXT_RELATIVE_NODE, parent_path(&units))
         }
     } else if path_transformed {
-        analyzed_field_name(name(property))
+        prefixed(ANALYZED_FIELD_PREFIX, name(&units))
     } else {
-        analyzed_field_name(property)
+        prefixed(ANALYZED_FIELD_PREFIX, &units)
     };
-    if field == "*" {
-        FULLTEXT.to_owned()
-    } else {
-        field
-    }
+    if field == "*" { FULLTEXT.into() } else { field }
 }
+
+/// `/`.
+const SLASH: u16 = b'/' as u16;
 
 /// `PathUtils.getName(path)` of a relative path: the text after the last
 /// `/`.
-fn name(path: &str) -> &str {
-    path.rfind('/').map_or(path, |slash| &path[slash + 1..])
+fn name(path: &[u16]) -> &[u16] {
+    path.iter()
+        .rposition(|&unit| unit == SLASH)
+        .map_or(path, |slash| &path[slash + 1..])
 }
 
 /// `PathUtils.getParentPath(path)` of a relative path of at least two
 /// elements (a node path `…/*`): the text before the last `/`, or `/`
 /// when that is the only one.
-fn parent_path(path: &str) -> &str {
-    match path.rfind('/') {
-        Some(0) => "/",
+fn parent_path(path: &[u16]) -> &[u16] {
+    match path.iter().rposition(|&unit| unit == SLASH) {
+        Some(0) => &path[..1],
         Some(slash) => &path[..slash],
-        None => "",
+        None => &[],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::lucene_field_name;
+    use crate::java_text::JavaText;
 
     /// The table of QI §4.4, both columns.
     #[test]
@@ -96,12 +109,30 @@ mod tests {
             ),
         ];
         for (property, plain, transformed) in rows {
+            let property = property.map(JavaText::from);
+            let property = property.as_ref();
             assert_eq!(lucene_field_name(property, false), plain, "{property:?}");
             assert_eq!(
                 lucene_field_name(property, true),
                 transformed,
                 "{property:?}"
             );
+        }
+        // An unpaired surrogate stays in the field (`full:q\ud800`).
+        for (property, plain) in [
+            (
+                &[0x71, 0xD800][..],
+                &[0x66, 0x75, 0x6C, 0x6C, 0x3A, 0x71, 0xD800][..],
+            ),
+            (
+                &[0x63, 0xD800, 0x2F, 0x2A][..],
+                &[
+                    0x66, 0x75, 0x6C, 0x6C, 0x6E, 0x6F, 0x64, 0x65, 0x3A, 0x63, 0xD800,
+                ][..],
+            ),
+        ] {
+            let field = lucene_field_name(Some(&JavaText::from_units(property)), false);
+            assert_eq!(*field.units(), *plain);
         }
     }
 }

@@ -1,0 +1,5 @@
+jvm	version	21.0.10
+jvm	maxMemory	805306368
+cycle	limitReads	100000
+cycle	self	java.lang.OutOfMemoryError: Java heap space	rows 27802	chars 772923403	last 55602	first /,/a,/a/a,/a/a/a	ms 7784
+# end

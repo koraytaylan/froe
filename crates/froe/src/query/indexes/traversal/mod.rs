@@ -25,6 +25,7 @@ use crate::query::QueryError;
 use crate::query::indexes::property::counting::estimated_node_count;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
+use crate::query::model::values::JavaText;
 
 use cursor::{REP_FACET, TraversingCursor};
 
@@ -59,7 +60,7 @@ impl TraversingIndex {
         if filter.always_false {
             return Ok(0.0);
         }
-        let path = filter.path.as_str();
+        let path = filter.path.lossy();
         let restriction = filter.path_restriction;
         match restriction {
             PathRestriction::Exact => return Ok(1.0),
@@ -74,7 +75,14 @@ impl TraversingIndex {
             } else {
                 path
             };
-            let mut count = estimated_node_count(root, test_path)?;
+            // A path holding an unpaired surrogate names no node: `0`.
+            let mut count = if filter.path.has_unpaired_surrogate()
+                && restriction != PathRestriction::NoRestriction
+            {
+                0
+            } else {
+                estimated_node_count(root, test_path)?
+            };
             if count >= 0 {
                 if restriction == PathRestriction::DirectChildren {
                     count /= 2;
@@ -126,19 +134,25 @@ impl TraversingIndex {
     /// # Errors
     ///
     /// As [`cost`](Self::cost).
-    pub(crate) fn plan_text(filter: &Filter, root: &NodeState<'_>) -> Result<String, QueryError> {
-        let path = filter.path.as_str();
+    pub(crate) fn plan_text(filter: &Filter, root: &NodeState<'_>) -> Result<JavaText, QueryError> {
+        let mut text = JavaText::from("traverse\n    ");
         let walk = match filter.path_restriction {
-            PathRestriction::Exact => format!("oneNode: {path}"),
-            PathRestriction::Parent => format!("parent: {path}"),
-            PathRestriction::NoRestriction => "allNodes (warning: slow)".to_owned(),
-            PathRestriction::AllChildren => format!("allDescendents: {path}"),
-            PathRestriction::DirectChildren => format!("onlyDirectChildren: {path}"),
+            PathRestriction::Exact => Some("oneNode: "),
+            PathRestriction::Parent => Some("parent: "),
+            PathRestriction::NoRestriction => None,
+            PathRestriction::AllChildren => Some("allDescendents: "),
+            PathRestriction::DirectChildren => Some("onlyDirectChildren: "),
         };
+        match walk {
+            Some(walk) => {
+                text.push_str(walk);
+                text.push_text(&filter.path);
+            }
+            None => text.push_str("allNodes (warning: slow)"),
+        }
         let cost = double_to_string(Self::cost(filter, root)?);
-        Ok(format!(
-            "traverse\n    {walk}\n    estimatedEntries: {cost}\n"
-        ))
+        text.push_str(&format!("\n    estimatedEntries: {cost}\n"));
+        Ok(text)
     }
 }
 
@@ -177,7 +191,7 @@ impl QueryIndex for TraversingIndex {
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
     ) -> Result<crate::query::model::values::JavaText, QueryError> {
-        Self::plan_text(&plan.filter, &cx.root).map(Into::into)
+        Self::plan_text(&plan.filter, &cx.root)
     }
 
     /// `getIndexCostInfo`'s cost of a simple index: `getCost` of the
@@ -268,7 +282,9 @@ mod tests {
     }
 
     fn plan(root: &NodeState<'_>, filter: &Filter) -> String {
-        TraversingIndex::plan_text(filter, root).expect("plan")
+        TraversingIndex::plan_text(filter, root)
+            .expect("plan")
+            .into_lossy()
     }
 
     /// The cost's bits, compared exactly.
@@ -396,7 +412,7 @@ mod tests {
             let mut full_text = filter(PathRestriction::Exact, "/content");
             full_text.full_text_constraint = Some(FullTextExpression::Term {
                 property: None,
-                text: "x".to_owned(),
+                text: "x".into(),
                 not: false,
                 escaped: false,
                 boost: None,

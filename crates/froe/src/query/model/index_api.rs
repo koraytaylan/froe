@@ -106,8 +106,10 @@ pub(crate) struct QueryContext<'a> {
 /// (QE §5.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OrderEntry {
-    /// `propertyName`; `function*…` for a function operand.
-    pub(crate) property_name: String,
+    /// `propertyName`; `function*…` for a function operand. A Java
+    /// string: a name an `XPath` escape made can hold an unpaired
+    /// surrogate.
+    pub(crate) property_name: crate::query::model::values::JavaText,
     /// `propertyType`: `None` for `Type.UNDEFINED`, which
     /// `PropertyValueImpl.getOrderEntry` gives a property; a function gives
     /// `STRING`.

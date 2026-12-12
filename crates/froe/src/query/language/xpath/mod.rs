@@ -32,12 +32,13 @@ mod optimise;
 mod parser;
 mod render;
 mod tokenizer;
+mod union;
 
 use crate::query::QueryError;
+use crate::query::language::nesting::Spent;
 use crate::query::model::settings::Settings;
 use limits::HEAP;
 pub(crate) use limits::{Limits, too_deep_condition, too_large, too_many_statements};
-use crate::query::language::nesting::Spent;
 use render::Selectors;
 
 /// The stack per level of [`Limits::nesting`]: the descent
@@ -73,7 +74,12 @@ fn convert_with(
     limits: Limits,
 ) -> Result<Vec<u16>, QueryError> {
     let stack = STACK_BASE
-        .saturating_add(limits.nesting.deepest().saturating_mul(STACK_PER_PARSE_LEVEL))
+        .saturating_add(
+            limits
+                .nesting
+                .deepest()
+                .saturating_mul(STACK_PER_PARSE_LEVEL),
+        )
         .saturating_add(
             (limits.condition_depth)
                 .max(limits.path_statements)
@@ -107,8 +113,8 @@ fn convert_here(
 ) -> Result<Vec<u16>, QueryError> {
     let mut arena = Selectors::default();
     let query: Vec<u16> = statement.encode_utf16().collect();
-    let converted =
-        parser::Converter::new(settings, limits, &mut arena, Spent::default()).convert_to_statement(&query)?;
+    let converted = parser::Converter::new(settings, limits, &mut arena, Spent::default())
+        .convert_to_statement(&query)?;
     let optimised = optimise::optimise(converted, settings, limits, &mut arena)?;
     if optimised.units > limits.converted_units {
         return Err(too_large(&limits));

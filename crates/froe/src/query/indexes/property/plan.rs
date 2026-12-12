@@ -243,10 +243,12 @@ impl QueryIndex for PropertyIndex<'_> {
         let cache = cache_of(plan).unwrap_or(&fresh);
         let chosen = self.plan_for(&plan.filter, &cx.root, cache)?;
         // Java builds `checkState`'s message before the check.
-        let message = format!(
-            "Property index is used even when no index is available for filter {}",
-            plan.filter.to_java_string(self.binaries)?
+        let mut message = crate::query::model::values::JavaText::from(
+            "Property index is used even when no index is available for filter ",
         );
+        message.push_text(&crate::query::model::values::JavaText::from_units(
+            &plan.filter.java_text(self.binaries)?,
+        ));
         let Some(chosen) = chosen else {
             return Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, message));
         };
@@ -454,16 +456,16 @@ fn plan_definition(
     let mut best_cost = f64::INFINITY;
     let mut best_values: Option<Vec<String>> = Some(Vec::new());
     let mut best_depth = 1;
-    if matches_node_types && path_filter.are_all_descendants_included(&filter.path) {
+    if matches_node_types && path_filter.are_all_descendants_included(filter.path.lossy()) {
         for property in properties.iter() {
             let mut restriction = filter.property_restriction(property);
             let mut depth = 1;
             if restriction.is_none() {
-                let suffix = format!("/{property}");
+                let suffix: Vec<u16> = format!("/{property}").encode_utf16().collect();
                 for relative in filter.property_restrictions.values() {
-                    if relative.property_name.ends_with(&suffix) {
+                    if relative.property_name.units().ends_with(&suffix) {
                         restriction = Some(relative);
-                        depth = depth_of(&relative.property_name);
+                        depth = depth_of(relative.property_name.lossy());
                     }
                 }
             }

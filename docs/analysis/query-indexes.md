@@ -4166,7 +4166,17 @@ record 0 of a data segment id with the version-4 and data bits). froe
 tells the forms apart: `BinaryReference::Bytes` is the `StringBasedBlob`,
 `BinaryReference::Created` a binary the caller wrote first (froe itself
 never makes one; a library caller binding such a value does), `Stored` a
-store's.
+store's. A stored binary held by an external blob store is a
+`SegmentBlob` too: its text is the id of the value record naming the
+blob (`BinaryReference::StoredExternal` carries it). A multi-valued value
+(a join's value from a multi-valued property) is `getValue(STRINGS…)`, a
+`List`, so its text is `AbstractCollection.toString`: `[a, b]`, `[1, -2]`,
+`[]`, a binary element its record id — never a Java array's
+`[Ljava.lang.String;@…` (probed, review follow-up 3,
+`fixtures/query-review-1375-3/out/values.tsv`). Without `first` the
+`NullPointerException` is the helpful `Cannot invoke
+"org.apache.jackrabbit.oak.api.PropertyValue.getType()" because
+"pr.first" is null` (the argument is evaluated first; `npe.tsv`).
 `Filter::native_value` gives a `StringBasedBlob`'s string, so a
 `CAST('mlt?…' AS BINARY)` (or `spellcheck?`/`suggest?`) reaches that
 helper's branch in both versions, as a string would (the compatVersion 1

@@ -33,6 +33,7 @@ pub(crate) mod parser;
 use crate::query::QueryError;
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::settings::Settings;
+use crate::query::model::values::JavaText;
 
 /// `VectorQuery.INFERENCE_QUERY_CONFIG_PREFIX`: the system property
 /// `org.apache.jackrabbit.oak.search.inference.query.prefix` is unset in
@@ -67,26 +68,73 @@ pub(crate) const INFERENCE_NESTING_LIMIT: usize = 8000;
 /// operand)` caused by the parser's `ParseException`; the prefix's own
 /// failures are [`vector_query_text`]'s.
 pub(crate) fn full_text_constraint(
+    property_name: Option<&JavaText>,
+    raw_text: &JavaText,
+    operand_text: &JavaText,
+    settings: &Settings,
+) -> Result<FullTextExpression, QueryError> {
+    let query_text = vector_query_text(raw_text, settings)?;
+    let base = parser::parse_text(property_name, &query_text).map_err(|error| {
+        let mut message = JavaText::from("Invalid expression: ");
+        message.push_text(operand_text);
+        QueryError::new(ILLEGAL_ARGUMENT_EXCEPTION, message)
+            .caused_by(QueryError::new(PARSE_EXCEPTION, error.message))
+    })?;
+    Ok(FullTextExpression::Contains {
+        property: property_name.cloned(),
+        raw_text: raw_text.clone(),
+        base: Box::new(base),
+    })
+}
+
+/// [`full_text_constraint`] of Rust texts.
+///
+/// # Errors
+///
+/// [`full_text_constraint`]'s.
+#[cfg(test)]
+pub(crate) fn full_text_constraint_str(
     property_name: Option<&str>,
     raw_text: &str,
     operand_text: &str,
     // The frozen interface's; no setting bears on the grammar since the
     // inference nesting bound became [`INFERENCE_NESTING_LIMIT`].
-    _settings: &Settings,
+    settings: &Settings,
 ) -> Result<FullTextExpression, QueryError> {
-    let query_text = vector_query_text(raw_text)?;
-    let base = parser::parse(property_name, &query_text).map_err(|error| {
-        QueryError::new(
-            ILLEGAL_ARGUMENT_EXCEPTION,
-            format!("Invalid expression: {operand_text}"),
-        )
-        .caused_by(QueryError::new(PARSE_EXCEPTION, error.message))
-    })?;
-    Ok(FullTextExpression::Contains {
-        property: property_name.map(str::to_owned),
-        raw_text: raw_text.to_owned(),
-        base: Box::new(base),
-    })
+    full_text_constraint(
+        property_name.map(JavaText::from).as_ref(),
+        &raw_text.into(),
+        &operand_text.into(),
+        settings,
+    )
+}
+
+/// [`vector_query_str`] of a Java string: the prefix, the `?` and the
+/// JSON check never look at a lone surrogate's value, so each stands in
+/// as a character the text does not hold ([`JavaText::map_opaque`]).
+///
+/// # Errors
+///
+/// [`vector_query_str`]'s.
+pub(crate) fn vector_query_text(
+    text: &JavaText,
+    settings: &Settings,
+) -> Result<JavaText, QueryError> {
+    let mut failure = None;
+    let mapped = text.map_opaque(|text| match vector_query_str(text, settings) {
+        Ok(query) => Some(query),
+        Err(error) => {
+            failure = Some(error);
+            None
+        }
+    });
+    match (mapped, failure) {
+        (Some(query), _) => Ok(query),
+        (None, Some(error)) => Err(error),
+        (None, None) => unreachable!(
+            "map_opaque runs out of stand-ins only for a text holding every character above U+DFFF"
+        ),
+    }
 }
 
 /// `new VectorQuery(text).getQueryText()` (QI §4.1 step 3): the text the
@@ -107,7 +155,7 @@ pub(crate) fn full_text_constraint(
 /// 21), and `R-query-stack-depth` for a configuration nested deeper than
 /// [`INFERENCE_NESTING_LIMIT`], where Oak's recursive JSON check would at
 /// some depth overflow the stack.
-pub(crate) fn vector_query_text(text: &str) -> Result<String, QueryError> {
+pub(crate) fn vector_query_str(text: &str, _settings: &Settings) -> Result<String, QueryError> {
     let trimmed = text.trim_matches(|character| character <= ' ');
     let Some(rest) = trimmed.strip_prefix(INFERENCE_PREFIX) else {
         return Ok(trimmed.to_owned());
@@ -377,10 +425,13 @@ fn validate_container(
 
 #[cfg(test)]
 mod tests {
+    use super::full_text_constraint_str as full_text_constraint;
     use super::*;
 
     fn stripped(text: &str) -> String {
-        vector_query_text(text).expect("strips")
+        vector_query_text(&JavaText::from(text), &Settings::IMAGE)
+            .expect("strips")
+            .into_lossy()
     }
 
     fn valid(json: &str) -> bool {
@@ -408,7 +459,9 @@ mod tests {
     #[test]
     fn a_lone_prefix_fails_with_string_index_out_of_bounds() {
         for text in ["?", "  ?\t"] {
-            let error = vector_query_text(text).expect_err("fails");
+            let error =
+                vector_query_text(&crate::java_text::JavaText::from(text), &Settings::IMAGE)
+                    .expect_err("fails");
             assert_eq!(
                 error.java_class,
                 "java.lang.StringIndexOutOfBoundsException"
@@ -470,7 +523,8 @@ mod tests {
         );
         assert!(valid(&at_limit));
         let deeper = format!("?{{\"a\":{}{}}}?q", "[".repeat(limit), "]".repeat(limit));
-        let error = vector_query_text(&deeper).expect_err("refused");
+        let error = vector_query_text(&crate::java_text::JavaText::from(&deeper), &Settings::IMAGE)
+            .expect_err("refused");
         assert_eq!(error.refusal, Some("R-query-stack-depth"));
         assert!(error.to_string().starts_with("R-query-stack-depth: "));
         let error =
@@ -496,7 +550,10 @@ mod tests {
         else {
             panic!("a CONTAINS");
         };
-        assert_eq!(property.as_deref(), Some("title"));
+        assert_eq!(
+            property.as_ref().and_then(|text| text.as_str()),
+            Some("title")
+        );
         assert_eq!(raw_text, raw);
         assert_eq!(base.text_form(), r#"title:"hello" title:"world""#);
         assert_eq!(constraint.text_form(), r#"title:"hello" title:"world""#);

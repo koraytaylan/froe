@@ -77,7 +77,10 @@ mod tests;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use super::suggest::{java_split, native_value, path_restriction, runtime, utf8_to_utf16};
+use super::suggest::{
+    RUNTIME_EXCEPTION, java_split_units, message, native_value, path_restriction,
+    replace_all_units, runtime, utf8_to_utf16,
+};
 use crate::content::node::NodeState;
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
@@ -176,13 +179,16 @@ impl<'definition> Spellcheck<'definition> {
     }
 
     /// The function restriction's value when it asks for spellchecking.
-    fn spellcheck_request(&self, filter: &Filter) -> Option<String> {
+    ///
+    /// The request is a Java string, read exactly: an unpaired surrogate
+    /// reaches the spell checker as Oak's does.
+    fn spellcheck_request(&self, filter: &Filter) -> Option<JavaText> {
         let name = self.function_name.as_ref()?;
-        // The request is analysed as Rust text: an unpaired surrogate is
-        // U+FFFD here, as in the UTF-8 term bytes Lucene ends with
-        // (`UnicodeUtil.UTF16toUTF8`).
-        let value = native_value(filter, name)?.into_lossy();
-        value.starts_with(SPELLCHECK_PREFIX).then_some(value)
+        let value = native_value(filter, name)?;
+        value
+            .lossy()
+            .starts_with(SPELLCHECK_PREFIX)
+            .then_some(value)
     }
 
     /// `aclCheckField`.
@@ -284,7 +290,15 @@ impl<'definition> Spellcheck<'definition> {
         descendant: Option<&str>,
     ) -> Result<bool, QueryError> {
         let Some(query) = self.recheck_query(suggestion, descendant)? else {
-            return Err(QueryError::new("java.lang.NullPointerException", ""));
+            // `createPhraseQuery` gave `null`; the search throws on it, or
+            // on the `MUST` clause `addDescendantClauseIfRequired` wrapped
+            // it in.
+            let text = if descendant.is_some() {
+                NULL_CLAUSE_QUERY_TEXT
+            } else {
+                NULL_QUERY_TEXT
+            };
+            return Err(QueryError::new("java.lang.NullPointerException", text));
         };
         let top = searcher
             .search(&query, None, RECHECK_HITS)
@@ -337,22 +351,26 @@ impl LuceneFeature for Spellcheck<'_> {
             }
             None => None,
         };
-        let text = spellcheck_query(&request.replace(SPELLCHECK_PREFIX, ""))?;
+        let units =
+            spellcheck_query_units(&replace_all_units(&request.units(), SPELLCHECK_PREFIX))?;
         // No commit is an empty reader: no terms, no suggestions.
         let Some(reader) = reader else {
             return Ok(Some(Vec::new()));
         };
-        let units: Vec<u16> = text.encode_utf16().collect();
         let words = suggest_similar(&reader, &units).map_err(|error| {
             let cause = search_error(&error);
             if cause.refusal.is_some() {
                 return cause;
             }
-            runtime(format!(
-                "could not handle Spellcheck query SpellcheckQuery{{term={}:{text}, count={SUGGESTIONS}}}",
-                field_names::SPELLCHECK
-            ))
-            .caused_by(cause)
+            let mut text = message(
+                &format!(
+                    "could not handle Spellcheck query SpellcheckQuery{{term={}:",
+                    field_names::SPELLCHECK
+                ),
+                &units,
+            );
+            text.push_str(&format!(", count={SUGGESTIONS}}}"));
+            QueryError::new(RUNTIME_EXCEPTION, text).caused_by(cause)
         })?;
         let searcher = IndexSearcher::new(&reader, cx.settings.boolean_clause_limit);
         let descendant = self.descendant_path(plan)?;
@@ -408,23 +426,55 @@ fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, Qu
 /// A part that does not split into a key and a value (`RuntimeException`),
 /// or no `term` (the `NullPointerException` of `new Term(field, null)`).
 pub(crate) fn spellcheck_query(query: &str) -> Result<String, QueryError> {
+    spellcheck_query_units(&query.encode_utf16().collect::<Vec<_>>())
+        .map(|units| String::from_utf16_lossy(&units))
+}
+
+/// [`spellcheck_query`] of the query as Java's UTF-16 units.
+///
+/// # Errors
+///
+/// As [`spellcheck_query`].
+pub(crate) fn spellcheck_query_units(query: &[u16]) -> Result<Vec<u16>, QueryError> {
     let mut text = None;
-    for part in java_split(query, '&') {
-        match java_split(part, '=').as_slice() {
+    for part in java_split_units(query, u16::from(b'&')) {
+        match java_split_units(part, u16::from(b'=')).as_slice() {
             [key, value] => {
-                if *key == "term" {
-                    text = Some((*value).to_owned());
+                if *key == "term".encode_utf16().collect::<Vec<_>>() {
+                    text = Some(value.to_vec());
                 }
             }
             _ => {
-                return Err(runtime(format!(
-                    "Unparsable native Lucene Spellcheck query: {query}"
-                )));
+                return Err(QueryError::new(
+                    RUNTIME_EXCEPTION,
+                    message("Unparsable native Lucene Spellcheck query: ", query),
+                ));
             }
         }
     }
-    text.ok_or_else(|| QueryError::new("java.lang.NullPointerException", ""))
+    text.ok_or_else(|| QueryError::new("java.lang.NullPointerException", NULL_TERM_TEXT))
 }
+
+/// The image's `NullPointerException` text of `new Term(":spellcheck",
+/// null)` (`BytesRef(CharSequence)` reads its length), probed in
+/// `tests/fixtures/query-review-1375-3/out/npe.tsv` (`spellcheck-no-term`).
+pub(crate) const NULL_TERM_TEXT: &str =
+    "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
+
+/// The image's `NullPointerException` text of `searcher.search(null, 100)`:
+/// `IndexSearcher.rewrite` calls `query.rewrite` on its `null` argument
+/// (`out/npe.tsv`, `search-null`).
+pub(crate) const NULL_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)\" \
+     because \"query\" is null";
+
+/// The same search when `addDescendantClauseIfRequired` wrapped the `null`
+/// query as a `MUST` clause beside the `:ancestors` term:
+/// `BooleanQuery.rewrite` rewrites each clause's query (`out/npe.tsv`,
+/// `search-null-descendant`).
+pub(crate) const NULL_CLAUSE_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)\" \
+     because the return value of \"org.apache.lucene.search.BooleanClause.getQuery()\" is null";
 
 /// `SuggestWord`: one suggestion of the spell checker.
 #[derive(Clone, Debug, PartialEq)]

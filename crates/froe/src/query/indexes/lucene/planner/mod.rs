@@ -69,11 +69,11 @@ use crate::java_hash::{JavaHashMap, JavaListValuedHashMap};
 use crate::query::QueryError;
 use crate::query::engine::evaluate::StoreBinaries;
 use crate::query::indexes::lucene::auxiliary::facets::plan_facet_fields;
-use crate::query::indexes::property::{is_ancestor, parent_path, unreadable};
-use crate::query::model::filter::{Filter, PropertyRestriction};
+use crate::query::indexes::property::{parent_path, unreadable};
+use crate::query::model::filter::{Filter, PropertyRestriction, is_ancestor as filter_is_ancestor};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext};
 use crate::query::model::settings::StrictPathRestriction;
-use crate::query::model::values::PropertyValue;
+use crate::query::model::values::{JavaText, PropertyValue};
 
 use cost::PlannedProperty;
 use discovery::failure;
@@ -279,15 +279,21 @@ impl PlanResult {
         &self,
         restriction: &PropertyRestriction,
     ) -> Option<&PropertyDefinition> {
-        self.prop_defns.get(restriction.property_name.as_str())
+        // No definition names a property with an unpaired surrogate.
+        self.prop_defns.get(restriction.property_name.as_str()?)
     }
 
     /// `getPropertyName(pr)`: the mapped name of a relative restriction,
     /// else the restriction's own.
     pub(crate) fn property_name<'a>(&'a self, restriction: &'a PropertyRestriction) -> &'a str {
-        self.rel_prop_mapping
-            .get(restriction.property_name.as_str())
-            .map_or(restriction.property_name.as_str(), String::as_str)
+        let name = restriction.property_name.lossy();
+        match restriction.property_name.as_str() {
+            Some(exact) => self
+                .rel_prop_mapping
+                .get(exact)
+                .map_or(name, String::as_str),
+            None => name,
+        }
     }
 
     /// `transformPath(path)` (QI §3.6.2): the ancestor a relative plan
@@ -338,7 +344,7 @@ pub(crate) fn plans(
     cx: &QueryContext<'_>,
 ) -> Result<Vec<IndexPlan>, QueryError> {
     let mut plans = Vec::new();
-    for path in index_node_paths(&cx.root, &filter.path)?.iter() {
+    for path in index_node_paths(&cx.root, filter.path.lossy())?.iter() {
         let Some(node) = index_node(cx, path)? else {
             continue;
         };
@@ -425,7 +431,7 @@ fn plan_builder(
         && !definition
             .definition
             .path_filter
-            .are_all_descendants_included(&filter.path)
+            .are_all_descendants_included(filter.path.lossy())
     {
         return Ok(None);
     }
@@ -481,7 +487,11 @@ fn plan_builder(
                 None => return Ok(None),
             }
             for restriction in filter.property_restrictions.values() {
-                let name = restriction.property_name.as_str();
+                // A name holding an unpaired surrogate matches no
+                // definition: no stored name holds one.
+                let Some(name) = restriction.property_name.as_str() else {
+                    continue;
+                };
                 if name == LOCAL_NAME || name.starts_with(FUNCTION_PREFIX) {
                     continue;
                 }
@@ -643,7 +653,7 @@ fn native_function_plan(
     ] {
         if query.starts_with(prefix) {
             if enabled {
-                can_handle = base_type == filter.node_type_name;
+                can_handle = filter.node_type_name.as_ref() == Some(&base_type);
                 result.unique_paths_required = false;
             } else {
                 can_handle = false;
@@ -749,9 +759,10 @@ fn is_valid_path(path: &str) -> bool {
 /// ancestor of the filter's path.
 fn check_for_query_paths(definition: &LuceneDefinition, filter: &Filter) -> bool {
     definition.query_paths.as_ref().is_none_or(|paths| {
-        paths
-            .iter()
-            .any(|path| *path == filter.path || is_ancestor(path, &filter.path))
+        paths.iter().any(|path| {
+            let path = JavaText::from(path);
+            path == filter.path || filter_is_ancestor(&path, &filter.path)
+        })
     })
 }
 
@@ -768,7 +779,7 @@ fn applicable_rule(rules: &IndexingRules, filter: &Filter) -> Option<(usize, Str
                 .rules
                 .iter()
                 .any(|candidate| candidate.registers_under(&rule.node_type_name))
-                || rule.node_type_name == filter.node_type_name;
+                || filter.node_type_name.as_ref() == Some(&rule.node_type_name);
             if matching {
                 return Some((index, rule.node_type_name.clone()));
             }
@@ -845,20 +856,29 @@ fn create_sort_order(
         for entry in sort {
             // `o.getPropertyType()` is never null and never an array in
             // froe's model (`None` is `Type.UNDEFINED`).
-            match rule.config_of(&entry.property_name)? {
+            let config = match entry.property_name.as_str() {
+                Some(name) => rule.config_of(name)?,
+                None => None,
+            };
+            match config {
                 Some(definition) if definition.ordered => {
                     entries.push(entry.clone());
                     sorted.push(definition.clone());
                 }
                 _ if entry.property_name == JCR_SCORE => entries.push(OrderEntry {
-                    property_name: JCR_SCORE.to_owned(),
+                    property_name: JCR_SCORE.into(),
                     property_type: None,
                     descending: true,
                 }),
                 _ => {}
             }
             for function in &rule.function_restrictions {
-                if function.ordered && function.function.as_deref() == Some(&entry.property_name) {
+                if function.ordered
+                    && entry
+                        .property_name
+                        .as_str()
+                        .is_some_and(|name| function.function.as_deref() == Some(name))
+                {
                     entries.push(entry.clone());
                     sorted.push(function.clone());
                 }
@@ -904,7 +924,11 @@ fn plan_for_sync_indexes(result: &mut PlanResult, filter: &Filter) -> Result<boo
     let mut unique = Vec::new();
     let mut non_unique = Vec::new();
     for restriction in filter.property_restrictions.values() {
-        let Some(definition) = result.prop_defns.get(restriction.property_name.as_str()) else {
+        let Some(definition) = restriction
+            .property_name
+            .as_str()
+            .and_then(|name| result.prop_defns.get(name))
+        else {
             continue;
         };
         let entry = PropertyIndexResult {

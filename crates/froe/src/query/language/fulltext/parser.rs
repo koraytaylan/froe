@@ -44,22 +44,35 @@ pub(crate) struct FullTextParseError {
 ///
 /// The text is parsed as given: `FullTextSearchImpl` hands over the
 /// inference-stripped, usually trimmed, text ([`super::vector_query_text`]).
-pub(crate) fn parse(
-    property_name: Option<&str>,
-    text: &str,
+/// Both are Java strings: a bound text can hold a lone surrogate, and a
+/// boost can eat the high half of a pair, leaving the low one to start the
+/// next term.
+pub(crate) fn parse_text(
+    property_name: Option<&JavaText>,
+    text: &JavaText,
 ) -> Result<FullTextExpression, FullTextParseError> {
     let mut parser = Parser {
         property_name,
-        text: text.encode_utf16().collect(),
+        text: text.units().into_owned(),
         index: 0,
     };
     parser.parse_or()
 }
 
+/// [`parse_text`] of Rust text, for tests.
+#[cfg(test)]
+pub(crate) fn parse(
+    property_name: Option<&str>,
+    text: &str,
+) -> Result<FullTextExpression, FullTextParseError> {
+    let property_name = property_name.map(JavaText::from);
+    parse_text(property_name.as_ref(), &JavaText::from(text))
+}
+
 /// `FullTextParser`'s state.
 struct Parser<'a> {
     /// `propertyName`, stored in every term.
-    property_name: Option<&'a str>,
+    property_name: Option<&'a JavaText>,
     /// `text`.
     text: Vec<u16>,
     /// `parseIndex`.
@@ -189,10 +202,11 @@ impl Parser<'_> {
             return Err(self.syntax_error("term"));
         }
         Ok(FullTextExpression::Term {
-            property: self.property_name.map(str::to_owned),
-            text: String::from_utf16_lossy(&buffer),
+            property: self.property_name.cloned(),
+            text: JavaText::from_units(&buffer),
             not,
             escaped,
+            // Digits and dots only.
             boost: boost.map(|digits| String::from_utf16_lossy(&digits)),
         })
     }
@@ -266,8 +280,8 @@ fn is_full_text_character(unit: u16) -> bool {
 /// pattern), full-text characters and ` +-:&/.` are kept, every other
 /// unit is dropped, and the result is lower-cased in the image's default
 /// locale, `en_US`.
-fn filtered_text(text: &str, escaped: bool) -> (Vec<u16>, Option<LikePattern>) {
-    let units: Vec<u16> = text.encode_utf16().collect();
+fn filtered_text(text: &JavaText, escaped: bool) -> (Vec<u16>, Option<LikePattern>) {
+    let units: Vec<u16> = text.units().into_owned();
     if escaped {
         return (units, None);
     }
@@ -376,14 +390,14 @@ impl FullTextExpression {
     /// `None` or `*`; `\` and `"` escaped with `\`); `AND` joins with ` `
     /// and `OR` with ` OR `, parenthesising a child of lower precedence; a
     /// `CONTAINS` is its base.
-    pub(crate) fn text_form(&self) -> String {
-        let mut out = String::new();
+    pub(crate) fn text_form(&self) -> JavaText {
+        let mut out = JavaText::new();
         self.write_text_form(&mut out);
         out
     }
 
     /// Appends [`text_form`](Self::text_form) to `out`.
-    fn write_text_form(&self, out: &mut String) {
+    fn write_text_form(&self, out: &mut JavaText) {
         match self {
             Self::Term {
                 property,
@@ -395,17 +409,19 @@ impl FullTextExpression {
                 if *not {
                     out.push('-');
                 }
-                if let Some(property) = property.as_deref().filter(|name| *name != "*") {
-                    out.push_str(property);
+                if let Some(property) = property.as_ref().filter(|name| **name != "*") {
+                    out.push_text(property);
                     out.push(':');
                 }
                 out.push('"');
-                for character in text.chars() {
-                    if character == '\\' || character == '"' {
-                        out.push('\\');
+                let mut escaped = Vec::with_capacity(text.len_utf16());
+                for unit in text.units().iter().copied() {
+                    if unit == BACKSLASH || unit == u16::from(b'"') {
+                        escaped.push(BACKSLASH);
                     }
-                    out.push(character);
+                    escaped.push(unit);
                 }
+                out.push_text(&JavaText::from_units(&escaped));
                 out.push('"');
                 if let Some(boost) = boost {
                     out.push('^');
@@ -473,7 +489,7 @@ mod tests {
     fn term(text: &str) -> FullTextExpression {
         FullTextExpression::Term {
             property: None,
-            text: text.to_owned(),
+            text: text.into(),
             not: false,
             escaped: false,
             boost: None,
@@ -481,7 +497,10 @@ mod tests {
     }
 
     fn text_of(property: Option<&str>, text: &str) -> String {
-        parse(property, text).expect("parses").text_form()
+        parse(property, text)
+            .expect("parses")
+            .text_form()
+            .into_lossy()
     }
 
     fn error_of(text: &str) -> String {
@@ -676,7 +695,7 @@ mod tests {
     #[test]
     fn filtered_text_keeps_oaks_characters() {
         let filtered = |text: &str| {
-            let (units, like) = filtered_text(text, false);
+            let (units, like) = filtered_text(&crate::java_text::JavaText::from(text), false);
             (String::from_utf16_lossy(&units), like.is_some())
         };
         assert_eq!(filtered("Hello"), ("hello".to_owned(), false));
@@ -704,7 +723,7 @@ mod tests {
             filtered("\u{E000}\u{378}"),
             ("\u{E000}\u{378}".to_owned(), false)
         );
-        let (escaped, like) = filtered_text("A*_", true);
+        let (escaped, like) = filtered_text(&crate::java_text::JavaText::from("A*_"), true);
         assert_eq!(escaped, units("A*_"));
         assert!(like.is_none());
     }
@@ -750,8 +769,8 @@ mod tests {
     fn contains_delegates_to_its_base() {
         let base = parse(Some("title"), "a OR b").expect("parses");
         let contains = FullTextExpression::Contains {
-            property: Some("title".to_owned()),
-            raw_text: "a OR b".to_owned(),
+            property: Some("title".into()),
+            raw_text: "a OR b".into(),
             base: Box::new(base.clone()),
         };
         assert_eq!(contains.text_form(), base.text_form());
@@ -759,7 +778,7 @@ mod tests {
         assert!(!contains.is_not());
         let negated = FullTextExpression::Contains {
             property: None,
-            raw_text: "-a".to_owned(),
+            raw_text: "-a".into(),
             base: Box::new(parse(None, "-a").expect("parses")),
         };
         assert!(negated.is_not());

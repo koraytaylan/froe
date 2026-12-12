@@ -43,7 +43,9 @@ pub(crate) mod text;
 use crate::java_hash::{GenericJavaHashSet, JavaListValuedHashMap};
 use crate::query::QueryError;
 use crate::query::indexes::property::unreadable;
-use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_type_sets};
+use crate::query::indexes::type_registry::{
+    SelectorTypeSets, TypeNode, TypeSet, null_in, selector_type_sets,
+};
 
 use super::ast::{FullTextExpression, QueryOptions};
 use super::values::conversion::{NO_STORE, Origin, text as value_text};
@@ -100,8 +102,9 @@ pub(crate) enum PathRestriction {
 )]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct PropertyRestriction {
-    /// `propertyName`.
-    pub(crate) property_name: String,
+    /// `propertyName`, a Java string (a name an `XPath` escape made can
+    /// hold an unpaired surrogate).
+    pub(crate) property_name: JavaText,
     /// `first`: the lower bound, the `EQUAL` value or the `LIKE` pattern.
     pub(crate) first: Option<PropertyValue>,
     /// `firstIncluding`.
@@ -135,9 +138,9 @@ pub(crate) struct PropertyRestriction {
 impl PropertyRestriction {
     /// `new PropertyRestriction()` with its name: every bound absent, both
     /// exclusive, type `UNDEFINED` — the "is not null" restriction.
-    pub(crate) fn new(property_name: String) -> Self {
+    pub(crate) fn new(property_name: impl Into<JavaText>) -> Self {
         Self {
-            property_name,
+            property_name: property_name.into(),
             first: None,
             first_including: false,
             last: None,
@@ -185,6 +188,33 @@ impl PropertyRestriction {
     }
 }
 
+/// `PathUtils.isAncestor(ancestor, path)`, by UTF-16 unit.
+pub(crate) fn is_ancestor(ancestor: &JavaText, path: &JavaText) -> bool {
+    let (ancestor, path) = (ancestor.units(), path.units());
+    if ancestor.is_empty() || path.is_empty() {
+        return false;
+    }
+    let slash = u16::from(b'/');
+    if *ancestor == [slash] {
+        return *path != [slash] && path[0] == slash;
+    }
+    path.len() > ancestor.len() && path.starts_with(&ancestor) && path[ancestor.len()] == slash
+}
+
+/// `PathUtils.getParentPath(path)`, by UTF-16 unit.
+pub(crate) fn parent_path(path: &JavaText) -> JavaText {
+    let units = path.units();
+    let slash = u16::from(b'/');
+    if units.is_empty() || *units == [slash] {
+        return path.clone();
+    }
+    match units.iter().rposition(|&unit| unit == slash) {
+        Some(0) => JavaText::from("/"),
+        Some(position) => JavaText::from_units(&units[..position]),
+        None => JavaText::default(),
+    }
+}
+
 /// `FilterImpl`: the conditions of one selector an index may use
 /// (QE §4.2, §4.3).
 #[expect(
@@ -195,19 +225,25 @@ impl PropertyRestriction {
 pub(crate) struct Filter {
     /// The selector's name.
     pub(crate) selector_name: String,
-    /// `getNodeType()`: the selector's `jcr:nodeTypeName`.
-    pub(crate) node_type_name: String,
+    /// `getNodeType()`: the selector's `jcr:nodeTypeName`; `None` is
+    /// Oak's `null` ([`SelectorTypeSets`]).
+    pub(crate) node_type_name: Option<String>,
     /// `matchesAllTypes()`: copied from the selector (`nt:base`), and
     /// overwritable.
     pub(crate) matches_all_types: bool,
+    /// The selector type's `isMixin()`: which set holds a `null` name
+    /// ([`Filter::null_in`]).
+    pub(crate) is_mixin: bool,
     /// `getSupertypes()`: the selector's set.
     pub(crate) supertypes: GenericJavaHashSet<String>,
     /// `getPrimaryTypes()`: the selector's set.
     pub(crate) primary_types: GenericJavaHashSet<String>,
     /// `getMixinTypes()`: the selector's set.
     pub(crate) mixin_types: GenericJavaHashSet<String>,
-    /// `getPath()`: `/` until restricted.
-    pub(crate) path: String,
+    /// `getPath()`: `/` until restricted. A Java string: a path an `XPath`
+    /// escape made can hold an unpaired surrogate, and then names no
+    /// stored node.
+    pub(crate) path: JavaText,
     /// `getPathRestriction()`.
     pub(crate) path_restriction: PathRestriction,
     /// `pathPlan`: restrictions known only at run time (a join's `//…`
@@ -216,7 +252,7 @@ pub(crate) struct Filter {
     /// `propertyRestrictions`: commons-collections
     /// `ArrayListValuedHashMap`, keys in Java `HashMap` order and each
     /// key's list in insertion order (QE §4.3, QI §1).
-    pub(crate) property_restrictions: JavaListValuedHashMap<String, PropertyRestriction>,
+    pub(crate) property_restrictions: JavaListValuedHashMap<JavaText, PropertyRestriction>,
     /// `fulltextConditions`: the deprecated list of full-text strings.
     pub(crate) fulltext_conditions: Vec<String>,
     /// `getFullTextConstraint()`.
@@ -224,7 +260,7 @@ pub(crate) struct Filter {
     /// `isAlwaysFalse()`: no row can match.
     pub(crate) always_false: bool,
     /// `getQueryStatement()`: the statement of the query the filter is for.
-    pub(crate) query_statement: String,
+    pub(crate) query_statement: JavaText,
     /// The query's options (`OPTION(INDEX NAME …)` and the rest).
     pub(crate) query_options: QueryOptions,
     /// `distinct`.
@@ -234,23 +270,17 @@ pub(crate) struct Filter {
     pub(crate) preparing: bool,
 }
 
-/// `selector_type_sets` as a selector's filter needs it: the sets, or a
-/// refusal where Oak would put `null` into them (a type node with no
-/// single-`NAME` `jcr:nodeTypeName`, which no registry Oak wrote has).
+/// `selector_type_sets` as a selector's filter needs it. A type node with
+/// no single-`NAME` `jcr:nodeTypeName` gives Oak's `null` name, which the
+/// filter carries ([`SelectorTypeSets`], task 1375's F7b).
 ///
 /// # Errors
 ///
 /// A registry read that misses a segment is Oak's
-/// `SegmentNotFoundException`; any other failed read and the `null` name
-/// are refused as `R-query-store-unreadable` (`property::unreadable`).
+/// `SegmentNotFoundException`; any other failed read is refused as
+/// `R-query-store-unreadable` (`property::unreadable`).
 pub(crate) fn type_sets(info: &TypeNode<'_>) -> Result<SelectorTypeSets, QueryError> {
-    selector_type_sets(info)
-        .map_err(|error| unreadable(&error))?
-        .ok_or_else(|| {
-            unreadable(
-                &"a node type in jcr:system/jcr:nodeTypes has no single NAME jcr:nodeTypeName",
-            )
-        })
+    selector_type_sets(info).map_err(|error| unreadable(&error))
 }
 
 impl Filter {
@@ -258,24 +288,25 @@ impl Filter {
     /// sets, path `/` with no restriction, nothing else restricted.
     pub(crate) fn new(
         selector: &super::ast::Selector,
-        query_statement: String,
+        query_statement: impl Into<JavaText>,
         query_options: QueryOptions,
     ) -> Self {
         Self {
             selector_name: selector.selector_name.clone(),
             node_type_name: selector.node_type_name.clone(),
             matches_all_types: selector.matches_all_types,
+            is_mixin: selector.is_mixin,
             supertypes: selector.supertypes.clone(),
             primary_types: selector.primary_types.clone(),
             mixin_types: selector.mixin_types.clone(),
-            path: "/".to_owned(),
+            path: JavaText::from("/"),
             path_restriction: PathRestriction::NoRestriction,
             path_plan: None,
             property_restrictions: JavaListValuedHashMap::new(),
             fulltext_conditions: Vec::new(),
             full_text_constraint: None,
             always_false: false,
-            query_statement,
+            query_statement: query_statement.into(),
             query_options,
             distinct: false,
             preparing: false,
@@ -292,7 +323,7 @@ impl Filter {
     pub(crate) fn for_type_node(
         selector_name: String,
         info: &TypeNode<'_>,
-        query_statement: String,
+        query_statement: impl Into<JavaText>,
         query_options: QueryOptions,
     ) -> Result<Self, QueryError> {
         let sets = type_sets(info)?;
@@ -300,17 +331,18 @@ impl Filter {
             selector_name,
             node_type_name: sets.node_type_name,
             matches_all_types: sets.matches_all_types,
+            is_mixin: sets.is_mixin,
             supertypes: sets.supertypes,
             primary_types: sets.primary_types,
             mixin_types: sets.mixin_types,
-            path: "/".to_owned(),
+            path: JavaText::from("/"),
             path_restriction: PathRestriction::NoRestriction,
             path_plan: None,
             property_restrictions: JavaListValuedHashMap::new(),
             fulltext_conditions: Vec::new(),
             full_text_constraint: None,
             always_false: false,
-            query_statement,
+            query_statement: query_statement.into(),
             query_options,
             distinct: false,
             preparing: false,
@@ -332,7 +364,8 @@ impl Filter {
         Self {
             selector_name: filter.selector_name.clone(),
             node_type_name: filter.node_type_name.clone(),
-            matches_all_types: filter.node_type_name == NT_BASE,
+            matches_all_types: filter.node_type_name.as_deref() == Some(NT_BASE),
+            is_mixin: filter.is_mixin,
             supertypes: filter.supertypes.clone(),
             primary_types: filter.primary_types.clone(),
             mixin_types: filter.mixin_types.clone(),
@@ -350,12 +383,18 @@ impl Filter {
         }
     }
 
+    /// Whether Oak's `set` of this filter holds `null` (a selector type
+    /// without a single-`NAME` `jcr:nodeTypeName`, [`SelectorTypeSets`]).
+    pub(crate) fn null_in(&self, set: TypeSet) -> bool {
+        null_in(self.node_type_name.as_deref(), self.is_mixin, set)
+    }
+
     /// `setAlwaysFalse()`: the restrictions cleared (the map keeps its
     /// capacity, as Java's `HashMap.clear` does), the path `/` `EXACT`.
     /// Later restrictions still change that state; `alwaysFalse` stays.
     pub(crate) fn set_always_false(&mut self) {
         self.property_restrictions.clear();
-        "/".clone_into(&mut self.path);
+        self.path = JavaText::from("/");
         self.path_restriction = PathRestriction::Exact;
         self.always_false = true;
     }
@@ -363,7 +402,8 @@ impl Filter {
     /// `getPropertyRestrictions(name)`: the property's restrictions in the
     /// order they were added.
     pub(crate) fn property_restrictions_of(&self, property_name: &str) -> &[PropertyRestriction] {
-        self.property_restrictions.get(&property_name.to_owned())
+        self.property_restrictions
+            .get(&JavaText::from(property_name))
     }
 
     /// `getPropertyRestriction(name)`: none, the only one, or the first
@@ -388,7 +428,7 @@ impl Filter {
     pub(crate) fn contains_native_constraint(&self) -> bool {
         self.property_restrictions
             .keys()
-            .any(|name| name.starts_with(NATIVE_PREFIX))
+            .any(|name| name.lossy().starts_with(NATIVE_PREFIX))
     }
 
     /// `String.valueOf(pr.first.getValue(pr.first.getType()))` over the
@@ -440,9 +480,10 @@ mod tests {
     fn selector(name: &str) -> Selector {
         Selector {
             node_type: name.to_owned(),
-            node_type_name: name.to_owned(),
+            node_type_name: Some(name.to_owned()),
             selector_name: "s".to_owned(),
             matches_all_types: name == NT_BASE,
+            is_mixin: false,
             supertypes: GenericJavaHashSet::new(),
             primary_types: GenericJavaHashSet::new(),
             mixin_types: GenericJavaHashSet::new(),
@@ -499,45 +540,35 @@ mod tests {
         let mut filter = filter();
         assert!(filter.property_restriction("p").is_none());
         let only = restriction("p", None, Some("z"));
-        filter
-            .property_restrictions
-            .put("p".to_owned(), only.clone());
+        filter.property_restrictions.put("p".into(), only.clone());
         assert_eq!(filter.property_restriction("p"), Some(&only));
         let first_range = restriction("p", Some("a"), None);
         let equal = restriction("p", Some("m"), Some("m"));
         let second_equal = restriction("p", Some("n"), Some("n"));
-        filter
-            .property_restrictions
-            .put("p".to_owned(), first_range);
-        filter
-            .property_restrictions
-            .put("p".to_owned(), equal.clone());
-        filter
-            .property_restrictions
-            .put("p".to_owned(), second_equal);
+        filter.property_restrictions.put("p".into(), first_range);
+        filter.property_restrictions.put("p".into(), equal.clone());
+        filter.property_restrictions.put("p".into(), second_equal);
         assert_eq!(filter.property_restriction("p"), Some(&equal));
         // Among ranges alone the first wins.
         let mut ranges = self::filter();
         ranges
             .property_restrictions
-            .put("p".to_owned(), restriction("p", None, None));
+            .put("p".into(), restriction("p", None, None));
+        ranges.property_restrictions.put("p".into(), only.clone());
         ranges
             .property_restrictions
-            .put("p".to_owned(), only.clone());
-        ranges
-            .property_restrictions
-            .put("p".to_owned(), restriction("p", Some("b"), None));
+            .put("p".into(), restriction("p", Some("b"), None));
         assert_eq!(ranges.property_restriction("p"), Some(&only));
     }
 
     #[test]
     fn always_false_clears_restrictions_and_points_at_the_root() {
         let mut filter = filter();
-        filter.path = "/a".to_owned();
+        filter.path = "/a".into();
         filter.path_restriction = PathRestriction::AllChildren;
         filter
             .property_restrictions
-            .put("p".to_owned(), restriction("p", None, None));
+            .put("p".into(), restriction("p", None, None));
         filter.set_always_false();
         assert!(filter.always_false);
         assert!(filter.property_restrictions.is_empty());
@@ -551,10 +582,10 @@ mod tests {
         assert!(!filter.contains_native_constraint());
         filter
             .property_restrictions
-            .put("native".to_owned(), restriction("native", None, None));
+            .put("native".into(), restriction("native", None, None));
         assert!(!filter.contains_native_constraint());
         filter.property_restrictions.put(
-            "native*lucene".to_owned(),
+            "native*lucene".into(),
             restriction("native*lucene", Some("mlt?x"), Some("mlt?x")),
         );
         assert!(filter.contains_native_constraint());
@@ -575,9 +606,7 @@ mod tests {
             let mut restriction = PropertyRestriction::new(name.to_owned());
             restriction.first = Some(value.clone());
             restriction.last = Some(value);
-            filter
-                .property_restrictions
-                .put(name.to_owned(), restriction);
+            filter.property_restrictions.put(name.into(), restriction);
         };
         put(
             "long",
@@ -633,7 +662,7 @@ mod tests {
         let mut not_null = self::filter();
         not_null
             .property_restrictions
-            .put("n".to_owned(), PropertyRestriction::new("n".to_owned()));
+            .put("n".into(), PropertyRestriction::new("n".to_owned()));
         assert_eq!(not_null.native_value("n"), None);
     }
 
@@ -645,7 +674,7 @@ mod tests {
             QueryOptions::default(),
         );
         original.matches_all_types = true;
-        original.path = "/a".to_owned();
+        original.path = "/a".into();
         original.path_restriction = PathRestriction::DirectChildren;
         original.path_plan = Some("//x/*".to_owned());
         original.fulltext_conditions.push("t".to_owned());
@@ -654,7 +683,7 @@ mod tests {
         for name in ["b", "a", "b"] {
             original
                 .property_restrictions
-                .put(name.to_owned(), restriction(name, Some(name), None));
+                .put(name.into(), restriction(name, Some(name), None));
         }
         let copy = Filter::copy_of(&original);
         assert!(!copy.matches_all_types);
@@ -664,8 +693,8 @@ mod tests {
         assert!(copy.fulltext_conditions.is_empty());
         assert!(!copy.preparing);
         assert!(copy.distinct);
-        let names: Vec<&String> = copy.property_restrictions.keys().collect();
-        let original_names: Vec<&String> = original.property_restrictions.keys().collect();
+        let names: Vec<&JavaText> = copy.property_restrictions.keys().collect();
+        let original_names: Vec<&JavaText> = original.property_restrictions.keys().collect();
         assert_eq!(names, original_names);
         assert_eq!(copy.property_restrictions_of("b").len(), 2);
     }
@@ -712,7 +741,7 @@ mod tests {
             )
             .expect("named type");
             assert_eq!(filter.selector_name, "f");
-            assert_eq!(filter.node_type_name, "nt:folder");
+            assert_eq!(filter.node_type_name.as_deref(), Some("nt:folder"));
             assert!(!filter.matches_all_types);
             assert!(
                 filter
@@ -737,19 +766,29 @@ mod tests {
         });
     }
 
+    /// Task 1375 review finding F7b: a type node without a single `NAME`
+    /// `jcr:nodeTypeName` (and a missing one, which reads the same) gives
+    /// Oak's `null` name, which the filter carries instead of the refusal
+    /// this test used to expect: not `nt:base`, `null` in the supertypes
+    /// and the primary types.
     #[test]
-    fn a_type_node_without_a_name_is_refused() {
+    fn a_type_node_without_a_name_carries_a_null_name() {
         with_registry(|registry| {
             for name in ["qe:Nameless", "qe:Missing"] {
                 let info = registry.node_type_info(name).expect("readable");
-                let error = Filter::for_type_node(
+                let filter = Filter::for_type_node(
                     "s".to_owned(),
                     &info,
                     "q".to_owned(),
                     QueryOptions::default(),
                 )
-                .expect_err("no single NAME jcr:nodeTypeName");
-                assert_eq!(error.refusal, Some("R-query-store-unreadable"));
+                .expect("a null name");
+                assert_eq!(filter.node_type_name, None);
+                assert!(!filter.matches_all_types);
+                assert!(filter.null_in(TypeSet::Supertypes));
+                assert!(filter.null_in(TypeSet::PrimaryTypes));
+                assert!(!filter.null_in(TypeSet::MixinTypes));
+                assert!(!Filter::copy_of(&filter).matches_all_types);
             }
         });
     }

@@ -391,23 +391,24 @@ fn filter(columns: &[&str]) -> Filter {
         restriction.last = Some(value);
         restriction.first_including = true;
         restriction.last_including = true;
-        restrictions.put(REP_FACET.to_owned(), restriction);
+        restrictions.put(REP_FACET.into(), restriction);
     }
     Filter {
         selector_name: "a".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         matches_all_types: true,
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),
         mixin_types: GenericJavaHashSet::new(),
-        path: "/".to_owned(),
+        path: "/".into(),
         path_restriction: PathRestriction::NoRestriction,
         path_plan: None,
         property_restrictions: restrictions,
         fulltext_conditions: Vec::new(),
         full_text_constraint: None,
         always_false: false,
-        query_statement: String::new(),
+        query_statement: crate::java_text::JavaText::default(),
         query_options: QueryOptions::default(),
         distinct: false,
         preparing: false,

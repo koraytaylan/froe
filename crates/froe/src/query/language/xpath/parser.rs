@@ -28,16 +28,16 @@
 use std::rc::Rc;
 
 use super::iso9075;
+use super::limits::{FUNCTION, NOT, PARENS};
 use super::optimise::optimize_expression;
 use super::render::ILLEGAL_ARGUMENT_EXCEPTION;
 use super::render::{
     Body, Expr, Expression, Kind, Order, Selector, SelectorId, Selectors, Statement,
 };
-use super::tokenizer::{TokenType, Tokenizer, java_trim, message_text, units};
-use super::limits::{FUNCTION, NOT, PARENS};
+use super::tokenizer::{TokenType, Tokenizer, java_trim, units};
 use super::{Limits, too_deep_condition, too_large, too_many_statements};
-use crate::query::language::nesting::Spent;
 use crate::query::QueryError;
+use crate::query::language::nesting::Spent;
 use crate::query::model::settings::Settings;
 
 /// The refusal past the nesting bound.
@@ -46,9 +46,9 @@ const STACK_DEPTH: &str = "R-query-stack-depth";
 /// One `XPathToSQL2Converter`'s parse state.
 pub(super) struct Converter<'a> {
     /// The image's settings.
-    settings: &'a Settings,
+    pub(super) settings: &'a Settings,
     /// The bounds refused past.
-    limits: Limits,
+    pub(super) limits: Limits,
     /// Every selector of the conversion, its union parts' included.
     pub(super) arena: &'a mut Selectors,
     /// The tokenizer (created by `initialize`).
@@ -59,7 +59,7 @@ pub(super) struct Converter<'a> {
     selectors: Vec<SelectorId>,
     /// The stack the parser recursion has spent so far (the enclosing
     /// conversions' included).
-    depth: Spent,
+    pub(super) depth: Spent,
 }
 
 /// `PathUtils.concat(parent, sub)`.
@@ -71,10 +71,10 @@ fn concat(parent: &[u16], sub: &[u16]) -> Result<Vec<u16>, QueryError> {
         return Ok(parent.to_vec());
     }
     if sub[0] == u16::from(b'/') {
-        return Err(QueryError::new(
-            ILLEGAL_ARGUMENT_EXCEPTION,
-            format!("Cannot append absolute path {}", message_text(sub)),
-        ));
+        let mut message =
+            crate::query::model::values::JavaText::from("Cannot append absolute path ");
+        message.push_text(&crate::query::model::values::JavaText::from_units(sub));
+        return Err(QueryError::new(ILLEGAL_ARGUMENT_EXCEPTION, message));
     }
     let mut path = parent.to_vec();
     if parent != [u16::from(b'/')] {
@@ -111,7 +111,7 @@ impl<'a> Converter<'a> {
 
     /// Enters one level of construct `kind` ([`PARENS`], [`NOT`] or
     /// [`FUNCTION`]), refusing past the stack the bounds allow.
-    fn enter(&mut self, kind: usize) -> Result<(), QueryError> {
+    pub(super) fn enter(&mut self, kind: usize) -> Result<(), QueryError> {
         let nesting = self.limits.nesting;
         let Some(depth) = nesting.enter(self.depth, kind) else {
             return Err(QueryError::refused(
@@ -130,7 +130,7 @@ impl<'a> Converter<'a> {
     }
 
     /// Leaves one level of construct `kind`.
-    fn leave(&mut self, kind: usize) {
+    pub(super) fn leave(&mut self, kind: usize) {
         self.depth = self.limits.nesting.leave(self.depth, kind);
     }
 
@@ -158,7 +158,7 @@ impl<'a> Converter<'a> {
     /// `statement`, refused past the size bound or past
     /// [`Limits::path_statements`], its path unions' statements all
     /// together.
-    fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
+    pub(super) fn checked_statement(&self, statement: Statement) -> Result<Statement, QueryError> {
         if statement.unions >= self.limits.path_statements {
             return Err(too_many_statements(self.limits.path_statements));
         }
@@ -187,8 +187,12 @@ impl<'a> Converter<'a> {
         self.tok.read_expected(token)
     }
 
-    fn syntax_error(&self) -> QueryError {
+    pub(super) fn syntax_error(&self) -> QueryError {
         self.tok.syntax_error_listing_expected()
+    }
+
+    pub(super) fn missing_paren_error(&self) -> QueryError {
+        self.tok.syntax_error(Some("empty query or missing ')'"))
     }
 
     /// `readPathSegment`: an identifier, ISO 9075-decoded.
@@ -923,80 +927,5 @@ impl<'a> Converter<'a> {
         }
         let name = self.read_path_segment()?;
         Ok(Expression::property(self.current, name, false))
-    }
-
-    /// `convertToUnion(query, statement, startParseIndex)`: splits the
-    /// parenthesised step at its top-level `|` and converts
-    /// `begin + part + end` for each part with a fresh converter.
-    fn convert_to_union(
-        &mut self,
-        query: &[u16],
-        statement: &Statement,
-        start_parse_index: usize,
-    ) -> Result<Statement, QueryError> {
-        let open = u16::from(b'(');
-        let start = query[start_parse_index..]
-            .iter()
-            .position(|&unit| unit == open)
-            .map_or(start_parse_index, |offset| start_parse_index + offset);
-        let begin = &query[..start];
-        let part_list = &query[start..];
-        let mut scanner = Tokenizer::new(part_list)?;
-        scanner.read()?;
-        let mut last_or_index = scanner.parse_index;
-        scanner.read_expected("(")?;
-        let mut level = 0_i64;
-        let mut parts: Vec<Vec<u16>> = Vec::new();
-        let mut parse_index;
-        loop {
-            parse_index = scanner.parse_index;
-            if scanner.read_if("(")? {
-                level += 1;
-            } else if scanner.read_if(")")? {
-                let was = level;
-                level -= 1;
-                if was <= 0 {
-                    break;
-                }
-            } else if scanner.read_if("|")? && level == 0 {
-                parts.push(part_list[last_or_index..parse_index - 1].to_vec());
-                last_or_index = parse_index;
-            } else if scanner.token_type == TokenType::End {
-                return Err(self.tok.syntax_error(Some("empty query or missing ')'")));
-            } else {
-                scanner.read()?;
-            }
-        }
-        parts.push(part_list[last_or_index..parse_index - 1].to_vec());
-        let end = &part_list[parse_index..];
-        let mut result: Option<Statement> = None;
-        let mut order_list = Vec::new();
-        let mut query_options = None;
-        self.enter(FUNCTION)?;
-        for part in parts {
-            let mut q = begin.to_vec();
-            q.extend(part);
-            q.extend_from_slice(end);
-            let mut converter =
-                Converter::new(self.settings, self.limits, &mut *self.arena, self.depth);
-            let mut part_statement = converter.convert_to_statement(&q)?;
-            order_list = std::mem::take(&mut part_statement.order_list);
-            query_options = part_statement.query_options.take();
-            part_statement.recount(self.arena);
-            result = Some(match result {
-                None => part_statement,
-                Some(previous) => {
-                    self.checked_statement(Statement::union(previous, part_statement))?
-                }
-            });
-        }
-        self.leave(FUNCTION);
-        let mut result = result.unwrap_or_default();
-        result.order_list = order_list;
-        result.query_options = query_options;
-        result.explain = statement.explain;
-        result.measure = statement.measure;
-        result.recount(self.arena);
-        self.checked_statement(result)
     }
 }

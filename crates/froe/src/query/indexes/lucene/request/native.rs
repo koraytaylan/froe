@@ -42,8 +42,8 @@
 //! The planner reads `first` too (`getNativeFunctionPlanBuilder`), but at
 //! prepare time the join gives `KNOWN_VALUE`, so only execution reaches
 //! here, where `loadDocs` catches the exception: the selector gets no rows
-//! for that join row. Its helpful message is never shown, so the port
-//! carries the crate's marker rather than the JVM's text.
+//! for that join row. The exception carries the image's helpful text
+//! ([`NO_FIRST_TEXT`]), though no caller shows it.
 //!
 //! **A BINARY value.** `getValue(BINARY)` is a `Blob`, and its text is the
 //! blob's `toString()` (task 1365, read from the image's jars): a
@@ -61,12 +61,24 @@
 //! (one real Oak outcome), froe uses [`BOUND_BINARY_RECORD_ID`], a record
 //! id Oak could have produced for that write. The id parses on the default
 //! field `""`, which no Oak document has, so it matches nothing; its
-//! EXPLAIN text is the parsed id.
+//! EXPLAIN text is the parsed id. A stored binary held by an external blob
+//! store is a `SegmentBlob` too, whose record id is the value record that
+//! names the blob (probed, `tests/fixtures/query-review-1375-3/out/
+//! values.tsv`, `ext`).
+//!
+//! **A multi-valued value** (a join's value from a multi-valued property)
+//! is `getValue(STRINGS…)`, a `java.util.List`, so the text is
+//! `AbstractCollection.toString`: `[e1, e2]`, each element its own text
+//! (`values.tsv`: `[a, b]`, `[1, -2]`, `[x]`, `[]`, and record ids for
+//! binaries), never a Java array's `[Ljava.lang.String;@…`. It is parsed as
+//! any other native query: in `EXPLAIN` as in execution, whose `loadDocs`
+//! catches a parse failure. `EXPLAIN` itself never sees one, as a join
+//! restricts with `KNOWN_VALUE` while preparing (QE §8.2).
 
 use crate::content::BinaryValue;
 use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
-use crate::index::lucene::search::api::{LeafReaderView, Query, Term};
+use crate::index::lucene::search::api::{LeafReaderView, Query};
 use crate::index::lucene::search::text::classic_parser::{
     ClassicParseError, ParserLimits, parse_units,
 };
@@ -74,6 +86,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, QueryContext};
+use crate::query::model::values::conversion::{self, BinaryContent, ValueError};
 use crate::query::model::values::{BinaryReference, PropertyValue, Value};
 
 /// The prefixes `getLuceneRequest` answers with another branch (QI §6.1):
@@ -88,6 +101,13 @@ const STACK_DEPTH: &str = "R-query-stack-depth";
 /// the version-4 and data-segment bits `SegmentTracker` sets on random bits.
 pub(crate) const BOUND_BINARY_RECORD_ID: &str = "5f1a8c3e-92d4-4b67-a0e5-7c39d2b4f816.00000000";
 
+/// The image's `NullPointerException` text of
+/// `String.valueOf(pr.first.getValue(pr.first.getType()))` without a
+/// `first`: the argument's `getType()` is called first
+/// (`tests/fixtures/query-review-1375-3/out/npe.tsv`, `native-no-first`).
+pub(crate) const NO_FIRST_TEXT: &str = "Cannot invoke \"org.apache.jackrabbit.oak.api.PropertyValue.getType()\" because \"pr.first\" is \
+     null";
+
 /// What the function restriction holds, as `getLuceneRequest` reads it.
 enum Request {
     /// `pr.first` is `null`: the `NullPointerException`.
@@ -95,10 +115,48 @@ enum Request {
     /// `String.valueOf(pr.first.getValue(pr.first.getType()))` as UTF-16
     /// units, when it is a native query (no other branch's prefix).
     Text(Vec<u16>),
-    /// A value whose Java text froe cannot reproduce: an array, or a
-    /// binary held in an external blob store (whose record id froe does
-    /// not keep).
-    Opaque,
+}
+
+/// `String.valueOf(value.getValue(value.getType()))` as UTF-16 units
+/// (module docs): a single value's text — `units`, the restriction's exact
+/// units, where given — a blob's `toString()`, or an array's
+/// `AbstractCollection.toString`.
+///
+/// # Errors
+///
+/// A value whose text cannot be read; a stored external binary that was
+/// not read with its value record (no read froe makes gives one).
+pub(crate) fn native_units(
+    value: &PropertyValue,
+    units: Option<&[u16]>,
+    binaries: &dyn BinaryContent,
+) -> Result<Vec<u16>, QueryError> {
+    let element = |value: &Value| -> Result<Vec<u16>, QueryError> {
+        Ok(match value {
+            Value::Binary(binary) => blob_text(binary)?.encode_utf16().collect(),
+            value => conversion::text(value, binaries)
+                .map_err(ValueError::into_query_error)?
+                .units()
+                .into_owned(),
+        })
+    };
+    if !value.is_array {
+        return match (value.values.as_slice(), units) {
+            ([Value::Binary(binary)], _) => Ok(blob_text(binary)?.encode_utf16().collect()),
+            (_, Some(units)) => Ok(units.to_vec()),
+            ([single], None) => element(single),
+            _ => Ok(Vec::new()),
+        };
+    }
+    let mut text: Vec<u16> = vec![u16::from(b'[')];
+    for (index, single) in value.values.iter().enumerate() {
+        if index > 0 {
+            text.extend(", ".encode_utf16());
+        }
+        text.extend(element(single)?);
+    }
+    text.push(u16::from(b']'));
+    Ok(text)
 }
 
 /// The native-query feature of one Lucene definition: its function name
@@ -124,86 +182,84 @@ impl Native {
 
     /// The function restriction's value when the native branch answers
     /// it; `None` without the restriction, or when another branch does.
-    fn request(&self, filter: &Filter) -> Option<Request> {
-        let name = self.function_name.as_ref()?;
-        let restriction = filter.property_restriction(name)?;
-        if restriction.first.is_none() {
-            return Some(Request::NoFirst);
-        }
-        let units: Vec<u16> = match filter.native_value(name) {
-            // The exact units where the value holds a lone surrogate.
-            Some(text) => restriction
-                .value_units
-                .clone()
-                .unwrap_or_else(|| text.units().into_owned()),
-            None => match restriction.first.as_ref().and_then(blob_text) {
-                Some(text) => text.encode_utf16().collect(),
-                None => return Some(Request::Opaque),
-            },
+    ///
+    /// # Errors
+    ///
+    /// [`native_units`]'.
+    fn request(&self, filter: &Filter) -> Result<Option<Request>, QueryError> {
+        let Some(name) = self.function_name.as_ref() else {
+            return Ok(None);
         };
+        let Some(restriction) = filter.property_restriction(name) else {
+            return Ok(None);
+        };
+        let Some(first) = &restriction.first else {
+            return Ok(Some(Request::NoFirst));
+        };
+        // Only binaries are read, and only for their record ids: no value
+        // read needs the store.
+        let units = native_units(
+            first,
+            restriction.value_units.as_deref(),
+            conversion::NO_STORE,
+        )?;
         let text = String::from_utf16_lossy(&units);
         if OTHER_PREFIXES.iter().any(|prefix| text.starts_with(prefix)) {
-            return None;
+            return Ok(None);
         }
-        Some(Request::Text(units))
+        Ok(Some(Request::Text(units)))
     }
 }
 
-/// `Blob.toString()` of a single BINARY value (module docs, *A BINARY
-/// value*); `None` for an array and for a binary held in an external blob
-/// store.
-fn blob_text(value: &PropertyValue) -> Option<String> {
-    if value.is_array {
-        return None;
-    }
-    match value.values.as_slice() {
-        [Value::Binary(BinaryReference::Bytes(bytes))] => {
-            Some(String::from_utf8_lossy(bytes).into_owned())
+/// `Blob.toString()` of a BINARY value (module docs, *A BINARY value*): a
+/// `StringBasedBlob`'s string, or a `SegmentBlob`'s record id.
+///
+/// # Errors
+///
+/// A stored external binary without its value record, which froe's reads
+/// never make (`BinaryReference::StoredExternal` carries it).
+pub(crate) fn blob_text(binary: &BinaryReference) -> Result<String, QueryError> {
+    Ok(match binary {
+        BinaryReference::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        BinaryReference::Created(_) => BOUND_BINARY_RECORD_ID.to_owned(),
+        BinaryReference::Stored(BinaryValue::Inline {
+            record_identifier, ..
+        })
+        | BinaryReference::StoredExternal {
+            record_identifier, ..
+        } => record_identifier.to_string(),
+        BinaryReference::Stored(BinaryValue::External { .. }) => {
+            return Err(QueryError::refused(
+                "R-query-store-unreadable",
+                "an external binary was read without its value record",
+            ));
         }
-        [Value::Binary(BinaryReference::Created(_))] => Some(BOUND_BINARY_RECORD_ID.to_owned()),
-        [
-            Value::Binary(BinaryReference::Stored(BinaryValue::Inline {
-                record_identifier, ..
-            })),
-        ] => Some(record_identifier.to_string()),
-        _ => None,
-    }
+    })
 }
 
 impl LuceneFeature for Native {
     fn wants(&self, filter: &Filter) -> bool {
-        self.request(filter).is_some()
+        // A value whose text fails is the query's to raise.
+        !matches!(self.request(filter), Ok(None))
     }
 
     fn query(
         &self,
         plan: &IndexPlan,
-        leaves: Option<&[&dyn LeafReaderView]>,
+        _leaves: Option<&[&dyn LeafReaderView]>,
         cx: &QueryContext<'_>,
     ) -> Result<Option<Query>, QueryError> {
-        let Some(request) = self.request(&plan.filter) else {
+        let Some(request) = self.request(&plan.filter)? else {
             return Ok(None);
         };
         let units = match request {
-            Request::NoFirst => return Err(java_error(&JavaException::null_pointer())),
-            Request::Text(units) => units,
-            Request::Opaque => {
-                return match leaves {
-                    // An array's `toString()` or an external blob's record
-                    // id parses on the default field `""`, which no Oak
-                    // document has: the query matches nothing.
-                    Some(_) => Ok(Some(Query::Term {
-                        term: Term {
-                            field: crate::java_text::JavaText::new(),
-                            bytes: Vec::new(),
-                        },
-                        boost: 1.0,
-                    })),
-                    // Its EXPLAIN text needs that text, which froe does
-                    // not keep (owner: task 1375).
-                    None => Err(QueryError::not_built("1375")),
-                };
+            Request::NoFirst => {
+                return Err(java_error(&JavaException::new(
+                    "java.lang.NullPointerException",
+                    NO_FIRST_TEXT,
+                )));
             }
+            Request::Text(units) => units,
         };
         let limits = ParserLimits {
             nesting_depth: cx.settings.native_nesting_limit,
@@ -282,7 +338,7 @@ mod tests {
     use crate::query::model::filter::{Filter, PathRestriction};
     use crate::query::model::index_api::{IndexPlan, NodeTypeInfo, QueryContext};
     use crate::query::model::settings::Settings;
-    use crate::query::model::values::conversion::NO_STORE;
+    use crate::query::model::values::conversion::{self, NO_STORE};
     use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
     use crate::writer::content_edit::fixture::{self, Node};
 
@@ -634,6 +690,8 @@ mod tests {
             assert!(feature.wants(&plan.filter));
             let error = feature.query(&plan, None, cx).expect_err("an NPE");
             assert_eq!(error.java_class, "java.lang.NullPointerException");
+            // The image's helpful text (`npe.tsv`, `native-no-first`).
+            assert_eq!(error.message, super::NO_FIRST_TEXT);
             assert!(error.refusal.is_none());
             let error = request(&plan, &feature, None, None, cx).expect_err("an NPE");
             assert_eq!(error.java_class, "java.lang.NullPointerException");
@@ -677,6 +735,109 @@ mod tests {
                     .expect("a query")
                     .expect("some");
                 assert_eq!(explained, expected, "{text}");
+            }
+        });
+    }
+
+    /// Review follow-up 3 (task 1375): a multi-valued value's text is the
+    /// `List`'s `[e1, e2]` and a stored external binary's is its value
+    /// record id, as the image prints them
+    /// (`tests/fixtures/query-review-1375-3/out/values.tsv`); EXPLAIN and
+    /// execution parse the same text.
+    #[test]
+    fn arrays_and_external_binaries_are_parsed_as_the_image_prints_them() {
+        use crate::content::BinaryValue;
+        use crate::segment::record::RecordIdentifier;
+        let record = RecordIdentifier::new(
+            crate::segment::identifier::SegmentIdentifier::new(
+                0x0123_4567_89ab_4cde,
+                0xa123_4567_89ab_cdef,
+            ),
+            0x2c4,
+        );
+        let external = BinaryReference::StoredExternal {
+            record_identifier: record,
+            blob_identifier: "a1b2#5000".to_owned(),
+        };
+        let inline = BinaryReference::Stored(BinaryValue::Inline {
+            length: 3,
+            record_identifier: record,
+        });
+        let id = record.to_string();
+        let cases = [
+            (
+                PropertyValue::array(
+                    PropertyType::String,
+                    vec![Value::String("a".into()), Value::String("b".into())],
+                ),
+                "[a, b]".to_owned(),
+            ),
+            (
+                PropertyValue::array(PropertyType::Long, vec![Value::Long(1), Value::Long(-2)]),
+                "[1, -2]".to_owned(),
+            ),
+            (
+                PropertyValue::array(
+                    PropertyType::Double,
+                    vec![Value::Double(1.0), Value::Double(0.5)],
+                ),
+                "[1.0, 0.5]".to_owned(),
+            ),
+            (
+                PropertyValue::array(
+                    PropertyType::Boolean,
+                    vec![Value::Boolean(true), Value::Boolean(false)],
+                ),
+                "[true, false]".to_owned(),
+            ),
+            (
+                PropertyValue::array(PropertyType::String, vec![]),
+                "[]".to_owned(),
+            ),
+            (
+                PropertyValue::array(
+                    PropertyType::Binary,
+                    vec![Value::Binary(external.clone()), Value::Binary(inline)],
+                ),
+                format!("[{id}, {id}]"),
+            ),
+            (
+                PropertyValue::single(PropertyType::Binary, Value::Binary(external)),
+                id.clone(),
+            ),
+        ];
+        for (value, text) in &cases {
+            let units = super::native_units(value, None, conversion::NO_STORE).expect("a text");
+            assert_eq!(String::from_utf16_lossy(&units), *text);
+        }
+        // Without its value record an external binary has no text.
+        let bare = PropertyValue::single(
+            PropertyType::Binary,
+            Value::Binary(BinaryReference::Stored(BinaryValue::External {
+                blob_identifier: "x".to_owned(),
+            })),
+        );
+        assert!(super::native_units(&bare, None, conversion::NO_STORE).is_err());
+        let settings = Settings::IMAGE;
+        with_context(&settings, |cx| {
+            let feature = native();
+            let limits = ParserLimits {
+                nesting_depth: settings.native_nesting_limit,
+                max_clause_count: settings.boolean_clause_limit,
+            };
+            for (value, text) in cases {
+                let plan = plan(Some(value));
+                assert!(feature.wants(&plan.filter), "{text}");
+                let units: Vec<u16> = text.encode_utf16().collect();
+                let expected = parse_units(&units, &feature.analyzer, limits);
+                let explained = feature.query(&plan, None, cx);
+                let leaves: [&dyn LeafReaderView; 0] = [];
+                let executed = feature.query(&plan, Some(&leaves), cx);
+                assert_eq!(explained, executed, "{text}");
+                match expected {
+                    Ok(query) => assert_eq!(explained, Ok(Some(query)), "{text}"),
+                    Err(_) => assert!(explained.is_err(), "{text}"),
+                }
             }
         });
     }

@@ -45,8 +45,11 @@ use std::rc::Rc;
 use crate::java::unicode::character;
 use crate::java_hash::{GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
 use crate::query::QueryError;
-use crate::query::model::ast::{Constraint, DynamicOperand, Ordering, Query, Statement, Union};
+use crate::query::model::ast::{
+    Constraint, DynamicOperand, JavaString, Ordering, Query, Statement, Union,
+};
 use crate::query::model::settings::Settings;
+use crate::query::model::values::JavaText;
 
 use super::{STACK_DEPTH, on_sized_thread};
 
@@ -252,8 +255,8 @@ struct Recomposer {
 }
 
 impl Recomposer {
-    fn new(statement: &str) -> Self {
-        let original: Vec<u16> = statement.encode_utf16().collect();
+    fn new(statement: &JavaText) -> Self {
+        let original: Vec<u16> = statement.units().into_owned();
         let upper = to_upper_case_english(&original);
         let where_end = index_of(&upper, " WHERE ").map_or(-1, usize::cast_signed) + 7;
         Self {
@@ -264,29 +267,29 @@ impl Recomposer {
     }
 
     /// `recomposeStatement(copy)`.
-    fn recompose(&self, copy: &Query) -> Result<String, QueryError> {
+    fn recompose(&self, copy: &Query) -> Result<JavaText, QueryError> {
         let constraint = copy
             .constraint
             .as_ref()
             .expect("a member has a constraint")
-            .to_string();
+            .java_text();
         if self.original.is_empty() {
             // `getStatement()` of an empty statement is the copy's text,
             // which the cut is then taken from.
-            let own = Self::new(&copy.to_string());
+            let own = Self::new(&copy.java_text());
             return own.cut(&constraint);
         }
         self.cut(&constraint)
     }
 
-    fn cut(&self, constraint: &str) -> Result<String, QueryError> {
+    fn cut(&self, constraint: &JavaText) -> Result<JavaText, QueryError> {
         let length = self.original.len();
         let end = usize::try_from(self.where_end).unwrap_or(0);
         if self.where_end < 0 || end > length {
             return Err(out_of_bounds(0, self.where_end, length));
         }
         let mut units = self.original[..end].to_vec();
-        units.extend(constraint.encode_utf16());
+        units.extend_from_slice(&constraint.units());
         if let Some(order_by) = self.order_by {
             if order_by > length {
                 return Err(out_of_bounds(
@@ -298,8 +301,8 @@ impl Recomposer {
             units.extend_from_slice(&self.original[order_by..]);
         }
         // A cut inside a surrogate pair leaves a lone half, which the
-        // model's `String` holds as U+FFFD (the UTF-16 model follow-up).
-        Ok(String::from_utf16_lossy(&units))
+        // statement keeps.
+        Ok(JavaText::from_units(&units))
     }
 }
 
