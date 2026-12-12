@@ -139,7 +139,7 @@ fn restrict(
 }
 
 fn string(text: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(text.into()))
 }
 
 fn long(number: i64) -> PropertyValue {
@@ -470,7 +470,7 @@ fn planned_within(plan: &IndexPlan, limit: usize) -> Result<Query, QueryError> {
 
 /// The class and message of `error`.
 fn thrown(error: &QueryError) -> (&str, &str) {
-    (error.java_class.as_str(), error.message.as_str())
+    (error.java_class.as_str(), error.message.lossy())
 }
 
 /// `TooManyClauses` under the image's limit.
@@ -612,7 +612,7 @@ fn the_reference_constraint_covers_every_indexed_field() {
         .map(|(clause, _)| match clause {
             Query::Term { term, .. } => {
                 assert_eq!(term.bytes, b"u-1");
-                term.field.clone()
+                term.field.clone().into_lossy()
             }
             other => panic!("a term: {other:?}"),
         })
@@ -670,7 +670,7 @@ fn a_function_replaces_the_property_clauses() {
     result.function = Some("native*lucene");
     let native = Query::Term {
         term: Term {
-            field: "title".to_owned(),
+            field: "title".into(),
             bytes: b"x".to_vec(),
         },
         boost: 1.0,
@@ -693,7 +693,7 @@ fn the_full_text_query_comes_first() {
     let plan = IndexPlan::new("/oak:index/qtest".to_owned(), filter);
     let full_text = Query::Term {
         term: Term {
-            field: ":fulltext".to_owned(),
+            field: ":fulltext".into(),
             bytes: b"hello".to_vec(),
         },
         boost: 1.0,

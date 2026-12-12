@@ -1,0 +1,10 @@
+# probe: TreeBinEqualsProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+# repeat: 200
+case_id	input	result	exception_class	exception_message
+tree-bin/plain	plain	same-hash-only=true;query-receiver=true;found=true;compare-to=false;sequences=many;insertion-order=seen;first=s4=s0,s5=s1,s6=s2,s7=s3,s8=s0,s8=s4,s9=s1,s9=s1,s9=s5,s9=s5,s10=s2,s10=s6,s10=s6,s11=s3,s11=s7,s11=s7,q0=s4,q0=s0,q1=s9,q1=s9,q1=s1,q2=s2,q3=s7,q3=s11,q3=s3,q4=s4,q5=s9,q5=s9,q5=s1,q5=s5,q6=s2,q6=s6,q7=s7,q8=s4,q8=s0,q8=s8,q9=s9,q10=s2,q10=s6,q10=s10,q11=s7,q11=s11,q100=s4,q100=s0,q100=s8,q101=s9,q101=s9,q101=s1,q101=s5,q102=s2,q102=s6,q102=s10,q103=s7,q103=s11,q103=s3	\N	\N
+tree-bin/interface	interface	same-hash-only=true;query-receiver=true;found=true;compare-to=false;sequences=many;insertion-order=seen;first=s4=s0,s5=s1,s6=s2,s7=s3,s8=s0,s8=s4,s9=s1,s9=s1,s9=s5,s10=s6,s10=s2,s10=s2,s11=s3,s11=s7,q0=s0,q1=s1,q2=s6,q2=s2,q3=s3,q4=s0,q4=s4,q5=s1,q5=s1,q5=s9,q5=s5,q6=s6,q7=s3,q7=s7,q8=s0,q8=s4,q8=s8,q9=s1,q9=s1,q9=s9,q10=s6,q10=s2,q10=s10,q11=s3,q11=s7,q11=s11,q100=s0,q100=s4,q100=s8,q101=s1,q101=s1,q101=s9,q101=s5,q102=s6,q102=s2,q102=s10,q103=s3,q103=s7,q103=s11	\N	\N
+tree-bin/direct	direct	same-hash-only=true;query-receiver=true;found=true;compare-to=true;sequences=1;insertion-order=never;first=s4=s0,s5=s1,s6=s2,s7=s3,s8=s0,s8=s4,cmp,cmp,cmp,cmp,cmp,cmp,s9=s1,s9=s1,cmp,s9=s5,cmp,s10=s2,cmp,s10=s6,cmp,s11=s3,cmp,s11=s7,cmp,q0=s4,cmp,q0=s0,q1=s1,q2=s2,q3=s3,q4=s4,q5=s1,cmp,q5=s5,q6=s2,q6=s2,cmp,q6=s6,q7=s3,cmp,q7=s7,q8=s4,cmp,q8=s8,q9=s1,cmp,q9=s5,q9=s9,q10=s2,q10=s2,cmp,q10=s6,q10=s10,q11=s3,cmp,q11=s7,q11=s11,q100=s4,cmp,q100=s8,q101=s1,cmp,q101=s5,q101=s9,q102=s2,q102=s2,cmp,q102=s6,q102=s10,q103=s3,cmp,q103=s7,q103=s11	\N	\N
+# end: 3

@@ -41,7 +41,7 @@ pub(crate) use collector::{FieldDoc, ScoreDoc, TopDocs, TopFieldCollector, TopSc
     unused_imports,
     reason = "plan 0013's Lucene cursor (task 1357) builds Oak's sort"
 )]
-pub(crate) use comparator::{SortField, SortType, SortValue};
+pub(crate) use comparator::{SortField, SortType, SortValue, java_double_compare};
 
 use crate::index::lucene::search::api::{
     Collector, ConstantScoreInner, DocIdSetIterator, LeafReaderView, NO_MORE_DOCS, Query, Scorer,
@@ -56,6 +56,7 @@ use crate::index::lucene::search::scoring::boolean::BooleanWeight;
 use crate::index::lucene::search::scoring::multi_term::{AcceptedTerms, MultiTermRewriter, Visit};
 use crate::index::lucene::search::scoring::similarity::normalization::normalization_norm;
 use crate::index::lucene::search::text::query_text::{query_to_string, rewrite, rewrite_once};
+use crate::java_text::JavaText;
 
 /// A query or call Lucene would reject with a runtime exception no Oak
 /// path provokes (`UnsupportedOperationException`,
@@ -170,7 +171,8 @@ impl<'r, 'd> IndexSearcher<'r, 'd> {
                     return self.create_rewritten_weight(query);
                 }
                 let field = field
-                    .as_deref()
+                    .as_ref()
+                    .map(JavaText::lossy)
                     .ok_or_else(|| misuse("a multi-phrase without a field"))?;
                 Box::new(PhraseWeight::multi_phrase(
                     self.reader,
@@ -409,8 +411,9 @@ impl MultiTermFilter {
             Query::Prefix { prefix: term, .. }
             | Query::Wildcard { term, .. }
             | Query::Regexp { term, .. }
-            | Query::Fuzzy { term, .. } => term.field.clone(),
-            Query::TermRange { field, .. } | Query::NumericRange { field, .. } => field.clone(),
+            | Query::Fuzzy { term, .. } => term.field.lossy().to_owned(),
+            Query::TermRange { field, .. } => field.lossy().to_owned(),
+            Query::NumericRange { field, .. } => field.clone(),
             _ => return Err(misuse("a multi-term filter over a query of another class")),
         };
         let accepted = AcceptedTerms::of(query)?

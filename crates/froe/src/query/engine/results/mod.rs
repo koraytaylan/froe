@@ -372,7 +372,7 @@ pub(super) mod fixtures {
 
     /// A STRING.
     pub(crate) fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     /// A row of one selector at `path` with `values`, every column

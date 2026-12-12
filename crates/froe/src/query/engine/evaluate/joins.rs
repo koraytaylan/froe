@@ -341,7 +341,7 @@ impl Evaluator<'_> {
             None if filter.knows(selector) => (
                 Some(PropertyValue::single(
                     PropertyType::String,
-                    Value::String(KNOWN_VALUE.to_owned()),
+                    Value::String(KNOWN_VALUE.into()),
                 )),
                 Origin::Memory,
             ),
@@ -394,7 +394,7 @@ pub(crate) mod test_row {
 
     /// A STRING.
     pub(crate) fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     /// A LONG.
@@ -404,7 +404,7 @@ pub(crate) mod test_row {
 
     /// A STRING array.
     pub(crate) fn strings(texts: &[&str]) -> PropertyValue {
-        let values = texts.iter().map(|text| Value::String((*text).to_owned()));
+        let values = texts.iter().map(|text| Value::String((*text).into()));
         PropertyValue::array(PropertyType::String, values.collect())
     }
 
@@ -600,7 +600,7 @@ mod tests {
         with(&["s", "t"], &[], &Settings::IMAGE, |evaluator| {
             evaluator
                 .evaluate_join(condition, &row)
-                .map_err(|error| format!("{}: {}", error.java_class, error.message))
+                .map_err(|error| format!("{}: {}", error.java_class, error.message.lossy()))
         })
     }
 

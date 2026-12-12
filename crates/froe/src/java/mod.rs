@@ -42,6 +42,7 @@ mod numbers;
 mod properties;
 mod random;
 mod split;
+pub(crate) mod tim_sort;
 pub(crate) mod unicode;
 mod url_encoder;
 

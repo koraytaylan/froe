@@ -164,9 +164,12 @@ fn string_value(value: &StoredValue) -> Result<String, QueryError> {
 /// `IOException` for `loadDocs` to catch, anything else as it is.
 fn stream_failure(failure: &AnalysisError) -> QueryError {
     match failure {
-        AnalysisError::Java(exception) if exception.is_io_exception() => {
-            QueryError::java(IO_EXCEPTION, exception.message.clone())
-        }
+        AnalysisError::Java(exception) if exception.is_io_exception() => QueryError::java(
+            IO_EXCEPTION,
+            exception
+                .message_units()
+                .map(|units| crate::query::model::values::JavaText::from_units(&units)),
+        ),
         failure => analysis_refusal(failure),
     }
 }

@@ -10,6 +10,7 @@
 //! `StandardSyntaxParser.parse`, which replaces the message (QI §4.5.2).
 
 use super::{Kind, NodeId, StandardParseError, Text, Tree};
+use crate::index::lucene::analysis::custom::JavaException;
 use crate::java_number::parse_float;
 
 /// The token kinds the grammar sees, as `StandardSyntaxParserConstants`
@@ -504,10 +505,16 @@ pub(super) fn parse(
         Ok(root)
     });
     outcome.map_err(|failure| {
-        let (class_name, detail) = match failure {
+        // A grammar error is the `ParseException` rethrown; a lexical one
+        // is `new QueryNodeParseException(tme)`, the `TokenMgrError` its
+        // cause.
+        let (class_name, detail, inner) = match failure {
             Failure::TooDeep(limit) => return StandardParseError::TooDeep { limit },
-            Failure::Parse => (PARSE_EXCEPTION, Vec::new()),
-            Failure::Lexical(message) => (QUERY_NODE_PARSE_EXCEPTION, message),
+            Failure::Parse => (PARSE_EXCEPTION, Vec::new(), None),
+            Failure::Lexical(message) => {
+                let error = JavaException::with_units(TOKEN_MGR_ERROR, &message);
+                (QUERY_NODE_PARSE_EXCEPTION, message, Some(error))
+            }
         };
         // `INVALID_SYNTAX_CANNOT_PARSE`: "Syntax Error, cannot parse {0}: {1} ".
         let mut message: Vec<u16> = "Syntax Error, cannot parse ".encode_utf16().collect();
@@ -515,7 +522,12 @@ pub(super) fn parse(
         message.extend(": ".encode_utf16());
         message.extend(detail);
         message.push(u16::from(b' '));
-        super::query_node_exception_units(class_name, "INVALID_SYNTAX_CANNOT_PARSE", &message)
+        super::query_node_exception_units(
+            class_name,
+            "INVALID_SYNTAX_CANNOT_PARSE",
+            &message,
+            inner,
+        )
     })
 }
 
@@ -525,6 +537,9 @@ const PARSE_EXCEPTION: &str =
 /// The class `parse` wraps a `TokenMgrError` in.
 const QUERY_NODE_PARSE_EXCEPTION: &str =
     "org.apache.lucene.queryparser.flexible.core.QueryNodeParseException";
+/// The token manager's error.
+const TOKEN_MGR_ERROR: &str =
+    "org.apache.lucene.queryparser.flexible.standard.parser.TokenMgrError";
 
 /// The grammar's state: the token chain and the tree being built.
 struct Parser<'a, 't> {

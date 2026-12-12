@@ -211,6 +211,9 @@ impl Similar {
     fn request(&self, filter: &Filter) -> Option<String> {
         let name = self.function_name.as_ref()?;
         let value = filter.native_value(name)?;
+        // The `mlt?` request text is parsed as Rust text; a lone surrogate
+        // in it can only be part of a field or value no index holds.
+        let value = value.into_lossy();
         value.starts_with(MLT_PREFIX).then_some(value)
     }
 
@@ -796,7 +799,7 @@ impl<'a> MoreLikeThis<'a> {
             }
             let term = Query::Term {
                 term: Term {
-                    field: entry.field,
+                    field: entry.field.into(),
                     bytes: String::from_utf16_lossy(&entry.word).into_bytes(),
                 },
                 boost,

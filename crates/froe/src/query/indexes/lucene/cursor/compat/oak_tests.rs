@@ -333,7 +333,7 @@ fn query_filter(query: &Expected) -> Filter {
     if query.native != "-" {
         let (form, body) = query.native.split_at(2);
         let value = match form {
-            "S:" => PropertyValue::single(PropertyType::String, Value::String(body.to_owned())),
+            "S:" => PropertyValue::single(PropertyType::String, Value::String(body.into())),
             "C:" => PropertyValue::single(
                 PropertyType::Binary,
                 Value::Binary(BinaryReference::Bytes(body.as_bytes().to_vec())),
@@ -389,7 +389,7 @@ fn row_lines(row: &IndexRow, excerpt: bool, lines: &mut Vec<String>) {
     }
     for name in names {
         let value = match column(name) {
-            Some([Value::String(text)]) => format!("V{}", escape(text)),
+            Some([Value::String(text)]) => format!("V{}", escape(text.lossy())),
             None => "N".to_owned(),
             other => panic!("not a string: {other:?}"),
         };
@@ -421,7 +421,7 @@ fn answer_case(case: &str) {
             };
             if query.plan != "-" {
                 let text = index.plan_description(plan, &cx).expect("a plan text");
-                assert_eq!(escape(&text), query.plan, "{label}");
+                assert_eq!(escape(text.lossy()), query.plan, "{label}");
             }
             index.query(plan, &cx).expect("a cursor")
         } else {
@@ -429,7 +429,7 @@ fn answer_case(case: &str) {
                 let text = index
                     .lucene_description(&filter, DEFINITION, &cx)
                     .expect("a plan text");
-                assert_eq!(escape(&text), query.plan, "{label}");
+                assert_eq!(escape(text.lossy()), query.plan, "{label}");
             }
             Box::new(
                 index
@@ -457,7 +457,7 @@ fn answer_case(case: &str) {
                 }) => {
                     lines.push(format!(
                         "error\t{count}\t{java_class}\t{}",
-                        escape(&message)
+                        escape(message.lossy())
                     ));
                     break;
                 }

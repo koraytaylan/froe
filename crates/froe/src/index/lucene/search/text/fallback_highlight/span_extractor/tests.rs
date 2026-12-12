@@ -28,7 +28,7 @@ fn tokens(words: &str) -> Vec<Token> {
 
 fn term(text: &str) -> Term {
     Term {
-        field: ":fulltext".to_owned(),
+        field: ":fulltext".into(),
         bytes: text.as_bytes().to_vec(),
     }
 }

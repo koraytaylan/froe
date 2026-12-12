@@ -22,7 +22,7 @@ use crate::query::QueryError;
 
 use super::filter::{Filter, PropertyRestriction};
 use super::settings::Settings;
-use super::values::{PropertyType, PropertyValue};
+use super::values::{JavaText, PropertyType, PropertyValue};
 
 /// The node-type registry as a selector reads it: `NodeTypeInfo` of
 /// `NodeStateNodeTypeInfoProvider` over the query's base state,
@@ -324,12 +324,13 @@ pub(crate) trait QueryIndex {
         cx: &QueryContext<'_>,
     ) -> Result<Vec<IndexPlan>, QueryError>;
     /// `getPlanDescription(plan, root)` / `getPlan(filter, root)`: the plan
-    /// text `EXPLAIN` prints (QE §10).
+    /// text `EXPLAIN` prints (QE §10), a Java string: it can quote a name,
+    /// a value or a query that holds an unpaired surrogate.
     fn plan_description(
         &self,
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError>;
+    ) -> Result<JavaText, QueryError>;
     /// The cost details `EXPLAIN` and the logs print for a plan.
     fn cost_info(&self, plan: &IndexPlan) -> String;
     /// `query(plan, root)` / `query(filter, root)`: the plan's rows.

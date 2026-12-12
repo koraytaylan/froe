@@ -135,7 +135,7 @@ impl Native {
             Some(text) => restriction
                 .value_units
                 .clone()
-                .unwrap_or_else(|| text.encode_utf16().collect()),
+                .unwrap_or_else(|| text.units().into_owned()),
             None => match restriction.first.as_ref().and_then(blob_text) {
                 Some(text) => text.encode_utf16().collect(),
                 None => return Some(Request::Opaque),
@@ -194,7 +194,7 @@ impl LuceneFeature for Native {
                     // document has: the query matches nothing.
                     Some(_) => Ok(Some(Query::Term {
                         term: Term {
-                            field: String::new(),
+                            field: crate::java_text::JavaText::new(),
                             bytes: Vec::new(),
                         },
                         boost: 1.0,
@@ -238,7 +238,12 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 /// the UTF-16 model follow-up): a lone surrogate becomes U+FFFD, as
 /// `QueryError.message` is a `String`.
 fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
+    let error = QueryError::java(
+        exception.class_name.clone(),
+        exception
+            .message_units()
+            .map(|units| crate::query::model::values::JavaText::from_units(&units)),
+    );
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,
@@ -368,7 +373,7 @@ mod tests {
     }
 
     fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     /// `native('lucene', value)` on `/content` and below, with `status =
@@ -470,7 +475,7 @@ mod tests {
         let mut links = Vec::new();
         let mut link = Some(error);
         while let Some(error) = link {
-            links.push(format!("{}: {}", error.java_class, error.message));
+            links.push(format!("{}: {}", error.java_class, error.message.lossy()));
             link = error.cause.as_deref();
         }
         esc(&links.join(" | "))
@@ -507,7 +512,7 @@ mod tests {
             // With a full-text constraint: both MUST, the full-text first.
             let full_text = Query::Term {
                 term: Term {
-                    field: ":fulltext".to_owned(),
+                    field: ":fulltext".into(),
                     bytes: b"quick".to_vec(),
                 },
                 boost: 1.0,
@@ -690,7 +695,10 @@ mod tests {
             )));
             assert!(!feature.wants(&cast.filter), "{prefix}");
             assert_eq!(
-                cast.filter.native_value(FUNCTION).as_deref(),
+                cast.filter
+                    .native_value(FUNCTION)
+                    .as_ref()
+                    .map(crate::java_text::JavaText::lossy),
                 Some(text.as_str())
             );
             let bound = plan(Some(PropertyValue::single(
@@ -733,7 +741,7 @@ mod tests {
             );
             let cause = cause.cause.as_deref().expect("TooManyClauses");
             assert_eq!(
-                (cause.java_class.as_str(), cause.message.as_str()),
+                (cause.java_class.as_str(), cause.message.lossy()),
                 (
                     "org.apache.lucene.search.BooleanQuery$TooManyClauses",
                     "maxClauseCount is set to 2"

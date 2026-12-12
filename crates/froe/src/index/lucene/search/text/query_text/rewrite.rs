@@ -213,7 +213,7 @@ mod tests {
 
     fn term(field: &str, text: &str) -> Term {
         Term {
-            field: field.to_owned(),
+            field: field.into(),
             bytes: text.as_bytes().to_vec(),
         }
     }
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn multi_phrase_with_no_or_one_array_rewrites() {
         let multi = |term_arrays: Vec<Vec<Term>>| Query::MultiPhrase {
-            field: term_arrays.first().map(|_| "f".to_owned()),
+            field: term_arrays.first().map(|_| "f".into()),
             positions: (0..).take(term_arrays.len()).collect(),
             term_arrays,
             slop: 0,
@@ -433,7 +433,7 @@ mod tests {
         // A multi-phrase of one array becomes a coord-disabled boolean that
         // stays (two clauses).
         let multi = Query::MultiPhrase {
-            field: Some("f".to_owned()),
+            field: Some("f".into()),
             term_arrays: vec![vec![term("f", "a"), term("f", "b")]],
             positions: vec![0],
             slop: 0,

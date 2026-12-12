@@ -8,10 +8,13 @@
 //! apart (DATEs in different zones, DECIMALs of different scales) are both
 //! kept, as the image does (task 1318, `compare_equal_values`). froe keeps
 //! the rows by hash and compares `equals` only within one hash, in the
-//! order they were added — a bucket's list order. (A bucket the JDK turns
-//! into a tree may compare in another order; that matters only when an
-//! `equals` throws, which needs a stored DATE Oak never writes or an
-//! unreadable binary.) The set's own iteration order is never observed.
+//! order they were added, the new row the receiver — a bucket's list
+//! order. A bucket the JDK turns into a tree asks only rows of the same
+//! hash too, but in an order that changes from run to run for a class that
+//! is not `Comparable`, as `ResultRowImpl` is not; insertion order is one
+//! of those orders (probed: `java_hash/tree_bin_equals_tests.rs`), so
+//! froe's is an Oak outcome even when an `equals` throws (a short stored
+//! DATE). The set's own iteration order is never observed.
 
 use std::collections::HashMap;
 

@@ -1,0 +1,160 @@
+# probe: Utf8EncodeProbe
+# java.version: 21.0.10
+# java.vendor: Eclipse Adoptium
+# java.runtime.version: 21.0.10+7-LTS
+# file.encoding: UTF-8
+# stdout.encoding: UTF-8
+# stderr.encoding: UTF-8
+# default.charset: UTF-8
+case_id	input	result	exception_class	exception_message
+getBytes/0			\N	\N
+printStream/0			\N	\N
+writer/0			\N	\N
+line/0		090a	\N	\N
+split/0			\N	\N
+charsetEncode/0			\N	\N
+getBytes/1	a	61	\N	\N
+printStream/1	a	61	\N	\N
+writer/1	a	61	\N	\N
+line/1	a	61090a	\N	\N
+split/1	a	6161	\N	\N
+charsetEncode/1	a	61	\N	\N
+getBytes/2	\u00E9	c3a9	\N	\N
+printStream/2	\u00E9	c3a9	\N	\N
+writer/2	\u00E9	c3a9	\N	\N
+line/2	\u00E9	c3a9090a	\N	\N
+split/2	\u00E9	c3a9c3a9	\N	\N
+charsetEncode/2	\u00E9	c3a9	\N	\N
+getBytes/3	\u20AC	e282ac	\N	\N
+printStream/3	\u20AC	e282ac	\N	\N
+writer/3	\u20AC	e282ac	\N	\N
+line/3	\u20AC	e282ac090a	\N	\N
+split/3	\u20AC	e282ace282ac	\N	\N
+charsetEncode/3	\u20AC	e282ac	\N	\N
+getBytes/4	\uFFFD	efbfbd	\N	\N
+printStream/4	\uFFFD	efbfbd	\N	\N
+writer/4	\uFFFD	efbfbd	\N	\N
+line/4	\uFFFD	efbfbd090a	\N	\N
+split/4	\uFFFD	efbfbdefbfbd	\N	\N
+charsetEncode/4	\uFFFD	efbfbd	\N	\N
+getBytes/5	?	3f	\N	\N
+printStream/5	?	3f	\N	\N
+writer/5	?	3f	\N	\N
+line/5	?	3f090a	\N	\N
+split/5	?	3f3f	\N	\N
+charsetEncode/5	?	3f	\N	\N
+getBytes/6	\uD83D\uDE00	f09f9880	\N	\N
+printStream/6	\uD83D\uDE00	f09f9880	\N	\N
+writer/6	\uD83D\uDE00	f09f9880	\N	\N
+line/6	\uD83D\uDE00	f09f9880090a	\N	\N
+split/6	\uD83D\uDE00	f09f9880f09f9880	\N	\N
+charsetEncode/6	\uD83D\uDE00	f09f9880	\N	\N
+getBytes/7	a\uD83D\uDE00b	61f09f988062	\N	\N
+printStream/7	a\uD83D\uDE00b	61f09f988062	\N	\N
+writer/7	a\uD83D\uDE00b	61f09f988062	\N	\N
+line/7	a\uD83D\uDE00b	61f09f988062090a	\N	\N
+split/7	a\uD83D\uDE00b	61f09f98806261f09f988062	\N	\N
+charsetEncode/7	a\uD83D\uDE00b	61f09f988062	\N	\N
+getBytes/8	\uD800	3f	\N	\N
+printStream/8	\uD800		\N	\N
+writer/8	\uD800		\N	\N
+line/8	\uD800	3f090a	\N	\N
+split/8	\uD800	3f	\N	\N
+charsetEncode/8	\uD800	3f	\N	\N
+getBytes/9	\uDC00	3f	\N	\N
+printStream/9	\uDC00	3f	\N	\N
+writer/9	\uDC00	3f	\N	\N
+line/9	\uDC00	3f090a	\N	\N
+split/9	\uDC00	3f3f	\N	\N
+charsetEncode/9	\uDC00	3f	\N	\N
+getBytes/10	\uDBFF	3f	\N	\N
+printStream/10	\uDBFF		\N	\N
+writer/10	\uDBFF		\N	\N
+line/10	\uDBFF	3f090a	\N	\N
+split/10	\uDBFF	3f	\N	\N
+charsetEncode/10	\uDBFF	3f	\N	\N
+getBytes/11	\uDFFF	3f	\N	\N
+printStream/11	\uDFFF	3f	\N	\N
+writer/11	\uDFFF	3f	\N	\N
+line/11	\uDFFF	3f090a	\N	\N
+split/11	\uDFFF	3f3f	\N	\N
+charsetEncode/11	\uDFFF	3f	\N	\N
+getBytes/12	a\uD800	613f	\N	\N
+printStream/12	a\uD800	61	\N	\N
+writer/12	a\uD800	61	\N	\N
+line/12	a\uD800	613f090a	\N	\N
+split/12	a\uD800	613f61	\N	\N
+charsetEncode/12	a\uD800	613f	\N	\N
+getBytes/13	\uD800a	3f61	\N	\N
+printStream/13	\uD800a	3f61	\N	\N
+writer/13	\uD800a	3f61	\N	\N
+line/13	\uD800a	3f61090a	\N	\N
+split/13	\uD800a	3f613f61	\N	\N
+charsetEncode/13	\uD800a	3f61	\N	\N
+getBytes/14	a\uDC00b	613f62	\N	\N
+printStream/14	a\uDC00b	613f62	\N	\N
+writer/14	a\uDC00b	613f62	\N	\N
+line/14	a\uDC00b	613f62090a	\N	\N
+split/14	a\uDC00b	613f62613f62	\N	\N
+charsetEncode/14	a\uDC00b	613f62	\N	\N
+getBytes/15	\uD800\uD800	3f3f	\N	\N
+printStream/15	\uD800\uD800	3f	\N	\N
+writer/15	\uD800\uD800	3f	\N	\N
+line/15	\uD800\uD800	3f3f090a	\N	\N
+split/15	\uD800\uD800	3f3f3f	\N	\N
+charsetEncode/15	\uD800\uD800	3f3f	\N	\N
+getBytes/16	\uDC00\uD800	3f3f	\N	\N
+printStream/16	\uDC00\uD800	3f	\N	\N
+writer/16	\uDC00\uD800	3f	\N	\N
+line/16	\uDC00\uD800	3f3f090a	\N	\N
+split/16	\uDC00\uD800	3ff0908080	\N	\N
+charsetEncode/16	\uDC00\uD800	3f3f	\N	\N
+getBytes/17	\uDC00\uDC00	3f3f	\N	\N
+printStream/17	\uDC00\uDC00	3f3f	\N	\N
+writer/17	\uDC00\uDC00	3f3f	\N	\N
+line/17	\uDC00\uDC00	3f3f090a	\N	\N
+split/17	\uDC00\uDC00	3f3f3f3f	\N	\N
+charsetEncode/17	\uDC00\uDC00	3f3f	\N	\N
+getBytes/18	\uD800\uD800\uDC00	3ff0908080	\N	\N
+printStream/18	\uD800\uD800\uDC00	3ff0908080	\N	\N
+writer/18	\uD800\uD800\uDC00	3ff0908080	\N	\N
+line/18	\uD800\uD800\uDC00	3ff0908080090a	\N	\N
+split/18	\uD800\uD800\uDC00	3ff09080803ff0908080	\N	\N
+charsetEncode/18	\uD800\uD800\uDC00	3ff0908080	\N	\N
+getBytes/19	\uD83D\uDE00\uDE00	f09f98803f	\N	\N
+printStream/19	\uD83D\uDE00\uDE00	f09f98803f	\N	\N
+writer/19	\uD83D\uDE00\uDE00	f09f98803f	\N	\N
+line/19	\uD83D\uDE00\uDE00	f09f98803f090a	\N	\N
+split/19	\uD83D\uDE00\uDE00	f09f98803ff09f98803f	\N	\N
+charsetEncode/19	\uD83D\uDE00\uDE00	f09f98803f	\N	\N
+getBytes/20	\uD83D\uD83D\uDE00	3ff09f9880	\N	\N
+printStream/20	\uD83D\uD83D\uDE00	3ff09f9880	\N	\N
+writer/20	\uD83D\uD83D\uDE00	3ff09f9880	\N	\N
+line/20	\uD83D\uD83D\uDE00	3ff09f9880090a	\N	\N
+split/20	\uD83D\uD83D\uDE00	3ff09f98803ff09f9880	\N	\N
+charsetEncode/20	\uD83D\uD83D\uDE00	3ff09f9880	\N	\N
+getBytes/21	x\uD800:a	783f3a61	\N	\N
+printStream/21	x\uD800:a	783f3a61	\N	\N
+writer/21	x\uD800:a	783f3a61	\N	\N
+line/21	x\uD800:a	783f3a61090a	\N	\N
+split/21	x\uD800:a	783f3a61783f3a61	\N	\N
+charsetEncode/21	x\uD800:a	783f3a61	\N	\N
+getBytes/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f206364	\N	\N
+printStream/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f206364	\N	\N
+writer/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f206364	\N	\N
+line/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f206364090a	\N	\N
+split/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f2063643c7374726f6e673e61623f3c2f7374726f6e673e3f206364	\N	\N
+charsetEncode/22	<strong>ab\uD835</strong>\uDC00 cd	3c7374726f6e673e61623f3c2f7374726f6e673e3f206364	\N	\N
+getBytes/23	\uD835	3f	\N	\N
+printStream/23	\uD835		\N	\N
+writer/23	\uD835		\N	\N
+line/23	\uD835	3f090a	\N	\N
+split/23	\uD835	3f	\N	\N
+charsetEncode/23	\uD835	3f	\N	\N
+getBytes/24	\uDC00\uD835	3f3f	\N	\N
+printStream/24	\uDC00\uD835	3f	\N	\N
+writer/24	\uDC00\uD835	3f	\N	\N
+line/24	\uDC00\uD835	3f3f090a	\N	\N
+split/24	\uDC00\uD835	3ff09d9080	\N	\N
+charsetEncode/24	\uDC00\uD835	3f3f	\N	\N
+# end: 150

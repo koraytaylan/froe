@@ -147,7 +147,7 @@ fn lucene_query(text: &str) -> Query {
         .expect("term:FIELD=VALUE");
     Query::Term {
         term: Term {
-            field: field.to_owned(),
+            field: field.into(),
             bytes: value.as_bytes().to_vec(),
         },
         boost: 1.0,
@@ -159,7 +159,7 @@ fn shown(value: Option<&PropertyValue>) -> String {
     match value {
         None => "null".to_owned(),
         Some(value) => match &value.values[..] {
-            [Value::String(json)] => json.clone(),
+            [Value::String(json)] => json.clone().into_lossy(),
             other => panic!("a facet column of {other:?}"),
         },
     }
@@ -197,7 +197,7 @@ fn answer_case(case: &str) {
             Err(error) => {
                 // The first column read throws.
                 assert!(error.refusal.is_none(), "{error:?}");
-                vec![format!("!{}: {}", error.java_class, error.message)]
+                vec![format!("!{}: {}", error.java_class, error.message.lossy())]
             }
         };
         let expected: Vec<String> = if answered.len() == 1 && answered[0].starts_with('!') {
@@ -385,8 +385,7 @@ impl NodeTypeInfo for NoTypes {
 fn filter(columns: &[&str]) -> Filter {
     let mut restrictions = JavaListValuedHashMap::new();
     for column in columns {
-        let value =
-            PropertyValue::single(PropertyType::String, Value::String((*column).to_owned()));
+        let value = PropertyValue::single(PropertyType::String, Value::String((*column).into()));
         let mut restriction = PropertyRestriction::new(REP_FACET.to_owned());
         restriction.first = Some(value.clone());
         restriction.last = Some(value);
@@ -482,7 +481,7 @@ fn the_feature_counts_from_the_store() {
             "rep:facet(tags)".to_owned(),
             Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String(r#"{"s0":13,"s1":13,"s2":12,"s3":12}"#.to_owned())
+                Value::String(r#"{"s0":13,"s1":13,"s2":12,"s3":12}"#.into())
             ))
         )]
     );
@@ -502,6 +501,7 @@ fn the_feature_raises_the_secure_read() {
     assert!(
         error
             .message
+            .lossy()
             .starts_with("java.lang.NullPointerException: Cannot invoke"),
         "{error:?}"
     );

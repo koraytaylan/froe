@@ -92,7 +92,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, IndexRow, QueryContext};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// `SuggestImpl.SUGGEST_PREFIX`, the prefix `getLuceneRequest` tests.
 const SUGGEST_PREFIX: &str = "suggest?";
@@ -169,7 +169,10 @@ impl<'definition> Suggest<'definition> {
     /// The function restriction's value when it asks for suggestions.
     fn suggest_request(&self, filter: &Filter) -> Option<String> {
         let name = self.function_name.as_ref()?;
-        let value = native_value(filter, name)?;
+        // The request is analysed as Rust text: an unpaired surrogate is
+        // U+FFFD here, as in the UTF-8 term bytes Lucene ends with
+        // (`UnicodeUtil.UTF16toUTF8`).
+        let value = native_value(filter, name)?.into_lossy();
         value.starts_with(SUGGEST_PREFIX).then_some(value)
     }
 
@@ -327,7 +330,7 @@ fn definition_analyzer(rules: &IndexingRules, path: &str) -> Result<Analyzer, Qu
 /// `String.valueOf(pr.first.getValue(pr.first.getType()))` of the function
 /// restriction `filter.getPropertyRestriction(functionName)`
 /// ([`Filter::native_value`]).
-pub(super) fn native_value(filter: &Filter, function_name: &str) -> Option<String> {
+pub(super) fn native_value(filter: &Filter, function_name: &str) -> Option<JavaText> {
     filter.native_value(function_name)
 }
 
@@ -908,7 +911,7 @@ pub(super) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
 
 /// `FulltextResultRow(key, weight)` as the cursor's row reads it.
 fn suggestion_row(result: &LookupResult) -> IndexRow {
-    let key = String::from_utf16_lossy(&result.key);
+    let key = JavaText::from_units(&result.key);
     let text = || {
         Some(PropertyValue::single(
             PropertyType::String,

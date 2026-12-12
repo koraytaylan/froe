@@ -258,7 +258,7 @@ fn read(
                     Value::String(string) => string,
                     other => text(&other, binaries).map_err(ValueError::into_query_error)?,
                 };
-                set.insert(string.encode_utf16().collect());
+                set.insert(string.units().into_owned());
             }
         }
     }

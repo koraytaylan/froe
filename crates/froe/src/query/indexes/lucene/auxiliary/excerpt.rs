@@ -66,7 +66,7 @@ use crate::query::indexes::lucene::cursor::search_exception;
 use crate::query::indexes::lucene::{LuceneFeature, LuceneHit};
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, IndexRow, QueryContext};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use super::similar::definition_analyzer;
 use super::spellcheck::java_error;
@@ -185,7 +185,9 @@ impl<'r, 'd> LuceneExcerpts<'r, 'd> {
                 .as_ref()
                 .and_then(|value| value.values.first())
             {
-                columns.insert(column.clone());
+                // A column name of the statement, which the model holds
+                // as Rust text.
+                columns.insert(column.clone().into_lossy());
             }
         }
         if columns.is_empty() {
@@ -393,13 +395,13 @@ impl LuceneFeature for LuceneExcerpts<'_, '_> {
     ) -> Result<(), QueryError> {
         let base = leaves.get(hit.leaf).map_or(0, |leaf| leaf.doc_base());
         for (column, value) in self.excerpts(query, base + hit.doc)? {
-            // `PropertyValues.newString(excerpt)`; an unpaired surrogate
-            // reaches the row as U+FFFD (the engine carries `String`).
+            // `PropertyValues.newString(excerpt)`: a highlight that splits
+            // a surrogate pair keeps its unpaired halves.
             row.columns.push((
                 column,
                 Some(PropertyValue::single(
                     PropertyType::String,
-                    Value::String(String::from_utf16_lossy(&value)),
+                    Value::String(JavaText::from_units(&value)),
                 )),
             ));
         }

@@ -80,7 +80,7 @@ use crate::index::lucene::directory::OakDirectory;
 use crate::index::lucene::documents::rules::{PropertyDefinition, fold_case};
 use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::search::reader::segment::index_error;
-use crate::index::lucene::search::text::query_text::query_to_string;
+use crate::index::lucene::search::text::query_text::query_to_text;
 use crate::java_number::double_to_string;
 use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
@@ -101,7 +101,7 @@ use crate::query::model::index_api::{
     Cursor, IndexPlan, IndexRow, OrderEntry, QueryContext, QueryIndex,
 };
 use crate::query::model::values::conversion::BinaryContent;
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use batches::Pager;
 
@@ -221,13 +221,15 @@ impl QueryIndex for LucenePropertyIndex<'_> {
         &self,
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
         let result = result_of(plan)?;
-        let mut text = description_head(plan, result);
+        let mut text = JavaText::from(description_head(plan, result));
         let definition = Definition::read(result, cx)?;
         let features = definition.features(&plan.filter)?;
         let request = batches::request(plan, &definition, &features, self.binaries, cx)?;
-        let _ = writeln!(text, "    luceneQuery: {}", query_to_string(&request));
+        text.push_str("    luceneQuery: ");
+        text.push_text(&query_to_text(&request));
+        text.push('\n');
         if let Some(order) = plan.sort_order.as_deref().filter(|order| !order.is_empty()) {
             let entries: Vec<String> = order.iter().map(order_entry_text).collect();
             let _ = writeln!(text, "    sortOrder: [{}]", entries.join(", "));
@@ -318,7 +320,7 @@ fn order_entry_text(entry: &OrderEntry) -> String {
 /// `addSyncIndexPlan(plan, sb)`: the `propertyCondition` and
 /// `synchronousNodeType` lines.
 fn add_sync_index_plan(
-    text: &mut String,
+    text: &mut JavaText,
     plan: &IndexPlan,
     result: &PlanResult,
     binaries: &dyn BinaryContent,
@@ -330,7 +332,9 @@ fn add_sync_index_plan(
         if index_result.property_name != restriction.property_name {
             let _ = write!(text, "[{}]", restriction.property_name);
         }
-        let _ = writeln!(text, " {}", restriction.to_java_string(binaries)?);
+        text.push(' ');
+        text.push_text(&JavaText::from_units(&restriction.java_text(binaries)?));
+        text.push('\n');
     }
     if result.sync_node_type_restrictions {
         let set = |types: &crate::java_hash::GenericJavaHashSet<String>| {
@@ -840,7 +844,7 @@ impl ResultRow {
                 EXPLANATION_COLUMN.to_owned(),
                 Some(PropertyValue::single(
                     PropertyType::String,
-                    Value::String(explanation),
+                    Value::String(explanation.into()),
                 )),
             )),
             None => row.fail_column(EXPLANATION_COLUMN, null_string_column()),

@@ -1,0 +1,17 @@
+v1old/baseline	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra') => /content/v/z2 | /content/v/file/jcr:content | /content/v/file | /content/v/z3 | /content/v/z1
+v1old/explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra') => [nt:base] as [s] /* aggregate :fulltext:zebra ft:("zebra") */
+c1/column	iterate	SELECT [jcr:path], [rep:excerpt] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') => java.lang.NullPointerException: null
+c1/column-aggregated	iterate	SELECT [jcr:path], [rep:excerpt] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra') => java.lang.NullPointerException: null
+c1/column-function	rows	SELECT [jcr:path], [rep:excerpt(text)] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') => /content/v/z1 rep:excerpt(text)=null
+c1/condition-not-null	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[rep:excerpt] IS NOT NULL => /content/v/z1
+c1/condition-not-null-aggregated	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra') AND s.[rep:excerpt] IS NOT NULL => /content/v/z2 | /content/v/file/jcr:content | /content/v/file | /content/v/z3 | /content/v/z1
+c1/column-and-not-null	iterate	SELECT [jcr:path], [rep:excerpt] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[rep:excerpt] IS NOT NULL => java.lang.NullPointerException: null
+c1/condition-like	iterate	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[rep:excerpt] LIKE '%' => java.lang.NullPointerException: null
+c1/condition-not-equal	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[rep:excerpt] <> 'x' => /content/v/z1
+c2/columns	rows	SELECT [jcr:path], [rep:spellcheck()], [rep:suggest()] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') => /content/v/z1 rep:spellcheck()=[] rep:suggest()=[]
+c2/columns-aggregated	rows	SELECT [jcr:path], [rep:spellcheck()], [rep:suggest()] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'zebra') => /content/v/z2 rep:spellcheck()=[] rep:suggest()=[] | /content/v/file/jcr:content rep:spellcheck()=[] rep:suggest()=[] | /content/v/file rep:spellcheck()=[] rep:suggest()=[] | /content/v/z3 rep:spellcheck()=[] rep:suggest()=[] | /content/v/z1 rep:spellcheck()=[] rep:suggest()=[]
+r1/v1-native	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE NATIVE('lucene', 'text:/<x>{3,2}/') =>
+r1/v1-native-explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE NATIVE('lucene', 'text:/<x>{3,2}/') => [nt:base] as [s] /* traverse\u000a    allNodes (warning: slow)\u000a    estimatedEntries: Infinity\u000a */
+r1/v1-native-literal	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE NATIVE('lucene', 'text:/a{3,2}/') =>
+c3/all-types	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] < 'z' =>
+c3/all-types-explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] < 'z' => [nt:base] as [s] /* aggregate :fulltext:hello ft:("hello") */

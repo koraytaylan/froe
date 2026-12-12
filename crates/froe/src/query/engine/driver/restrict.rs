@@ -34,9 +34,9 @@ use crate::query::model::ast::{
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::values::compare::internal_string;
 use crate::query::model::values::conversion::{
-    ILLEGAL_ARGUMENT, Origin, ValueError, can_convert, type_name,
+    ILLEGAL_ARGUMENT, Origin, ValueError, can_convert, concat, type_name,
 };
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 use crate::writer::content_edit::SessionNamespaces;
 
 use super::shape::{constraint_selectors, existence_conditions};
@@ -87,7 +87,9 @@ impl Restrictor<'_> {
         self.evaluator.static_value(operand)
     }
 
-    /// `value.getValue(Type.STRING)` of a single value.
+    /// `value.getValue(Type.STRING)` of a single value: a static
+    /// operand's, a literal or bind value the caller gave as Rust text, so
+    /// it holds no unpaired surrogate.
     fn string(&self, value: &PropertyValue) -> Result<String, QueryError> {
         match value
             .value_as(
@@ -97,7 +99,7 @@ impl Restrictor<'_> {
             )
             .map_err(ValueError::into_query_error)?
         {
-            Value::String(text) => Ok(text),
+            Value::String(text) => Ok(text.into_lossy()),
             _ => unreachable!("a STRING read yields a string"),
         }
     }
@@ -155,8 +157,10 @@ impl Restrictor<'_> {
                     match (like.lower_bound(), like.upper_bound()) {
                         (Some(lower), upper) if Some(lower) == upper => {
                             // No wildcards: an equality, on the bound (the
-                            // value may hold escaped wildcards).
-                            let bound = string_value(String::from_utf16_lossy(lower));
+                            // value may hold escaped wildcards). The bound
+                            // is Java text: a pattern ending in an escape
+                            // of a high surrogate's pair half keeps it.
+                            let bound = string_value(JavaText::from_units(lower));
                             self.restrict_operand(operand1, f, Operator::Equal, Some(bound))?;
                         }
                         _ => self.restrict_operand(operand1, f, *operator, Some(value))?,
@@ -245,7 +249,7 @@ impl Restrictor<'_> {
                         _ => MORE_LIKE_THIS_PREFIX,
                     };
                     let term = self.string(&self.value(expression)?)?;
-                    let value = string_value(format!("{prefix}{term}"));
+                    let value = string_value(format!("{prefix}{term}").into());
                     f.restrict_property(
                         NATIVE_LUCENE,
                         Operator::Equal,
@@ -526,11 +530,14 @@ impl Restrictor<'_> {
                 {
                     return Err(QueryError::new(
                         ILLEGAL_ARGUMENT,
-                        format!(
-                            "Can not compare the length with a constant of type {} and value {}",
-                            type_name(Some(value.property_type)),
-                            internal_string(value, binaries)
-                                .map_err(ValueError::into_query_error)?
+                        concat(
+                            &format!(
+                                "Can not compare the length with a constant of type {} and value ",
+                                type_name(Some(value.property_type)),
+                            ),
+                            &internal_string(value, binaries)
+                                .map_err(ValueError::into_query_error)?,
+                            "",
                         ),
                     ));
                 }
@@ -562,7 +569,9 @@ impl Restrictor<'_> {
                 {
                     if matches!(operator, Operator::Equal | Operator::Like) {
                         let local = match operand {
-                            DynamicOperand::NodeName(_) => local_name(&name).to_owned(),
+                            DynamicOperand::NodeName(_) => name
+                                .map_opaque(|name| Some(local_name(name).to_owned()))
+                                .unwrap_or_else(|| name.clone()),
                             _ => name.clone(),
                         };
                         f.restrict_property(
@@ -610,7 +619,7 @@ impl Restrictor<'_> {
                 f.restrict_property(
                     &function_name(fn_name),
                     operator,
-                    Some(string_value(path)),
+                    Some(string_value(path.into())),
                     None,
                     binaries,
                 )?;
@@ -700,7 +709,7 @@ impl Restrictor<'_> {
     /// `NodeNameImpl.getName(query, v)`: the Oak name a value compares as,
     /// `None` for a number, a date, a boolean or something that is not a
     /// name.
-    fn node_name(&self, value: &PropertyValue) -> Result<Option<String>, QueryError> {
+    fn node_name(&self, value: &PropertyValue) -> Result<Option<JavaText>, QueryError> {
         if matches!(
             value.property_type,
             PropertyType::Date
@@ -717,31 +726,44 @@ impl Restrictor<'_> {
         else {
             unreachable!("a NAME read yields a string")
         };
-        let units: Vec<u16> = name.encode_utf16().collect();
-        let name = String::from_utf16_lossy(&iso9075::decode(&units));
-        let Some(name) = self.evaluator.mapper.oak_path(&name) else {
-            return Err(QueryError::new(
-                ILLEGAL_ARGUMENT,
-                format!("Not a valid JCR name: {name}"),
-            ));
+        // `ISO9075.decode` can leave an unpaired surrogate (`_xD800_`);
+        // the mapper and the name checks treat it as any other name
+        // character (`JavaText::map_opaque`), and the messages quote it.
+        let name = JavaText::from_units(&iso9075::decode(&name.units()));
+        let message = |suffix: &str| {
+            let mut message = JavaText::from("Not a valid JCR name: ");
+            message.push_text(&name);
+            message.push_str(suffix);
+            message
         };
-        if name.starts_with('/') {
+        let Some(name) = name.map_opaque(|name| self.evaluator.mapper.oak_path(name)) else {
+            return Err(QueryError::new(ILLEGAL_ARGUMENT, message("")));
+        };
+        let text = name.lossy();
+        if text.starts_with('/') {
             return Err(QueryError::new(
                 ILLEGAL_ARGUMENT,
-                format!("Not a valid JCR name: {name} (absolute paths are not names)"),
-            ));
-        }
-        if depth(&name) > 1 {
-            return Err(QueryError::new(
-                ILLEGAL_ARGUMENT,
-                format!(
-                    "Not a valid JCR name: {name} (relative path with depth > 1 are not names)"
+                concat(
+                    "Not a valid JCR name: ",
+                    &name,
+                    " (absolute paths are not names)",
                 ),
             ));
         }
-        if (name.starts_with('[') && !name.ends_with(']'))
-            || !SessionNamespaces::validate_name(&name)
-        {
+        if depth(text) > 1 {
+            return Err(QueryError::new(
+                ILLEGAL_ARGUMENT,
+                concat(
+                    "Not a valid JCR name: ",
+                    &name,
+                    " (relative path with depth > 1 are not names)",
+                ),
+            ));
+        }
+        let valid = name
+            .map_opaque(|name| SessionNamespaces::validate_name(name).then(String::new))
+            .is_some();
+        if (text.starts_with('[') && !text.ends_with(']')) || !valid {
             return Ok(None);
         }
         Ok(Some(name))
@@ -827,7 +849,7 @@ fn check_conversion(
 }
 
 /// `PropertyValues.newString(text)`.
-fn string_value(text: String) -> PropertyValue {
+fn string_value(text: JavaText) -> PropertyValue {
     PropertyValue::single(PropertyType::String, Value::String(text))
 }
 

@@ -232,8 +232,8 @@ fn value_text(
     }
     Ok(internal_string(value, binaries)
         .map_err(ValueError::into_query_error)?
-        .encode_utf16()
-        .collect())
+        .units()
+        .into_owned())
 }
 
 #[cfg(test)]
@@ -258,7 +258,7 @@ mod tests {
     }
 
     fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     fn long(number: i64) -> PropertyValue {

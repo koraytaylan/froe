@@ -12,6 +12,7 @@ use std::fmt;
 
 use crate::index::lucene::codec::field_infos::FieldInfo;
 use crate::index::lucene::segment_reader::StoredDocument;
+use crate::java_text::JavaText;
 
 /// `DocIdSetIterator.NO_MORE_DOCS`: the document id an exhausted iterator
 /// is positioned on.
@@ -29,8 +30,9 @@ pub(crate) const NO_MORE_ORDS: i64 = -1;
 /// field `*` (QI §3.5.4).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Term {
-    /// The field name.
-    pub(crate) field: String,
+    /// The field name, exactly: the classic parser can build one holding
+    /// an unpaired surrogate (`x\ud800:a`).
+    pub(crate) field: JavaText,
     /// The term's bytes, compared unsigned (`BytesRef.compareTo`).
     pub(crate) bytes: Vec<u8>,
 }
@@ -135,7 +137,7 @@ pub(crate) enum Query {
     MultiPhrase {
         /// The field, `None` until the first array is added (Lucene's
         /// `null`).
-        field: Option<String>,
+        field: Option<JavaText>,
         /// One `Term[]` per position, in insertion order.
         term_arrays: Vec<Vec<Term>>,
         /// Each array's position, parallel to `term_arrays`.
@@ -163,7 +165,7 @@ pub(crate) enum Query {
     /// `TermRangeQuery`: a `None` bound is Lucene's `null` (open).
     TermRange {
         /// The field.
-        field: String,
+        field: JavaText,
         /// `lowerTerm`.
         lower: Option<Vec<u8>>,
         /// `upperTerm`.

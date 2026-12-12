@@ -22,7 +22,7 @@ use crate::index::lucene::search::text::query_text::query_to_string;
 
 pub(super) fn term(field: &str, text: &str) -> Term {
     Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: text.as_bytes().to_vec(),
     }
 }
@@ -45,7 +45,7 @@ pub(super) fn phrase(slop: i32, words: &[&str]) -> Query {
 
 fn multi_phrase(arrays: &[&[&str]]) -> Query {
     Query::MultiPhrase {
-        field: Some(":fulltext".to_owned()),
+        field: Some(":fulltext".into()),
         term_arrays: arrays
             .iter()
             .map(|words| words.iter().map(|word| term(":fulltext", word)).collect())
@@ -216,7 +216,7 @@ pub(super) fn queries() -> Vec<Query> {
             boost: 1.0,
         },
         Query::TermRange {
-            field: ":fulltext".to_owned(),
+            field: ":fulltext".into(),
             lower: Some(b"dog".to_vec()),
             upper: Some(b"lazy".to_vec()),
             include_lower: true,

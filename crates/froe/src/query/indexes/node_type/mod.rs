@@ -130,8 +130,8 @@ impl QueryIndex for NodeTypeIndex {
         &self,
         plan: &IndexPlan,
         _cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
-        Ok(plan_text(&plan.filter))
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
+        Ok(plan_text(&plan.filter).into())
     }
 
     fn cost_info(&self, plan: &IndexPlan) -> String {

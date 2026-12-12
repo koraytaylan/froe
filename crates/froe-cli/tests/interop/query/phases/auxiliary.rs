@@ -503,7 +503,8 @@ fn value_text(value: &PropertyValue) -> String {
         .values
         .iter()
         .map(|value| match value {
-            Value::String(text) | Value::Date(text) => text.clone(),
+            Value::String(text) => text.printed().into_owned(),
+            Value::Date(text) => text.clone(),
             Value::Long(number) => number.to_string(),
             Value::Boolean(truth) => truth.to_string(),
             other => panic!("QI §8.5 #5 reads only text, not {other:?}"),

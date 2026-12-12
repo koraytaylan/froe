@@ -246,6 +246,7 @@ mod tests {
         assert!(
             read_string_error(&long_id)
                 .message
+                .lossy()
                 .starts_with(&format!("String is too long: {expected};"))
         );
         for undetermined in ["abc", &"a".repeat(4096), "abcdef\u{fffd}"] {

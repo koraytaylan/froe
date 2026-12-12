@@ -48,7 +48,7 @@ const QUICK_TEXT: &str = "brown bears and the quick brown fox; quick thinking, b
 fn tq(field: &str, text: &str) -> Query {
     Query::Term {
         term: Term {
-            field: field.to_owned(),
+            field: field.into(),
             bytes: text.as_bytes().to_vec(),
         },
         boost: 1.0,
@@ -182,7 +182,7 @@ fn column<'r>(row: &'r IndexRow, name: &str) -> Option<&'r str> {
         .find(|(column, _)| column == name)
         .and_then(|(_, value)| value.as_ref())
         .and_then(|value| match value.values.as_slice() {
-            [Value::String(text)] => Some(text.as_str()),
+            [Value::String(text)] => Some(text.lossy()),
             _ => None,
         })
 }
@@ -218,9 +218,14 @@ fn rep_excerpt_reads_only_fulltext_and_analyzed_fields() {
         ]
         .map(|path| (path.to_owned(), Some("")))
     );
-    // Without the restriction, no excerpt is computed.
+    // Without the restriction, no excerpt is computed: reading it throws
+    // `PropertyValues.newString(null)`'s `NullPointerException`.
     let rows = cursor_rows(&cx, &filter(None, "hello")).expect("rows");
     assert!(rows.iter().all(|row| column(row, "rep:excerpt").is_none()));
+    assert!(rows.iter().all(|row| {
+        row.column("rep:excerpt")
+            .is_err_and(|error| error.java_class == "java.lang.NullPointerException")
+    }));
 }
 
 /// `filter(None, "hello")` with `native('lucene', text)`.
@@ -232,7 +237,7 @@ fn native(text: &str) -> Filter {
             Operator::Equal,
             Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String(text.to_owned()),
+                Value::String(text.into()),
             )),
             None,
             NO_STORE,
@@ -397,7 +402,7 @@ fn a_binary_native_value_is_a_record_id_that_matches_nothing() {
     let text = AggregateLuceneIndex::new(NO_STORE)
         .plan_description(&plan, &cx)
         .expect("described");
-    assert!(text.contains("5f1a8c3e"), "{text}");
+    assert!(text.lossy().contains("5f1a8c3e"), "{text:?}");
 }
 
 /// A stream of `(term, start, end)` tokens.
@@ -433,10 +438,13 @@ fn an_offset_past_the_text_is_char_at_s_exception() {
     );
     assert!(error.refusal.is_none());
     assert!(
-        error.message.starts_with("Index ")
-            && error.message.ends_with(" out of bounds for length 2"),
+        error.message.lossy().starts_with("Index ")
+            && error
+                .message
+                .lossy()
+                .ends_with(" out of bounds for length 2"),
         "{}",
-        error.message
+        error.message.lossy()
     );
     assert_eq!(
         tokenize_stream(&units, &tokens(&[("ab", 0, 2)])).expect("tokens"),
@@ -488,11 +496,11 @@ fn the_definition_s_constructor_exceptions_escape_get_plans() {
     assert!(codec.refusal.is_none(), "{codec:?}");
     assert_eq!(codec.java_class, "java.lang.IllegalArgumentException");
     assert!(
-        codec.message.starts_with(
+        codec.message.lossy().starts_with(
             "A SPI class of type org.apache.lucene.codecs.Codec with name 'Bogus' does not exist."
         ),
         "{}",
-        codec.message
+        codec.message.lossy()
     );
 
     let relative = planning_failure(&broken("compat-relative", |node| {

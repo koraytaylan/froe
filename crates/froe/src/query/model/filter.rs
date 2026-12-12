@@ -47,7 +47,7 @@ use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_
 
 use super::ast::{FullTextExpression, QueryOptions};
 use super::values::conversion::{NO_STORE, Origin, text as value_text};
-use super::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use super::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
 /// `NativeFunctionImpl.NATIVE_PREFIX`: the start of the property name a
 /// native function restricts (QI §6.1).
@@ -407,18 +407,18 @@ impl Filter {
     /// `StringBasedBlob`, whose `toString()` is its string: that string,
     /// so that `CAST('mlt?…' AS BINARY)` reaches the branch its prefix
     /// names.
-    pub(crate) fn native_value(&self, function_name: &str) -> Option<String> {
+    pub(crate) fn native_value(&self, function_name: &str) -> Option<JavaText> {
         let restriction = self.property_restriction(function_name)?;
         let first = restriction.first.as_ref()?;
         if first.is_array {
             return None;
         }
         if let Some(units) = &restriction.value_units {
-            return Some(String::from_utf16_lossy(units));
+            return Some(JavaText::from_units(units));
         }
         match first.values.as_slice() {
             [Value::Binary(BinaryReference::Bytes(bytes))] => {
-                Some(String::from_utf8_lossy(bytes).into_owned())
+                Some(String::from_utf8_lossy(bytes).into_owned().into())
             }
             [Value::Binary(_)] => None,
             [value] => value_text(value, NO_STORE).ok(),
@@ -454,7 +454,7 @@ mod tests {
     }
 
     fn string(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(text.into()))
     }
 
     fn restriction(name: &str, first: Option<&str>, last: Option<&str>) -> PropertyRestriction {
@@ -559,7 +559,10 @@ mod tests {
         );
         assert!(filter.contains_native_constraint());
         assert_eq!(
-            filter.native_value("native*lucene").as_deref(),
+            filter
+                .native_value("native*lucene")
+                .as_ref()
+                .map(crate::java_text::JavaText::lossy),
             Some("mlt?x")
         );
         assert_eq!(filter.native_value("native*other"), None);
@@ -602,11 +605,29 @@ mod tests {
             "array",
             PropertyValue::array(PropertyType::String, vec![Value::String("a".into())]),
         );
-        assert_eq!(filter.native_value("long").as_deref(), Some("-5"));
-        assert_eq!(filter.native_value("double").as_deref(), Some("1.0"));
+        assert_eq!(
+            filter
+                .native_value("long")
+                .as_ref()
+                .map(crate::java_text::JavaText::lossy),
+            Some("-5")
+        );
+        assert_eq!(
+            filter
+                .native_value("double")
+                .as_ref()
+                .map(crate::java_text::JavaText::lossy),
+            Some("1.0")
+        );
         // A CAST's `StringBasedBlob` is its string; a bound blob's record id
         // is not known here.
-        assert_eq!(filter.native_value("binary").as_deref(), Some("a"));
+        assert_eq!(
+            filter
+                .native_value("binary")
+                .as_ref()
+                .map(crate::java_text::JavaText::lossy),
+            Some("a")
+        );
         assert_eq!(filter.native_value("bound"), None);
         assert_eq!(filter.native_value("array"), None);
         let mut not_null = self::filter();

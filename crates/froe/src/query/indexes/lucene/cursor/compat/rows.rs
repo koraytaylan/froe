@@ -28,10 +28,10 @@ use crate::query::indexes::property::{
     ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, check_memory_limit, check_read_limit,
     parent_path, unreadable,
 };
-use crate::query::model::index_api::{Cursor, IndexRow, QueryContext};
+use crate::query::model::index_api::{Cursor, FailingColumn, IndexRow, QueryContext};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
-use super::super::{ancestor_path, search_exception};
+use super::super::{ancestor_path, null_string_column, search_exception};
 use super::features;
 use super::name_of;
 use super::request::LuceneRequest;
@@ -105,14 +105,20 @@ impl ResultRow {
     }
 
     /// The row `LucenePathCursor` answers: `jcr:score`
-    /// (`PropertyValues.newDouble(score)`), `rep:excerpt` when computed,
-    /// and for the virtual row `rep:spellcheck()` and `rep:suggest()`
-    /// (`IterableUtils.toString(suggestWords)`, `[a, b]`).
+    /// (`PropertyValues.newDouble(score)`); `rep:spellcheck()` and
+    /// `rep:suggest()` (`IterableUtils.toString(suggestWords)`, `[a, b]`,
+    /// and `[]` for a hit, whose `suggestWords` is `Collections.emptySet()`);
+    /// and `rep:excerpt` (`PropertyValues.newString(excerpt)`), which
+    /// throws Oak's message-less `NullPointerException` when read on a row
+    /// without one: a hit of a query whose `rep:excerpt` restriction is
+    /// not IS NOT NULL (a selected `rep:excerpt` column restricts it to
+    /// EQUAL), or the virtual row. Probed in the image
+    /// (`tests/fixtures/query-lucene-review/out/v1old.tsv`, `c1/*`, `c2/*`).
     fn into_index_row(self, path: String) -> IndexRow {
         let string = |text: String| {
             Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String(text),
+                Value::String(text.into()),
             ))
         };
         let mut columns = vec![(
@@ -122,20 +128,23 @@ impl ResultRow {
                 Value::Double(self.score),
             )),
         )];
-        if let Some(excerpt) = self.excerpt {
-            columns.push((EXCERPT_COLUMN.to_owned(), string(excerpt)));
+        let mut failing_columns = Vec::new();
+        match self.excerpt {
+            Some(excerpt) => columns.push((EXCERPT_COLUMN.to_owned(), string(excerpt))),
+            None => failing_columns.push((
+                FailingColumn::Named(EXCERPT_COLUMN.to_owned()),
+                null_string_column(),
+            )),
         }
         let is_virtual = self.words.is_some();
-        if let Some(words) = self.words {
-            let text = format!("[{}]", words.join(", "));
-            columns.push((SPELLCHECK_COLUMN.to_owned(), string(text.clone())));
-            columns.push((SUGGEST_COLUMN.to_owned(), string(text)));
-        }
+        let text = format!("[{}]", self.words.unwrap_or_default().join(", "));
+        columns.push((SPELLCHECK_COLUMN.to_owned(), string(text.clone())));
+        columns.push((SUGGEST_COLUMN.to_owned(), string(text)));
         IndexRow {
             path,
             columns,
             is_virtual,
-            failing_columns: Vec::new(),
+            failing_columns,
         }
     }
 }
@@ -476,11 +485,13 @@ impl Cursor for Aggregation<'_> {
                     if path == current.path {
                         return Ok(Some(current.clone()));
                     }
+                    // `getValue(columnName)` reads the current row's,
+                    // so a column that throws there throws here too.
                     return Ok(Some(IndexRow {
                         path,
                         columns: current.columns.clone(),
                         is_virtual: false,
-                        failing_columns: Vec::new(),
+                        failing_columns: current.failing_columns.clone(),
                     }));
                 }
             }

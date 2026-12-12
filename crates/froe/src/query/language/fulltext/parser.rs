@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use crate::java::to_lower_case;
 use crate::java::unicode::character::{category, general_category};
 use crate::query::model::ast::FullTextExpression;
+use crate::query::model::values::JavaText;
 
 use super::like::LikePattern;
 
@@ -32,8 +33,9 @@ const PRECEDENCE_TERM: u8 = 3;
 /// The `java.text.ParseException` `FullTextParser` throws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FullTextParseError {
-    /// `getMessage()`: `FullText expression: <before>(*)<after>; expected: <what>`.
-    pub(crate) message: String,
+    /// `getMessage()`: `FullText expression: <before>(*)<after>; expected:
+    /// <what>`, exactly: the mark can split a surrogate pair.
+    pub(crate) message: JavaText,
     /// `getErrorOffset()`, in UTF-16 units.
     pub(crate) offset: usize,
 }
@@ -200,13 +202,16 @@ impl Parser<'_> {
     fn syntax_error(&self, expected: &str) -> FullTextParseError {
         let length = self.text.len();
         let offset = self.index.min(length.saturating_sub(1));
-        let mut message = String::from("FullText expression: ");
-        message.push_str(&String::from_utf16_lossy(&self.text[..offset]));
-        message.push_str("(*)");
-        message.push_str(&String::from_utf16_lossy(java_trim(&self.text[offset..])));
-        message.push_str("; expected: ");
-        message.push_str(expected);
-        FullTextParseError { message, offset }
+        let mut message: Vec<u16> = "FullText expression: ".encode_utf16().collect();
+        message.extend_from_slice(&self.text[..offset]);
+        message.extend("(*)".encode_utf16());
+        message.extend_from_slice(java_trim(&self.text[offset..]));
+        message.extend("; expected: ".encode_utf16());
+        message.extend(expected.encode_utf16());
+        FullTextParseError {
+            message: JavaText::from_units(&message),
+            offset,
+        }
     }
 }
 
@@ -480,7 +485,7 @@ mod tests {
     }
 
     fn error_of(text: &str) -> String {
-        parse(None, text).expect_err("fails").message
+        parse(None, text).expect_err("fails").message.into_lossy()
     }
 
     fn units(text: &str) -> Vec<u16> {
@@ -655,6 +660,17 @@ mod tests {
         );
         // A quote inside a word is an ordinary unit.
         assert_eq!(text_of(None, "\u{1F600}\"x"), r#""😀\"x""#);
+        // The offset clamped to the last unit puts the mark between the
+        // halves of a pair; the message keeps both halves unpaired.
+        let error = parse(None, "\"\u{1F600}").expect_err("fails");
+        assert_eq!(error.offset, 2);
+        let mut expected: Vec<u16> = "FullText expression: \"".encode_utf16().collect();
+        expected.push(0xD83D);
+        expected.extend("(*)".encode_utf16());
+        expected.push(0xDE00);
+        expected.extend("; expected: double quote".encode_utf16());
+        assert_eq!(&*error.message.units(), &expected[..]);
+        assert!(error.message.has_unpaired_surrogate());
     }
 
     #[test]

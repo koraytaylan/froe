@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use super::{ParserLimits, StandardParseError, parse, parse_units};
 use crate::index::lucene::analysis::{Analyzer, AnalyzerSettings};
 use crate::index::lucene::search::api::{Occur, Query, Term};
-use crate::index::lucene::search::text::query_text::query_to_string;
+use crate::index::lucene::search::text::query_text::{query_to_string, query_to_text};
 use crate::java_number::float_to_string;
 
 /// The vectors the oracle printed.
@@ -96,7 +96,7 @@ fn boost_of(boost: f32) -> String {
 fn term(term: &Term) -> String {
     format!(
         "{}|{}",
-        esc(&term.field),
+        esc_units(&term.field.units()),
         esc(&String::from_utf8_lossy(&term.bytes))
     )
 }
@@ -189,7 +189,7 @@ fn dump(query: &Query) -> String {
             };
             format!(
                 "range({}|{}|{}|{include_lower}|{include_upper}){}",
-                esc(field),
+                esc_units(&field.units()),
                 bound(lower),
                 bound(upper),
                 boost_of(*boost)
@@ -204,7 +204,11 @@ fn dump(query: &Query) -> String {
 /// What the oracle prints for one outcome.
 fn outcome(result: &Result<Query, StandardParseError>) -> String {
     match result {
-        Ok(query) => format!("= {}\t{}", esc(&query_to_string(query)), dump(query)),
+        Ok(query) => format!(
+            "= {}\t{}",
+            esc_units(&query_to_text(query).units()),
+            dump(query)
+        ),
         Err(StandardParseError::Java(exception)) => {
             let mut units: Vec<u16> = exception.class_name.encode_utf16().collect();
             units.extend(": ".encode_utf16());
@@ -250,6 +254,20 @@ fn every_oracle_vector_parses_as_the_image_parses() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+/// The standard parser builds its terms with the field name's exact units,
+/// as the classic parser does for its oracle vector `x\ud800:a`.
+#[test]
+fn a_lone_surrogate_field_name_is_kept_exactly() {
+    let text: Vec<u16> = vec![u16::from(b'x'), 0xD800, u16::from(b':'), u16::from(b'a')];
+    let query = parse_units(&text, "", &analyzer("default"), LIMITS).expect("parses");
+    let Query::Term { term, .. } = &query else {
+        panic!("a term: {query:?}");
+    };
+    assert_eq!(&*term.field.units(), &[u16::from(b'x'), 0xD800]);
+    assert_eq!(term.bytes, b"a");
+    assert_eq!(&*query_to_text(&query).units(), &text[..]);
 }
 
 /// The `luceneQuery:` text Lucene prints for `text` in `field`.
@@ -395,7 +413,26 @@ fn the_too_many_clauses_limit_is_the_one_given() {
         "java.lang.RuntimeException: TOO_MANY_BOOLEAN_CLAUSES: Too many boolean clauses, the \
          maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c | \
          org.apache.lucene.queryparser.flexible.core.QueryNodeException: Too many boolean \
-         clauses, the maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c"
+         clauses, the maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c | \
+         org.apache.lucene.search.BooleanQuery$TooManyClauses: maxClauseCount is set to 2"
+    );
+}
+
+// `StandardSyntaxParser.parse` wraps a `TokenMgrError` in
+// `new QueryNodeParseException(tme)`, which keeps it as the cause: the
+// chain's third link (task 1375 review, P1).
+#[test]
+fn a_lexical_error_keeps_the_token_manager_s_error() {
+    let analyzer = analyzer("default");
+    let error = parse("a]", ":fulltext", &analyzer, LIMITS).expect_err("a lexical error");
+    assert_eq!(
+        error.to_string(),
+        "java.lang.RuntimeException: INVALID_SYNTAX_CANNOT_PARSE: Syntax Error, cannot parse a]: \
+         Lexical error at line 1, column 3.  Encountered: <EOF> after : \"\"  | \
+         org.apache.lucene.queryparser.flexible.core.QueryNodeParseException: Syntax Error, \
+         cannot parse a]: Lexical error at line 1, column 3.  Encountered: <EOF> after : \"\"  \
+         | org.apache.lucene.queryparser.flexible.standard.parser.TokenMgrError: Lexical error \
+         at line 1, column 3.  Encountered: <EOF> after : \"\""
     );
 }
 

@@ -115,7 +115,7 @@ fn sql2(statement: &str) -> Result<Statement, QueryError> {
 /// `Throwable.toString()` of an error Oak raises; a refusal fails.
 pub(super) fn exception_text(error: &QueryError) -> String {
     assert!(error.refusal.is_none(), "refused: {error}");
-    format!("{}: {}", error.java_class, error.message)
+    format!("{}: {}", error.java_class, error.message.lossy())
 }
 
 /// The generator's escapes undone, as UTF-16.

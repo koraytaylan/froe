@@ -562,12 +562,14 @@ impl Expression {
                 inner.to_automaton()?.repeat_at_least(count(*min))?
             }
             Self::RepeatBetween(inner, min, max) => {
+                // `exp1.toAutomaton(…).repeat(min, max)`: the operand is
+                // built (and may throw) before `repeat` answers the empty
+                // automaton for `min > max`.
+                let inner = inner.to_automaton()?;
                 if min > max {
                     Dfa::empty()
                 } else {
-                    inner
-                        .to_automaton()?
-                        .repeat_between(count(*min), count(*max))?
+                    inner.repeat_between(count(*min), count(*max))?
                 }
             }
             Self::Complement(inner) => inner.to_automaton()?.complement(),
@@ -774,6 +776,10 @@ mod tests {
             illegal("end-of-string expected at position 1".to_owned())
         );
         assert_eq!(failure("<a>"), illegal("'a' not found".to_owned()));
+        // `{n,m}` with n > m builds its operand first (`RegExp.toAutomaton`
+        // before `BasicOperations.repeat`'s empty automaton).
+        assert_eq!(failure("<x>{3,2}"), illegal("'x' not found".to_owned()));
+        assert!(compile("a{3,2}").is_ok());
         assert_eq!(
             failure("[c-a]"),
             illegal("invalid range: from (99) cannot be > to (97)".to_owned())

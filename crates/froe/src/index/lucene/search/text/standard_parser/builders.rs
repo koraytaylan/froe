@@ -3,7 +3,9 @@
 //! class or the nearest superclass.
 
 use super::{Kind, Modifier, NodeId, StandardParseError, Tree};
+use crate::index::lucene::analysis::custom::JavaException;
 use crate::index::lucene::search::api::{Occur, Query, Term};
+use crate::java_text::JavaText;
 
 /// `QueryTreeBuilder.build(root)`: the root's query.
 pub(super) fn build(
@@ -41,7 +43,7 @@ fn process(
 /// bytes are the text's UTF-8 with U+FFFD for an unpaired surrogate.
 fn term(field: &[u16], text: &[u16]) -> Term {
     Term {
-        field: String::from_utf16_lossy(field),
+        field: JavaText::from_units(field),
         bytes: String::from_utf16_lossy(text).into_bytes(),
     }
 }
@@ -97,7 +99,7 @@ fn build_node(
                 (!text.is_empty()).then(|| String::from_utf16_lossy(text).into_bytes())
             };
             Query::TermRange {
-                field: String::from_utf16_lossy(&tree.get(bounds[0]).field),
+                field: JavaText::from_units(&tree.get(bounds[0]).field),
                 lower: bound(0),
                 upper: bound(1),
                 include_lower,
@@ -153,6 +155,7 @@ fn build_node(
                 QUERY_NODE_EXCEPTION,
                 "LUCENE_QUERY_CONVERSION_ERROR",
                 &message,
+                None,
             ));
         }
     };
@@ -226,7 +229,18 @@ fn too_many_clauses(tree: &Tree, node: NodeId, max_clause_count: usize) -> Stand
     .encode_utf16()
     .collect();
     message.extend(query_string);
-    super::query_node_exception_units(QUERY_NODE_EXCEPTION, "TOO_MANY_BOOLEAN_CLAUSES", &message)
+    // `new QueryNodeException(message, ex)`: the `TooManyClauses` that
+    // `BooleanQuery.add` threw is its cause.
+    let too_many = JavaException::new(
+        "org.apache.lucene.search.BooleanQuery$TooManyClauses",
+        format!("maxClauseCount is set to {max_clause_count}"),
+    );
+    super::query_node_exception_units(
+        QUERY_NODE_EXCEPTION,
+        "TOO_MANY_BOOLEAN_CLAUSES",
+        &message,
+        Some(too_many),
+    )
 }
 
 /// An integer as `MessageFormat` prints it under `en_US`: thousands

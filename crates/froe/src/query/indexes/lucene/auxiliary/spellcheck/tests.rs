@@ -256,7 +256,7 @@ impl NodeTypeInfo for NoTypes {
 /// The filter `spellcheck(…)` or `native('lucene', …)` produces, with the
 /// descendant restriction `under`.
 fn filter(request: &str, under: Option<&str>) -> Filter {
-    let value = PropertyValue::single(PropertyType::String, Value::String(request.to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String(request.into()));
     let mut restriction = PropertyRestriction::new(FUNCTION.to_owned());
     restriction.first = Some(value.clone());
     restriction.last = Some(value);
@@ -307,7 +307,7 @@ fn row_texts(rows: &[IndexRow]) -> Vec<String> {
             };
             assert_eq!(column("rep:suggest()"), Some(Value::String(text.clone())));
             assert_eq!(column("jcr:score"), Some(Value::Double(1.0)));
-            text
+            text.into_lossy()
         })
         .collect()
 }
@@ -530,7 +530,7 @@ fn the_recheck_answers_every_analyzer_failure_as_the_image() {
             let mut text = error.java_class.clone();
             if !error.message.is_empty() {
                 text.push_str(": ");
-                text.push_str(&error.message);
+                text.push_str(error.message.lossy());
             }
             links.push(text);
             link = error.cause.as_deref();

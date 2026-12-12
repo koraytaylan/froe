@@ -34,4 +34,4 @@ pub(crate) use rewrite::{MultiTermRewrite, keep_multi_term, rewrite, rewrite_onc
     unused_imports,
     reason = "the IndexSearcher, the parsers, the query builders and EXPLAIN of plan 0013 are its callers"
 )]
-pub(crate) use to_string::{boost_suffix, query_to_string, term_text, to_string};
+pub(crate) use to_string::{boost_suffix, query_to_string, query_to_text, term_text, to_string};

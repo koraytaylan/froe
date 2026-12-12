@@ -35,6 +35,8 @@ mod generic_tests;
 mod long_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod tree_bin_equals_tests;
 
 #[allow(
     unused_imports,

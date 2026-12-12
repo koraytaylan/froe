@@ -191,7 +191,8 @@ fn single(value: &PropertyValue, target: PropertyType) -> Result<String, QueryEr
         .value_as(target, Origin::Segment, NO_STORE)
         .map_err(ValueError::into_query_error)?;
     Ok(match converted {
-        Value::String(text) => text,
+        // A stored string, exact as Rust text.
+        Value::String(text) => text.into_lossy(),
         Value::Boolean(flag) => flag.to_string(),
         other => format!("{other:?}"),
     })
