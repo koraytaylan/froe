@@ -539,7 +539,7 @@ fn a_traversal_is_refused_under_traversal_fail() {
         run.error().to_string(),
         "javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: \
          Traversal query (query without index): SELECT * FROM [nt:unstructured] \
-         OPTION(TRAVERSAL FAIL); called by froe query; consider creating an index"
+         OPTION(TRAVERSAL FAIL); called by (<function not configured>); consider creating an index"
     );
 }
 

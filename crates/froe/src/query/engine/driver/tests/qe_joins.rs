@@ -218,7 +218,7 @@ fn traversal_fail_refuses_a_traversal() {
         error.to_string(),
         "javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: \
          Traversal query (query without index): SELECT * FROM [nt:base] \
-         OPTION(TRAVERSAL FAIL); called by froe query; consider creating an index"
+         OPTION(TRAVERSAL FAIL); called by (<function not configured>); consider creating an index"
     );
     assert!(run.collected.rows.is_empty());
 }

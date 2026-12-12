@@ -287,14 +287,9 @@ it is **restarted on the store** with its defaults (QE §13, QI §7, QL §16):
 
 ## Deviations
 
-Two places where froe's answer deliberately differs from Oak's, because
+One place where froe's answer deliberately differs from Oak's, because
 Oak's depends on its running JVM rather than the store:
 
-* **The traversal failure text.** With `OPTION(TRAVERSAL FAIL)` Oak fails a
-  traversing query with
-  `Traversal query (query without index): <statement>; called by <caller>; consider creating an index`,
-  where `<caller>` is a Java stack frame of the calling code. froe prints
-  `; called by froe query` there (QL §16). The rest of the text is Oak's.
 * **No three-minute stop.** Oak abandons a Lucene search that has run for
   three minutes (`oak.lucene.loadDocsStop`). froe never abandons one
   (QE §13.5).
