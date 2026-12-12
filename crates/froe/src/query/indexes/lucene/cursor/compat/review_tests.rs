@@ -58,7 +58,7 @@ struct Rows {
 fn text(value: Option<&PropertyValue>) -> String {
     match value.map(|value| value.values.as_slice()) {
         None => "null".to_owned(),
-        Some([Value::String(text)]) => text.clone(),
+        Some([Value::String(text)]) => text.printed().into_owned(),
         Some(other) => format!("{other:?}"),
     }
 }
