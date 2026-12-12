@@ -226,7 +226,12 @@ fn parse_query(
     let statement = request.statement.as_str();
     let units: Vec<u16> = statement.encode_utf16().collect();
     sql2::check_query_length(&units, settings)?;
-    QueryValidator::load(&env.cx.root)?.check_statement(statement)?;
+    // `QueryValidator.init` runs while the repository starts, outside
+    // `executeQuery`'s `catch`: its exceptions (a `PatternSyntaxException`
+    // too) reach the caller unmapped, which `WhileIterating` stands for.
+    QueryValidator::load(&env.cx.root)
+        .map_err(QueryError::while_iterating)?
+        .check_statement(statement)?;
     let root = &env.cx.root;
     let allow_literals = !request.no_literals;
     let parsed = match request.language {

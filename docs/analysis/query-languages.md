@@ -160,8 +160,13 @@ wrap an `IllegalArgumentException` as `RepositoryException(e)` (message
 
 Which `IllegalArgumentException` subclasses reach this mapping is settled
 against the image (task 1318, `crates/froe-cli/tests/interop/query/oracle.rs` `exception_texts`):
-only `IllegalArgumentException` itself and `NumberFormatException` are
-thrown on the query paths, and both are wrapped, with the cause chained, at
+`IllegalArgumentException` itself and `NumberFormatException` are
+thrown on the statement paths, and so is the `PatternSyntaxException` of a
+property index's `valuePattern` while planning (task 1375,
+`crates/froe/tests/fixtures/query-review-1375/`: `javax.jcr.query.InvalidQueryException:
+java.util.regex.PatternSyntaxException: Unclosed character class near index 0`…);
+the query validator's start-up `PatternSyntaxException` is thrown outside
+`executeQuery` and is not wrapped. All of these are wrapped, with the cause chained, at
 the **execute** stage — `CAST('x' AS LONG)` and `AS DOUBLE` give
 `javax.jcr.query.InvalidQueryException: java.lang.NumberFormatException: For input string: "x"`,
 `AS DECIMAL` the `BigDecimal` text

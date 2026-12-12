@@ -697,3 +697,54 @@ fn a_descendant_restriction_scales_the_count() {
         selector("nt:base", "nt:base", &property("qeKind", "'x'", "106.0"))
     );
 }
+
+// Review finding F5 (task 1375): `QueryManagerImpl.executeQuery`'s
+// `catch (IllegalArgumentException e)` also wraps a subclass, such as the
+// `PatternSyntaxException` of a property index's `valuePattern` while
+// planning (probed, `fixtures/query-review-1375/`, `value-pattern*`). The
+// query validator's own `PatternSyntaxException` is thrown while the
+// repository starts, outside that `catch`, and stays unwrapped.
+#[test]
+fn a_pattern_syntax_exception_is_wrapped_only_inside_execute_query() {
+    let index = unstructured().child(
+        "vp",
+        definition("property")
+            .names("propertyNames", &["vp"])
+            .string("valuePattern", "[")
+            .child(":index", Node::default()),
+    );
+    let pattern =
+        "java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^";
+    for statement in [
+        "SELECT [jcr:path] FROM [nt:base] WHERE [vp] = 'a'",
+        "EXPLAIN SELECT [jcr:path] FROM [nt:base] WHERE [vp] = 'a'",
+        "SELECT [jcr:path] FROM [nt:base] WHERE [vp] IS NOT NULL",
+    ] {
+        let run = run_with(
+            vec![("oak:index", index.clone())],
+            &request(statement),
+            &Settings::IMAGE,
+        );
+        assert_eq!(
+            run.error().to_string(),
+            format!("javax.jcr.query.InvalidQueryException: {pattern}"),
+            "{statement}"
+        );
+    }
+    let validator = unstructured().child(
+        "queryValidator",
+        unstructured().child(
+            "v",
+            unstructured()
+                .string("pattern", "[")
+                .string("comment", "c")
+                .boolean("failQuery", true),
+        ),
+    );
+    let run = run_with(
+        vec![("oak:index", validator)],
+        &request("SELECT [jcr:path] FROM [nt:base]"),
+        &Settings::IMAGE,
+    );
+    assert_eq!(run.error().to_string(), pattern);
+}

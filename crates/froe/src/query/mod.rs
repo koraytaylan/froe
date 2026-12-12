@@ -271,10 +271,25 @@ const REPOSITORY_EXCEPTION: &str = "javax.jcr.RepositoryException";
 /// The refusal code of [`QueryError::not_built`].
 const NOT_BUILT: &str = "not-built";
 
+/// The subclasses of `IllegalArgumentException` froe can raise (public
+/// JDK API docs): `catch (IllegalArgumentException e)` catches them too.
+/// `PatternSyntaxException` comes from a property index's `valuePattern`
+/// or a Lucene definition's patterns while planning (probed, task 1375,
+/// `tests/fixtures/query-review-1375/`, `value-pattern*`); the charset
+/// exceptions from a Hunspell dictionary's `SET` line. The JDK's other
+/// subclasses (the `IllegalFormatException` family, `InvalidPathException`,
+/// `IllegalThreadStateException` and the rest) are never raised by froe.
+const ILLEGAL_ARGUMENT_SUBCLASSES: [&str; 4] = [
+    NUMBER_FORMAT_EXCEPTION,
+    "java.util.regex.PatternSyntaxException",
+    "java.nio.charset.IllegalCharsetNameException",
+    "java.nio.charset.UnsupportedCharsetException",
+];
+
 /// The `IllegalArgumentException` family QL §1.3 names: the class itself
-/// and `NumberFormatException`.
+/// and its subclasses ([`ILLEGAL_ARGUMENT_SUBCLASSES`]).
 fn is_illegal_argument(java_class: &str) -> bool {
-    java_class == ILLEGAL_ARGUMENT_EXCEPTION || java_class == NUMBER_FORMAT_EXCEPTION
+    java_class == ILLEGAL_ARGUMENT_EXCEPTION || ILLEGAL_ARGUMENT_SUBCLASSES.contains(&java_class)
 }
 
 /// An exception Oak raises for a statement, or froe's refusal to answer.
@@ -408,7 +423,7 @@ impl QueryError {
 
     /// The class the JCR caller sees, or `None` for a refusal (QL §1.3):
     /// `InvalidQueryException` for a `ParseException` or an
-    /// `IllegalArgumentException` (or `NumberFormatException`) thrown
+    /// `IllegalArgumentException` (or a subclass) thrown
     /// before the rows, otherwise the class Oak throws.
     #[must_use]
     pub fn jcr_class(&self) -> Option<&str> {
