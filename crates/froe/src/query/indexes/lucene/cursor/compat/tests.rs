@@ -25,6 +25,7 @@ use crate::index::lucene::search::scoring::searcher::IndexSearcher;
 use crate::index::lucene::search::text::query_text::query_to_string;
 use crate::index::lucene::writer::StoredValue;
 use crate::java_hash::GenericJavaHashSet;
+use crate::query::QueryError;
 use crate::query::indexes::lucene::auxiliary::similar::definition_analyzer;
 use crate::query::indexes::lucene::cursor::LucenePropertyIndex;
 use crate::query::indexes::lucene::planner::index_node_of_any_version;
@@ -582,6 +583,40 @@ fn the_request_is_lucene_index_s_own() {
     );
 }
 
+// `BooleanQuery.add` throws `TooManyClauses` at the clause past the
+// image's `booleanClauseLimit` (1024).
+#[test]
+fn an_or_past_the_clause_limit_throws_too_many_clauses() {
+    let scratch = committed();
+    let repository = Repository::open(&scratch.0).expect("the store");
+    let cx = context(&repository);
+    let node = index_node_of_any_version(&cx, OLD)
+        .expect("opens")
+        .expect("an index node");
+    let analyzer = definition_analyzer(&node.definition.rules, OLD).expect("an analyzer");
+    let request = |terms: usize| {
+        let words: Vec<String> = (0..terms).map(|i| format!("w{i}")).collect();
+        let filter = filter(None, &words.join(" OR "));
+        lucene_request(&Request {
+            filter: &filter,
+            reader: Reader::Plan,
+            non_full_text_constraints: true,
+            definition: &node.definition,
+            analyzer: &analyzer,
+            settings: cx.settings,
+            binaries: NO_STORE,
+        })
+        .map(|_| ())
+    };
+    assert_eq!(request(1024), Ok(()));
+    let error = request(1025).expect_err("too many clauses");
+    assert_eq!(
+        error.java_class,
+        "org.apache.lucene.search.BooleanQuery$TooManyClauses"
+    );
+    assert_eq!(error.message, "maxClauseCount is set to 1024");
+}
+
 #[test]
 fn a_relative_condition_on_a_property_no_document_has_finds_nothing() {
     let scratch = committed();
@@ -726,4 +761,102 @@ fn the_engine_keeps_every_aggregated_row() {
         "SELECT [jcr:path] FROM [nt:unstructured] AS s WHERE CONTAINS(s.*, 'hello')",
     );
     assert_eq!(hello, ["/content/v/z1"]);
+}
+
+/// The paths `filter`'s cursor delivers before its error, and the error.
+fn paths_until_error(cx: &QueryContext<'_>, filter: &Filter) -> (Vec<String>, QueryError) {
+    let plan = plan_of(cx, filter);
+    let index = AggregateLuceneIndex::new(NO_STORE);
+    let mut cursor = index.query(&plan, cx).expect("a cursor");
+    let mut paths = Vec::new();
+    loop {
+        match cursor.next_row() {
+            Ok(Some(row)) => paths.push(row.path),
+            Ok(None) => panic!("no error after {} rows", paths.len()),
+            Err(error) => return (paths, error),
+        }
+    }
+}
+
+// QL §13.1: `LucenePathCursor`'s distinct filter checks the memory limit
+// before each path (three known paths are past a limit of 2; the file the
+// aggregation adds after its `jcr:content` is not one of them), and the
+// read limit at each thousandth read, losing the row read.
+#[test]
+fn the_cursor_stops_at_the_memory_and_read_limits() {
+    let scratch = committed();
+    let repository = Repository::open(&scratch.0).expect("the store");
+    let hello = filter(None, "hello");
+    let memory = Settings {
+        limit_in_memory: 2,
+        ..Settings::IMAGE
+    };
+    let cx = QueryContext {
+        settings: &memory,
+        ..context(&repository)
+    };
+    let (paths, error) = paths_until_error(&cx, &hello);
+    assert_eq!(
+        paths,
+        [
+            "/content/f/other/jcr:content",
+            "/content/f/file2/jcr:content",
+            "/content/f/file2",
+            "/content/f/plain"
+        ]
+    );
+    assert_eq!(error.java_class, "java.lang.UnsupportedOperationException");
+    assert_eq!(
+        error.message,
+        "The query read more than 2 nodes in memory. To avoid running out of memory, \
+         processing was stopped."
+    );
+    // The read limit is checked at every 10000th read.
+    let scratch = Scratch::new("lucene-compat-reads");
+    let old = Node::typed("oak:QueryIndexDefinition")
+        .string("type", "lucene")
+        .prop("compatVersion", ContentType::Long, "1")
+        .boolean("reindex", true);
+    let mut many = Node::typed("nt:unstructured");
+    for i in 0..10_000 {
+        many = many.child(
+            &format!("n{i}"),
+            Node::typed("nt:unstructured").string("text", "hello"),
+        );
+    }
+    disk_store(
+        &scratch.0,
+        &standard_types(),
+        vec![
+            (
+                "oak:index",
+                Node::typed("nt:unstructured").child("old", old),
+            ),
+            (
+                "content",
+                Node::typed("nt:unstructured").child("many", many),
+            ),
+        ],
+    );
+    commit(&scratch, &[add("/content/other", "nt:unstructured", None)]);
+    let repository = Repository::open(&scratch.0).expect("the store");
+    let reads = Settings {
+        limit_reads: 9_999,
+        ..Settings::IMAGE
+    };
+    let cx = QueryContext {
+        settings: &reads,
+        ..context(&repository)
+    };
+    let (paths, error) = paths_until_error(&cx, &hello);
+    assert_eq!(paths.len(), 9_999);
+    assert_eq!(
+        error.java_class,
+        "org.apache.jackrabbit.oak.query.RuntimeNodeTraversalException"
+    );
+    assert_eq!(
+        error.message,
+        "The query read or traversed more than 9999 nodes. To avoid affecting other tasks, \
+         processing was stopped."
+    );
 }

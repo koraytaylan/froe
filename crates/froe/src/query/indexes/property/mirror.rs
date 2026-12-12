@@ -476,7 +476,7 @@ mod tests {
     use crate::content::property::PropertyType;
     use crate::query::QueryError;
     use crate::query::indexes::property::test_support::{
-        at, depth_first, filter, hash_set_order, mirror_key, with_root,
+        at, depth_first, filter, hash_set_order, mirror_key, with_cyclic_index, with_root,
     };
     use crate::query::indexes::property::{ChainedPaths, PathCursor, PathIterable};
     use crate::query::model::filter::{Filter, PathRestriction};
@@ -910,6 +910,30 @@ mod tests {
                     .expect("has next")
             );
             assert_eq!(count_of(root, None, None), 0);
+        });
+    }
+
+    /// A node record that is its own child: Oak's iterator walks it
+    /// forever; froe refuses at the record that closes the cycle.
+    #[test]
+    fn a_node_record_cycle_is_refused() {
+        with_cyclic_index(|meta| {
+            let query = MirrorQuery::new(&no_restriction(), meta, ":index", None, &Settings::IMAGE)
+                .expect("query");
+            let mut iterator = query.iterator().expect("iterator");
+            let mut delivered = 0;
+            let error = loop {
+                assert!(delivered < 50, "no refusal after {delivered} paths");
+                match iterator.has_next().and_then(|more| {
+                    assert!(more, "the cycle never ends");
+                    iterator.next()
+                }) {
+                    Ok(_) => delivered += 1,
+                    Err(error) => break error,
+                }
+            };
+            assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
+            assert!(error.message.contains("form a cycle"), "{error}");
         });
     }
 }

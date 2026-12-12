@@ -516,6 +516,24 @@ fn a_relative_property_plan_reports_each_parent_once() {
         found,
         vec!["/content/r/p0", "/content/r/p2", "/content/r/p3"]
     );
+    // QL §13.1: the distinct filter checks the memory limit before each
+    // path; the third parent is past a limit of 1.
+    let repository = Repository::open(&scratch.0).expect("the store");
+    let settings = Settings {
+        limit_in_memory: 1,
+        ..Settings::IMAGE
+    };
+    let cx = context(&repository, &settings);
+    let plan = plan_of(&cx, &filter, &[], "/oak:index/rel");
+    let Err(error) = rows_of(&cx, &plan) else {
+        panic!("past the memory limit");
+    };
+    assert_eq!(error.java_class, "java.lang.UnsupportedOperationException");
+    assert_eq!(
+        error.message,
+        "The query read more than 1 nodes in memory. To avoid running out of memory, \
+         processing was stopped."
+    );
 }
 
 // ---------------------------------------------------------------------------

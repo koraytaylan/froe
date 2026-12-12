@@ -86,7 +86,17 @@ fn gaps() -> Scratch {
             .child("dotless", persisted("f\u{131}le", Some("/var/oak/lucene")))
             .child("nopath", persisted("FILE", None))
             .child("emptypath", persisted("file", Some("")))
-            .child("other", persisted("memory", Some("/var/oak/lucene"))),
+            .child("other", persisted("memory", Some("/var/oak/lucene")))
+            .child(
+                "regexnested",
+                Node::typed("oak:QueryIndexDefinition")
+                    .string("type", "lucene")
+                    .prop("compatVersion", ContentType::Long, "2")
+                    .string(
+                        "queryFilterRegex",
+                        &format!("{}a{}", "(".repeat(101), ")".repeat(101)),
+                    ),
+            ),
     );
     let blobs = unstructured()
         .prop("abc", ContentType::Binary, "abc")
@@ -210,6 +220,16 @@ fn sync_property_definitions_are_oaks_sync_props() {
             .map(|found| found.property_name.as_str()),
         Some("status")
     );
+}
+
+// A `queryFilterRegex` the constructor compiles, nested past froe's regex
+// bound: Java compiles it, so it is refused, not taken for the
+// `PatternSyntaxException` that would leave the index unplanned.
+#[test]
+fn a_definition_regex_past_froes_bound_is_refused() {
+    let scratch = gaps();
+    let error = opened(&scratch, "/aside/oak:index/regexnested").expect_err("refused");
+    assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
 }
 
 #[test]

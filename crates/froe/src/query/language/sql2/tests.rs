@@ -443,6 +443,23 @@ fn long_and_or_chains_are_answered_to_the_measured_length() {
             let refused = sql2(&chain(CHAIN_DEPTH_LIMIT + 2, operator)).unwrap_err();
             assert_eq!(refused.refusal, Some(STACK_DEPTH));
         }
+        // A join chain is bounded the same way, in joins.
+        let joins = |count: usize| {
+            let mut statement = "select * from [nt:base] as s0".to_owned();
+            for i in 1..=count {
+                use std::fmt::Write as _;
+                write!(
+                    statement,
+                    " inner join [nt:base] as s{i} on issamenode(s{}, s{i})",
+                    i - 1
+                )
+                .expect("a String takes the text");
+            }
+            statement
+        };
+        sql2(&joins(CHAIN_DEPTH_LIMIT)).unwrap();
+        let refused = sql2(&joins(CHAIN_DEPTH_LIMIT + 1)).unwrap_err();
+        assert_eq!(refused.refusal, Some(STACK_DEPTH));
         let parsed =
             sql2("select * from [nt:base] where [a] = 1 or [b] = 2 and [c] = 3 or [d] = 4")
                 .unwrap();

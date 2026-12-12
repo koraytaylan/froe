@@ -484,6 +484,24 @@ fn value_patterns_admit_values_and_prefixes() {
     });
 }
 
+/// A `valuePattern` past froe's regex bounds — nested deeper than the
+/// parser's bound, or a match whose backtracking outgrows the depth bound
+/// — has an outcome that depends on Oak's stack: refused, not planned.
+#[test]
+fn a_value_pattern_past_froes_bounds_is_refused() {
+    let nested = format!("{}a{}", "(".repeat(101), ")".repeat(101));
+    let deep = foo_index().string("valuePattern", &nested);
+    with_root(&repository(vec![("foo", deep)]), |root| {
+        let error = answer(root, &equal("foo", "x")).expect_err("refused");
+        assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
+    });
+    let runaway = foo_index().string("valuePattern", "(a|b)*c");
+    with_root(&repository(vec![("foo", runaway)]), |root| {
+        let error = answer(root, &equal("foo", &"ab".repeat(5000))).expect_err("refused");
+        assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
+    });
+}
+
 /// The planner's exceptions: a pattern that does not compile, a prefix
 /// stored as a single non-`STRING` value once a value reaches it, and a
 /// relative `includedPaths`.

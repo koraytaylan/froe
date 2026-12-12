@@ -799,6 +799,19 @@ mod tests {
         // the image refuses the split's union past its tree bound
         let refused = convert(&or_chain(1001), &Settings::IMAGE).expect_err("refused");
         assert_eq!(refused.refusal, Some("R-query-stack-depth"));
+        // a split whose condition is shallow is bounded by its union alone:
+        // 2^7 members convert, 2^8 pass the image's tree bound (250)
+        let pairs = |count: usize| {
+            let ors: Vec<String> = (0..count)
+                .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
+                .collect();
+            format!("//*[{}]", ors.join(" and "))
+        };
+        let converted = convert(&pairs(7), &Settings::IMAGE).expect("converts");
+        let text = String::from_utf16(&converted).expect("text");
+        assert_eq!(text.matches("select ").count(), 128);
+        let refused = convert(&pairs(8), &Settings::IMAGE).expect_err("refused");
+        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
     }
 
     /// The refusal `convert_with` raises.

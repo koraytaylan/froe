@@ -455,3 +455,31 @@ impl Postings for SegmentPostings<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::read_length;
+    use crate::index::lucene::read::Reader;
+    use crate::index::lucene::search::api::SearchError;
+    use crate::index::lucene::search::reader::segment::{FileReader, ReadSeek};
+
+    fn over(bytes: &[u8]) -> FileReader<'_> {
+        let source: Box<dyn ReadSeek + '_> = Box::new(std::io::Cursor::new(bytes));
+        Reader::new(source, "_0.pay", bytes.len() as u64)
+    }
+
+    /// A payload length the file cannot hold is refused where it is read,
+    /// not left to the skip past it.
+    #[test]
+    fn a_length_past_the_file_is_refused() {
+        assert_eq!(read_length(&mut over(&[2, 0, 0])).expect("in the file"), 2);
+        assert!(matches!(
+            read_length(&mut over(&[3, 0, 0])),
+            Err(SearchError::Corrupt(message)) if message == "_0.pay: a length of 3"
+        ));
+        assert!(matches!(
+            read_length(&mut over(&[0xff, 0xff, 0xff, 0xff, 0x0f])),
+            Err(SearchError::Corrupt(_))
+        ));
+    }
+}

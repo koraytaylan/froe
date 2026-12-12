@@ -462,6 +462,60 @@ pub(crate) mod test_support {
             })
     }
 
+    /// Runs `check` over a node whose only child `:index` is a node record
+    /// with `match = true` that is its own child `self`: a node-record
+    /// cycle, which no Oak writer produces and Oak walks forever.
+    pub(crate) fn with_cyclic_index(check: impl FnOnce(&NodeState<'_>)) {
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::segment::record::RecordIdentifier;
+        let slots = |records: &[u32]| -> Vec<u8> {
+            records
+                .iter()
+                .flat_map(|record| {
+                    let mut bytes = [0u8; 6];
+                    bytes[2..6].copy_from_slice(&record.to_be_bytes());
+                    bytes
+                })
+                .collect()
+        };
+        let string = |text: &str| {
+            let mut bytes = vec![u8::try_from(text.len()).expect("a short string")];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let segment = data_segment_identifier(1);
+        let records: Vec<(u32, u8, Vec<u8>)> = vec![
+            (1, 4, string("self")),
+            (2, 4, string("match")),
+            (3, 4, string("true")),
+            (4, 4, string(":index")),
+            // One child named `self`, one BOOLEAN property named `match`.
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), Some(2), &[6]),
+            ),
+            (
+                22,
+                6,
+                template_record(None, &[], &TemplateArity::One(4), None, &[]),
+            ),
+            // Stable id, template, the child (itself), the `match` value.
+            (30, 7, slots(&[30, 21, 30, 3])),
+            (40, 7, slots(&[40, 22, 30])),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+        check(&NodeState::new(
+            &provider,
+            RecordIdentifier::new(segment, 40),
+        ));
+    }
+
     /// A `[nt:base]` selector's filter with the path restriction given.
     pub(crate) fn filter(restriction: PathRestriction, path: &str) -> Filter {
         let selector = Selector {
