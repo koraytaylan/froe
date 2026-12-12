@@ -315,7 +315,8 @@ mod tests {
     // (`tests/fixtures/query-engine/out/cases.tsv`, `validator-*`):
     // `comment` is read before `failQuery`, each as
     // `getProperty(name).getValue(type)`; an array's single read throws
-    // with a `null` message (froe's `""`).
+    // with a `null` message, which `Throwable.toString` prints as the class
+    // alone (the probe printed `getMessage()` as `null`).
     #[test]
     fn init_reads_comment_then_fail_query_as_oak_does() {
         let base = || Node::typed("nt:unstructured").string("pattern", "x");
@@ -329,7 +330,7 @@ mod tests {
                     .multiple("comment", PropertyType::String, &["a", "b"])
                     .boolean("failQuery", true)
             ),
-            "java.lang.IllegalStateException: "
+            "java.lang.IllegalStateException"
         );
         assert_eq!(
             load_error(base().string("comment", "c").multiple(
@@ -337,7 +338,7 @@ mod tests {
                 PropertyType::Boolean,
                 &["true", "false"]
             )),
-            "java.lang.IllegalStateException: "
+            "java.lang.IllegalStateException"
         );
         let typed = |fail_query: Node| fail_query.string("comment", "c");
         assert!(!blacklists(typed(base().string("failQuery", "yes"))));
