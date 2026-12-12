@@ -10,8 +10,8 @@ touches:
 checks:
   - name: task
     command: 'cargo +stable test -p froe-cli --features interop --no-run'
-status: planned
-merged_as: ""
+status: done
+merged_as: "3b6666b9"
 ---
 # Prove The Languages Against Oak
 
