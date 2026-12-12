@@ -19,7 +19,6 @@ use crate::query::engine::selection::explain::PlannedSelectors;
 use crate::query::engine::selection::join::{Selectors, apply_join_restrictions};
 use crate::query::engine::selection::row::{SelectorRow, StoreRow};
 
-use super::kinds::KindedRow;
 use crate::query::engine::selection::{
     ChosenIndex, SelectorExecutionPlan, best_plan, max_entry_count, sort_order,
 };
@@ -120,9 +119,6 @@ pub(super) struct QuerySelectors<'e, 'a> {
     states: Vec<SelectorState<'a>>,
     /// Each selector's current row.
     pub(super) rows: Vec<SelectorRow>,
-    /// Whether each selector's index is a `NativeQueryIndex`; whether it
-    /// is a `FulltextQueryIndex` is `rows[selector].full_text_index`.
-    native_query_index: Vec<bool>,
     /// The query's `potentiallySlowTraversalQuery`.
     potentially_slow: bool,
 }
@@ -140,7 +136,6 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             .map(|selector| selector.selector_name.clone())
             .collect();
         let rows = vec![SelectorRow::default(); selectors.len()];
-        let native_query_index = vec![false; selectors.len()];
         let states = selectors
             .into_iter()
             .map(|ast| SelectorState {
@@ -163,7 +158,6 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             parts,
             states,
             rows,
-            native_query_index,
             potentially_slow: false,
         }
     }
@@ -183,7 +177,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
     /// selector's index.
     pub(super) fn with_row<T>(
         &self,
-        work: impl FnOnce(&Evaluator<'_>, &KindedRow<'_, '_, '_>) -> T,
+        work: impl FnOnce(&Evaluator<'_>, &StoreRow<'_, '_>) -> T,
     ) -> T {
         let evaluator = self.evaluator();
         let row = StoreRow {
@@ -192,13 +186,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             node_types: self.env.cx.node_types,
             selectors: &self.rows,
         };
-        work(
-            &evaluator,
-            &KindedRow {
-                row: &row,
-                native: &self.native_query_index,
-            },
-        )
+        work(&evaluator, &row)
     }
 
     /// `getScanCount()` of each selector, in `selectors` order.
@@ -485,7 +473,7 @@ impl Selectors for QuerySelectors<'_, '_> {
         // which fails without `fullTextComparisonWithoutIndex`, would also
         // stop the cursor through `evaluateStop`).
         self.rows[selector].full_text_index = index.is_full_text_query_index();
-        self.native_query_index[selector] = index.is_native_query_index();
+        self.rows[selector].native_query_index = index.is_native_query_index();
         self.states[selector].cursor = Some(cursor);
         Ok(())
     }

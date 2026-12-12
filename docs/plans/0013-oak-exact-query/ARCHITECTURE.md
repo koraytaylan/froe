@@ -175,6 +175,15 @@ pub(crate) trait LuceneFeature {
 }
 ```
 
+**Extensions recorded by task 1375.** The tasks that implemented the sketch above extended it where Oak's behaviour needed more than the frozen types held:
+
+- `query/model/values/conversion.rs`: `pub(crate) enum Origin { Memory, Segment }`, an argument of conversion and comparison, because Oak reads an in-memory state (a literal, a bind value, a conversion's result, `*`) differently from a `SegmentPropertyState` and `PropertyValue` cannot record which it is (1319); rows and join restrictions carry it (`ResultRow`, 1333/1338).
+- `query/model/ast.rs`: `Display` of the AST is Oak's `toString` (QL §9), the text of `EXPLAIN`, of the recomposed union statements and of `hashCode`/`equals` (`JavaHashed` for `Constraint` and `DynamicOperand`, 1320).
+- `query/engine/evaluate/operands.rs`: `pub(crate) trait RowNodes: RowView { is_virtual_row, node_exists, node_property, node_properties, … }`, the tree reads `evaluate` needs beyond a row (1329; the driver implements it).
+- `query/model/index_api.rs`: `QueryIndex::is_full_text_query_index` and `is_native_query_index` (Oak's `instanceof FulltextQueryIndex` / `NativeQueryIndex`) and `RowView::uses_native_query_index`; the driver keeps the flags per selector (V1-aggregate follow-up).
+- `query/mod.rs`: `QueryError.message` is `JavaText` (exact UTF-16), with `null_message` for Java's `null` message, which `Display` prints as the bare class name (1365, UTF-16 model follow-up).
+- `index/lucene/search/api.rs`: `Collector::set_scorer` is replaced by `collect(doc, &mut dyn Scorer)`, which settles the scorer's lifetime (1310's freeze).
+
 ## Modules
 
 Each file under `crates/froe/src/query/` and `crates/froe/src/index/lucene/search/` and the task that owns it. A file appearing under two tasks is created empty by the first, which is a prerequisite of the second (`sql1.rs`, `optimise.rs`, `fulltext/excerpt.rs`, `property/plan.rs`, `selection/explain.rs`, `request/native.rs`, `cursor/compat.rs`, `searcher/explanation.rs`, the layout tasks' children, and the three model files that gain behaviour).
@@ -350,7 +359,7 @@ Every task's preflight check is the plan's `baseline-build` (`cargo +stable buil
 
 ## Safety case
 
-The command is read-only: it opens the store as `froe summary` does (no lock, no manifest, no file created) and its only outputs are standard output and standard error, so no mutation table, cutpoint or recovery argument applies (CONTRIBUTING's "read-only format interpretation" path: Oak evidence, independent fixtures, portability). What remains is bounded behaviour on hostile input and fidelity, held by these guards; task 1356 neutralizes each once and records the observed failure.
+The command is read-only: it opens the store as `froe summary` does (no lock, no manifest, no file created) and its only outputs are standard output and standard error, so no mutation table, cutpoint or recovery argument applies (CONTRIBUTING's "read-only format interpretation" path: Oak evidence, independent fixtures, portability). What remains is bounded behaviour on hostile input and fidelity, held by these guards; task 1374 neutralizes each once and records the observed failure.
 
 ### Guards
 

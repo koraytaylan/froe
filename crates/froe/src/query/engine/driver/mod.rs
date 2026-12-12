@@ -39,7 +39,6 @@
 )]
 
 mod columns;
-mod kinds;
 mod restrict;
 mod selector;
 mod shape;

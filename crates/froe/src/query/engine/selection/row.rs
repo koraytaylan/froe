@@ -34,6 +34,10 @@ pub(crate) struct SelectorRow {
     pub(crate) row: Option<IndexRow>,
     /// Whether the selector's index is a `FulltextQueryIndex` (QI §1).
     pub(crate) full_text_index: bool,
+    /// Whether the selector's index is a `NativeQueryIndex`, which only
+    /// compatVersion 1's `AggregateIndex` (full-text, not native) tells
+    /// apart from `full_text_index`.
+    pub(crate) native_query_index: bool,
 }
 
 /// The current rows of a query's selectors over the store: what
@@ -109,6 +113,12 @@ impl RowView for StoreRow<'_, '_> {
         self.selectors
             .get(selector)
             .is_some_and(|row| row.full_text_index)
+    }
+
+    fn uses_native_query_index(&self, selector: usize) -> bool {
+        self.selectors
+            .get(selector)
+            .is_some_and(|row| row.native_query_index)
     }
 
     fn node_types(&self) -> &dyn NodeTypeInfo {
@@ -360,6 +370,7 @@ mod tests {
                 failing_columns: Vec::new(),
             }),
             full_text_index: true,
+            native_query_index: true,
         }
     }
 
