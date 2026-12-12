@@ -524,6 +524,27 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
         - UTF-16 in messages, plan text and excerpts.
       - **V1 follow-up 2:** the `unwrap_or_default` null messages in compat.
       - **1375:** native EXPLAIN over a multi-valued or external-blob value (`not_built("1375")`).
+  - **Engine follow-up (`3add3c97`, `d028b8a9`, `759d1b4c`, `ef189062`; merged in `8c3f2a6d`):** all nine items from 1338 are closed.
+    - Raw names are kept as written and normalised where Oak does.
+    - Invalid names raise where Oak raises them.
+    - Lazy `IndexRow` columns throw when read (including the null excerpt map).
+    - Value origins are carried through rows and join restrictions.
+    - `query::STACK_SIZE` is 128 MiB, and `froe query` runs on it.
+    - `RowSink::row_with_values` provides `getValue`.
+    - The validator's start-up errors were probed.
+    - 85 driver tests cover QE §14 #1–27, #35–45 and QL §14 #24/#26.
+    - The null plan-name tie NPE is reproduced.
+    - **Remaining, owned:**
+      - **1375:** per-row column origins have no dedicated test.
+      - **V1 follow-up 2:** `compat/request.rs` still reads restriction values as Memory.
+      - **1375:** `property/plan.rs` still reads restriction values as Memory.
+      - **1373 or 1375:** the CLI's sized thread has no CLI test.
+      - **1375:** existence conditions that are equal only after normalisation (the probing element decides in Oak's `HashSet`).
+    - **Spec findings for QL (1368):**
+      - `CONTAINS(*, 'a OR')` is not an error;
+      - the `'"abc'` error quotes the operand;
+      - MEASURE's visible columns are the measured query's.
+    - **Flaky under load:** `normalise::tests::long_mixed_chains_finish` has a 60 s wall-clock assertion. It failed once while four agents were building in parallel, and passes alone. 1375 should decide whether a wall-clock bound belongs in unit tests.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
