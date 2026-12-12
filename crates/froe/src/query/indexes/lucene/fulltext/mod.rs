@@ -213,10 +213,7 @@ fn visit_term(
 
 /// `Float.parseFloat`'s `NumberFormatException` as Oak lets it escape.
 fn number_format(error: &NumberFormatError) -> QueryError {
-    QueryError::new(
-        NumberFormatError::CLASS_NAME,
-        error.message().unwrap_or_default(),
-    )
+    QueryError::java(NumberFormatError::CLASS_NAME, error.message())
 }
 
 /// `new BooleanQuery()` with `clauses`: coordination on, no minimum,

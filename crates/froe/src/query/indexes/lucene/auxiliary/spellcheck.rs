@@ -650,10 +650,7 @@ pub(crate) fn recheck_phrase(
 
 /// A Java exception and its causes as the query error they are.
 pub(super) fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::new(
-        exception.class_name.clone(),
-        exception.message.clone().unwrap_or_default(),
-    );
+    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,

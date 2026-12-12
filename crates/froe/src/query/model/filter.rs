@@ -227,13 +227,14 @@ pub(crate) struct Filter {
 }
 
 /// `selector_type_sets` as a selector's filter needs it: the sets, or a
-/// refusal where the registry read fails or where Oak would put `null`
-/// into them (a type node with no single-`NAME` `jcr:nodeTypeName`, which
-/// no registry Oak wrote has).
+/// refusal where Oak would put `null` into them (a type node with no
+/// single-`NAME` `jcr:nodeTypeName`, which no registry Oak wrote has).
 ///
 /// # Errors
 ///
-/// The refusals above, as `R-query-store-unreadable`.
+/// A registry read that misses a segment is Oak's
+/// `SegmentNotFoundException`; any other failed read and the `null` name
+/// are refused as `R-query-store-unreadable` (`property::unreadable`).
 pub(crate) fn type_sets(info: &TypeNode<'_>) -> Result<SelectorTypeSets, QueryError> {
     selector_type_sets(info)
         .map_err(|error| unreadable(&error))?

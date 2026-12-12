@@ -13,14 +13,16 @@ The command is **read-only**. It takes no repository lock and creates no
 file, so it is safe against a running instance, under the same
 never-modify-in-place file protocol as the rest of froe's read path.
 
-> **Status: not answering yet.** This guide describes the command that plan
-> [0013](plans/0013-oak-exact-query/SCOPE.md) delivers. The command line,
-> the output formats, the exit codes and the caller-side checks described
-> below are built. The engine behind them is not wired in yet: every
-> statement is refused with `not-built` and exit code 4 (see
-> [Until the plan closes](#until-the-plan-closes)). When the plan closes,
-> nothing returns `not-built`, and no feature answers with a guess in the
-> meantime.
+> **Status: answering, not yet proven against Oak.** This guide describes
+> the command that plan [0013](plans/0013-oak-exact-query/SCOPE.md)
+> delivers. The command line, the output formats, the exit codes, the
+> caller-side checks and the engine behind them are built and wired: a
+> statement is parsed, planned over the store's own indexes and answered.
+> The plan's interop phases, which compare every answer with Oak's in the
+> pinned image, have not run yet, and a few inputs are still refused with
+> `not-built` (see [Until the plan closes](#until-the-plan-closes)). When
+> the plan closes, nothing returns `not-built`, and no feature answers with
+> a guess in the meantime.
 
 The behaviour follows three specifications under `docs/analysis/`:
 [`query-languages.md`](analysis/query-languages.md) (QL: the tokenizers,
@@ -242,7 +244,7 @@ could otherwise drive the terminal.
 | 1 | froe failed: the store could not be read, or standard output could not be written. |
 | 2 | The command line is wrong: an unknown option or language, a malformed `--bind`. |
 | 3 | Oak, or the JCR caller, raised an exception. It is on standard error, after any rows already printed. |
-| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, or `not-built` while the plan is incomplete. |
+| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, `R-query-store-unreadable`, or `not-built` while the plan is incomplete. |
 
 ## What is assumed about the JVM
 
@@ -295,8 +297,9 @@ Oak's depends on its running JVM rather than the store:
 
 ## Refusals
 
-Every input is answered, except three, refused by name with exit code 4,
-because Oak's own outcome would depend on its JVM rather than the store:
+Every input is answered, except these, refused by name with exit code 4,
+because Oak's own outcome would depend on its JVM, or on data the store
+does not hold, rather than on the store:
 
 * **`R-query-stack-depth`**: a statement, full-text expression or Lucene
   query nested past a fixed depth below the image JVM's observed overflow.
@@ -307,6 +310,12 @@ because Oak's own outcome would depend on its JVM rather than the store:
 * **`R-query-file-persistence`**: a Lucene definition without `:data` whose
   `persistence = file` names a `path`. Oak opens that path from its own file
   system, which the store does not hold.
+* **`R-query-store-unreadable`**: a store record froe cannot decode, which
+  no store Oak wrote holds, or a node-record cycle below an index node,
+  where Oak loops. A record in a segment no archive holds is not refused:
+  it fails as Oak's own read fails, with
+  `org.apache.jackrabbit.oak.segment.SegmentNotFoundException: Segment <id> not found`
+  (exit code 3).
 
 A query never writes, so nothing is ever left half-done by a refusal: rows
 before it, if any, are on standard output, and the refusal is on standard
@@ -316,16 +325,12 @@ error.
 
 What the command does today, while plan 0013 is incomplete:
 
-* **Every statement is refused** with `not-built` and exit code 4:
-
-  ```text
-  not-built: froe query cannot answer yet: task wire-the-query-api of plan 0013 has not landed
-  ```
-
-  The checks the JCR caller makes before `execute` already run: a negative
-  `--limit` or `--offset`, and a `Long`, `Double`, `Decimal` or `Date`
-  bind value its type does not accept, fail with exit code 3 and the texts
-  above.
+* **The answers are not yet proven** against Oak's in the pinned image:
+  the plan's interop phases (tasks 1368–1372) compare them case by case.
+* **A few inputs are still refused** with `not-built` and exit code 4,
+  naming the task that will answer them, for example the `EXPLAIN` of a
+  `native` query whose value is a multi-valued property or a binary held
+  outside the segment store.
 * **`Name`, `Path`, `Reference`, `WeakReference` and `URI` bind values are
   not checked yet.** `ValueFactory` checks them (a JCR name or path, a UUID,
   a `java.net.URI`) and throws `ValueFormatException`; froe binds the text
@@ -333,9 +338,13 @@ What the command does today, while plan 0013 is incomplete:
 * **A binary column value held in a FileDataStore is refused** as
   `R-query-external-blob` rather than read through `--data-store`. When the
   plan closes, only a value held in an S3 or Azure blob store is refused.
-* **An index file missing from the `--data-store` directory is refused** as
-  `R-query-external-blob`. Oak raises a read error there; when the plan
-  closes, froe raises the same.
+* **What a string conversion reads from a binary held in a FileDataStore**
+  (`CAST`, a comparison with a stored binary) is refused as
+  `R-query-external-blob` until it is settled against the image.
+
+An index file missing from the `--data-store` directory is not refused:
+Oak's read fails while planning, the index is marked bad for the query,
+and the next index or traversal answers, as froe does.
 
 ## Out of scope
 

@@ -377,7 +377,8 @@ fn a_binary_native_value_is_a_record_id_that_matches_nothing() {
             Operator::Equal,
             Some(PropertyValue::single(
                 PropertyType::Binary,
-                Value::Binary(BinaryReference::Bytes(b"mlt?x".to_vec())),
+                // A bound binary (task 1365): its text is a record id.
+                Value::Binary(BinaryReference::Created(b"mlt?x".to_vec())),
             )),
             None,
             NO_STORE,
@@ -386,12 +387,13 @@ fn a_binary_native_value_is_a_record_id_that_matches_nothing() {
     // A live reader: the record id is no request prefix, and its parse
     // finds nothing.
     assert!(lucene_rows(&cx, &binary).expect("rows").is_empty());
-    // The plan text spells the record id, which froe cannot.
+    // The plan text spells the record id froe gives a bound binary (the
+    // thread-race policy: one id Oak could have written).
     let plan = plan_of(&cx, &binary);
-    let error = AggregateLuceneIndex::new(NO_STORE)
+    let text = AggregateLuceneIndex::new(NO_STORE)
         .plan_description(&plan, &cx)
-        .expect_err("refused");
-    assert!(error.refusal.is_some());
+        .expect("described");
+    assert!(text.contains("5f1a8c3e"), "{text}");
 }
 
 /// A stream of `(term, start, end)` tokens.

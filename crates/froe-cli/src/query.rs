@@ -161,6 +161,7 @@ fn exception(java_class: &str, message: String) -> QueryError {
         phase: froe::query::ErrorPhase::WhileIterating,
         cause: None,
         refusal: None,
+        null_message: false,
     }
 }
 

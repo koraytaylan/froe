@@ -703,7 +703,8 @@ fn operand_text(
 /// binary's bytes, which `SegmentReader.readString` decodes as UTF-8 with
 /// replacement (the default [`BinaryContent::text`]).
 ///
-/// **Open (1365):** a binary held in an external blob store is refused
+/// **Open (probe follow-up; handed on by 1365):** a binary held in an
+/// external blob store is refused
 /// (`R-query-external-blob`); what `readString` makes of an external
 /// record, and reading a `FileDataStore` record through `--data-store`,
 /// are not settled.
@@ -735,7 +736,8 @@ impl BinaryContent for StoreBinaries<'_> {
 /// prefixes mapped, `.`/`..`/`[1]` normalised, `None` for a path that does
 /// not parse.
 ///
-/// **Open (1365):** an identifier path `[id]` is resolved by Oak through
+/// **Open (probe follow-up; handed on by 1365):** an identifier path
+/// `[id]` is resolved by Oak through
 /// `IdentifierManager.getPath`; froe answers `None` (as for an unknown
 /// identifier) without looking the identifier up.
 pub(crate) struct StoreMapper {

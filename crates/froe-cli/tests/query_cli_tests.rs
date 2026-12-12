@@ -4,8 +4,8 @@
 //! The sinks and the bind parsing are included from the binary's source,
 //! so synthetic results render exactly as the command renders real ones;
 //! the command itself runs end to end over a store `froe::query::run`
-//! answers (until `wire-the-query-api` lands, with the `not-built`
-//! refusal).
+//! answers. The store has no node-type registry, so a selector's type is
+//! unknown to it, as Oak's parser reports.
 
 use std::io::{self, Write};
 use std::path::Path;
@@ -358,6 +358,7 @@ fn exceptions_print_as_the_jcr_caller_sees_them() {
         phase: ErrorPhase::BeforeRows,
         cause: None,
         refusal: None,
+        null_message: false,
     };
     assert_eq!(
         query_output::sanitize_exception_text(&parse.to_string()),
@@ -417,6 +418,11 @@ fn bind_arguments_carry_an_optional_jcr_type() {
     );
 }
 
+/// What Oak's parser says of `[nt:base]` in a store without a registry.
+const UNKNOWN_NT_BASE: &str = "javax.jcr.query.InvalidQueryException: java.text.ParseException: \
+                               Query: select [jcr:path] from [nt:base(*)]; expected: unknown node \
+                               type\n";
+
 // A run creates no file and writes no byte, and it answers while a writer
 // holds the repository lock, so it takes none.
 #[test]
@@ -429,7 +435,8 @@ fn a_query_creates_no_file_and_takes_no_lock() {
             &["--format", format],
             "select [jcr:path] from [nt:base]",
         );
-        assert_eq!(output.status.code(), Some(4), "{output:?}");
+        assert_eq!(output.status.code(), Some(3), "{output:?}");
+        assert_eq!(text(&output.stderr), UNKNOWN_NT_BASE);
     }
     assert_eq!(
         support::filesystem_snapshot::directory_snapshot(&store.path),
@@ -439,20 +446,22 @@ fn a_query_creates_no_file_and_takes_no_lock() {
     let output = froe_query(&store.path, &[], "select [jcr:path] from [nt:base]");
     assert_eq!(
         output.status.code(),
-        Some(4),
+        Some(3),
         "a query under a held lock still reaches the engine: {output:?}"
     );
+    assert_eq!(text(&output.stderr), UNKNOWN_NT_BASE);
     writer.close().expect("close");
 }
 
-// SCOPE: until `wire-the-query-api` lands, every request is refused as
-// `not-built`: one line on standard error, nothing on standard output,
-// the refusal's exit code. The interop comparison's full argument shape
-// parses (`--format`, `--language`, `--limit`, `--offset`, typed `--bind`,
-// `--data-store`, `--` before the store and a statement starting `-`).
+// The interop comparison's full argument shape parses (`--format`,
+// `--language`, `--limit`, `--offset`, typed `--bind`, `--data-store`,
+// `--` before the store and a statement starting `-`) and reaches the
+// engine: the bind's `bindValue` parses the statement first, whose
+// `ParseException` is one line on standard error, nothing on standard
+// output, the exception's exit code.
 #[test]
-fn an_unbuilt_query_is_refused_with_its_own_exit_code() {
-    let store = Store::new("refused");
+fn the_full_argument_shape_reaches_the_engine() {
+    let store = Store::new("argument-shape");
     let data_store = store.path.join("no-such-data-store");
     let output = froe_query(
         &store.path,
@@ -472,12 +481,12 @@ fn an_unbuilt_query_is_refused_with_its_own_exit_code() {
         ],
         "-x = $v",
     );
-    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
     assert_eq!(text(&output.stdout), "");
     assert_eq!(
         text(&output.stderr),
-        "not-built: froe query cannot answer yet: task wire-the-query-api of plan 0013 has \
-         not landed\n"
+        "javax.jcr.query.InvalidQueryException: java.text.ParseException: Query:\n\
+         -(*)x = $v; expected: /, *, @, (, .\n"
     );
 }
 

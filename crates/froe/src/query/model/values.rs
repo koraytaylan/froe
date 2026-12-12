@@ -73,8 +73,15 @@ pub enum BinaryReference {
     /// external blob store under its identifier.
     Stored(BinaryValue),
     /// A binary made by the query itself: a string literal or bind value
-    /// cast or converted to BINARY, as its bytes.
+    /// cast or converted to BINARY, as its bytes. Oak holds it as a
+    /// `StringBasedBlob`, whose `toString()` is the string itself.
     Bytes(Vec<u8>),
+    /// A BINARY bind value, as its bytes: the JCR caller's `ValueFactory`
+    /// writes it to the session's segment store, so Oak holds it as a
+    /// `SegmentBlob`, whose `toString()` is a fresh record id.
+    /// [`run`](crate::query::run) makes every [`BinaryReference::Bytes`]
+    /// bind value one of these.
+    Created(Vec<u8>),
 }
 
 /// One value of a [`PropertyValue`].

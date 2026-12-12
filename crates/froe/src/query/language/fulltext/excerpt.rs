@@ -287,7 +287,9 @@ fn value_text(value: &Value) -> Result<String, QueryError> {
         Value::Decimal(number) => number.to_string(),
         Value::Boolean(flag) => flag.to_string(),
         // A literal cast to BINARY holds its string's UTF-8 bytes.
-        Value::Binary(BinaryReference::Bytes(bytes)) => String::from_utf8_lossy(bytes).into_owned(),
+        Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
+            String::from_utf8_lossy(bytes).into_owned()
+        }
         Value::Binary(BinaryReference::Stored(_)) => return Err(QueryError::not_built("1319")),
     })
 }

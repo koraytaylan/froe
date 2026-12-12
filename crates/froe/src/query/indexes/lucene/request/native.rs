@@ -44,7 +44,21 @@
 //! here, where `loadDocs` catches the exception: the selector gets no rows
 //! for that join row. Its helpful message is never shown, so the port
 //! carries the crate's marker rather than the JVM's text.
+//!
+//! **A BINARY value.** `getValue(BINARY)` is a `Blob`, and its text is the
+//! blob's `toString()` (task 1365, read from the image's jars): a
+//! `StringBasedBlob` (a literal or a string cast to BINARY) gives the
+//! string itself; a `SegmentBlob` gives its record id,
+//! `String.format("%s.%08x", segmentId, recordNumber)` (`RecordId`). A
+//! stored inline binary (a join's value) has its own record id. A BINARY
+//! bind value is written by the caller's `ValueFactory` to a fresh segment
+//! whose id is random; per the plan's thread-race policy (one real Oak
+//! outcome), froe uses [`BOUND_BINARY_RECORD_ID`], a record id Oak could
+//! have produced for that write. The id parses on the default field `""`,
+//! which no Oak document has, so it matches nothing; its EXPLAIN text is
+//! the parsed id.
 
+use crate::content::BinaryValue;
 use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
 use crate::index::lucene::search::api::{LeafReaderView, Query, Term};
@@ -55,6 +69,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, QueryContext};
+use crate::query::model::values::{BinaryReference, PropertyValue, Value};
 
 /// The prefixes `getLuceneRequest` answers with another branch (QI §6.1):
 /// similar, spellcheck and suggest.
@@ -63,6 +78,11 @@ const OTHER_PREFIXES: [&str; 3] = ["mlt?", "spellcheck?", "suggest?"];
 /// The refusal of a parse nested past `nesting_depth_limit`.
 const STACK_DEPTH: &str = "R-query-stack-depth";
 
+/// The record id froe gives a BINARY bind value (module docs, *A BINARY
+/// value*): the first record (number 0) of a data segment whose id has
+/// the version-4 and data-segment bits `SegmentTracker` sets on random bits.
+pub(crate) const BOUND_BINARY_RECORD_ID: &str = "5f1a8c3e-92d4-4b67-a0e5-7c39d2b4f816.00000000";
+
 /// What the function restriction holds, as `getLuceneRequest` reads it.
 enum Request {
     /// `pr.first` is `null`: the `NullPointerException`.
@@ -70,8 +90,9 @@ enum Request {
     /// `String.valueOf(pr.first.getValue(pr.first.getType()))` as UTF-16
     /// units, when it is a native query (no other branch's prefix).
     Text(Vec<u16>),
-    /// A value whose Java text froe cannot reproduce: a BINARY
-    /// (`Blob.toString()`, a segment record id) or an array.
+    /// A value whose Java text froe cannot reproduce: an array, or a
+    /// binary held in an external blob store (whose record id froe does
+    /// not keep).
     Opaque,
 }
 
@@ -104,18 +125,43 @@ impl Native {
         if restriction.first.is_none() {
             return Some(Request::NoFirst);
         }
-        let Some(text) = filter.native_value(name) else {
-            return Some(Request::Opaque);
+        let units: Vec<u16> = match filter.native_value(name) {
+            // The exact units where the value holds a lone surrogate.
+            Some(text) => restriction
+                .value_units
+                .clone()
+                .unwrap_or_else(|| text.encode_utf16().collect()),
+            None => match restriction.first.as_ref().and_then(blob_text) {
+                Some(text) => text.encode_utf16().collect(),
+                None => return Some(Request::Opaque),
+            },
         };
+        let text = String::from_utf16_lossy(&units);
         if OTHER_PREFIXES.iter().any(|prefix| text.starts_with(prefix)) {
             return None;
         }
-        // The exact units where the value holds a lone surrogate.
-        let units = restriction
-            .value_units
-            .clone()
-            .unwrap_or_else(|| text.encode_utf16().collect());
         Some(Request::Text(units))
+    }
+}
+
+/// `Blob.toString()` of a single BINARY value (module docs, *A BINARY
+/// value*); `None` for an array and for a binary held in an external blob
+/// store.
+fn blob_text(value: &PropertyValue) -> Option<String> {
+    if value.is_array {
+        return None;
+    }
+    match value.values.as_slice() {
+        [Value::Binary(BinaryReference::Bytes(bytes))] => {
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        }
+        [Value::Binary(BinaryReference::Created(_))] => Some(BOUND_BINARY_RECORD_ID.to_owned()),
+        [
+            Value::Binary(BinaryReference::Stored(BinaryValue::Inline {
+                record_identifier, ..
+            })),
+        ] => Some(record_identifier.to_string()),
+        _ => None,
     }
 }
 
@@ -138,9 +184,9 @@ impl LuceneFeature for Native {
             Request::Text(units) => units,
             Request::Opaque => {
                 return match leaves {
-                    // Oak parses the blob's record id (`uuid.offset`), all
-                    // on the default field `""`, which no Oak document
-                    // has: the query matches nothing.
+                    // An array's `toString()` or an external blob's record
+                    // id parses on the default field `""`, which no Oak
+                    // document has: the query matches nothing.
                     Some(_) => Ok(Some(Query::Term {
                         term: Term {
                             field: String::new(),
@@ -148,9 +194,9 @@ impl LuceneFeature for Native {
                         },
                         boost: 1.0,
                     })),
-                    // Its EXPLAIN text is that record id, a fresh random
-                    // segment id for a bound binary.
-                    None => Err(QueryError::not_built("1365")),
+                    // Its EXPLAIN text needs that text, which froe does
+                    // not keep (owner: task 1375).
+                    None => Err(QueryError::not_built("1375")),
                 };
             }
         };
@@ -183,12 +229,11 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 
 /// A Java exception and its causes as a [`QueryError`] chain.
 ///
-/// NULL MESSAGE and UTF-16 (owner: 1365, `wire-the-query-api`): a `null`
-/// message becomes "" and a lone surrogate U+FFFD, as `QueryError.message`
-/// cannot yet hold either.
+/// A `null` message is kept ([`QueryError::null_message`]). UTF-16 (owner:
+/// the UTF-16 model follow-up): a lone surrogate becomes U+FFFD, as
+/// `QueryError.message` is a `String`.
 fn java_error(exception: &JavaException) -> QueryError {
-    let message = exception.message.clone().unwrap_or_default();
-    let error = QueryError::new(exception.class_name.clone(), message);
+    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,
@@ -214,6 +259,7 @@ mod tests {
     use crate::index::lucene::search::reader::segment::MemoryDirectory;
     use crate::index::lucene::search::reader::view::{IndexReaderView, LeafView};
     use crate::index::lucene::search::scoring::searcher::IndexSearcher;
+    use crate::index::lucene::search::text::classic_parser::{ParserLimits, parse_units};
     use crate::index::lucene::search::text::query_text::query_to_string;
     use crate::java_hash::GenericJavaHashSet;
     use crate::query::QueryError;
@@ -585,36 +631,42 @@ mod tests {
     }
 
     #[test]
-    fn a_binary_value_matches_nothing() {
-        // `String.valueOf(blob)` is a segment record id, parsed on the
-        // default field `""`: no document matches. Its EXPLAIN text is a
-        // fresh record id, which froe cannot reproduce.
+    fn a_binary_value_is_parsed_as_the_blob_text() {
+        // `String.valueOf(blob)` (task 1365): a `StringBasedBlob` (a string
+        // cast to BINARY) is the string; a bound binary is the record id of
+        // its fresh segment (`BOUND_BINARY_RECORD_ID`), both parsed on the
+        // default field `""`, as in EXPLAIN.
         let settings = Settings::IMAGE;
         with_context(&settings, |cx| {
             let feature = native();
-            let value = PropertyValue::single(
-                PropertyType::Binary,
-                Value::Binary(BinaryReference::Bytes(b"fox".to_vec())),
-            );
-            let plan = plan(Some(value));
-            assert!(feature.wants(&plan.filter));
-            let leaves: [&dyn LeafReaderView; 0] = [];
-            let query = feature
-                .query(&plan, Some(&leaves), cx)
-                .expect("a query")
-                .expect("some");
-            assert_eq!(
-                query,
-                Query::Term {
-                    term: Term {
-                        field: String::new(),
-                        bytes: Vec::new(),
-                    },
-                    boost: 1.0,
-                }
-            );
-            let error = feature.query(&plan, None, cx).expect_err("refused");
-            assert!(error.refusal.is_some());
+            let limits = ParserLimits {
+                nesting_depth: settings.nesting_depth_limit,
+                max_clause_count: settings.boolean_clause_limit,
+            };
+            for (reference, text) in [
+                (BinaryReference::Bytes(b"fox".to_vec()), "fox"),
+                (
+                    BinaryReference::Created(b"fox".to_vec()),
+                    super::BOUND_BINARY_RECORD_ID,
+                ),
+            ] {
+                let value = PropertyValue::single(PropertyType::Binary, Value::Binary(reference));
+                let plan = plan(Some(value));
+                assert!(feature.wants(&plan.filter));
+                let units: Vec<u16> = text.encode_utf16().collect();
+                let expected = parse_units(&units, &feature.analyzer, limits).expect("parses");
+                let leaves: [&dyn LeafReaderView; 0] = [];
+                let executed = feature
+                    .query(&plan, Some(&leaves), cx)
+                    .expect("a query")
+                    .expect("some");
+                assert_eq!(executed, expected, "{text}");
+                let explained = feature
+                    .query(&plan, None, cx)
+                    .expect("a query")
+                    .expect("some");
+                assert_eq!(explained, expected, "{text}");
+            }
         });
     }
 

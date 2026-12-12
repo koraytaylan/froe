@@ -35,7 +35,7 @@
 
 #![allow(
     dead_code,
-    reason = "wire-the-query-api (1365) calls `execute` from `query::run`"
+    reason = "`query::run` calls `execute`; `columns`' per-value reads wait for the engine follow-up's `RowSink` `getValue`"
 )]
 
 mod columns;
@@ -156,6 +156,66 @@ pub(crate) fn execute(
     }
     let chosen = prepare_and_select(&env, plans)?;
     deliver(&env, chosen, sink)
+}
+
+/// The JCR caller's `bindValue` for each binding of `request`, in order
+/// (task 1365; `oak-jcr` `QueryImpl.bindValue`, read from the image's
+/// jar): the first call parses the statement
+/// (`QueryManagerImpl.parse` → `QueryEngineImpl.getBindVariableNames`,
+/// this module's `parse_query`), and a name the first query does not use
+/// is `IllegalArgumentException("Variable name <name> is not a valid
+/// variable in this query")`.
+///
+/// # Errors
+///
+/// Neither error passes through `executeQuery`'s mapping: a
+/// `ParseException` is wrapped as `InvalidQueryException(e)` by `parse`
+/// itself (the same text), and anything else — an
+/// `IllegalArgumentException` included — reaches the caller unchanged,
+/// which [`ErrorPhase::WhileIterating`](crate::query::ErrorPhase) stands
+/// for here.
+pub(crate) fn check_bind_names(
+    cx: &QueryContext<'_>,
+    indexes: &[&dyn QueryIndex],
+    request: &QueryRequest,
+) -> Result<(), QueryError> {
+    let binaries = StoreBinaries {
+        provider: cx.provider,
+    };
+    let mapper = StoreMapper::new(cx.root)?;
+    let env = Env {
+        cx,
+        indexes,
+        binaries: &binaries,
+        mapper: &mapper,
+    };
+    let statements = parse_query(&env, request, &mapper).map_err(|error| {
+        if error.java_class == PARSE_EXCEPTION {
+            error
+        } else {
+            error.while_iterating()
+        }
+    })?;
+    // `getBindVariableNames` of the first query: a union's are both sides'.
+    let names: std::collections::HashSet<&str> = statements
+        .first()
+        .into_iter()
+        .flat_map(|(_, initialised)| initialised)
+        .flat_map(|initialised| &initialised.bind_variable_names)
+        .map(String::as_str)
+        .collect();
+    match request
+        .bindings
+        .iter()
+        .find(|(name, _)| !names.contains(name.as_str()))
+    {
+        Some((name, _)) => Err(QueryError::new(
+            ILLEGAL_ARGUMENT,
+            format!("Variable name {name} is not a valid variable in this query"),
+        )
+        .while_iterating()),
+        None => Ok(()),
+    }
 }
 
 /// `QueryEngineImpl.parseQuery`: the length limit, the validator, the
