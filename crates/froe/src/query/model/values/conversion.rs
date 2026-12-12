@@ -164,6 +164,18 @@ pub(crate) trait BinaryContent {
     fn text(&self, binary: &BinaryValue) -> Result<String, QueryError> {
         Ok(java_utf8(&self.bytes(binary)?))
     }
+
+    /// The binary's length (`Blob.length()`): an inline binary's recorded
+    /// length, else its content's (the default); a segment store's
+    /// external binary answers from its blob store
+    /// (`DataStoreBlobStore.getBlobLength`), which the implementor
+    /// reproduces.
+    fn length(&self, binary: &BinaryValue) -> Result<u64, QueryError> {
+        match binary {
+            BinaryValue::Inline { length, .. } => Ok(*length),
+            BinaryValue::External { .. } => Ok(self.bytes(binary)?.len() as u64),
+        }
+    }
 }
 
 /// No store: for values that hold no stored binary (literals, bind

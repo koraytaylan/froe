@@ -24,13 +24,11 @@ use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::search::scoring::searcher::{IndexSearcher, ScoreDoc};
 use crate::index::lucene::writer::StoredValue;
 use crate::query::QueryError;
-use crate::query::engine::evaluate::StoreBinaries;
 use crate::query::indexes::property::{
     ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, check_memory_limit, check_read_limit,
     parent_path, unreadable,
 };
 use crate::query::model::index_api::{Cursor, IndexRow, QueryContext};
-use crate::query::model::values::conversion::BinaryContent;
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use super::super::{ancestor_path, search_exception};
@@ -541,9 +539,10 @@ fn depth(path: &str) -> usize {
 /// `ps.getValue(STRING)` of a `SegmentPropertyState`: a multi-valued
 /// property fails `Validate.checkState(type.isArray())` with a bare
 /// `IllegalStateException`, which nothing on the cursor's path catches; a
-/// single BINARY is its record read by `SegmentReader.readString`, an
-/// inline blob's content as UTF-8 text (an external one is
-/// [`StoreBinaries`]' refusal).
+/// single BINARY is its record read by `SegmentReader.readString`
+/// (`stored_text`): an inline blob's content as UTF-8 text, an external
+/// one the `IllegalStateException` "String is too long: …" (probe
+/// follow-up 2 of plan 0013).
 fn is_node_type(root: &NodeState<'_>, path: &str) -> Result<bool, QueryError> {
     let mut node = *root;
     for element in path.split('/').filter(|element| !element.is_empty()) {
@@ -562,16 +561,9 @@ fn is_node_type(root: &NodeState<'_>, path: &str) -> Result<bool, QueryError> {
         return Ok(false);
     };
     match &property.values {
-        crate::content::node::PropertyValues::Single(value) => match value {
-            crate::content::property::PropertyValue::Binary(binary) => {
-                let text = StoreBinaries {
-                    provider: root.provider(),
-                }
-                .text(binary)?;
-                Ok(text == AGGREGATING_TYPE)
-            }
-            value => Ok(value.as_text().as_deref() == Some(AGGREGATING_TYPE)),
-        },
+        crate::content::node::PropertyValues::Single(value) => Ok(
+            crate::query::indexes::property::stored::stored_text(&node, value)? == AGGREGATING_TYPE,
+        ),
         crate::content::node::PropertyValues::Multiple(_) => {
             Err(QueryError::java(ILLEGAL_STATE_EXCEPTION, None))
         }
@@ -709,5 +701,68 @@ impl Cursor for Concat<'_> {
 
     fn read_count(&self) -> u64 {
         self.rows
+    }
+}
+
+#[cfg(test)]
+mod node_type_tests {
+    use super::is_node_type;
+    use crate::content::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::writer::content_edit::fixture::writer;
+    use crate::writer::memory_segments::MemorySegments;
+    use crate::writer::record_writer::{
+        ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordWriter,
+    };
+
+    fn typed(
+        writer: &mut RecordWriter<MemorySegments>,
+        value: crate::segment::record::RecordIdentifier,
+    ) -> crate::segment::record::RecordIdentifier {
+        writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "jcr:primaryType".to_owned(),
+                    property_type: PropertyType::Binary,
+                    values: PropertyValuesToWrite::Single(value),
+                }],
+            )
+            .unwrap()
+    }
+
+    /// An aggregate's `jcr:primaryType` held as an external binary is read
+    /// as a string, which throws the image's `IllegalStateException` (probe
+    /// follow-up 2 of plan 0013); an inline one is its UTF-8 text.
+    #[test]
+    fn a_binary_primary_type_is_read_as_a_string() {
+        let mut writer = writer();
+        let external = writer
+            .write_external_binary_identifier(
+                "024a11bc12d8709eed579a08725b40e62e958c70c085f7948132ca93df5760a8#20000",
+            )
+            .unwrap();
+        let inline = writer.write_binary_content(b"nt:file").unwrap();
+        let a = typed(&mut writer, external);
+        let b = typed(&mut writer, inline);
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Many(vec![("a".to_owned(), a), ("b".to_owned(), b)]),
+                &[],
+            )
+            .unwrap();
+        let segments = writer.finish().unwrap();
+        let root = NodeState::new(&segments, root);
+        let error = is_node_type(&root, "/a").expect_err("readString throws");
+        assert_eq!(
+            error.to_string(),
+            "java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly \
+             trying to read a BLOB using getString; can not convert BLOB to String"
+        );
+        assert_eq!(is_node_type(&root, "/b"), Ok(true));
     }
 }

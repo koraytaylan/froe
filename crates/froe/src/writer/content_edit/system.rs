@@ -102,6 +102,25 @@ impl SessionNamespaces {
     pub(crate) fn validate_name(name: &str) -> bool {
         jcr_path::validate_name(name)
     }
+
+    /// The registry `pairs` (prefix, URI), for tests.
+    #[cfg(test)]
+    pub(crate) fn from_pairs(pairs: &[(&str, &str)]) -> Self {
+        Self(names::NamespaceMappings::from_pairs(pairs))
+    }
+
+    /// The Oak name `ValueFactory.createValue(text, NAME)` stores
+    /// (`getOakNameOrNull`, then `JcrNameParser.validate`), or `None`
+    /// where it throws `ValueFormatException("Invalid name: …")`.
+    pub(crate) fn value_name(&self, text: &str) -> Option<String> {
+        jcr_path::global_oak_name(&self.0, text).filter(|name| jcr_path::validate_name(name))
+    }
+
+    /// The Oak path `ValueFactory.createValue(text, PATH)` stores, or
+    /// `None` where it throws `ValueFormatException("Invalid path: …")`.
+    pub(crate) fn value_path(&self, text: &str) -> Option<String> {
+        jcr_path::oak_path(text, &self.0)
+    }
 }
 
 /// The child `name` of `/jcr:system` below the content root `root`.

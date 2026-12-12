@@ -113,7 +113,11 @@ t=String:Long:5` binds the string `Long:5`.
 | `Date` | checked with Jackrabbit's `ISO8601.parse`, kept as written | `javax.jcr.ValueFormatException: Invalid date TEXT` |
 | `Binary` | the text's UTF-8 bytes | none |
 | `String` | as written | none |
-| `Name`, `Path`, `Reference`, `WeakReference`, `URI` | as written | see [Until the plan closes](#until-the-plan-closes) |
+| `Name` | an expanded `{uri}local` name mapped to its prefix through the store's namespace registry, then checked as a JCR name | `… Invalid name: TEXT` |
+| `Path` | `[identifier]` kept as written; anything else mapped as a name is, `.`, `..` and `[1]` normalised, then checked as a JCR path | `… Invalid path: TEXT` |
+| `Reference` | checked as `UUID.fromString` accepts it, kept as written | `… Invalid reference value TEXT` |
+| `WeakReference` | the same | `… Invalid weak reference value TEXT` |
+| `URI` | checked as `new java.net.URI(TEXT)` parses it, kept as written | `… Invalid value TEXT for type URI` |
 
 A bind name the statement does not use, and a variable the statement uses
 but no `--bind` sets, fail as Oak fails them
@@ -306,7 +310,9 @@ does not hold, rather than on the store:
   Oak's answer there is a `StackOverflowError` at a depth set by the thread
   stack's size.
 * **`R-query-external-blob`**: index files or values held in an S3 or Azure
-  blob store. A FileDataStore is read through `--data-store`.
+  blob store. A FileDataStore is read through `--data-store`; a record that
+  is not in the named directory, or no `--data-store` at all, is refused,
+  because an S3 or Azure identifier looks the same.
 * **`R-query-file-persistence`**: a Lucene definition without `:data` whose
   `persistence = file` names a `path`. Oak opens that path from its own file
   system, which the store does not hold.
@@ -331,16 +337,6 @@ What the command does today, while plan 0013 is incomplete:
   naming the task that will answer them, for example the `EXPLAIN` of a
   `native` query whose value is a multi-valued property or a binary held
   outside the segment store.
-* **`Name`, `Path`, `Reference`, `WeakReference` and `URI` bind values are
-  not checked yet.** `ValueFactory` checks them (a JCR name or path, a UUID,
-  a `java.net.URI`) and throws `ValueFormatException`; froe binds the text
-  as given. When the plan closes, these fail as Oak fails them.
-* **A binary column value held in a FileDataStore is refused** as
-  `R-query-external-blob` rather than read through `--data-store`. When the
-  plan closes, only a value held in an S3 or Azure blob store is refused.
-* **What a string conversion reads from a binary held in a FileDataStore**
-  (`CAST`, a comparison with a stored binary) is refused as
-  `R-query-external-blob` until it is settled against the image.
 
 An index file missing from the `--data-store` directory is not refused:
 Oak's read fails while planning, the index is marked bad for the query,

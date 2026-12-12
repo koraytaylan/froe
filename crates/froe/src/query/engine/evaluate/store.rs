@@ -3,20 +3,24 @@
 
 use crate::content::value::{BinaryValue, read_binary_content};
 use crate::content::{NodeState, SegmentProvider};
-use crate::index::lucene::directory::QUERY_EXTERNAL_BLOB_RULE;
 use crate::query::QueryError;
+use crate::query::blob_store;
 use crate::query::indexes::property::unreadable;
-use crate::query::model::values::conversion::{BinaryContent, OakPathMapper};
+use crate::query::model::values::conversion::{BinaryContent, OakPathMapper, java_utf8};
 use crate::writer::content_edit::{SessionNamespaces, SessionPath};
 
-/// The store's binaries as the value conversions read them: an inline
-/// binary's bytes, which `SegmentReader.readString` decodes as UTF-8 with
-/// replacement (the default [`BinaryContent::text`]).
+/// The store's binaries as the value conversions read them, through the
+/// `FileDataStore` the provider names ([`SegmentProvider::data_store`];
+/// probe follow-up 2 of plan 0013, `crate::query::blob_store` has the
+/// probe):
 ///
-/// **Open (probe follow-up 2; handed on by 1365):** a binary held in an external blob store is refused
-/// (`R-query-external-blob`); what `readString` makes of an external
-/// record, and reading a `FileDataStore` record through `--data-store`,
-/// are not settled.
+/// * an inline binary's bytes, which `SegmentReader.readString` decodes as
+///   UTF-8 with replacement;
+/// * an external binary's content from the data store
+///   ([`blob_store::content`]), its length from its identifier
+///   ([`blob_store::length`]), and as a string the
+///   `IllegalStateException` `readString` throws over its record
+///   ([`blob_store::read_string_error`]), data store or not.
 pub(crate) struct StoreBinaries<'a> {
     /// The store.
     pub(crate) provider: &'a dyn SegmentProvider,
@@ -29,25 +33,44 @@ impl BinaryContent for StoreBinaries<'_> {
                 record_identifier, ..
             } => read_binary_content(self.provider, *record_identifier)
                 .map_err(|error| unreadable(&error)),
-            BinaryValue::External { blob_identifier } => Err(QueryError::refused(
-                QUERY_EXTERNAL_BLOB_RULE,
-                format!(
-                    "the binary {blob_identifier} is held in an external blob store, whose \
-                     content a query value does not read"
-                ),
-            )),
+            BinaryValue::External { blob_identifier } => {
+                blob_store::content(self.provider.data_store(), blob_identifier)
+            }
+        }
+    }
+
+    fn text(&self, binary: &BinaryValue) -> Result<String, QueryError> {
+        match binary {
+            BinaryValue::Inline { .. } => Ok(java_utf8(&self.bytes(binary)?)),
+            BinaryValue::External { blob_identifier } => {
+                Err(blob_store::read_string_error(blob_identifier))
+            }
+        }
+    }
+
+    fn length(&self, binary: &BinaryValue) -> Result<u64, QueryError> {
+        match binary {
+            BinaryValue::Inline { length, .. } => Ok(*length),
+            BinaryValue::External { blob_identifier } => {
+                blob_store::length(self.provider.data_store(), blob_identifier)
+            }
         }
     }
 }
 
-/// The administrative session's `NamePathMapper.getOakPath` over the
-/// store's namespace registry (QL §11.1): `{uri}local` and remapped
-/// prefixes mapped, `.`/`..`/`[1]` normalised, `None` for a path that does
-/// not parse.
+/// The query's `NamePathMapper.getOakPath` over the store's namespace
+/// registry (QL §11.1): `{uri}local` and remapped prefixes mapped,
+/// `.`/`..`/`[1]` normalised, `None` for a path that does not parse.
 ///
-/// **Open (probe follow-up 2; handed on by 1365):** an identifier path `[id]` is resolved by Oak through
-/// `IdentifierManager.getPath`; froe answers `None` (as for an unknown
-/// identifier) without looking the identifier up.
+/// An identifier path `[id]` is `None` whether or not a node has the
+/// identifier: the mapper `QueryEngineImpl.parseQuery` gives the query is
+/// `new NamePathMapperImpl(new LocalNameMapper(…))`, with no
+/// `IdentifierManager`, so `getOakPath` returns `null` for it ("could not
+/// resolve identifier"). Probed in the pinned image (the `id` lines of
+/// `tests/fixtures/query-probe-follow-up-2/out/out.tsv`, probe follow-up 2 of
+/// plan 0013) over nodes with `jcr:uuid`: `[uuid]` of an existing node
+/// cast or compared as a PATH or NAME matches nothing, and `NAME(s) =
+/// '[uuid]'` fails as for any invalid name.
 pub(crate) struct StoreMapper {
     /// The registry, read once (as a session holds it).
     namespaces: SessionNamespaces,

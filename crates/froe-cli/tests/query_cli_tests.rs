@@ -321,30 +321,41 @@ fn a_failed_write_stops_the_sink_and_is_kept_for_the_command() {
     );
 }
 
-// A binary held outside the segment store is refused by rule, not guessed.
+// A binary held outside the segment store: `getString()` throws what the
+// image's `SegmentReader.readString` throws over its record (probe
+// follow-up 2); its stream with no FileDataStore named is refused by rule.
 #[test]
-fn an_external_binary_value_is_refused() {
+fn an_external_binary_value_reads_as_the_image_reads_it() {
     let row = QueryRow {
         path: None,
         values: vec![single(
             PropertyType::Binary,
             Value::Binary(BinaryReference::Stored(BinaryValue::External {
-                blob_identifier: "abc#3".to_owned(),
+                blob_identifier:
+                    "024a11bc12d8709eed579a08725b40e62e958c70c085f7948132ca93df5760a8#20000"
+                        .to_owned(),
             })),
         )],
     };
-    let mut sink = OutputSink::new(OutputFormat::Text, Vec::new(), None);
-    assert!(sink.row(&row).is_err());
-    let (output, failure) = sink.finish();
-    assert!(output.is_empty());
-    let Some(SinkFailure::Value(failure)) = failure else {
-        panic!("expected a value failure, got {failure:?}");
+    let failure = |format| {
+        let mut sink = OutputSink::new(format, Vec::new(), None);
+        assert!(sink.row(&row).is_err());
+        let (output, failure) = sink.finish();
+        assert!(output.is_empty());
+        let Some(SinkFailure::Value(failure)) = failure else {
+            panic!("expected a value failure, got {failure:?}");
+        };
+        failure.to_string()
     };
+    assert_eq!(
+        failure(OutputFormat::Text),
+        "java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly \
+         trying to read a BLOB using getString; can not convert BLOB to String"
+    );
+    let refused = failure(OutputFormat::Json);
     assert!(
-        failure
-            .to_string()
-            .starts_with("R-query-external-blob: the BINARY value abc#3 "),
-        "{failure}"
+        refused.starts_with("R-query-external-blob: the binary 024a11bc"),
+        "{refused}"
     );
 }
 
@@ -396,7 +407,11 @@ fn bind_arguments_carry_an_optional_jcr_type() {
     assert_eq!(parsed("e=").text, "");
     assert!(query::parse_bind_argument("novalue").is_err());
     assert!(query::parse_bind_argument("=x").is_err());
-    let value = |argument| query::bind_value(&parsed(argument));
+    let store = Store::new("bind-values");
+    let repository = froe::store::Repository::open(&store.path).expect("open");
+    let factory =
+        froe::query::value_factory::ValueFactory::new(&repository.head()).expect("factory");
+    let value = |argument| query::bind_value(&factory, &parsed(argument));
     assert_eq!(
         value("n=Long:7").expect("long"),
         PropertyValue::single(PropertyType::Long, Value::Long(7))

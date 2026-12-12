@@ -44,6 +44,17 @@ impl NamespaceMappings {
         Ok(Self { by_prefix })
     }
 
+    /// The mappings `pairs` (prefix, URI), for tests.
+    #[cfg(test)]
+    pub(super) fn from_pairs(pairs: &[(&str, &str)]) -> Self {
+        Self {
+            by_prefix: pairs
+                .iter()
+                .map(|(prefix, uri)| ((*prefix).to_owned(), (*uri).to_owned()))
+                .collect(),
+        }
+    }
+
     /// The URI `prefix` maps to.
     pub(super) fn uri(&self, prefix: &str) -> Option<&str> {
         self.by_prefix.get(prefix).map(String::as_str)

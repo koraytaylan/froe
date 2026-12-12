@@ -1,0 +1,153 @@
+info	uuid-a	bcc89871-04d2-408f-8442-620ece98f34a
+info	uuid-b	37287c29-137e-442f-a733-ca4c3324f8fd
+info	big-sha	024a11bc12d8709eed579a08725b40e62e958c70c085f7948132ca93df5760a8
+ext	property-getString	java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly trying to read a BLOB using getString; can not convert BLOB to String
+ext	property-getLength	20000
+ext	small-getString	abc
+q	ext-column	columns x.big,x.small
+q	ext-column	row /t/a | Binary:getString threw java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly trying to read a BLOB using getString; can not convert BLOB to String stream 20000 024a11bc12d8709eed579a08725b40e62e958c70c085f7948132ca93df5760a8 | Binary:abc stream 3 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+q	ext-column	done 1
+q	ext-eq-string	columns jcr:path
+q	ext-eq-string	done 0
+q	ext-like	columns jcr:path
+q	ext-like	exception execute java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly trying to read a BLOB using getString; can not convert BLOB to String
+q	ext-length	exception execute javax.jcr.query.InvalidQueryException: java.text.ParseException: Query: SELECT x.[jcr:path], LENGTH((*)x.[big]) FROM [nt:unstructured] AS x WHERE ISDESCENDANTNODE(x, '/t') AND LENGTH(x.[big]) = 20000; expected: FROM || cause java.text.ParseException: Query: SELECT x.[jcr:path], LENGTH((*)x.[big]) FROM [nt:unstructured] AS x WHERE ISDESCENDANTNODE(x, '/t') AND LENGTH(x.[big]) = 20000; expected: FROM
+q	ext-eq-binary	columns jcr:path
+q	ext-eq-binary	done 0
+q	ext-gt-binary	columns jcr:path
+q	ext-gt-binary	row /t/a | String:/t/a
+q	ext-gt-binary	done 1
+q	ext-lower	columns jcr:path
+q	ext-lower	exception execute java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly trying to read a BLOB using getString; can not convert BLOB to String
+q	ext-order	columns jcr:path
+q	ext-order	row /t/b | String:/t/b
+q	ext-order	row /t/a | String:/t/a
+q	ext-order	done 2
+q	ext-in	columns jcr:path
+q	ext-in	done 0
+q	ext-eq-long	columns jcr:path
+q	ext-eq-long	done 0
+q	ext-multi-column	columns x.bigs
+q	ext-multi-column	exception iterate java.lang.IllegalStateException: String is too long: 2325599249768739249; possibly trying to read a BLOB using getString; can not convert BLOB to String
+q	ext-gt-string	columns jcr:path
+q	ext-gt-string	row /t/a | String:/t/a
+q	ext-gt-string	done 1
+q	ext-multi-eq	columns jcr:path
+q	ext-multi-eq	row /t/a | String:/t/a
+q	ext-multi-eq	done 1
+q	ext-multi-like	columns jcr:path
+q	ext-multi-like	row /t/a | String:/t/a
+q	ext-multi-like	done 1
+q	ext-upper-small	columns jcr:path
+q	ext-upper-small	row /t/a | String:/t/a
+q	ext-upper-small	done 1
+q	ext-length-where	columns jcr:path
+q	ext-length-where	row /t/a | String:/t/a
+q	ext-length-where	done 1
+q	ext-length-where-multi	columns jcr:path
+q	ext-length-where-multi	exception execute java.lang.IllegalArgumentException: LENGTH(x) on multi-valued property is not supported
+q	ext-eq-bind-string	columns jcr:path
+q	ext-eq-bind-string	done 0
+q	ext-eq-bind-binary	columns jcr:path
+q	ext-eq-bind-binary	done 0
+q	id-cast-path	columns jcr:path
+q	id-cast-path	done 0
+q	id-cast-name	columns jcr:path
+q	id-cast-name	done 0
+q	id-literal-path	columns jcr:path
+q	id-literal-path	done 0
+q	id-literal-name	columns jcr:path
+q	id-literal-name	done 0
+q	id-literal-path-ne	columns jcr:path
+q	id-literal-path-ne	row /t/a | String:/t/a
+q	id-literal-path-ne	done 1
+q	id-literal-path-unknown	columns jcr:path
+q	id-literal-path-unknown	done 0
+q	id-like-path	columns jcr:path
+q	id-like-path	done 0
+q	id-in-path	columns jcr:path
+q	id-in-path	row /t/a | String:/t/a
+q	id-in-path	done 1
+q	id-node-name	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Not a valid JCR name: [37287c29-137e-442f-a733-ca4c3324f8fd] || cause java.lang.IllegalArgumentException: Not a valid JCR name: [37287c29-137e-442f-a733-ca4c3324f8fd]
+q	id-same-node	exception execute javax.jcr.query.InvalidQueryException: java.text.ParseException: Query: SELECT [jcr:path] FROM [nt:unstructured] AS x WHERE ISSAMENODE(x, '[37287c29-137e-442f-a733-ca4c3324f8fd]'(*)); expected: absolute path || cause java.text.ParseException: Query: SELECT [jcr:path] FROM [nt:unstructured] AS x WHERE ISSAMENODE(x, '[37287c29-137e-442f-a733-ca4c3324f8fd]'(*)); expected: absolute path
+q	id-child-node	exception execute javax.jcr.query.InvalidQueryException: java.text.ParseException: Query: SELECT [jcr:path] FROM [nt:unstructured] AS x WHERE ISCHILDNODE(x, '[37287c29-137e-442f-a733-ca4c3324f8fd]'(*)); expected: absolute path || cause java.text.ParseException: Query: SELECT [jcr:path] FROM [nt:unstructured] AS x WHERE ISCHILDNODE(x, '[37287c29-137e-442f-a733-ca4c3324f8fd]'(*)); expected: absolute path
+q	id-bind-path-on-path	columns jcr:path
+q	id-bind-path-on-path	done 0
+q	id-bind-path-on-string	columns jcr:path
+q	id-bind-path-on-string	row /t/a | String:/t/a
+q	id-bind-path-on-string	done 1
+q	id-bind-path-on-name	columns jcr:path
+q	id-bind-path-on-name	done 0
+q	id-bind-string-on-path	columns jcr:path
+q	id-bind-string-on-path	done 0
+q	id-bind-string-on-name	columns jcr:path
+q	id-bind-string-on-name	done 0
+q	id-bind-path-on-idstring	columns jcr:path
+q	id-bind-path-on-idstring	row /t/b | String:/t/b
+q	id-bind-path-on-idstring	done 1
+vf	Name:	javax.jcr.ValueFormatException: Invalid name: 
+vf	Name:a:	javax.jcr.ValueFormatException: Invalid name: a:
+vf	Name::a	javax.jcr.ValueFormatException: Invalid name: :a
+vf	Name:{http://www.jcp.org/jcr/1.0}title	ok Name jcr:title
+vf	Name:{http://unknown.example/x}a	javax.jcr.ValueFormatException: Invalid name: {http://unknown.example/x}a
+vf	Name:a/b	javax.jcr.ValueFormatException: Invalid name: a/b
+vf	Name:[x]	javax.jcr.ValueFormatException: Invalid name: [x]
+vf	Name:a b	ok Name a b
+vf	Name: a	ok Name  a
+vf	Name:{}x	ok Name x
+vf	Name:{internal}x	ok Name rep:x
+vf	Name:jcr:title	ok Name jcr:title
+vf	Name:foo:bar	ok Name foo:bar
+vf	Name:a[1]	javax.jcr.ValueFormatException: Invalid name: a[1]
+vf	Name:{x}y	ok Name {x}y
+vf	Name:.	javax.jcr.ValueFormatException: Invalid name: .
+vf	Name:..	javax.jcr.ValueFormatException: Invalid name: ..
+vf	Name:{http://www.jcp.org/jcr/1.0}	javax.jcr.ValueFormatException: Invalid name: {http://www.jcp.org/jcr/1.0}
+vf	Name:{http:x	javax.jcr.ValueFormatException: Invalid name: {http:x
+vf	Path:	ok Path .
+vf	Path:/	ok Path /
+vf	Path://	javax.jcr.ValueFormatException: Invalid path: //
+vf	Path:a/../..	ok Path ..
+vf	Path:/a[0]	ok Path /a
+vf	Path:[x]	ok Path [x]
+vf	Path:[	javax.jcr.ValueFormatException: Invalid path: [
+vf	Path:a[	javax.jcr.ValueFormatException: Invalid path: a[
+vf	Path:/a/./b	ok Path /a/b
+vf	Path:{http://www.jcp.org/jcr/1.0}x/y	ok Path jcr:x/y
+vf	Path:..	ok Path ..
+vf	Path:/..	javax.jcr.ValueFormatException: Invalid path: /..
+vf	Path:a:b:c	javax.jcr.ValueFormatException: Invalid path: a:b:c
+vf	Path:[]	ok Path []
+vf	Path:a/[x]	javax.jcr.ValueFormatException: Invalid path: a/[x]
+vf	Path:/a/	ok Path /a
+vf	Path:{http://unknown.example/x}a	javax.jcr.ValueFormatException: Invalid path: {http://unknown.example/x}a
+vf	Reference:	javax.jcr.ValueFormatException: Invalid reference value 
+vf	Reference:x	javax.jcr.ValueFormatException: Invalid reference value x
+vf	Reference:1-2-3-4-5	ok Reference 1-2-3-4-5
+vf	Reference:00000000-0000-0000-0000-000000000000	ok Reference 00000000-0000-0000-0000-000000000000
+vf	Reference:123456789-0-0-0-0	ok Reference 123456789-0-0-0-0
+vf	Reference:0-0-0-0-0-0	javax.jcr.ValueFormatException: Invalid reference value 0-0-0-0-0-0
+vf	Reference:-1-0-0-0-0	javax.jcr.ValueFormatException: Invalid reference value -1-0-0-0-0
+vf	Reference:+1-0-0-0-0	ok Reference +1-0-0-0-0
+vf	Reference:1-2-3-4-1234567890123	ok Reference 1-2-3-4-1234567890123
+vf	Reference:00000000-0000-0000-0000-0000000000000	javax.jcr.ValueFormatException: Invalid reference value 00000000-0000-0000-0000-0000000000000
+vf	WeakReference:	javax.jcr.ValueFormatException: Invalid weak reference value 
+vf	WeakReference:x	javax.jcr.ValueFormatException: Invalid weak reference value x
+vf	WeakReference:1-2-3-4-5	ok WeakReference 1-2-3-4-5
+vf	URI:a b	javax.jcr.ValueFormatException: Invalid value a b for type URI || cause java.net.URISyntaxException: Illegal character in path at index 1: a b
+vf	URI:http://	javax.jcr.ValueFormatException: Invalid value http:// for type URI || cause java.net.URISyntaxException: Expected authority at index 7: http://
+vf	URI::x	javax.jcr.ValueFormatException: Invalid value :x for type URI || cause java.net.URISyntaxException: Expected scheme name at index 0: :x
+vf	URI:%zz	javax.jcr.ValueFormatException: Invalid value %zz for type URI || cause java.net.URISyntaxException: Malformed escape pair at index 0: %zz
+vf	URI:http://[::1	javax.jcr.ValueFormatException: Invalid value http://[::1 for type URI || cause java.net.URISyntaxException: Expected closing bracket for IPv6 address at index 11: http://[::1
+vf	URI:mailto:	javax.jcr.ValueFormatException: Invalid value mailto: for type URI || cause java.net.URISyntaxException: Expected scheme-specific part at index 7: mailto:
+vf	URI:	ok URI 
+vf	URI:http://a/b c	javax.jcr.ValueFormatException: Invalid value http://a/b c for type URI || cause java.net.URISyntaxException: Illegal character in path at index 10: http://a/b c
+vf	URI:urn:isbn:1	ok URI urn:isbn:1
+vf	URI:a#b#c	javax.jcr.ValueFormatException: Invalid value a#b#c for type URI || cause java.net.URISyntaxException: Illegal character in fragment at index 3: a#b#c
+q	vf-bind-expanded-name	columns jcr:path
+q	vf-bind-expanded-name	row /t/a | String:/t/a
+q	vf-bind-expanded-name	done 1
+q	vf-bind-normalised-path	columns jcr:path
+q	vf-bind-normalised-path	row /t/a | String:/t/a
+q	vf-bind-normalised-path	done 1
+end
