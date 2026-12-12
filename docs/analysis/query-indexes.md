@@ -4442,6 +4442,11 @@ async lane, then compare.
 18. **`option(index name qtest)` / `option(index tag x)`** with `tags` set and
     with `selectionPolicy=tag`: which definition plans.
 
+**As run against the image (task 1370).** The phase's other definitions
+(`qrel`, `qsync`, `ftTest`) undercut `qtest` on cost, so its cases name
+their index (`option(index name …)`). A single-node `issamenode(…)`
+(#2, #7) always plans traversal (`oneNode`).
+
 ### 8.3 Full-text parsing
 
 Store setup for all: an `nt:unstructured` tree under `/content/ft` with
@@ -4481,6 +4486,10 @@ case runs the query and `EXPLAIN` and compares rows (paths, order,
     without (path-transformed to `:fulltext`).
 16. `contains(*, '?{"inferenceModelConfig":"m"}?hello')` — the prefix is
     stripped for `*` but not for a named property.
+
+**As run against the image (task 1370).** `ftNoScope` (no node-scope
+property) gives no plan for `contains(*, …)`, so #12 (a) falls to another
+plan or traversal rather than the vacuous match-all.
 
 ### 8.4 Lucene search semantics (scoring, ties, paging, sorting)
 
@@ -4575,6 +4584,24 @@ image and the async lane awaited before comparing.
 17. **X2 oak:scoreExplanation** for a two-term full-text query.
 18. **H1 hybrid**: an `async = [async, nrt]` index; add content, query
     before and after the async cycle; froe must match the "after" state.
+
+**As run against the image (task 1372 and its fixture follow-up).**
+All 18 cases agree (41 comparisons). What the cases above leave out:
+
+* `includedPaths` does not confine planning: another definition can
+  undercut the case's own, so the facet, vector and spellcheck cases name
+  their index (`option(index name …)`); unnamed, both sides give 0 rows.
+* E2 and E4 as written (`[rep:excerpt(jcr:title)]`) throw
+  `IllegalArgumentException: Invalid path` while iterating, in Oak and froe
+  alike.
+* S1's positive result (apple, apply, apricot) needs `nodeScopeIndex` on
+  `jcr:title`, not `useInSuggest`: under a compatVersion 2 rule the
+  spellcheck suggestions are re-checked on `:fulltext`, which only
+  node-scope properties feed.
+* Escaping: E2's Highlighter path encodes with `SimpleHTMLEncoder`
+  (`a&#x2F;b &amp; …`, proven by the `auxEscape` index); E3's node excerpt
+  comes from the postings highlighter, built with `escape = false` (§6.2
+  step 1), so it escapes nothing.
 
 ---
 

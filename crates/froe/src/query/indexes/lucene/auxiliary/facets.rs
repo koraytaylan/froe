@@ -133,7 +133,9 @@ const MAX_ARRAY_LENGTH: i32 = i32::MAX - 256;
 /// out of heap, every `topN` up to `MAX_ARRAY_LENGTH` failing the same way
 /// and none reaching the VM's array-size limit. A running Sling holds part
 /// of that heap, so the bound is 2^26 (a 256 MiB array), an eighth of the
-/// empty-heap failure point.
+/// empty-heap failure point. Task 1373 confirmed the bound against Sling's
+/// live heap in the same image (plan 0013 STATUS, "From 1373"): out of
+/// memory near 517 MB, a peak live heap of about 300 MB.
 const TOP_N_HEAP_LIMIT: i32 = 1 << 26;
 
 /// `SecureFacetConfiguration.MODE`.
