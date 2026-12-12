@@ -545,6 +545,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - the `'"abc'` error quotes the operand;
       - MEASURE's visible columns are the measured query's.
     - **Flaky under load:** `normalise::tests::long_mixed_chains_finish` has a 60 s wall-clock assertion. It failed once while four agents were building in parallel, and passes alone. 1375 should decide whether a wall-clock bound belongs in unit tests.
+  - **V1 follow-up 2 (`14ff9444`, merged in `a363399c`):** compatVersion 1's remaining gaps are closed against Oak-written fixtures (`fixtures/query-lucene-compat/`):
+    - a non-empty excerpt, spellcheck and suggest words, and the dropped-suggestion NPE;
+    - Java's constructor texts (`PatternSyntaxException`, `EmptyIncludeSet`, the `ConfigUtil` date NPE);
+    - `HighlightError::Runtime` with Java's class and text (V1 and V2);
+    - a binary or multi-valued aggregator `jcr:primaryType`;
+    - Java null messages in compat.
+
+    `native_value` gives a CAST's string. QI §3.9/§6.7 are extended.
+    - **Probe follow-up 2:** an external-binary `jcr:primaryType` in the aggregator is still `R-query-external-blob`. Use `property::stored::stored_text` (the "String is too long" ISE).
+    - **Accepted as JVM history:** Oak leaves an analyzer stream unclosed after an extractor exception, so later queries in that JVM fail with "close() call missing". froe answers as a fresh JVM.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
