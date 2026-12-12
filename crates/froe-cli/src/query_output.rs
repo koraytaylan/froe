@@ -27,7 +27,7 @@ use froe::content::value::{BinaryValue, read_binary_content};
 use froe::java_charset::Charset;
 use froe::java_number::double_to_string;
 use froe::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
-use froe::query::{QueryColumns, QueryRow, RowSink};
+use froe::query::{QueryColumns, QueryError, QueryRow, RowSink, blob_store};
 
 /// How a result is printed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,28 +55,20 @@ pub(crate) enum SinkFailure {
 /// A value the sink could not render.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ValueFailure {
-    /// A `BINARY` value held outside the segment store, which froe query
-    /// does not read for a column yet: refused as `R-query-external-blob`.
-    ExternalBinary {
-        /// The blob identifier.
-        blob_identifier: String,
-    },
+    /// What reading the value raises for the JCR caller, or froe's
+    /// refusal to read it: a `BINARY` value held outside the segment store
+    /// read as a string (`IllegalStateException`, which `Value.getString()`
+    /// and a multi-valued `Row.getValues()` throw), or its content with no
+    /// `FileDataStore` holding it (`R-query-external-blob`).
+    Query(QueryError),
     /// The store could not be read.
     Store(String),
 }
 
-/// The refusal rule of [`ValueFailure::ExternalBinary`].
-pub(crate) const EXTERNAL_BLOB_RULE: &str = "R-query-external-blob";
-
 impl std::fmt::Display for ValueFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ExternalBinary { blob_identifier } => write!(
-                formatter,
-                "{EXTERNAL_BLOB_RULE}: the BINARY value {blob_identifier} of a result column is \
-                 held outside the segment store, and froe query does not read a column's binary \
-                 from a blob store"
-            ),
+            Self::Query(error) => write!(formatter, "{error}"),
             Self::Store(details) => formatter.write_str(details),
         }
     }
@@ -245,6 +237,13 @@ fn value_string(
         Value::Double(number) => double_to_string(*number),
         Value::Decimal(decimal) => decimal.to_string(),
         Value::Boolean(truth) => truth.to_string(),
+        // `SegmentReader.readString` over the binary's record, which never
+        // reads a blob store (`froe::query::blob_store`).
+        Value::Binary(BinaryReference::Stored(BinaryValue::External { blob_identifier })) => {
+            return Err(ValueFailure::Query(blob_store::read_string_error(
+                blob_identifier,
+            )));
+        }
         // `new String(in.readAllBytes(), StandardCharsets.UTF_8)`.
         Value::Binary(binary) => {
             let bytes = binary_bytes(binary, provider)?;
@@ -254,17 +253,21 @@ fn value_string(
     })
 }
 
-/// The bytes of a `BINARY` value.
+/// The bytes of a `BINARY` value (`Binary.getStream()`): an external one
+/// read from the `FileDataStore` the provider names
+/// ([`SegmentProvider::data_store`]).
 fn binary_bytes(
     binary: &BinaryReference,
     provider: Option<&dyn SegmentProvider>,
 ) -> Result<Vec<u8>, ValueFailure> {
+    let data_store = provider.and_then(SegmentProvider::data_store);
+    let external = |blob_identifier: &str| {
+        blob_store::content(data_store, blob_identifier).map_err(ValueFailure::Query)
+    };
     match binary {
         BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes) => Ok(bytes.clone()),
         BinaryReference::Stored(BinaryValue::External { blob_identifier }) => {
-            Err(ValueFailure::ExternalBinary {
-                blob_identifier: blob_identifier.clone(),
-            })
+            external(blob_identifier)
         }
         BinaryReference::Stored(BinaryValue::Inline {
             record_identifier, ..
@@ -272,12 +275,13 @@ fn binary_bytes(
             let provider = provider.ok_or_else(|| {
                 ValueFailure::Store("a stored binary with no store to read it from".to_owned())
             })?;
-            read_binary_content(provider, *record_identifier).map_err(|error| match error {
-                froe::Error::ExternalBinaryContentUnavailable { blob_identifier } => {
-                    ValueFailure::ExternalBinary { blob_identifier }
+            match read_binary_content(provider, *record_identifier) {
+                Ok(content) => Ok(content),
+                Err(froe::Error::ExternalBinaryContentUnavailable { blob_identifier }) => {
+                    external(&blob_identifier)
                 }
-                other => ValueFailure::Store(other.to_string()),
-            })
+                Err(other) => Err(ValueFailure::Store(other.to_string())),
+            }
         }
     }
 }

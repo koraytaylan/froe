@@ -20,7 +20,6 @@
 //! The two answer `getValue(DATE)`, a single read of an array and `size()`
 //! differently.
 
-use crate::content::value::BinaryValue;
 use crate::query::QueryError;
 use crate::query::model::ast::{DynamicOperand, StaticOperand};
 use crate::query::model::index_api::RowView;
@@ -565,7 +564,9 @@ fn size(current: &Current, binaries: &dyn BinaryContent) -> Result<i64, ValueErr
     };
     let length = if current.value.property_type == PropertyType::Binary {
         match value {
-            Value::Binary(BinaryReference::Stored(BinaryValue::Inline { length, .. })) => *length,
+            Value::Binary(BinaryReference::Stored(stored)) => {
+                binaries.length(stored).map_err(ValueError::Read)?
+            }
             other => bytes(other, binaries)?.len() as u64,
         }
     } else {

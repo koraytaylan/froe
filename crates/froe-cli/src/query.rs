@@ -23,7 +23,8 @@ use std::process::ExitCode;
 use froe::content::PropertyType;
 use froe::java_number::{BigDecimal, parse_double, parse_long_str};
 use froe::query::model::values::{BinaryReference, PropertyValue, Value};
-use froe::query::{Language, QueryError, QueryRequest};
+use froe::query::value_factory::ValueFactory;
+use froe::query::{Language, QueryError, QueryRequest, WithDataStore};
 use froe::store::Repository;
 
 use crate::query_output::{
@@ -110,12 +111,17 @@ pub(crate) fn parse_bind_argument(argument: &str) -> Result<BindArgument, String
 /// `Double.parseDouble` and `new BigDecimal(String)` do; `BOOLEAN` as
 /// `Boolean.parseBoolean`; `DATE` is checked with Jackrabbit's
 /// `ISO8601.parse` and kept as written; `BINARY` is the text's UTF-8
-/// bytes. `NAME`, `PATH`, `REFERENCE`, `WEAKREFERENCE` and `URI` are kept
-/// as written: the factory's checks for them (`JcrNameParser`,
-/// `JcrPathParser`, the expanded-name mapping, `UUID.fromString`,
-/// `java.net.URI`) are not reproduced here, so text the factory would
-/// refuse is bound rather than refused.
-pub(crate) fn bind_value(argument: &BindArgument) -> Result<PropertyValue, QueryError> {
+/// bytes. `STRING`, `NAME`, `PATH`, `REFERENCE`, `WEAKREFERENCE` and `URI`
+/// are the session's factory's ([`ValueFactory::create_text_value`]): a
+/// name or path mapped to its Oak form and checked, a reference checked
+/// as a UUID, a URI parsed as `java.net.URI` parses it.
+pub(crate) fn bind_value(
+    factory: &ValueFactory,
+    argument: &BindArgument,
+) -> Result<PropertyValue, QueryError> {
+    if let Some(value) = factory.create_text_value(argument.property_type, &argument.text) {
+        return value;
+    }
     let text = &argument.text;
     let invalid = || {
         exception(
@@ -132,7 +138,7 @@ pub(crate) fn bind_value(argument: &BindArgument) -> Result<PropertyValue, Query
         | PropertyType::Path
         | PropertyType::Reference
         | PropertyType::WeakReference
-        | PropertyType::Uri => Value::String(text.clone()),
+        | PropertyType::Uri => unreachable!("the factory creates the text types"),
         PropertyType::Binary => Value::Binary(BinaryReference::Bytes(text.as_bytes().to_vec())),
         PropertyType::Long => Value::Long(parse_long_str(text, 10).map_err(|_| invalid())?),
         PropertyType::Double => Value::Double(parse_double(text).map_err(|_| invalid())?),
@@ -226,11 +232,19 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
     if let Err(error) = check_window(command_line.limit, command_line.offset) {
         return Ok(report_query_error(&error));
     }
+    let head = repository.head();
     let mut bindings = Vec::with_capacity(arguments.len());
-    for argument in &arguments {
-        match bind_value(argument) {
-            Ok(value) => bindings.push((argument.name.clone(), value)),
+    if !arguments.is_empty() {
+        // The session's value factory, over the store's namespaces.
+        let factory = match ValueFactory::new(&head) {
+            Ok(factory) => factory,
             Err(error) => return Ok(report_query_error(&error)),
+        };
+        for argument in &arguments {
+            match bind_value(&factory, argument) {
+                Ok(value) => bindings.push((argument.name.clone(), value)),
+                Err(error) => return Ok(report_query_error(&error)),
+            }
         }
     }
     let request = QueryRequest {
@@ -240,15 +254,16 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         limit: command_line.limit,
         offset: command_line.offset,
         bindings,
-        data_store: command_line.data_store,
+        data_store: command_line.data_store.clone(),
     };
+    // The sink reads a column's external binaries from the same data store.
+    let provider = WithDataStore::new(&repository, command_line.data_store.as_deref());
     let stdout = std::io::stdout();
     let mut sink = OutputSink::new(
         command_line.format,
         std::io::BufWriter::new(stdout.lock()),
-        Some(&repository),
+        Some(&provider),
     );
-    let head = repository.head();
     let outcome = froe::query::run(&repository, &head, &request, &mut sink);
     // Rows already printed reach standard output before the exception.
     let (_, failure) = sink.finish();
@@ -257,9 +272,9 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Some(SinkFailure::Output(error)) => Err(froe::Error::InputOutput(error)),
-        Some(SinkFailure::Value(failure @ ValueFailure::ExternalBinary { .. })) => {
-            eprintln!("{}", sanitize_exception_text(&failure.to_string()));
-            Ok(ExitCode::from(REFUSAL_EXIT_CODE))
+        Some(SinkFailure::Value(ValueFailure::Query(error))) => {
+            let _ = std::io::stdout().flush();
+            Ok(report_query_error(&error))
         }
         Some(SinkFailure::Value(ValueFailure::Store(details))) => {
             eprintln!("froe: {}", sanitize_exception_text(&details));

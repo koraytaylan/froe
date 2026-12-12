@@ -16,18 +16,10 @@
 use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue as StoredValue;
 use crate::content::{BinaryValue, NodeState, PropertyState, PropertyType};
-use crate::index::lucene::directory::QUERY_EXTERNAL_BLOB_RULE;
 use crate::query::QueryError;
 use crate::query::model::values::conversion::java_utf8;
 
-use super::{ILLEGAL_STATE_EXCEPTION, unreadable};
-
-/// `SegmentData.MAX_MEDIUM_LENGTH_VALUE`: `(1 << 14) + (1 << 7)`.
-const MAX_MEDIUM_LENGTH_VALUE: i64 = (1 << 14) + (1 << 7);
-
-/// `Segment.BLOB_ID_SMALL_LIMIT`: identifiers at least this long are
-/// written as the `0xF0` record pointing at a string record.
-const BLOB_ID_SMALL_LIMIT: usize = 1 << 12;
+use super::unreadable;
 
 /// `SegmentPropertyState.getValue(id, Type.STRING)` of one stored value:
 /// the stored string of every type but `BINARY`; an inline binary's bytes
@@ -100,33 +92,12 @@ pub(crate) fn lookup_names(node: &NodeState<'_>, name: &str) -> Result<Vec<Strin
 /// Those eight bytes are the record's own: `0xE0 | (n >> 8)`, `n & 0xFF`
 /// and the identifier's first six UTF-8 bytes, `n` being the identifier's
 /// length. An identifier shorter than six bytes, or one of
-/// [`BLOB_ID_SMALL_LIMIT`] bytes or more (the `0xF0` record holding a
+/// `Segment.BLOB_ID_SMALL_LIMIT` (4096) bytes or more (the `0xF0` record holding a
 /// record identifier), reads bytes froe does not hold here, and is
-/// refused.
+/// refused (`R-query-store-unreadable`). One implementation:
+/// [`crate::query::blob_store::read_string_error`].
 fn external_blob_as_string(blob_identifier: &str) -> QueryError {
-    let identifier = blob_identifier.as_bytes();
-    if identifier.len() < 6 || identifier.len() >= BLOB_ID_SMALL_LIMIT {
-        return QueryError::refused(
-            QUERY_EXTERNAL_BLOB_RULE,
-            format!(
-                "the external binary {blob_identifier} is read as a string, which Oak's \
-                 SegmentReader fails on with a length read from bytes past its identifier"
-            ),
-        );
-    }
-    let mut head = [0u8; 8];
-    head[0] = 0xE0 | (identifier.len() >> 8) as u8;
-    head[1] = (identifier.len() & 0xFF) as u8;
-    head[2..].copy_from_slice(&identifier[..6]);
-    let length =
-        (u64::from_be_bytes(head) & 0x3FFF_FFFF_FFFF_FFFF) as i64 + MAX_MEDIUM_LENGTH_VALUE;
-    QueryError::new(
-        ILLEGAL_STATE_EXCEPTION,
-        format!(
-            "String is too long: {length}; possibly trying to read a BLOB using getString; can \
-             not convert BLOB to String"
-        ),
-    )
+    crate::query::blob_store::read_string_error(blob_identifier)
 }
 
 #[cfg(test)]
@@ -157,7 +128,8 @@ mod tests {
                 )
             );
         }
+        // Eight bytes the identifier does not determine: no store Oak wrote.
         let short = external_blob_as_string("abc");
-        assert_eq!(short.refusal, Some("R-query-external-blob"));
+        assert_eq!(short.refusal, Some("R-query-store-unreadable"));
     }
 }

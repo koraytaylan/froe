@@ -31,10 +31,12 @@ use std::path::PathBuf;
 
 use crate::content::{NodeState, SegmentProvider};
 
+pub mod blob_store;
 pub(crate) mod engine;
 pub(crate) mod indexes;
 pub(crate) mod language;
 pub mod model;
+pub mod value_factory;
 
 use model::values::PropertyValue;
 
@@ -176,6 +178,8 @@ pub fn run(
         })?;
     let registry = indexes::type_registry::TypeRegistry::new(&root)
         .map_err(|error| indexes::property::unreadable(&error))?;
+    let provider = WithDataStore::new(provider, request.data_store.as_deref());
+    let provider: &dyn SegmentProvider = &provider;
     let cx = model::index_api::QueryContext {
         provider,
         root,
@@ -192,6 +196,54 @@ pub fn run(
         engine::driver::check_bind_names(&cx, &offered, &request)?;
     }
     engine::driver::execute(&cx, &offered, &request, sink)
+}
+
+/// A store's provider with the `FileDataStore` its external binaries are
+/// read from ([`SegmentProvider::data_store`]): the blob store Oak's
+/// `FileStore` is built with, which the value conversions' binaries
+/// (`engine::evaluate::StoreBinaries`) and a caller printing a result's
+/// binaries ([`blob_store`]) read through.
+pub struct WithDataStore<'a> {
+    provider: &'a dyn SegmentProvider,
+    data_store: Option<&'a std::path::Path>,
+}
+
+impl<'a> WithDataStore<'a> {
+    /// `provider` with the `FileDataStore` directory `data_store`.
+    #[must_use]
+    pub fn new(provider: &'a dyn SegmentProvider, data_store: Option<&'a std::path::Path>) -> Self {
+        Self {
+            provider,
+            data_store,
+        }
+    }
+}
+
+impl SegmentProvider for WithDataStore<'_> {
+    fn segment(
+        &self,
+        segment_identifier: crate::segment::identifier::SegmentIdentifier,
+    ) -> crate::Result<crate::segment::view::SegmentView<'_>> {
+        self.provider.segment(segment_identifier)
+    }
+
+    fn string(
+        &self,
+        record_identifier: crate::segment::record::RecordIdentifier,
+    ) -> crate::Result<std::sync::Arc<str>> {
+        self.provider.string(record_identifier)
+    }
+
+    fn template(
+        &self,
+        record_identifier: crate::segment::record::RecordIdentifier,
+    ) -> crate::Result<std::sync::Arc<crate::content::template::Template>> {
+        self.provider.template(record_identifier)
+    }
+
+    fn data_store(&self) -> Option<&std::path::Path> {
+        self.data_store
+    }
 }
 
 /// `request` with each bound binary as the JCR caller's `ValueFactory`

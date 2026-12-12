@@ -30,7 +30,6 @@ pub(crate) struct UriSyntaxError {
 }
 
 impl UriSyntaxError {
-    #[cfg(test)]
     /// `getMessage()`: the reason, ` at index N` when there is an index,
     /// then `: ` and the input.
     pub(crate) fn message(&self) -> Vec<u16> {

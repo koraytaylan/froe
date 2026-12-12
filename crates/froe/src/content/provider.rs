@@ -33,6 +33,14 @@ pub trait SegmentProvider {
     /// Reads the template record at `record_identifier`, possibly from a
     /// cache.
     fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>>;
+
+    /// The `FileDataStore` directory the store's external binaries are read
+    /// from, when one was named: the blob store Oak's `FileStore` is built
+    /// with, which its `SegmentBlob`s read through. `None` (the default):
+    /// no blob store was named.
+    fn data_store(&self) -> Option<&std::path::Path> {
+        None
+    }
 }
 
 #[cfg(test)]

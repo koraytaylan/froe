@@ -25,6 +25,9 @@ mod format;
 #[cfg(test)]
 mod generated_replay_tests;
 mod hooks;
+/// `UUIDUtils.isValidUUID`, which the query's `ValueFactory` checks a
+/// reference with.
+pub(crate) use hooks::is_valid_uuid;
 pub(crate) mod index_maintenance;
 mod index_selection;
 mod model;

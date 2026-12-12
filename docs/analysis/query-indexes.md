@@ -1685,8 +1685,9 @@ aggregator, and the intersection/concatenation cursors. Notes:
   `getValue(STRING)`: a multi-valued one throws `Validate.checkState`'s
   bare `IllegalStateException` (null message) out of the cursor; a
   single BINARY is its record read as a string (an inline blob's UTF-8
-  content), so a binary `nt:file` aggregates. An external one is froe's
-  `R-query-external-blob` refusal.
+  content), so a binary `nt:file` aggregates. An external one throws
+  `readString`'s `IllegalStateException: String is too long: N; …` (probe
+  follow-up 2 of plan 0013).
 * Still refused: the plan text of a native query over an external
   binary (§6.7).
 
