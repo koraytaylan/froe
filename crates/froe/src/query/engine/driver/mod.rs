@@ -64,7 +64,7 @@ use crate::query::engine::selection::join::{JoinTree, Prepared};
 use crate::query::engine::selection::{can_sort_by_index, verify_not_potentially_slow};
 use crate::query::language::sql2::{self, Dialect, PARSE_EXCEPTION, ParseOptions};
 use crate::query::language::xpath;
-use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
+use crate::query::model::ast::{JoinCondition, Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
 use crate::query::model::values::PropertyValue;
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
@@ -261,6 +261,8 @@ fn parse_query(
                 .map_err(|error| xpath::converted_to_sql2(statement, error))?
         }
     };
+    let shares_same_node =
+        matches!(&parsed, Statement::Query(query) if has_same_node(&query.source));
     let mut queries = vec![];
     let alternative = match &parsed {
         Statement::Query(query) if settings.sql2_optimisation && !query.internal => {
@@ -284,7 +286,40 @@ fn parse_query(
             }
         }
     }
+    if shares_same_node && out.len() > 1 {
+        mark_same_node_bound_elsewhere(&mut out);
+    }
     Ok(out)
+}
+
+/// Whether `source` joins on `ISSAMENODE`.
+fn has_same_node(source: &Source) -> bool {
+    match source {
+        Source::Selector(_) => false,
+        Source::Join(join) => {
+            matches!(join.condition, JoinCondition::SameNode { .. })
+                || has_same_node(&join.left)
+                || has_same_node(&join.right)
+        }
+    }
+}
+
+/// `JoinImpl.copyOf` copies its condition with `copyElementAndCheckReference`,
+/// and `SameNodeJoinConditionImpl` inherits `AstElement.copyOf`, which
+/// returns `this`: the original and every copy of the alternative share
+/// each `ISSAMENODE` condition, and each `init` re-binds it to its own
+/// selectors (`bindSelector`). The last `init` is the alternative's
+/// right-most copy (`UnionQueryImpl.init`: left, then right), so every
+/// other query's condition reads selectors that never run (review finding
+/// E1, `query-review-1375/out/out.tsv`, `same-node-or`).
+fn mark_same_node_bound_elsewhere(out: &mut [(Statement, Vec<Initialised>)]) {
+    let last = out.len() - 1;
+    for (at, (_, initialised)) in out.iter_mut().enumerate() {
+        let count = initialised.len();
+        for (index, init) in initialised.iter_mut().enumerate() {
+            init.same_node_bound_elsewhere = !(at == last && index + 1 == count);
+        }
+    }
 }
 
 /// `Query.getStatement()`: a query's text as given, a union's `toString()`.
@@ -381,6 +416,7 @@ impl<'e, 'a> Plan<'e, 'a> {
                     selector_names: Vec::new(),
                     bind_variable_names: Vec::new(),
                     distinct_columns: Vec::new(),
+                    same_node_bound_elsewhere: false,
                 });
                 Self::Query(Box::new(QueryRun::new(env, query, init, bindings)))
             }
@@ -554,6 +590,7 @@ impl<'e, 'a> QueryRun<'e, 'a> {
             .collect();
         let columns = row_columns(&query.columns);
         let parts = QueryParts {
+            same_node_bound_elsewhere: init.same_node_bound_elsewhere,
             statement: query.statement,
             options: query.options.clone(),
             columns: query.columns,

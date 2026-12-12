@@ -25,8 +25,10 @@ import org.apache.jackrabbit.oak.spi.state.NodeStore;
  *   bin  ... F2: a BINARY bind value made by ValueFactory.createValue(text,
  *            BINARY): its blob, and its text as QueryManagerImpl.convertMap
  *            hands it to the engine
- *   q    ... F2/F3/F5: queries; columns, each row's values, or the
- *            exception and the stage it was thrown in
+ *   q    ... F2/F3/F5 and E1/E2: queries; columns, each row's values,
+ *            or the exception and the stage it was thrown in
+ * (E1/E2 run before F5's index, whose valuePattern fails every later
+ * save.)
  * Lines: tag \t case \t outcome. Exceptions print class: message, then
  * each cause as " || cause class: message".
  */
@@ -127,6 +129,33 @@ public class ReviewProbe {
         both.put("y", vf.createValue("1"));
         query(s, "partial-both", two, both);
         query(s, "partial-x-explain", "EXPLAIN " + two, onlyX);
+
+        // E1: ISSAMENODE under an OR that converts to a union, first with
+        // no index on x or y, then with property indexes on both.
+        s.getRootNode().addNode("n", "nt:unstructured").setProperty("x", 1L);
+        s.save();
+        String same = "SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b "
+                + "ON ISSAMENODE(a, b) WHERE a.[x] = 1 OR a.[y] = 2";
+        query(s, "same-node-or", same, new LinkedHashMap<>());
+        query(s, "same-node-or-explain", "EXPLAIN " + same, new LinkedHashMap<>());
+        Node indexes = s.getNode("/oak:index");
+        for (String name : List.of("x", "y")) {
+            Node def = indexes.addNode("r" + name, "oak:QueryIndexDefinition");
+            def.setProperty("type", "property");
+            def.setProperty("propertyNames", new String[] {name}, PropertyType.NAME);
+            def.setProperty("reindex", true);
+        }
+        s.save();
+        query(s, "same-node-or-indexed", same, new LinkedHashMap<>());
+        query(s, "same-node-or-indexed-explain", "EXPLAIN " + same, new LinkedHashMap<>());
+
+        // E2: a typed property in a union copy; /a's x is a STRING "1".
+        s.getRootNode().addNode("a", "nt:unstructured").setProperty("x", "1");
+        s.save();
+        String typed = "SELECT [jcr:path] FROM [nt:base] AS s "
+                + "WHERE PROPERTY(s.[x], 'LONG') = 1 OR s.[y] = 'q'";
+        query(s, "typed-union", typed, new LinkedHashMap<>());
+        query(s, "typed-union-explain", "EXPLAIN " + typed, new LinkedHashMap<>());
 
         // F5: a property index whose valuePattern does not compile, written
         // past the commit hooks (the index editor would reject it), with the

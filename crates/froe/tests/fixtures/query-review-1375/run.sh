@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs ReviewProbe.java in the pinned image (plan 0013, task 1375's review
-# findings F2, F3 and F5). Usage: run.sh WORKDIR  (WORKDIR gets
+# findings F2, F3, F5, E1 and E2). Usage: run.sh WORKDIR  (WORKDIR gets
 # segmentstore/ and out.tsv; out/out.tsv here is one such run). One
 # container, removed on exit. Class path as probe follow-up 2's run.sh.
 set -e

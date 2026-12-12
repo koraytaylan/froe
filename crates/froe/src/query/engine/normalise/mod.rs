@@ -121,6 +121,12 @@ pub(crate) struct Initialised {
     /// `distinctColumns`: `false` for a column of `jcr:score` or of a
     /// property starting with `rep:facet(` (QE §7.4).
     pub(crate) distinct_columns: Vec<bool>,
+    /// Whether the query's `ISSAMENODE` join conditions are bound to
+    /// another query's selectors: `SameNodeJoinConditionImpl` has no
+    /// `copyOf`, so the original and every copy of the `OR` to `UNION`
+    /// alternative share one, and each `init` re-binds it (set by the
+    /// driver, `parse_query`).
+    pub(crate) same_node_bound_elsewhere: bool,
 }
 
 /// `Query.init()` for every query of `statement` (`UnionQueryImpl.init`
@@ -199,6 +205,7 @@ fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
         selector_names,
         bind_variable_names: bind_variables.into_keys().collect(),
         distinct_columns,
+        same_node_bound_elsewhere: false,
     })
 }
 

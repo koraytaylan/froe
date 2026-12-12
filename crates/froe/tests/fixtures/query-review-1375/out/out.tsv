@@ -13,6 +13,23 @@ q	partial-none	exception execute javax.jcr.query.InvalidQueryException: java.lan
 q	partial-both	columns jcr:path
 q	partial-both	done 0
 q	partial-x-explain	exception execute java.lang.NullPointerException: Cannot invoke "javax.jcr.Value.getType()" because "value" is null
+q	same-node-or	columns a.jcr:path
+q	same-node-or	exception getRows java.lang.NullPointerException: Cannot invoke "String.equals(Object)" because "p1" is null
+q	same-node-or-explain	columns a.jcr:path
+q	same-node-or-explain	row | [nt:base] as [a] /* traverse\n    allNodes (warning: slow)\n    estimatedEntries: 1.0E8\n */ inner join [nt:base] as [b] /* traverse\n    allNodes (warning: slow)\n    estimatedEntries: 1.0E8\n */ on issamenode([a], [b], [.]) | SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b ON ISSAMENODE(a, b) WHERE a.[x] = 1 OR a.[y] = 2
+q	same-node-or-explain	done 1
+q	same-node-or-indexed	columns a.jcr:path
+q	same-node-or-indexed	exception getRows java.lang.NullPointerException: Cannot invoke "String.equals(Object)" because "p1" is null
+q	same-node-or-indexed-explain	columns a.jcr:path
+q	same-node-or-indexed-explain	row | [nt:base] as [a] /* traverse\n    allNodes (warning: slow)\n    estimatedEntries: 1.0E8\n */ inner join [nt:base] as [b] /* traverse\n    allNodes (warning: slow)\n    estimatedEntries: 1.0E8\n */ on issamenode([a], [b], [.]) | SELECT [a].[jcr:path] FROM [nt:base] AS a INNER JOIN [nt:base] AS b ON ISSAMENODE(a, b) WHERE a.[x] = 1 OR a.[y] = 2
+q	same-node-or-indexed-explain	done 1
+q	typed-union	columns jcr:path
+q	typed-union	row | /a
+q	typed-union	row | /n
+q	typed-union	done 2
+q	typed-union-explain	columns jcr:path
+q	typed-union-explain	row | [nt:base] as [s] /* property rx\n    indexDefinition: /oak:index/rx\n    values: '1'\n    estimatedCost: 4.0\n */ union [nt:base] as [s] /* property ry\n    indexDefinition: /oak:index/ry\n    values: 'q'\n    estimatedCost: 2.0\n */ | SELECT [jcr:path] FROM [nt:base] AS s WHERE [s].[x] = 1
+q	typed-union-explain	done 1
 q	value-pattern	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^
 q	value-pattern-explain	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^
 q	value-pattern-not-null	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^

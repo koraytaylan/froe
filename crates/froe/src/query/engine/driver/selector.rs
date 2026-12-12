@@ -90,6 +90,8 @@ struct SelectorState<'a> {
 
 /// What a query knows that its selectors read.
 pub(super) struct QueryParts {
+    /// [`Initialised::same_node_bound_elsewhere`](crate::query::engine::normalise::Initialised).
+    pub(super) same_node_bound_elsewhere: bool,
     /// `getStatement()`.
     pub(super) statement: String,
     /// `queryOptions`.
@@ -265,7 +267,13 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             self.parts.options.clone(),
         );
         filter.preparing = preparing;
-        if let Some(condition) = &state.join_condition {
+        let bound_here = |condition: &JoinCondition| {
+            !(self.parts.same_node_bound_elsewhere
+                && matches!(condition, JoinCondition::SameNode { .. }))
+        };
+        // An `ISSAMENODE` bound to another query's selectors restricts
+        // nothing: their `currentPath()` is null and none is prepared.
+        if let Some(condition) = state.join_condition.as_ref().filter(|c| bound_here(c)) {
             let prepared = |other: &str| {
                 self.names
                     .iter()
@@ -340,6 +348,11 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             }
         }
         if let Some(condition) = &self.states[selector].join_condition {
+            if let JoinCondition::SameNode { selector2_path, .. } = condition
+                && self.parts.same_node_bound_elsewhere
+            {
+                return self.evaluator().evaluate_unbound_same_node(selector2_path);
+            }
             return self.with_row(|evaluator, row| evaluator.evaluate_join(condition, row));
         }
         Ok(true)

@@ -186,6 +186,26 @@ impl Evaluator<'_> {
         }
     }
 
+    /// `SameNodeJoinConditionImpl.evaluate()` bound to selectors of another
+    /// query, which never run, so both `currentPath()`s are null (review
+    /// finding E1): `p1.equals(p2)`'s `NullPointerException`, or, with a
+    /// path, its normal form, then `PathUtils.concat(p2, …)`'s.
+    ///
+    /// # Errors
+    ///
+    /// Always: Oak's `NullPointerException`, or `getOakPath`'s
+    /// `IllegalArgumentException` for a path that is none.
+    pub(crate) fn evaluate_unbound_same_node(
+        &self,
+        selector2_path: &str,
+    ) -> Result<bool, QueryError> {
+        if selector2_path == "." {
+            return Err(null_string("equals(Object)", "p1"));
+        }
+        self.oak_path(selector2_path)?;
+        Err(null_string("isEmpty()", "parentPath"))
+    }
+
     /// `JoinConditionImpl.restrict(f)`: what the condition adds to the
     /// filter of `filter.selector_name`, from the other side's current row
     /// (or a placeholder while preparing against a prepared side), in
