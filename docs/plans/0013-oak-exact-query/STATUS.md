@@ -620,6 +620,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **For 1373:**
       - after a restart, the probe scripts and the lane service can lag behind "bundles active". The phase's own boot waits up to 1200 s and needs six steady checks; the shared 300 s deadline failed once under load.
       - `store_from_volume` copies with `alpine:latest`.
+  - **From 1373 (`add35b6b`):** the five query phases are chained into `interop_full` after `lucene_reindex`, and the script accepts each one.
+    - Solo runs through the script: languages 78/78, engine 193/193, lucene 138/138, scoring 48/48, auxiliary 41/41.
+    - The caller text now matches exactly.
+    - Query phases skip `generate`.
+    - The `1 << 26` facet bound was confirmed against Sling's live heap (OOM near 517 MB; peak live heap about 300 MB).
+    - **For 1375:**
+      - cite that measurement in `facets.rs` `TOP_N_HEAP_LIMIT`;
+      - decide whether `store_from_volume`'s `alpine:latest` falls under the pinned-image rule;
+      - add the CLI sized-thread test;
+      - consider moving 1369's boot robustness into `podman.rs`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
