@@ -8,15 +8,15 @@
 //! `ResultRowImpl.java` and `oak-jcr` `jcr/query/QueryResultImpl.java` of
 //! Apache Jackrabbit Oak 1.90.0 (read at the tag).
 //!
-//! **Origins.** A column's values are read as Oak holds them: a stored
-//! property of the node as a segment value, the path, a pseudo-property
-//! an index answers (`jcr:score`, `rep:…`, `oak:…`) and a facet in
-//! memory (plan 0013 STATUS, 1319's `Origin` note).
+//! **Origins.** A column's values are read as Oak holds them, row by row,
+//! from the property state each came from (`currentProperty`): a stored
+//! property of the node as a segment value; the path, a pseudo-property
+//! an index answers (`jcr:score`, `rep:…`, `oak:…`), a facet and the
+//! `*` aggregate in memory (plan 0013 STATUS, 1319's `Origin` note).
 
 use std::rc::Rc;
 
 use crate::content::NodeState;
-use crate::query::QueryColumns;
 use crate::query::QueryError;
 use crate::query::engine::evaluate::operands::is_hidden_path;
 use crate::query::engine::results::{ResultRow, RowColumns};
@@ -27,6 +27,7 @@ use crate::query::model::ast::{Column, Constraint};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::{QueryColumns, RowValues};
 
 use super::selector::QuerySelectors;
 
@@ -35,22 +36,6 @@ const JCR_PATH: &str = "jcr:path";
 /// `QueryConstants.REP_EXCERPT`.
 const REP_EXCERPT: &str = "rep:excerpt";
 
-/// How the column of `column` reads its values (module docs, *Origins*).
-fn origin(column: &Column) -> Origin {
-    let name = column.property_name.as_str();
-    if column.facet
-        || name == JCR_PATH
-        || name == "jcr:score"
-        || name.starts_with("rep:")
-        || name.starts_with("oak:")
-        || name.starts_with(':')
-    {
-        Origin::Memory
-    } else {
-        Origin::Segment
-    }
-}
-
 /// The row columns of a query.
 pub(super) fn row_columns(columns: &[Column]) -> Rc<RowColumns> {
     Rc::new(RowColumns {
@@ -58,7 +43,6 @@ pub(super) fn row_columns(columns: &[Column]) -> Rc<RowColumns> {
             .iter()
             .map(|column| column.column_name.clone())
             .collect(),
-        origins: columns.iter().map(origin).collect(),
     })
 }
 
@@ -107,10 +91,17 @@ pub(super) fn current_row(
             })
             .collect();
         let mut values = Vec::with_capacity(selectors.parts.columns.len());
+        let mut origins = Vec::with_capacity(selectors.parts.columns.len());
         for column in &selectors.parts.columns {
             let selector = evaluator.selector(&column.selector_name)?;
             let value =
-                evaluator.current_oak_property(row, selector, &column.property_name, None)?;
+                evaluator.current_named_property(row, selector, &column.property_name, None)?;
+            // The property state the value came from decides its reads.
+            origins.push(
+                value
+                    .as_ref()
+                    .map_or(Origin::Memory, |current| current.origin),
+            );
             values.push(value.map(|current| current.value));
         }
         let mut order_values = Vec::with_capacity(selectors.parts.orderings.len());
@@ -122,6 +113,7 @@ pub(super) fn current_row(
             columns: Rc::clone(columns),
             paths,
             values,
+            origins,
             distinct_values: Some(distinct_columns.to_vec()),
             order_values,
         })
@@ -134,6 +126,34 @@ pub(super) struct RowOrigin {
     pub(super) columns: Rc<RowColumns>,
     /// The query's selector names, in `selectors` order.
     pub(super) selector_names: Vec<String>,
+    /// The query's constraint (`ResultRowImpl.query.getConstraint()`),
+    /// which the excerpt fallback reads.
+    pub(super) constraint: Option<Constraint>,
+}
+
+/// `Row.getValue` of a delivered row ([`row_value`]), with Oak's
+/// `RepositoryException` wrapping.
+pub(super) struct DeliveredRow<'r, 'p> {
+    /// The row.
+    pub(super) row: &'r ResultRow,
+    /// The session's root.
+    pub(super) root: &'r NodeState<'p>,
+    /// The queries of the result.
+    pub(super) origins: &'r [RowOrigin],
+    /// The image's settings.
+    pub(super) settings: &'r Settings,
+}
+
+impl RowValues for DeliveredRow<'_, '_> {
+    fn value(&self, column: &str) -> Result<Option<PropertyValue>, QueryError> {
+        let constraint = self
+            .origins
+            .iter()
+            .find(|origin| Rc::ptr_eq(&origin.columns, &self.row.columns))
+            .and_then(|origin| origin.constraint.as_ref());
+        row_value(self.row, column, self.root, constraint, self.settings)
+            .map_err(QueryError::from_row_access)
+    }
 }
 
 /// `RowImpl.getPath()` as the JCR result reads it: `getPath(pathSelector)`

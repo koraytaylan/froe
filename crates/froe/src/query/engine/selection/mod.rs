@@ -35,13 +35,14 @@ pub(crate) mod join;
 pub(crate) mod row;
 
 use crate::query::QueryError;
+use crate::query::engine::normalise::{OakNames, normalize_property_name};
 use crate::query::indexes::traversal::TraversingIndex;
 use crate::query::model::ast::{DynamicOperand, Ordering, Traversal};
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::PropertyType;
-use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
+use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, NULL_POINTER};
 
 /// `QueryConstants.FUNCTION_RESTRICTION_PREFIX`.
 pub(crate) const FUNCTION_RESTRICTION_PREFIX: &str = "function*";
@@ -99,6 +100,32 @@ pub(crate) struct Selection {
     pub(crate) potentially_slow: bool,
 }
 
+/// The tie-break's `p.getPlanName().compareTo(…)` when the challenging
+/// plan's name is `null` (probed in the image,
+/// `tests/fixtures/query-engine/`).
+const CHALLENGER_NAME_NULL: &str = "Cannot invoke \"String.compareTo(String)\" because the \
+     return value of \"org.apache.jackrabbit.oak.spi.query.QueryIndex$IndexPlan.getPlanName()\" \
+     is null";
+
+/// `String.compareTo(null)` inside the JDK when the best plan's name is
+/// `null` (probed in the image).
+const BEST_NAME_NULL: &str = "Cannot read field \"value\" because \"anotherString\" is null";
+
+/// `p.getPlanName().compareTo(bestPlan.getPlanName()) < 0`: whether the
+/// challenging advanced plan of the same cost wins the tie. A plan name
+/// of `""` is Java's `null` (a compatVersion 1 `LuceneIndex` plan, the
+/// only advanced plan without a name: [`IndexPlan::plan_name`] cannot hold
+/// `null`), which throws Oak's `NullPointerException`.
+fn wins_tie(challenger: &IndexPlan, best: &IndexPlan) -> Result<bool, QueryError> {
+    if challenger.plan_name.is_empty() {
+        return Err(QueryError::new(NULL_POINTER, CHALLENGER_NAME_NULL));
+    }
+    if best.plan_name.is_empty() {
+        return Err(QueryError::new(NULL_POINTER, BEST_NAME_NULL));
+    }
+    Ok(compare_utf16(&challenger.plan_name, &best.plan_name).is_lt())
+}
+
 /// `saturatedAdd(offset.orElse(0), limit.orElse(Long.MAX_VALUE))`: the most
 /// entries a plan needs to read (QE §5.1).
 pub(crate) fn max_entry_count(offset: Option<i64>, limit: Option<i64>) -> i64 {
@@ -120,7 +147,8 @@ pub(crate) fn max_entry_count(offset: Option<i64>, limit: Option<i64>) -> i64 {
 ///
 /// # Errors
 ///
-/// What an index raises while planning, or a counter that cannot be read.
+/// What an index raises while planning, a counter that cannot be read, or
+/// the tie-break's `NullPointerException` ([`wins_tie`]).
 pub(crate) fn best_plan(
     selector: usize,
     indexes: &[&dyn QueryIndex],
@@ -166,10 +194,12 @@ pub(crate) fn best_plan(
             #[expect(clippy::float_cmp, reason = "Java's `c == bestCost`")]
             let wins = cost < best_cost
                 || (cost == best_cost
-                    && best.as_ref().is_some_and(|(_, best_plan)| {
-                        best_plan.simple_cost.is_none()
-                            && compare_utf16(&plan.plan_name, &best_plan.plan_name).is_lt()
-                    }));
+                    && match &best {
+                        Some((_, best_plan)) if best_plan.simple_cost.is_none() => {
+                            wins_tie(&plan, best_plan)?
+                        }
+                        _ => false,
+                    });
             if wins {
                 best_cost = cost;
                 best = Some((position, plan));
@@ -284,45 +314,68 @@ pub(crate) fn scale_entry_count(
 /// `None` when the operand is not on `selector` or has no such text
 /// (`score()`).
 ///
-/// The property names are the operand's after `init` (Oak's
-/// `normalizePropertyName`, QL §10.1).
-pub(crate) fn operand_function(operand: &DynamicOperand, selector: &str) -> Option<String> {
+/// A property name is put in its Oak form (`normalizePropertyName`, QL
+/// §10.1) only when the property is on `selector`.
+///
+/// # Errors
+///
+/// The `IllegalArgumentException` of a property name that is none.
+pub(crate) fn operand_function(
+    operand: &DynamicOperand,
+    selector: &str,
+    names: &dyn OakNames,
+) -> Result<Option<String>, QueryError> {
     let on = |name: &str| name == selector;
-    match operand {
+    let wrap = |inner: &DynamicOperand, function: &str| {
+        Ok(operand_function(inner, selector, names)?.map(|f| format!("{function}*{f}")))
+    };
+    Ok(match operand {
         DynamicOperand::PropertyValue {
             selector_name,
             property_name,
             ..
-        } => on(selector_name).then(|| format!("@{property_name}")),
+        } => {
+            if !on(selector_name) {
+                return Ok(None);
+            }
+            Some(format!(
+                "@{}",
+                normalize_property_name(property_name, names)?
+            ))
+        }
         DynamicOperand::NodeName(name) => on(name).then(|| "@:name".to_owned()),
         DynamicOperand::NodeLocalName(name) => on(name).then(|| "@:localname".to_owned()),
         DynamicOperand::Path(name) => on(name).then(|| "@:path".to_owned()),
         DynamicOperand::Score(_) => None,
-        DynamicOperand::Length(inner) => {
-            operand_function(inner, selector).map(|f| format!("length*{f}"))
-        }
-        DynamicOperand::LowerCase(inner) => {
-            operand_function(inner, selector).map(|f| format!("lower*{f}"))
-        }
-        DynamicOperand::UpperCase(inner) => {
-            operand_function(inner, selector).map(|f| format!("upper*{f}"))
-        }
-        DynamicOperand::First(inner) => {
-            operand_function(inner, selector).map(|f| format!("first*{f}"))
-        }
+        DynamicOperand::Length(inner) => return wrap(inner, "length"),
+        DynamicOperand::LowerCase(inner) => return wrap(inner, "lower"),
+        DynamicOperand::UpperCase(inner) => return wrap(inner, "upper"),
+        DynamicOperand::First(inner) => return wrap(inner, "first"),
         DynamicOperand::Coalesce(first, second) => {
-            let first = operand_function(first, selector)?;
-            let second = operand_function(second, selector)?;
+            let Some(first) = operand_function(first, selector, names)? else {
+                return Ok(None);
+            };
+            let Some(second) = operand_function(second, selector, names)? else {
+                return Ok(None);
+            };
             Some(format!("coalesce*{first}*{second}"))
         }
-    }
+    })
 }
 
 /// `DynamicOperandImpl.getOrderEntry(selector, ordering)` (QE §5.1): a
 /// property gives its name with type `UNDEFINED`, a function
 /// `function*…` with `LONG` (`LENGTH`) or `STRING`; `score()` and an
 /// operand of another selector give none.
-pub(crate) fn order_entry(ordering: &Ordering, selector: &str) -> Option<OrderEntry> {
+///
+/// # Errors
+///
+/// The `IllegalArgumentException` of a property name that is none.
+pub(crate) fn order_entry(
+    ordering: &Ordering,
+    selector: &str,
+    names: &dyn OakNames,
+) -> Result<Option<OrderEntry>, QueryError> {
     let (property_name, property_type) = match &ordering.operand {
         DynamicOperand::PropertyValue {
             selector_name,
@@ -330,13 +383,15 @@ pub(crate) fn order_entry(ordering: &Ordering, selector: &str) -> Option<OrderEn
             ..
         } => {
             if selector_name != selector {
-                return None;
+                return Ok(None);
             }
-            (property_name.clone(), None)
+            (normalize_property_name(property_name, names)?, None)
         }
-        DynamicOperand::Score(_) => return None,
+        DynamicOperand::Score(_) => return Ok(None),
         operand => {
-            let function = operand_function(operand, selector)?;
+            let Some(function) = operand_function(operand, selector, names)? else {
+                return Ok(None);
+            };
             let property_type = if matches!(operand, DynamicOperand::Length(_)) {
                 PropertyType::Long
             } else {
@@ -348,62 +403,91 @@ pub(crate) fn order_entry(ordering: &Ordering, selector: &str) -> Option<OrderEn
             )
         }
     };
-    Some(OrderEntry {
+    Ok(Some(OrderEntry {
         property_name,
         property_type,
         descending: ordering.descending,
-    })
+    }))
 }
 
 /// `QueryImpl.getSortOrder(filter)` (QE §5.1): each ordering's
 /// [`order_entry`] for the selector, `None` when there is none.
-pub(crate) fn sort_order(orderings: &[Ordering], selector: &str) -> Option<Vec<OrderEntry>> {
-    let entries: Vec<OrderEntry> = orderings
-        .iter()
-        .filter_map(|ordering| order_entry(ordering, selector))
-        .collect();
-    (!entries.is_empty()).then_some(entries)
+///
+/// # Errors
+///
+/// The `IllegalArgumentException` of a property name that is none.
+pub(crate) fn sort_order(
+    orderings: &[Ordering],
+    selector: &str,
+    names: &dyn OakNames,
+) -> Result<Option<Vec<OrderEntry>>, QueryError> {
+    let mut entries = Vec::new();
+    for ordering in orderings {
+        entries.extend(order_entry(ordering, selector, names)?);
+    }
+    Ok((!entries.is_empty()).then_some(entries))
 }
 
 /// `DynamicOperandImpl.getOrderEntryPropertyName(selector)` (QE §3.4): a
 /// property's name, a function's `function*…`, none for `score()`.
+///
+/// # Errors
+///
+/// The `IllegalArgumentException` of a property name that is none.
 pub(crate) fn order_entry_property_name(
     operand: &DynamicOperand,
     selector: &str,
-) -> Option<String> {
-    match operand {
+    names: &dyn OakNames,
+) -> Result<Option<String>, QueryError> {
+    Ok(match operand {
         DynamicOperand::PropertyValue {
             selector_name,
             property_name,
             ..
-        } => (selector_name == selector).then(|| property_name.clone()),
+        } => {
+            if selector_name != selector {
+                return Ok(None);
+            }
+            Some(normalize_property_name(property_name, names)?)
+        }
         DynamicOperand::Score(_) => None,
-        operand => operand_function(operand, selector)
+        operand => operand_function(operand, selector, names)?
             .map(|function| format!("{FUNCTION_RESTRICTION_PREFIX}{function}")),
-    }
+    })
 }
 
 /// `QueryImpl.canSortByIndex()` (QE §3.4): orderings, exactly one
 /// selector, an advanced plan whose sort order has as many entries as
 /// there are orderings, each the ordering's property and direction.
+///
+/// # Errors
+///
+/// The `IllegalArgumentException` of a property name that is none.
 pub(crate) fn can_sort_by_index(
     orderings: &[Ordering],
     selectors: &[String],
     plan: &SelectorExecutionPlan,
-) -> bool {
+    names: &dyn OakNames,
+) -> Result<bool, QueryError> {
     // `orderings != null`: the parser leaves them null without ORDER BY.
     if orderings.is_empty() || selectors.len() != 1 || !plan.is_advanced() {
-        return false;
+        return Ok(false);
     }
     let Some(entries) = &plan.plan.sort_order else {
-        return false;
+        return Ok(false);
     };
-    entries.len() == orderings.len()
-        && entries.iter().zip(orderings).all(|(entry, ordering)| {
-            order_entry_property_name(&ordering.operand, &selectors[0])
-                .is_some_and(|name| name == entry.property_name)
-                && ordering.descending == entry.descending
-        })
+    if entries.len() != orderings.len() {
+        return Ok(false);
+    }
+    for (entry, ordering) in entries.iter().zip(orderings) {
+        let name = order_entry_property_name(&ordering.operand, &selectors[0], names)?;
+        if name.as_deref() != Some(entry.property_name.as_str())
+            || ordering.descending != entry.descending
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// `QueryImpl.verifyNotPotentiallySlow()` (QE §5.5, QL §13.2): a

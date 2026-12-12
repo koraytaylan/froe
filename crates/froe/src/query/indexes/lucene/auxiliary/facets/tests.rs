@@ -452,6 +452,7 @@ fn summarize(case: &str, facets: &Node, columns: &[&str]) -> Result<IndexRow, Qu
         path: "/content/aux/stat/s00".to_owned(),
         columns: Vec::new(),
         is_virtual: false,
+        failing_columns: Vec::new(),
     };
     let query = Query::MatchAll { boost: 1.0 };
     facets.summarize(&query, &plan, &leaves, &mut row, &cx)?;
@@ -460,6 +461,7 @@ fn summarize(case: &str, facets: &Node, columns: &[&str]) -> Result<IndexRow, Qu
         path: "/content/aux/stat/s01".to_owned(),
         columns: Vec::new(),
         is_virtual: false,
+        failing_columns: Vec::new(),
     };
     facets.summarize(&query, &plan, &leaves, &mut second, &cx)?;
     assert_eq!(row.columns, second.columns);

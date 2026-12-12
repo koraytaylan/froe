@@ -16,9 +16,11 @@
 //! `PathImpl`, `CoalesceImpl`, `FirstImpl` and `FullTextSearchScoreImpl`
 //! of Apache Jackrabbit Oak 1.90.0 (read at the tag).
 //!
-//! Names and paths are already in their Oak form: `init` normalised them
-//! (QL §10.1), so `normalizePropertyName` and `normalizePath` are the
-//! identity here.
+//! Names and paths are as written: each arm puts them in their Oak form
+//! where Oak's does (`normalizePropertyName`, `normalizePath`, QL §10.1),
+//! only for the filter's own selector, so an invalid one throws while
+//! preparing. An `OR`'s derived existence conditions keep their names as
+//! written ([`super::shape`]).
 
 use crate::query::QueryError;
 use crate::query::engine::evaluate::Evaluator;
@@ -123,8 +125,18 @@ impl Restrictor<'_> {
                 }
             }
             Constraint::Or(_) => {
-                for existence in existence_conditions(constraint) {
-                    self.restrict(&existence.constraint(), f)?;
+                // `p.restrict(f)` of each: a bound condition restricts with
+                // its normal name, a derived one with its name as written.
+                for existence in existence_conditions(constraint, &self.evaluator.names())? {
+                    if on(f, &existence.selector_name) {
+                        f.restrict_property(
+                            &existence.key,
+                            Operator::NotEqual,
+                            None,
+                            None,
+                            binaries,
+                        )?;
+                    }
                 }
             }
             Constraint::Not(_) => {}
@@ -166,7 +178,8 @@ impl Restrictor<'_> {
                 property_name,
             } => {
                 if on(f, selector_name) {
-                    f.restrict_property(property_name, Operator::NotEqual, None, None, binaries)?;
+                    let name = self.evaluator.oak_property_name(property_name)?;
+                    f.restrict_property(&name, Operator::NotEqual, None, None, binaries)?;
                 }
             }
             Constraint::PropertyInexistence {
@@ -174,7 +187,8 @@ impl Restrictor<'_> {
                 property_name,
             } => {
                 if !self.is_outer_right(selector_name) && on(f, selector_name) {
-                    f.restrict_property(property_name, Operator::Equal, None, None, binaries)?;
+                    let name = self.evaluator.oak_property_name(property_name)?;
+                    f.restrict_property(&name, Operator::Equal, None, None, binaries)?;
                 }
             }
             Constraint::FullTextSearch { expression, .. } => {
@@ -186,7 +200,10 @@ impl Restrictor<'_> {
                 path,
             } => {
                 if on(f, selector_name) {
-                    f.restrict_path(Some(path), PathRestriction::Exact);
+                    f.restrict_path(
+                        Some(&self.evaluator.oak_path(path)?),
+                        PathRestriction::Exact,
+                    );
                 }
             }
             Constraint::ChildNode {
@@ -194,7 +211,8 @@ impl Restrictor<'_> {
                 path,
             } => {
                 if on(f, selector_name) {
-                    f.restrict_path(Some(path), PathRestriction::DirectChildren);
+                    let path = self.evaluator.oak_path(path)?;
+                    f.restrict_path(Some(&path), PathRestriction::DirectChildren);
                 }
             }
             Constraint::DescendantNode {
@@ -202,7 +220,8 @@ impl Restrictor<'_> {
                 path,
             } => {
                 if on(f, selector_name) {
-                    f.restrict_path(Some(path), PathRestriction::AllChildren);
+                    let path = self.evaluator.oak_path(path)?;
+                    f.restrict_path(Some(&path), PathRestriction::AllChildren);
                 }
             }
             Constraint::Spellcheck {
@@ -277,7 +296,7 @@ impl Restrictor<'_> {
             }
             Constraint::Or(children) => {
                 // `restrictPushDownNotExists`.
-                for existence in existence_conditions(constraint) {
+                for existence in existence_conditions(constraint, &self.evaluator.names())? {
                     self.push_down(&existence.constraint(), selector, pushed)?;
                 }
                 self.push_down_in_list(constraint, children, selector, pushed)?;
@@ -419,7 +438,8 @@ impl Restrictor<'_> {
         value: Option<PropertyValue>,
     ) -> Result<(), QueryError> {
         let binaries = self.evaluator.binaries;
-        let function = |f: &Filter| operand_function(operand, &f.selector_name);
+        let names = self.evaluator.names();
+        let function = |f: &Filter| operand_function(operand, &f.selector_name, &names);
         let function_name = |fn_name: Option<String>| {
             format!("{FUNCTION_RESTRICTION_PREFIX}{}", java_string(fn_name))
         };
@@ -433,6 +453,7 @@ impl Restrictor<'_> {
                 if f.selector_name != *selector_name {
                     return Ok(());
                 }
+                let property_name = &self.evaluator.oak_property_name(property_name)?;
                 if property_name == JCR_PATH {
                     if operator == Operator::Equal {
                         let Some(value) = value else {
@@ -479,7 +500,7 @@ impl Restrictor<'_> {
                 if not_equal_value {
                     return Ok(());
                 }
-                if let Some(name) = function(f) {
+                if let Some(name) = function(f)? {
                     f.restrict_property(
                         &function_name(Some(name)),
                         operator,
@@ -514,7 +535,7 @@ impl Restrictor<'_> {
                             binaries,
                         )?;
                     }
-                    let fn_name = function(f);
+                    let fn_name = function(f)?;
                     f.restrict_property(
                         &function_name(fn_name),
                         operator,
@@ -529,7 +550,7 @@ impl Restrictor<'_> {
                 if not_equal_value {
                     return Ok(());
                 }
-                if let Some(name) = function(f) {
+                if let Some(name) = function(f)? {
                     f.restrict_property(
                         &function_name(Some(name)),
                         operator,
@@ -547,7 +568,7 @@ impl Restrictor<'_> {
                     return Ok(());
                 }
                 let path = self.string(&value)?;
-                let fn_name = function(f);
+                let fn_name = function(f)?;
                 f.restrict_property(
                     &function_name(fn_name),
                     operator,
@@ -560,7 +581,7 @@ impl Restrictor<'_> {
                 if not_equal_value {
                     return Ok(());
                 }
-                if let Some(name) = function(f) {
+                if let Some(name) = function(f)? {
                     f.restrict_property(
                         &function_name(Some(name)),
                         operator,
@@ -591,7 +612,8 @@ impl Restrictor<'_> {
             .evaluator
             .settings
             .optimize_in_restrictions_for_functions;
-        let function = |f: &Filter| operand_function(operand, &f.selector_name);
+        let names = self.evaluator.names();
+        let function = |f: &Filter| operand_function(operand, &f.selector_name, &names);
         match operand {
             DynamicOperand::PropertyValue {
                 selector_name,
@@ -599,13 +621,14 @@ impl Restrictor<'_> {
                 ..
             } => {
                 if f.selector_name == *selector_name {
-                    f.restrict_property_as_list(property_name, list, binaries)?;
+                    let name = self.evaluator.oak_property_name(property_name)?;
+                    f.restrict_property_as_list(&name, list, binaries)?;
                 }
             }
             DynamicOperand::Length(_) | DynamicOperand::Score(_) => {}
             DynamicOperand::LowerCase(inner) | DynamicOperand::UpperCase(inner) => {
                 self.restrict_operand(inner, f, Operator::NotEqual, None)?;
-                if optimize && let Some(name) = function(f) {
+                if optimize && let Some(name) = function(f)? {
                     f.restrict_property_as_list(
                         &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
                         list,
@@ -616,7 +639,7 @@ impl Restrictor<'_> {
             DynamicOperand::NodeName(_)
             | DynamicOperand::NodeLocalName(_)
             | DynamicOperand::Path(_) => {
-                if optimize && let Some(name) = function(f) {
+                if optimize && let Some(name) = function(f)? {
                     f.restrict_property_as_list(
                         &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
                         list,
@@ -625,7 +648,7 @@ impl Restrictor<'_> {
                 }
             }
             DynamicOperand::Coalesce(..) | DynamicOperand::First(_) => {
-                let name = java_string(function(f));
+                let name = java_string(function(f)?);
                 f.restrict_property_as_list(
                     &format!("{FUNCTION_RESTRICTION_PREFIX}{name}"),
                     list,

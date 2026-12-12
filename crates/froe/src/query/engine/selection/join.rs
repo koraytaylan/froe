@@ -676,7 +676,10 @@ pub(crate) fn apply_join_restrictions(
                 property_name,
                 operator,
                 value,
-            } => filter.restrict_property(&property_name, operator, value, None, binaries)?,
+                origin,
+            } => {
+                filter.restrict_property_from(&property_name, operator, value, origin, binaries)?;
+            }
             JoinRestriction::Path { path, restriction } => {
                 filter.restrict_path(Some(&path), restriction);
             }

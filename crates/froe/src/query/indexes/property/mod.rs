@@ -349,6 +349,7 @@ impl Cursor for PathCursor<'_, '_> {
             },
             columns: Vec::new(),
             is_virtual: false,
+            failing_columns: Vec::new(),
         }))
     }
 

@@ -675,11 +675,13 @@ fn join_restrictions_apply_to_the_filter_in_order() {
                 property_name: "p".to_owned(),
                 operator: Operator::Equal,
                 value: Some(value.clone()),
+                origin: crate::query::model::values::conversion::Origin::Segment,
             },
             JoinRestriction::Property {
                 property_name: "q".to_owned(),
                 operator: Operator::NotEqual,
                 value: None,
+                origin: crate::query::model::values::conversion::Origin::Memory,
             },
         ],
         NO_STORE,
@@ -692,6 +694,12 @@ fn join_restrictions_apply_to_the_filter_in_order() {
     assert_eq!(
         (p.first.as_ref(), p.last.as_ref()),
         (Some(&value), Some(&value))
+    );
+    // The filter keeps the state the join's value is, for the indexes that
+    // convert it.
+    assert_eq!(
+        p.origin,
+        crate::query::model::values::conversion::Origin::Segment
     );
     assert!(
         target

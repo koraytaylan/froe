@@ -104,6 +104,27 @@ pub trait RowSink {
     fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()>;
     /// Receives one row.
     fn row(&mut self, row: &QueryRow) -> std::io::Result<()>;
+    /// Receives one row with `values`, which reads any column of it by
+    /// name as `Row.getValue` does — a column the statement does not
+    /// select too (QL §12.2). The default hands the row to [`Self::row`].
+    fn row_with_values(&mut self, row: &QueryRow, values: &dyn RowValues) -> std::io::Result<()> {
+        let _ = values;
+        self.row(row)
+    }
+}
+
+/// `Row.getValue(columnName)` of the row a [`RowSink`] receives.
+pub trait RowValues {
+    /// The value of the column `column`: a selected column's value; for
+    /// `jcr:path` not selected, the row's path; for a `rep:excerpt…`
+    /// column not selected, Oak's excerpt fallback (QL §12.2).
+    ///
+    /// # Errors
+    ///
+    /// What `Row.getValue` lets escape: `RepositoryException` wrapping the
+    /// `IllegalArgumentException` of an unknown column or of a row of
+    /// several selectors, or what reading the store raises.
+    fn value(&self, column: &str) -> Result<Option<PropertyValue>, QueryError>;
 }
 
 /// What a completed [`run`] reports.
@@ -112,6 +133,18 @@ pub struct QueryOutcome {
     /// The rows delivered to the sink.
     pub rows: u64,
 }
+
+/// The stack [`run`] needs: its parsers bound a statement's nesting below
+/// what the image's JVM answers (QL §13.5), and the engine then recurses
+/// over trees that deep — the union of up to 4000 queries an `OR` becomes,
+/// a 500-level full-text expression. Run [`run`] on a thread with at least
+/// this much stack (`froe query` does); its inputs borrow the store and
+/// the caller's output, so [`run`] cannot move itself to such a thread.
+///
+/// Measured in a debug build: the 3999-operator `OR` chain overflows 16
+/// MiB and answers in 32 MiB; this keeps four times that. Only the pages
+/// a query touches are committed.
+pub const STACK_SIZE: usize = 128 * 1024 * 1024;
 
 /// Answers `request` over the content tree below `super_root` (the head's
 /// super-root, whose `root` child is the repository root), delivering the
@@ -331,7 +364,6 @@ impl QueryError {
     /// `RepositoryException(e)`, anything else is unchanged; either way
     /// raised while iterating (QL §1.3, §12.9).
     #[must_use]
-    #[allow(dead_code, reason = "raised by the row columns of run-the-engine")]
     pub(crate) fn from_row_access(error: QueryError) -> Self {
         if error.refusal.is_none() && is_illegal_argument(&error.java_class) {
             Self {

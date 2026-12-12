@@ -22,14 +22,44 @@ use crate::writer::content_edit::fixture::{Node, standard_types, store};
 
 use super::execute;
 
+mod deep;
+mod names;
+mod offered;
+mod qe;
+mod qe_joins;
+mod qe_results;
+mod ql;
+mod values;
+
 /// What the sink received.
 #[derive(Default)]
 struct Collected {
     columns: Option<QueryColumns>,
     rows: Vec<QueryRow>,
+    /// The columns each row's `getValue` is asked for.
+    probe: Vec<String>,
+    /// Their answers, per row: the value's text or the error's.
+    probed: Vec<Vec<String>>,
 }
 
 impl RowSink for Collected {
+    fn row_with_values(
+        &mut self,
+        row: &QueryRow,
+        values: &dyn crate::query::RowValues,
+    ) -> std::io::Result<()> {
+        let answers = self
+            .probe
+            .iter()
+            .map(|column| match values.value(column) {
+                Ok(value) => text(value.as_ref()),
+                Err(error) => error.to_string(),
+            })
+            .collect();
+        self.probed.push(answers);
+        self.row(row)
+    }
+
     fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()> {
         self.columns = Some(columns.clone());
         Ok(())
@@ -145,31 +175,68 @@ fn request(statement: &str) -> QueryRequest {
     }
 }
 
+/// Runs `work` on a thread of the stack `query::run` needs
+/// ([`crate::query::STACK_SIZE`]), as `froe query` runs it.
+fn on_query_thread<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("froe-query-test".to_owned())
+            .stack_size(crate::query::STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .expect("the query thread starts")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
 /// Runs `request` over a store of `content` with `settings`, offering the
 /// property, node-type and reference indexes.
 fn run_with(content: Vec<(&str, Node)>, request: &QueryRequest, settings: &Settings) -> Run {
-    let (segments, head) = store(&standard_types(), content);
-    let super_root = NodeState::new(&segments, head);
-    let root = super_root
-        .child_node("root")
-        .expect("readable")
-        .expect("a root");
-    let registry = TypeRegistry::new(&root).expect("a registry");
-    let cx = QueryContext {
-        provider: &segments,
-        root,
-        settings,
-        node_types: &registry,
-        data_store: None,
-    };
-    let binaries = StoreBinaries {
-        provider: &segments,
-    };
-    let property = PropertyIndex::new(&binaries);
-    let indexes: [&dyn QueryIndex; 3] = [&property, &NodeTypeIndex, &ReferenceIndex];
-    let mut collected = Collected::default();
-    let outcome = execute(&cx, &indexes, request, &mut collected);
-    Run { collected, outcome }
+    run_offering(content, request, settings, &[])
+}
+
+/// [`run_with`], offering `extra` indexes after the store's own.
+fn run_offering(
+    content: Vec<(&str, Node)>,
+    request: &QueryRequest,
+    settings: &Settings,
+    extra: &[&(dyn QueryIndex + Sync)],
+) -> Run {
+    run_into(content, request, settings, extra, Collected::default())
+}
+
+/// [`run_offering`] into `collected`.
+fn run_into(
+    content: Vec<(&str, Node)>,
+    request: &QueryRequest,
+    settings: &Settings,
+    extra: &[&(dyn QueryIndex + Sync)],
+    mut collected: Collected,
+) -> Run {
+    on_query_thread(move || {
+        let (segments, head) = store(&standard_types(), content);
+        let super_root = NodeState::new(&segments, head);
+        let root = super_root
+            .child_node("root")
+            .expect("readable")
+            .expect("a root");
+        let registry = TypeRegistry::new(&root).expect("a registry");
+        let cx = QueryContext {
+            provider: &segments,
+            root,
+            settings,
+            node_types: &registry,
+            data_store: None,
+        };
+        let binaries = StoreBinaries {
+            provider: &segments,
+        };
+        let property = PropertyIndex::new(&binaries);
+        let mut indexes: Vec<&dyn QueryIndex> = vec![&property, &NodeTypeIndex, &ReferenceIndex];
+        indexes.extend(extra.iter().map(|index| *index as &dyn QueryIndex));
+        let outcome = execute(&cx, &indexes, request, &mut collected);
+        Run { collected, outcome }
+    })
 }
 
 fn run(statement: &str) -> Run {
@@ -603,10 +670,10 @@ fn get_value_falls_back_to_the_path() {
     let row = ResultRow {
         columns: Rc::new(RowColumns {
             names: vec!["p".to_owned()],
-            origins: vec![crate::query::model::values::conversion::Origin::Segment],
         }),
         paths: vec![Some("/content/t/a".to_owned())],
         values: vec![None],
+        origins: vec![crate::query::model::values::conversion::Origin::Memory],
         distinct_values: Some(vec![true]),
         order_values: Vec::new(),
     };

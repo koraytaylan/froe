@@ -9,9 +9,10 @@
 //! `LiteralImpl.java`, `BindVariableValueImpl.java` and `oak-commons`
 //! `PathUtils.java` (Apache Jackrabbit Oak 1.90.0, read at the tag).
 //!
-//! Names and paths in the tree are taken as `QueryImpl.init` left them:
-//! already in their Oak form, so `normalizePropertyName` and
-//! `normalizePath` are the identity here.
+//! Names and paths in the tree are as written; a property named by the
+//! statement is read through [`Evaluator::current_named_property`]
+//! (`SelectorImpl.currentProperty`, which normalises first), an Oak name
+//! through [`Evaluator::current_oak_property`].
 //!
 //! A value carries its [`Origin`]: a row's property is a
 //! `SegmentPropertyState`, everything Oak builds on the way (functions,
@@ -278,7 +279,7 @@ impl Evaluator<'_> {
             })
         } else if index_column {
             walk.row
-                .index_column(selector, name)
+                .index_column(selector, name)?
                 .cloned()
                 .map(Current::memory)
         } else {
@@ -409,7 +410,7 @@ impl Evaluator<'_> {
                 property_type,
             } => {
                 let selector = self.selector(selector_name)?;
-                self.current_oak_property(row, selector, property_name, *property_type)?
+                self.current_named_property(row, selector, property_name, *property_type)?
             }
             DynamicOperand::Length(inner) => match self.current_property(inner, row)? {
                 None => None,

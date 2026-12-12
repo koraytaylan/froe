@@ -193,8 +193,21 @@ pub(crate) fn report_query_error(error: &QueryError) -> ExitCode {
     })
 }
 
-/// Runs `froe query`.
+/// Runs `froe query` on a thread with the stack the engine needs
+/// ([`froe::query::STACK_SIZE`]): the store is opened and the rows are
+/// printed there, since neither can move between threads.
 pub(crate) fn run_query(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
+    std::thread::Builder::new()
+        .name("froe-query".to_owned())
+        .stack_size(froe::query::STACK_SIZE)
+        .spawn(move || answer(command_line))
+        .map_err(froe::Error::InputOutput)?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+/// `froe query` on the current thread.
+fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
     let mut arguments = Vec::with_capacity(command_line.bindings.len());
     for binding in &command_line.bindings {
         match parse_bind_argument(binding) {

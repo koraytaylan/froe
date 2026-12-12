@@ -19,7 +19,7 @@ use crate::query::QueryError;
 use crate::query::model::ast::{Constraint, JoinCondition, Operator};
 use crate::query::model::filter::PathRestriction;
 use crate::query::model::values::compare::matches;
-use crate::query::model::values::conversion::ValueError;
+use crate::query::model::values::conversion::{Origin, ValueError};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use super::operands::{Current, RowNodes, null_string, parent_path};
@@ -46,6 +46,9 @@ pub(crate) enum JoinRestriction {
         operator: Operator,
         /// The value, `None` for Oak's `null`.
         value: Option<PropertyValue>,
+        /// The property state the value is: the other side's property as
+        /// read, `Memory` for the placeholder.
+        origin: Origin,
     },
     /// `restrictPath(path, restriction)`; a `//…` placeholder path only
     /// extends `pathPlan` (QE §4.3, §8.2).
@@ -94,7 +97,7 @@ impl Evaluator<'_> {
         property: &str,
     ) -> Result<Option<Current>, QueryError> {
         let selector = self.selector(selector)?;
-        self.current_oak_property(row, selector, property, None)
+        self.current_named_property(row, selector, property, None)
     }
 
     /// `JoinConditionImpl.evaluate()` for the current rows (QE §8.1).
@@ -173,10 +176,11 @@ impl Evaluator<'_> {
                         Some(p1) => Ok(Some(p1) == p2),
                     };
                 }
+                let selector2_path = self.oak_path(selector2_path)?;
                 let Some(p2) = p2 else {
                     return Err(null_string("isEmpty()", "parentPath"));
                 };
-                let path = concat(p2, selector2_path)?;
+                let path = concat(p2, &selector2_path)?;
                 Ok(Some(path.as_str()) == p1)
             }
         }
@@ -208,10 +212,11 @@ impl Evaluator<'_> {
                 property2,
             } => {
                 if on(selector1) {
-                    let value = self.join_value(row, filter, selector2, property2)?;
+                    let (value, origin) = self.join_value(row, filter, selector2, property2)?;
                     // Unknown: always restricted, to "is not null".
                     out.push(JoinRestriction::Property {
-                        property_name: property1.clone(),
+                        origin,
+                        property_name: self.oak_property_name(property1)?,
                         operator: if value.is_some() {
                             Operator::Equal
                         } else {
@@ -221,9 +226,10 @@ impl Evaluator<'_> {
                     });
                 }
                 if on(selector2) {
-                    let value = self.join_value(row, filter, selector1, property1)?;
+                    let (value, origin) = self.join_value(row, filter, selector1, property1)?;
                     out.push(JoinRestriction::Property {
-                        property_name: property2.clone(),
+                        origin,
+                        property_name: self.oak_property_name(property2)?,
                         operator: Operator::Equal,
                         value,
                     });
@@ -263,7 +269,7 @@ impl Evaluator<'_> {
                         if dot {
                             same(p2)
                         } else {
-                            concat(p2, selector2_path).map(Some)
+                            concat(p2, &self.oak_path(selector2_path)?).map(Some)
                         }
                     })?;
                 }
@@ -309,16 +315,23 @@ impl Evaluator<'_> {
         filter: &JoinFilter<'_>,
         selector: &str,
         property: &str,
-    ) -> Result<Option<PropertyValue>, QueryError> {
-        let value = match self.property_of(row, selector, property)? {
-            Some(current) => Some(current.value),
-            None if filter.knows(selector) => Some(PropertyValue::single(
-                PropertyType::String,
-                Value::String(KNOWN_VALUE.to_owned()),
-            )),
-            None => None,
+    ) -> Result<(Option<PropertyValue>, Origin), QueryError> {
+        let (value, origin) = match self.property_of(row, selector, property)? {
+            Some(current) => (Some(current.value), current.origin),
+            None if filter.knows(selector) => (
+                Some(PropertyValue::single(
+                    PropertyType::String,
+                    Value::String(KNOWN_VALUE.to_owned()),
+                )),
+                Origin::Memory,
+            ),
+            None => (None, Origin::Memory),
         };
-        Ok(value.filter(|value| !value.is_array))
+        // A multi-valued property is not joined on: Oak's `null`.
+        match value.filter(|value| !value.is_array) {
+            Some(value) => Ok((Some(value), origin)),
+            None => Ok((None, Origin::Memory)),
+        }
     }
 }
 
@@ -472,11 +485,16 @@ pub(crate) mod test_row {
         fn property(&self, _: usize, _: &str) -> Result<Option<PropertyValue>, QueryError> {
             unreachable!("evaluation reads through RowNodes")
         }
-        fn index_column(&self, selector: usize, column: &str) -> Option<&PropertyValue> {
-            self.columns
+        fn index_column(
+            &self,
+            selector: usize,
+            column: &str,
+        ) -> Result<Option<&PropertyValue>, QueryError> {
+            Ok(self
+                .columns
                 .iter()
                 .find(|(at, name, _)| *at == selector && name == column)
-                .map(|(_, _, value)| value)
+                .map(|(_, _, value)| value))
         }
         fn uses_full_text_index(&self, _: usize) -> bool {
             self.full_text
@@ -663,11 +681,21 @@ mod tests {
     /// QE §8.2: the restrictions each side's filter receives.
     #[test]
     fn conditions_restrict_the_other_side() {
-        let property = |name: &str, operator, value| {
+        // A value read from the row is the stored property's segment
+        // state; the placeholder and a null are in memory.
+        let property = |name: &str, operator, value: Option<PropertyValue>| {
+            let read = value
+                .as_ref()
+                .is_some_and(|value| *value != string(KNOWN_VALUE));
             vec![JoinRestriction::Property {
                 property_name: name.into(),
                 operator,
                 value,
+                origin: if read {
+                    Origin::Segment
+                } else {
+                    Origin::Memory
+                },
             }]
         };
         let r = restrictions;

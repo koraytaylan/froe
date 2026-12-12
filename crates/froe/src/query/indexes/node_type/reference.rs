@@ -14,7 +14,7 @@ use crate::query::QueryError;
 use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::conversion::{NO_STORE, Origin, ValueError, text};
+use crate::query::model::values::conversion::{NO_STORE, ValueError, text};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use super::super::property::mirror::MirrorQuery;
@@ -351,7 +351,7 @@ pub(crate) fn string_value(
         return Ok(String::from_utf16_lossy(units));
     }
     match value
-        .value_as(PropertyType::String, Origin::Memory, NO_STORE)
+        .value_as(PropertyType::String, restriction.origin, NO_STORE)
         .map_err(ValueError::into_query_error)?
     {
         Value::String(read) => Ok(read),

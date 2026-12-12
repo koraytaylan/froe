@@ -33,8 +33,9 @@
 //! binary; Oak's `equals` and `toString` read it then, so the operations
 //! that compare or print values take a
 //! [`BinaryContent`](super::values::conversion::BinaryContent) and fail
-//! where Oak's read does. The filter never converts a value, so it needs no
-//! `conversion::Origin`.
+//! where Oak's read does. The filter never converts a value; it records
+//! where a restriction's value came from ([`PropertyRestriction::origin`]),
+//! so the indexes that convert it read it as Oak reads that state.
 
 pub(crate) mod restrict;
 pub(crate) mod text;
@@ -45,7 +46,7 @@ use crate::query::indexes::property::unreadable;
 use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_type_sets};
 
 use super::ast::{FullTextExpression, QueryOptions};
-use super::values::conversion::{NO_STORE, text as value_text};
+use super::values::conversion::{NO_STORE, Origin, text as value_text};
 use super::values::{PropertyType, PropertyValue, Value};
 
 /// `NativeFunctionImpl.NATIVE_PREFIX`: the start of the property name a
@@ -123,6 +124,12 @@ pub(crate) struct PropertyRestriction {
     /// STRING value where they are not valid UTF-16 (see the type docs);
     /// `None` when the value's `String` is exact.
     pub(crate) value_units: Option<Vec<u16>>,
+    /// froe's extension: the property state the restriction's values are,
+    /// which an index's `getValue(Type)` reads them as — `Segment` for a
+    /// join's value from the other side's stored property
+    /// (`EquiJoinConditionImpl.restrict`), `Memory` for literals, bind
+    /// values and their conversions.
+    pub(crate) origin: Origin,
 }
 
 impl PropertyRestriction {
@@ -141,6 +148,7 @@ impl PropertyRestriction {
             list: None,
             property_type: None,
             value_units: None,
+            origin: Origin::Memory,
         }
     }
 

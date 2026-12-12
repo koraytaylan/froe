@@ -754,7 +754,7 @@ fn suggestion_row(suggestion: &[u16]) -> IndexRow {
             Value::String(text.clone()),
         ))
     };
-    IndexRow {
+    let mut row = IndexRow {
         path: "/".to_owned(),
         columns: vec![
             (
@@ -768,7 +768,10 @@ fn suggestion_row(suggestion: &[u16]) -> IndexRow {
             (SUGGEST_COLUMN.to_owned(), value()),
         ],
         is_virtual: true,
-    }
+        failing_columns: Vec::new(),
+    };
+    crate::query::indexes::lucene::cursor::fail_virtual_row_columns(&mut row);
+    row
 }
 
 /// A search error as the query error the cursor receives: a refusal stays

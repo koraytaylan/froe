@@ -283,6 +283,7 @@ impl Cursor for TraversingCursor<'_> {
             path,
             columns: Vec::new(),
             is_virtual: false,
+            failing_columns: Vec::new(),
         }))
     }
 
