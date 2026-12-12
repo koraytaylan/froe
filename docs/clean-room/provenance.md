@@ -3040,3 +3040,34 @@ Copy this section for each work package.
   by probe, the known divergences and the 4 corrections in
   `questions/wp15.md` folded into spec-java-imageio-jpeg §2.1, §2.3, §2.6
   and a new §2.11.
+
+## Plan 0013 TimSort follow-up — `java.util.TimSort`'s comparator calls
+
+- **Module:** `crates/froe/src/java/tim_sort.rs` (new), used by
+  `query/engine/results/sort.rs` for `FilterIterators.SortIterator`'s
+  `Collections.sort`.
+- **Spec and references:** Tim Peters' public description of the algorithm
+  (`Objects/listsort.txt` in CPython: runs, `minrun`, binary insertion,
+  galloping, `min_gallop`), the four-run merge invariant of de Gouw et al.,
+  "OpenJDK's java.utils.Collection.sort() is broken" (CAV 2015), and the
+  Javadoc of `List.sort`, `Collections.sort` and `Comparator`. The module
+  header states the algorithm.
+- **Probe corpus:** `tests/fixtures/clean-room/q13-tim-sort/`
+  (`TimSortProbe.java`, seed 20261212): every comparator call, in order
+  and with its argument order, of 2,191 `Collections.sort` runs on
+  `ArrayList`s of 0 to 2000 elements, 22 of which report the broken
+  contract. The constants and the choices `listsort.txt` leaves open
+  (`MIN_MERGE` 32, `MIN_GALLOP` 7, the four-run check, `min_gallop`'s +2 on
+  leaving galloping, argument order) are each confirmed by the corpus: a
+  mutation of any of them diverges (2, 496 and 867 cases for the four-run
+  check, +1 instead of +2, and `>` instead of `>=` on entering galloping).
+  `q13-tree-bin-equals/` (`TreeBinEqualsProbe.java`) records which
+  `equals`/`compareTo` calls a `HashMap` tree bin makes; it supports the
+  unreachability argument in `java_hash/tree_bin_equals_tests.rs` and adds
+  no implementation.
+- **Implementer session and date:** one clean-room agent session,
+  2026-12-12.
+- **Attestation:** written clean-room; in this session the implementer
+  consulted no OpenJDK source, no `src.zip`, no prior port and no
+  quarantined document, and the probes use only public API.
+- **Contamination incidents:** none.

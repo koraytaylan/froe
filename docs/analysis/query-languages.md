@@ -1528,9 +1528,11 @@ column order; `getSelectorNames()` = all selector names.
 `ResultRowImpl.getComparator(orderings)`: rows compare by each ordering's
 value; a **null sorts first** (before any value) ascending, last
 descending; values compare by `PropertyValue.compareTo` (§11.3). The sort in
-`FilterIterators.SortIterator` is a stable merge sort that, when `limit` is
-known, keeps at most `2 × (offset + limit)` rows, trimming as it reads; ties
-keep the input order.
+`FilterIterators.SortIterator` is `Collections.sort`, the JDK's stable
+TimSort, which, when `limit` is known, keeps at most `2 × (offset + limit)`
+rows, trimming as it reads; ties keep the input order. A comparison that
+throws ends the sort with its exception, so which pair fails depends on
+TimSort's exact call sequence (QE §7.1).
 
 ### 12.4 Unions
 
