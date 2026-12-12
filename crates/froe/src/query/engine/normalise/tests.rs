@@ -5,7 +5,6 @@
 //! `sql2_explain.txt`, and the long chains of QL §13.5.
 
 use std::fmt::Write as _;
-use std::time::{Duration, Instant};
 
 use super::union_conversion::MEMBER_LIMIT;
 use super::*;
@@ -13,6 +12,7 @@ use crate::content::NodeState;
 use crate::content::property::PropertyType;
 use crate::hashing::utf16_string_hash;
 use crate::query::language::sql2::{Dialect, ParseOptions, parse};
+use crate::query::model::ast::work;
 use crate::query::model::settings::Settings;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::fixture::{Node, write, writer};
@@ -448,12 +448,19 @@ fn sql2_explain_statement_columns() {
     assert_eq!(explains, 13);
 }
 
-/// Runs `work` and fails when it takes longer than `limit` (debug build).
-fn timed<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
-    let start = Instant::now();
+/// Runs `work` and fails when it takes more than `limit` operations
+/// ([`work`]: constraints printed, hashed or compared). The count is
+/// deterministic, so the bound holds whatever the host's load, and a
+/// super-linear regression exceeds it by orders of magnitude. Each limit
+/// is twice the count measured when it was set.
+fn bounded<T>(limit: u64, work: impl FnOnce() -> T) -> T {
+    work::take();
     let result = work();
-    let took = start.elapsed();
-    assert!(took < limit, "took {took:?}");
+    let operations = work::take();
+    assert!(
+        operations <= limit,
+        "took {operations} operations, over {limit}"
+    );
     result
 }
 
@@ -465,7 +472,7 @@ fn the_longest_or_chain_converts_and_simplifies() {
     let terms: Vec<String> = (0..4000).map(|i| format!("[p{i}] = {i}")).collect();
     let statement = format!("select * from [nt:base] where {}", terms.join(" or "));
     let parsed = query(&statement);
-    let union = timed(Duration::from_secs(60), || {
+    let union = bounded(24_000, || {
         alternative(&parsed, &Settings::IMAGE)
             .unwrap()
             .expect("an alternative")
@@ -480,7 +487,7 @@ fn the_longest_or_chain_converts_and_simplifies() {
     statements.dedup();
     assert_eq!(statements.len(), 4000);
     let mut initialised = Statement::Query(parsed);
-    timed(Duration::from_secs(60), || init(&mut initialised).unwrap());
+    bounded(32_000, || init(&mut initialised).unwrap());
     let Statement::Query(parsed) = initialised else {
         unreachable!()
     };
@@ -499,7 +506,7 @@ fn the_longest_chains_fold() {
         "select * from [nt:base] where {}",
         terms.join(" or ")
     )));
-    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
+    bounded(16_000, || init(&mut statement).unwrap());
     let Statement::Query(folded) = &statement else {
         unreachable!()
     };
@@ -512,11 +519,11 @@ fn the_longest_chains_fold() {
         "select * from [nt:base] where {}",
         terms.join(" and ")
     ));
-    timed(Duration::from_secs(60), || {
+    bounded(16_000, || {
         assert!(alternative(&parsed, &Settings::IMAGE).unwrap().is_none());
     });
     let mut statement = Statement::Query(parsed);
-    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
+    bounded(16_000, || init(&mut statement).unwrap());
     let Statement::Query(flat) = &statement else {
         unreachable!()
     };
@@ -535,7 +542,7 @@ fn long_mixed_chains_finish() {
         "select * from [nt:base] where {} and ([x] = 1 or [y] = 2)",
         terms.join(" and ")
     ));
-    let union = timed(Duration::from_secs(60), || {
+    let union = bounded(48_000, || {
         alternative(&parsed, &Settings::IMAGE)
             .unwrap()
             .expect("an alternative")
@@ -547,7 +554,7 @@ fn long_mixed_chains_finish() {
         "not ".repeat(1001),
         terms.join(" or ")
     )));
-    timed(Duration::from_secs(60), || init(&mut statement).unwrap());
+    bounded(23_000_000, || init(&mut statement).unwrap());
     let Statement::Query(negated) = &statement else {
         unreachable!()
     };
@@ -606,7 +613,7 @@ fn repeated_or_children_expand_once() {
         "select * from [nt:base] where {}",
         groups.join(" and ")
     ));
-    timed(Duration::from_secs(30), || {
+    bounded(3_100, || {
         assert!(alternative(&parsed, &Settings::IMAGE).unwrap().is_none());
     });
 }

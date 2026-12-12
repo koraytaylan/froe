@@ -582,7 +582,7 @@ fn an_or_over_two_properties_chooses_between_original_and_union() {
 #[test]
 fn a_union_copy_drops_a_typed_property_s_type() {
     let typed = "SELECT * FROM [nt:base] WHERE [kind] = 'x' OR PROPERTY([qeId], 'NAME') = 'id-03'";
-    let plain = "SELECT * FROM [nt:base] WHERE [kind] = 'x' OR [qeId] = 'id-03'";
+    let untyped = "SELECT * FROM [nt:base] WHERE [kind] = 'x' OR [qeId] = 'id-03'";
     let sorted = |statement: &str| {
         let run = qe(statement);
         run.ok();
@@ -592,9 +592,9 @@ fn a_union_copy_drops_a_typed_property_s_type() {
     };
     let rows = sorted(typed);
     assert!(rows.contains(&p(3)), "{rows:?}");
-    assert_eq!(rows, sorted(plain));
+    assert_eq!(rows, sorted(untyped));
     let (plan, shown) = explained(&qe(&format!("EXPLAIN {typed}")));
-    assert_eq!(plan, plan_of(plain));
+    assert_eq!(plan, plan_of(untyped));
     assert!(!shown.contains("property("), "{shown}");
 }
 

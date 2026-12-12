@@ -59,12 +59,27 @@ const STACK_SIZE: usize = 16 * 1024 * 1024 + 4500 * 16 * 1024;
 fn on_sized_thread<T: Send>(
     work: impl FnOnce() -> Result<T, QueryError> + Send,
 ) -> Result<T, QueryError> {
+    // The worker's operation count is the caller's (`work`, tests only).
+    #[cfg(test)]
+    let work = move || {
+        let result = work();
+        (result, crate::query::model::ast::work::take())
+    };
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("froe-normalise".to_owned())
             .stack_size(STACK_SIZE)
             .spawn_scoped(scope, work);
         match worker {
+            #[cfg(test)]
+            Ok(worker) => {
+                let (result, ticks) = worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                crate::query::model::ast::work::add(ticks);
+                result
+            }
+            #[cfg(not(test))]
             Ok(worker) => worker
                 .join()
                 .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
