@@ -44,7 +44,7 @@ const ORACLE_RESOURCE: &str = "/content/froe-oak-oracle";
 const ROOT: &str = "/content/o";
 
 /// Uploads the oracle probe and creates the resource that runs it.
-fn install_oracle_probe(port: u16) {
+pub(crate) fn install_oracle_probe(port: u16) {
     sling_post_fields(
         port,
         ORACLE_SCRIPT_FOLDER,
@@ -79,7 +79,7 @@ fn install_oracle_probe(port: u16) {
 }
 
 /// Runs one section of the oracle probe; its answer lines, as printed.
-fn oracle(port: u16, section: &str, parameters: &[(&str, &str)]) -> Vec<String> {
+pub(crate) fn oracle(port: u16, section: &str, parameters: &[(&str, &str)]) -> Vec<String> {
     let mut command = Command::new("curl");
     command.args(["-s", "-m", "900", "-u", "admin:admin"]);
     command.args(["-w", "\nHTTP %{http_code}"]);
