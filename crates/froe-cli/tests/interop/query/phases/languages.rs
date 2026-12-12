@@ -645,7 +645,7 @@ fn compare(
 /// QL §14 cases 1–38 against the pinned image.
 #[test]
 #[ignore = "requires podman and the pinned apache/sling image"]
-fn languages() {
+pub(crate) fn languages() {
     let volume = PodmanVolume::new(&format!("{CONTAINER}-volume"));
     bootstrap_volume(&format!("{CONTAINER}-bootstrap"), PORT, &volume.name);
     let feature = work_root().join(format!("{CONTAINER}.slingosgifeature"));

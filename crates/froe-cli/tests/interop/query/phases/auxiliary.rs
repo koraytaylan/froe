@@ -623,7 +623,7 @@ fn log_answer(case: &QueryCase<'_>, answer: &OakAnswer) {
 /// none skipped.
 #[test]
 #[ignore = "requires podman and the pinned apache/sling image"]
-fn auxiliary_features_match_oak() {
+pub(crate) fn auxiliary_features_match_oak() {
     let volume = PodmanVolume::new(&format!("{CONTAINER}-volume"));
     bootstrap_volume(&format!("{CONTAINER}-bootstrap"), PORT, &volume.name);
     let feature = work_root().join(format!("{CONTAINER}.slingosgifeature"));

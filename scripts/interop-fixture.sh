@@ -19,9 +19,15 @@
 #
 #   generate, read, judge_smoke, index_inventory, property_reindex,
 #   lucene_dump, lucene_import, lucene_writer_conformance, lucene_reindex,
-#   content_edit, commit, checkpoint, compact, compact_tail,
-#   checkpoint_removal, cleanup, journal_retention, compact_convergence,
-#   version_history_purge, repair, backup, recover
+#   languages, query_engine, query_lucene, query_scoring,
+#   auxiliary_features_match_oak, content_edit, commit, checkpoint, compact,
+#   compact_tail, checkpoint_removal, cleanup, journal_retention,
+#   compact_convergence, version_history_purge, repair, backup, recover
+#
+# The five query phases (languages to auxiliary_features_match_oak) each
+# boot their own Sling on a volume of their own and build their own
+# fixtures there, so they neither need nor read `generate`'s store and run
+# on their own without it.
 #
 # Prerequisites:
 #   - podman installed and runnable by the current user
@@ -64,6 +70,10 @@ else
     # Run a single phase.
     phase="$1"
     case "$phase" in
+        languages|query_engine|query_lucene|query_scoring|auxiliary_features_match_oak)
+            # The query phases build their own stores; no generate first.
+            cargo test --release -p froe-cli --features interop -- --ignored --test-threads=1 --nocapture "$phase"
+            ;;
         generate|read|judge_smoke|index_inventory|property_reindex|lucene_dump|lucene_import|lucene_writer_conformance|lucene_reindex|content_edit|commit|checkpoint|compact|compact_tail|checkpoint_removal|cleanup|journal_retention|compact_convergence|version_history_purge|repair|backup|recover)
             # generate must run first for all other phases.
             if [[ "$phase" != "generate" ]]; then
@@ -77,6 +87,8 @@ else
             echo "Phases: generate, read, judge_smoke, index_inventory," >&2
             echo "        property_reindex, lucene_dump, lucene_import," >&2
             echo "        lucene_writer_conformance, lucene_reindex," >&2
+            echo "        languages, query_engine, query_lucene, query_scoring," >&2
+            echo "        auxiliary_features_match_oak," >&2
             echo "        content_edit, commit, checkpoint, compact, compact_tail," >&2
             echo "        checkpoint_removal, cleanup, journal_retention," >&2
             echo "        compact_convergence, version_history_purge," >&2

@@ -790,7 +790,7 @@ fn missing(stages: &[Answered]) -> Vec<String> {
 /// QE §14 1–45 and QI §8.1 1–19 against Oak in the pinned image.
 #[test]
 #[ignore = "requires podman and the pinned apache/sling image"]
-fn query_engine() {
+pub(crate) fn query_engine() {
     let volume = PodmanVolume::new(&format!("{CONTAINER}-volume"));
     bootstrap_volume(&format!("{CONTAINER}-bootstrap"), PORT, &volume.name);
     let mut stages = Vec::new();
