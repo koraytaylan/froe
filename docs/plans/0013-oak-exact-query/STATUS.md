@@ -555,6 +555,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     `native_value` gives a CAST's string. QI §3.9/§6.7 are extended.
     - **Probe follow-up 2:** an external-binary `jcr:primaryType` in the aggregator is still `R-query-external-blob`. Use `property::stored::stored_text` (the "String is too long" ISE).
     - **Accepted as JVM history:** Oak leaves an analyzer stream unclosed after an extractor exception, so later queries in that JVM fail with "close() call missing". froe answers as a fresh JVM.
+  - **Probe follow-up 2 (`04fa8d23`):** closes the items handed on by 1365. Evidence is in `fixtures/query-probe-follow-up-2/`.
+    - **External binaries:**
+      - String reads throw Oak's "String is too long" ISE, including in the V1 aggregator's `jcr:primaryType`.
+      - Content comes from the FileDataStore through `--data-store`.
+      - `R-query-external-blob` remains only when no data store holds the record (S3/Azure).
+    - **`[id]` paths:** Oak's query mapper does not resolve them (no `IdentifierManager`), so froe's `None` was already right. Confirmed in the image.
+    - **`--bind`:** Name, Path, Reference, WeakReference and URI values are checked through the new `query::value_factory`, with ValueFactory's texts.
+    - **Open (1375):** for an external record whose length bytes the identifier does not determine (identifiers ≥4096 or <6 bytes), read the identifier record's actual bytes from the segment, as `readString` does, instead of refusing as `R-query-store-unreadable`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
