@@ -101,6 +101,27 @@ pub trait RowSink {
     fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()>;
     /// Receives one row.
     fn row(&mut self, row: &QueryRow) -> std::io::Result<()>;
+    /// Receives one row with `values`, which reads any column of it by
+    /// name as `Row.getValue` does — a column the statement does not
+    /// select too (QL §12.2). The default hands the row to [`Self::row`].
+    fn row_with_values(&mut self, row: &QueryRow, values: &dyn RowValues) -> std::io::Result<()> {
+        let _ = values;
+        self.row(row)
+    }
+}
+
+/// `Row.getValue(columnName)` of the row a [`RowSink`] receives.
+pub trait RowValues {
+    /// The value of the column `column`: a selected column's value; for
+    /// `jcr:path` not selected, the row's path; for a `rep:excerpt…`
+    /// column not selected, Oak's excerpt fallback (QL §12.2).
+    ///
+    /// # Errors
+    ///
+    /// What `Row.getValue` lets escape: `RepositoryException` wrapping the
+    /// `IllegalArgumentException` of an unknown column or of a row of
+    /// several selectors, or what reading the store raises.
+    fn value(&self, column: &str) -> Result<Option<PropertyValue>, QueryError>;
 }
 
 /// What a completed [`run`] reports.
@@ -269,7 +290,6 @@ impl QueryError {
     /// `RepositoryException(e)`, anything else is unchanged; either way
     /// raised while iterating (QL §1.3, §12.9).
     #[must_use]
-    #[allow(dead_code, reason = "raised by the row columns of run-the-engine")]
     pub(crate) fn from_row_access(error: QueryError) -> Self {
         if error.refusal.is_none() && is_illegal_argument(&error.java_class) {
             Self {

@@ -71,10 +71,6 @@ const UNSUPPORTED_OPERATION: &str = "java.lang.UnsupportedOperationException";
 pub(crate) struct RowColumns {
     /// `ColumnImpl.getColumnName()`, in column order.
     pub(crate) names: Vec<String>,
-    /// How each column's value reads (`getValue(Type)`): `Segment` for a
-    /// property of the node, `Memory` for the path, an index column, a
-    /// function's value (plan 0013 STATUS, 1319's `Origin` note).
-    pub(crate) origins: Vec<Origin>,
 }
 
 impl RowColumns {
@@ -98,6 +94,11 @@ pub(crate) struct ResultRow {
     pub(crate) paths: Vec<Option<String>>,
     /// The column values, in column order.
     pub(crate) values: Vec<Option<PropertyValue>>,
+    /// How each value reads (`getValue(Type)`), from the property state
+    /// it came from: `Segment` for a stored property of the node,
+    /// `Memory` for the path, an index column, a pseudo-property, a null
+    /// (plan 0013 STATUS, 1319's `Origin` note).
+    pub(crate) origins: Vec<Origin>,
     /// `distinctValues`: which columns distinct compares
     /// ([`distinct_column`]); `None` only for an `EXPLAIN` row.
     pub(crate) distinct_values: Option<Vec<bool>>,
@@ -353,7 +354,6 @@ pub(super) mod fixtures {
     pub(crate) fn columns(names: &[&str]) -> Rc<RowColumns> {
         Rc::new(RowColumns {
             names: names.iter().map(|&name| name.to_owned()).collect(),
-            origins: vec![Origin::Memory; names.len()],
         })
     }
 
@@ -387,6 +387,7 @@ pub(super) mod fixtures {
             columns: Rc::clone(columns),
             paths: vec![Some(path.to_owned())],
             distinct_values: Some(vec![true; values.len()]),
+            origins: vec![Origin::Memory; values.len()],
             values,
             order_values: order,
         }

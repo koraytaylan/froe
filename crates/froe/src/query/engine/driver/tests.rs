@@ -29,15 +29,37 @@ mod qe;
 mod qe_joins;
 mod qe_results;
 mod ql;
+mod values;
 
 /// What the sink received.
 #[derive(Default)]
 struct Collected {
     columns: Option<QueryColumns>,
     rows: Vec<QueryRow>,
+    /// The columns each row's `getValue` is asked for.
+    probe: Vec<String>,
+    /// Their answers, per row: the value's text or the error's.
+    probed: Vec<Vec<String>>,
 }
 
 impl RowSink for Collected {
+    fn row_with_values(
+        &mut self,
+        row: &QueryRow,
+        values: &dyn crate::query::RowValues,
+    ) -> std::io::Result<()> {
+        let answers = self
+            .probe
+            .iter()
+            .map(|column| match values.value(column) {
+                Ok(value) => text(value.as_ref()),
+                Err(error) => error.to_string(),
+            })
+            .collect();
+        self.probed.push(answers);
+        self.row(row)
+    }
+
     fn columns(&mut self, columns: &QueryColumns) -> std::io::Result<()> {
         self.columns = Some(columns.clone());
         Ok(())
@@ -180,7 +202,18 @@ fn run_offering(
     settings: &Settings,
     extra: &[&(dyn QueryIndex + Sync)],
 ) -> Run {
-    on_query_thread(|| {
+    run_into(content, request, settings, extra, Collected::default())
+}
+
+/// [`run_offering`] into `collected`.
+fn run_into(
+    content: Vec<(&str, Node)>,
+    request: &QueryRequest,
+    settings: &Settings,
+    extra: &[&(dyn QueryIndex + Sync)],
+    mut collected: Collected,
+) -> Run {
+    on_query_thread(move || {
         let (segments, head) = store(&standard_types(), content);
         let super_root = NodeState::new(&segments, head);
         let root = super_root
@@ -201,7 +234,6 @@ fn run_offering(
         let property = PropertyIndex::new(&binaries);
         let mut indexes: Vec<&dyn QueryIndex> = vec![&property, &NodeTypeIndex, &ReferenceIndex];
         indexes.extend(extra.iter().map(|index| *index as &dyn QueryIndex));
-        let mut collected = Collected::default();
         let outcome = execute(&cx, &indexes, request, &mut collected);
         Run { collected, outcome }
     })
@@ -638,10 +670,10 @@ fn get_value_falls_back_to_the_path() {
     let row = ResultRow {
         columns: Rc::new(RowColumns {
             names: vec!["p".to_owned()],
-            origins: vec![crate::query::model::values::conversion::Origin::Segment],
         }),
         paths: vec![Some("/content/t/a".to_owned())],
         values: vec![None],
+        origins: vec![crate::query::model::values::conversion::Origin::Memory],
         distinct_values: Some(vec![true]),
         order_values: Vec::new(),
     };

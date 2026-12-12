@@ -58,6 +58,25 @@ impl Filter {
         self.add_restriction(restriction, binaries)
     }
 
+    /// [`restrict_property`](Self::restrict_property) of a value read
+    /// from the property state `origin` (a join's, [`PropertyRestriction::origin`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`restrict_property`](Self::restrict_property).
+    pub(crate) fn restrict_property_from(
+        &mut self,
+        property_name: &str,
+        operator: Operator,
+        value: Option<PropertyValue>,
+        origin: crate::query::model::values::conversion::Origin,
+        binaries: &dyn BinaryContent,
+    ) -> Result<(), QueryError> {
+        let mut restriction = build(property_name, operator, value, None, None);
+        restriction.origin = origin;
+        self.add_restriction(restriction, binaries)
+    }
+
     /// [`restrict_property`](Self::restrict_property) with
     /// `PropertyValues.newString(units)`: a STRING value given as Java's
     /// UTF-16 units, kept exactly when they hold a lone surrogate (a

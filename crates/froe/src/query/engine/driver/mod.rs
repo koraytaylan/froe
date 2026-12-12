@@ -66,12 +66,12 @@ use crate::query::language::xpath;
 use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
 use crate::query::model::values::PropertyValue;
-use crate::query::model::values::conversion::ILLEGAL_ARGUMENT;
+use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
 use crate::query::{
     Language, QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
 };
 
-use columns::{RowOrigin, current_row, query_columns, row_columns, row_path};
+use columns::{DeliveredRow, RowOrigin, current_row, query_columns, row_columns, row_path};
 use selector::{Env, QueryParts, QuerySelectors};
 use shape::contains_unfiltered_full_text;
 use validator::QueryValidator;
@@ -424,6 +424,7 @@ impl<'e, 'a> Plan<'e, 'a> {
             Self::Query(run) => out.push(RowOrigin {
                 columns: Rc::clone(&run.columns),
                 selector_names: run.selectors.names.clone(),
+                constraint: run.selectors.parts.constraint.clone(),
             }),
             Self::Union(union) => {
                 union.left.origins(out);
@@ -612,19 +613,22 @@ impl RowStream for MeasureRows<'_, '_> {
                     .iter()
                     .map(|name| (*name).to_owned())
                     .collect(),
-                origins: vec![crate::query::model::values::conversion::Origin::Memory; 2],
             });
             let rows = self
                 .measured
                 .measure()
                 .rows()
                 .into_iter()
-                .map(|row| ResultRow {
-                    columns: Rc::clone(&columns),
-                    paths: Vec::new(),
-                    values: row.values(),
-                    distinct_values: None,
-                    order_values: Vec::new(),
+                .map(|row| {
+                    let values = row.values();
+                    ResultRow {
+                        columns: Rc::clone(&columns),
+                        paths: Vec::new(),
+                        origins: vec![Origin::Memory; values.len()],
+                        values,
+                        distinct_values: None,
+                        order_values: Vec::new(),
+                    }
                 })
                 .collect();
             self.rows = Some(RowList::new(rows));
@@ -846,11 +850,11 @@ fn explain_rows<'e>(values: Vec<Option<PropertyValue>>) -> Rows<'e> {
             .iter()
             .map(|name| (*name).to_owned())
             .collect(),
-        origins: vec![crate::query::model::values::conversion::Origin::Memory; 2],
     });
     Box::new(RowList::new(vec![ResultRow {
         columns,
         paths: Vec::new(),
+        origins: vec![Origin::Memory; values.len()],
         values,
         distinct_values: None,
         order_values: Vec::new(),
@@ -884,9 +888,16 @@ fn deliver<'e, 'a>(
         let following = rows.next_row().map_err(iterating)?;
         let out = QueryRow {
             path: row_path(&row, path_selector.as_deref(), &origins),
-            values: row.values,
+            values: row.values.clone(),
         };
-        sink.row(&out).map_err(|error| sink_failure(&error))?;
+        let values = DeliveredRow {
+            row: &row,
+            root: &env.cx.root,
+            origins: &origins,
+            settings: env.settings(),
+        };
+        sink.row_with_values(&out, &values)
+            .map_err(|error| sink_failure(&error))?;
         delivered += 1;
         current = following;
     }

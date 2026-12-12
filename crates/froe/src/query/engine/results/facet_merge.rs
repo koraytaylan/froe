@@ -229,12 +229,7 @@ fn row_value(
     let Some(Some(value)) = row.values.get(index) else {
         return Ok(None);
     };
-    let origin = row
-        .columns
-        .origins
-        .get(index)
-        .copied()
-        .unwrap_or(Origin::Memory);
+    let origin = row.origins.get(index).copied().unwrap_or(Origin::Memory);
     let string = value.value_as(PropertyType::String, origin, binaries)?;
     Ok(Some(text(&string, binaries)?))
 }

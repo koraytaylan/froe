@@ -3,13 +3,11 @@
 //! (`createQuery`, `createLikeQuery`, `createNodeNameQuery`,
 //! `addReferenceConstraint`) — QI §3.5.1–§3.5.4.
 //!
-//! Every value is read as Oak's `PropertyValue.getValue(Type)` reads an
-//! in-memory state ([`Origin::Memory`]): the filter's values are literals,
-//! bind values and their conversions. A join's restriction carries a row's
-//! value, which Oak reads as a segment state; the two reads differ only in
-//! a DATE read of a non-DATE value (the stored text against
-//! `ISO8601.format`), and the filter does not record which it holds (open
-//! for the engine, task 1338).
+//! Every value is read as Oak's `PropertyValue.getValue(Type)` reads the
+//! state it is ([`PropertyRestriction::origin`]): in memory for literals,
+//! bind values and their conversions; a segment state for a join's value
+//! from the other side's row. The two reads differ only in a DATE read of
+//! a non-DATE value (the stored text against `ISO8601.format`).
 
 use super::{RequestPlan, RequestProperty, RequestReader, add_clause, boolean};
 use crate::index::IndexError;
@@ -400,28 +398,37 @@ fn determine_property_type(
     definition.property_type.or(from_restriction)
 }
 
-/// `value.getValue(type)` of an in-memory state.
+/// `value.getValue(type)` of the state `origin`.
 fn read(
     value: &PropertyValue,
     target: PropertyType,
+    origin: Origin,
     binaries: &dyn BinaryContent,
 ) -> Result<Value, QueryError> {
     value
-        .value_as(target, Origin::Memory, binaries)
+        .value_as(target, origin, binaries)
         .map_err(ValueError::into_query_error)
 }
 
 /// `value.getValue(Type.LONG)`.
-fn long_value(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<i64, QueryError> {
-    let Value::Long(number) = read(value, PropertyType::Long, binaries)? else {
+fn long_value(
+    value: &PropertyValue,
+    origin: Origin,
+    binaries: &dyn BinaryContent,
+) -> Result<i64, QueryError> {
+    let Value::Long(number) = read(value, PropertyType::Long, origin, binaries)? else {
         unreachable!("a LONG read gives a long")
     };
     Ok(number)
 }
 
 /// `value.getValue(Type.DOUBLE)`.
-fn double_value(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<f64, QueryError> {
-    let Value::Double(number) = read(value, PropertyType::Double, binaries)? else {
+fn double_value(
+    value: &PropertyValue,
+    origin: Origin,
+    binaries: &dyn BinaryContent,
+) -> Result<f64, QueryError> {
+    let Value::Double(number) = read(value, PropertyType::Double, origin, binaries)? else {
         unreachable!("a DOUBLE read gives a double")
     };
     Ok(number)
@@ -429,8 +436,12 @@ fn double_value(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<f
 
 /// `FieldFactory.dateToLong(value.getValue(Type.DATE))`, with its
 /// `RuntimeException` for a date Jackrabbit's `ISO8601.parse` refuses.
-fn date_value(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<i64, QueryError> {
-    let Value::Date(text) = read(value, PropertyType::Date, binaries)? else {
+fn date_value(
+    value: &PropertyValue,
+    origin: Origin,
+    binaries: &dyn BinaryContent,
+) -> Result<i64, QueryError> {
+    let Value::Date(text) = read(value, PropertyType::Date, origin, binaries)? else {
         unreachable!("a DATE read gives a date")
     };
     date_to_long(&text).map_err(|_| {
@@ -447,7 +458,7 @@ fn date_value(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<i64
 /// How one numeric column of `createQuery` reads and queries its values.
 struct NumericColumn<T> {
     /// `getValue(…)` of the column's type.
-    convert: fn(&PropertyValue, &dyn BinaryContent) -> Result<T, QueryError>,
+    convert: fn(&PropertyValue, Origin, &dyn BinaryContent) -> Result<T, QueryError>,
     /// `NumericRangeQuery.newLongRange` or `newDoubleRange`.
     range: fn(&str, Option<T>, Option<T>, bool, bool) -> Query,
     /// The not-null range: `Long.MIN_VALUE..Long.MAX_VALUE`, or
@@ -534,7 +545,7 @@ fn numeric_query<T: Copy>(
     binaries: &dyn BinaryContent,
     limit: usize,
 ) -> Result<Option<Query>, QueryError> {
-    let convert = |value: &PropertyValue| (column.convert)(value, binaries);
+    let convert = |value: &PropertyValue| (column.convert)(value, pr.origin, binaries);
     let first = pr.first.as_ref().map(convert).transpose()?;
     let last = pr.last.as_ref().map(convert).transpose()?;
     let eager_not = if column.eager_not {
