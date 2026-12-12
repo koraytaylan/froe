@@ -587,6 +587,13 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `issamenode` always plans traversal `oneNode` (§8.2 #7).
       - `ftNoScope` gives no plan for `CONTAINS(*, …)` (§8.3 #12).
     - **For phases that reboot:** wait for the `async` lane MBean after `wait_for_sling`.
+  - **From 1368 (`82130a06`):** the languages phase passed in the image. It compares 78 cases (QL §14 #1–38), with JSON value types checked against Oak's `PropertyType`.
+    - **Harness race:** `wait_for_the_async_lane` (1316's `fixtures.rs`) leaves its last nudge unindexed, and a later cycle changes `maxDocs` while Oak answers. Phases must call `lucene_reindex_lanes::pause_lanes` after the wait; 1375 should fix the helper itself.
+    - **QL corrected:**
+      - §14 #4–5 are not unions in the image;
+      - §14 #3's EXPLAIN shows no `in(…)` list, so the HashSet order is left to 1369's property-index cases;
+      - §14 #23 uses `[nt:base] WHERE [x] = 1`.
+    - **Caller text:** Oak prints `; called by (<function not configured>); consider creating an index`, not a stack frame, so SCOPE's `called by froe query` deviation rests on a false premise. The limit-planning follow-up (which owns `selection/`) is now to print Oak's text and drop the deviation. The languages phase still swaps the caller until then.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
