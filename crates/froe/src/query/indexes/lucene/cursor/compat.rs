@@ -35,9 +35,9 @@
 //!
 //! Only what it cannot word as Java does (`not-built`): a constructor
 //! failure past froe's own bounds (a pattern nested deeper than froe
-//! compiles); a binary stored under a full-text field name, which Oak
-//! never stores; and the plan text of a native query over an external
-//! binary, whose record id froe does not keep. An external binary
+//! compiles); and a binary stored under a full-text field name, which Oak
+//! never stores. A native query over an external binary reads its value
+//! record's id, as Oak's `SegmentBlob.toString()` does. An external binary
 //! `jcr:primaryType` the aggregator reads is the query's
 //! `R-query-external-blob` refusal.
 //!

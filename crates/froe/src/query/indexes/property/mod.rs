@@ -52,10 +52,9 @@ pub(crate) const ENTRY_COUNT_PROPERTY_NAME: &str = "entryCount";
 /// `IndexConstants.KEY_COUNT_PROPERTY_NAME`.
 pub(crate) const KEY_COUNT_PROPERTY_NAME: &str = "keyCount";
 
-/// The refusal for a record froe cannot read, or a node-record cycle a
-/// corrupt store closes below an index node (ARCHITECTURE invariant 5).
-/// Oak has no answer to give for either: it fails on the unreadable
-/// segment, and loops on the cycle.
+/// The refusal for a record froe cannot read (ARCHITECTURE invariant 5),
+/// which no store Oak wrote holds. A node-record cycle below an index node
+/// is walked as Oak walks it instead (`mirror`, `counting`).
 pub(crate) const STORE_UNREADABLE_RULE: &str = "R-query-store-unreadable";
 
 /// `java.lang.IllegalStateException`.
@@ -464,7 +463,7 @@ pub(crate) mod test_support {
 
     /// Runs `check` over a node whose only child `:index` is a node record
     /// with `match = true` that is its own child `self`: a node-record
-    /// cycle, which no Oak writer produces and Oak walks forever.
+    /// cycle, which no Oak writer produces and Oak walks lap after lap.
     pub(crate) fn with_cyclic_index(check: impl FnOnce(&NodeState<'_>)) {
         with_cyclic_index_matching(true, check);
     }

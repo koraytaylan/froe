@@ -1,0 +1,33 @@
+jvm	version	21.0.10
+jvm	maxMemory	805306368
+values	tags/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000023
+values	tags	STRINGS	java.util.ArrayList	[a, b]
+values	one/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000013
+values	one	STRINGS	java.util.Collections$SingletonList	[x]
+values	none/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.0000001b
+values	none	STRINGS	java.util.Collections$EmptyList	[]
+values	nums/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.0000001f
+values	nums	LONGS	java.util.ArrayList	[1, -2]
+values	dbls/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000019
+values	dbls	DOUBLES	java.util.ArrayList	[1.0, 0.5]
+values	bools/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000027
+values	bools	BOOLEANS	java.util.ArrayList	[true, false]
+values	names/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.0000002a
+values	names	NAMES	java.util.ArrayList	[jcr:a, b]
+values	inl/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001
+values	inl	BINARY	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001
+values	inl/blob0	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001	recordId=dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001	contentIdentity=\N	reference=\N	length=5
+values	ext/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002
+values	ext	BINARY	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002
+values	ext/blob0	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	recordId=dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	contentIdentity=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c#20000	reference=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c:08fa5fae233a98e78a19e53ba3e3a1057dd2e7bb	length=20000
+values	bins/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000015
+values	bins	BINARIES	java.util.ArrayList	[dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001, dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002]
+values	bins/blob0	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001	recordId=dc1949cb-521c-40ff-ad05-bd9a4852048a.00000001	contentIdentity=\N	reference=\N	length=5
+values	bins/blob1	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	recordId=dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	contentIdentity=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c#20000	reference=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c:08fa5fae233a98e78a19e53ba3e3a1057dd2e7bb	length=20000
+values	exts/state	org.apache.jackrabbit.oak.segment.SegmentPropertyState	dc1949cb-521c-40ff-ad05-bd9a4852048a.0000001a
+values	exts	BINARIES	java.util.Collections$SingletonList	[dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002]
+values	exts/blob0	org.apache.jackrabbit.oak.segment.SegmentBlob	dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	recordId=dc1949cb-521c-40ff-ad05-bd9a4852048a.00000002	contentIdentity=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c#20000	reference=42e8bc96b8eec8c4e5d503483ba0cb843ce95243c8ca8575ffc69cd25d12c61c:08fa5fae233a98e78a19e53ba3e3a1057dd2e7bb	length=20000
+values	memory/strings	STRINGS	java.util.ArrayList	[a, b]
+values	memory/string	STRING	java.lang.String	a
+values	memory/binary	BINARY	org.apache.jackrabbit.oak.plugins.memory.ArrayBasedBlob	218beaf08e3e37bfe429a93273a192a0ef2458c3841adb160ee3c840ff5a3dfe
+# end

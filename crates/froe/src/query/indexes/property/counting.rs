@@ -356,17 +356,6 @@ fn endless_cycle(record: RecordIdentifier) -> QueryError {
     )
 }
 
-/// The refusal of a node record that is its own ancestor.
-pub(crate) fn cycle(record: crate::segment::record::RecordIdentifier) -> QueryError {
-    QueryError::refused(
-        STORE_UNREADABLE_RULE,
-        format!(
-            "node record {record} lies in its own subtree below an index node; the node records \
-             form a cycle"
-        ),
-    )
-}
-
 /// `1.1` as a double: `0x1.199999999999ap0`, that is `N · 2^-51` with the
 /// odd `N` below.
 const ODD_MANTISSA_OF_1_1: u64 = 0x8_CCCC_CCCC_CCCD;

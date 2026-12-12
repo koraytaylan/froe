@@ -1,0 +1,5 @@
+jvm	version	21.0.10
+jvm	maxMemory	805306368
+cycle	limitReads	100000
+cycle	nomatch	running after 120 s	rows 0	chars 0	last 0	first 	ms 120001
+# end

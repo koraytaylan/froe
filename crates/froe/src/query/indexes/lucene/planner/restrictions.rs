@@ -12,7 +12,7 @@ use crate::query::indexes::property::parent_path;
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
-use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use crate::regex::{Limit, RegexError};
 
@@ -137,7 +137,7 @@ fn origin(value: &PropertyValue) -> Origin {
     let stored = value
         .values
         .iter()
-        .any(|single| matches!(single, Value::Binary(BinaryReference::Stored(_))));
+        .any(|single| matches!(single, Value::Binary(binary) if binary.stored().is_some()));
     if stored {
         Origin::Segment
     } else {

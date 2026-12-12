@@ -127,6 +127,14 @@ const SUGGEST_COLUMN: &str = "rep:suggest()";
 /// refusal or the rows queued before them ever reach the caller.
 const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
 
+/// The image's `NullPointerException` text of `suggestQuery.getText()` in
+/// `SuggestHelper.getSuggestions` when `getSuggestQuery` answered `null`
+/// (no `term`), probed in `tests/fixtures/query-review-1375-3/out/npe.tsv`
+/// (`suggest-null`).
+pub(crate) const NULL_QUERY_TEXT: &str = "Cannot invoke \
+     \"org.apache.jackrabbit.oak.plugins.index.lucene.util.SuggestHelper$SuggestQuery.getText()\" \
+     because \"suggestQuery\" is null";
+
 /// The suggest feature of one Lucene definition: its function name, its
 /// analyzer and its `:suggest-data`.
 pub(crate) struct Suggest<'definition> {
@@ -260,7 +268,10 @@ impl LuceneFeature for Suggest<'_> {
                     RUNTIME_EXCEPTION,
                     "could not handle Suggest query null",
                 )
-                .caused_by(QueryError::new("java.lang.NullPointerException", "")));
+                .caused_by(QueryError::new(
+                    "java.lang.NullPointerException",
+                    NULL_QUERY_TEXT,
+                )));
             }
             _ => Vec::new(),
         };

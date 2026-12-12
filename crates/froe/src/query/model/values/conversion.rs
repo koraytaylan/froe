@@ -356,8 +356,11 @@ pub(crate) fn text(value: &Value, binaries: &dyn BinaryContent) -> Result<JavaTe
         Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
             java_utf8(bytes).into()
         }
-        Value::Binary(BinaryReference::Stored(stored)) => {
-            binaries.text(stored).map_err(ValueError::Read)?.into()
+        Value::Binary(
+            binary @ (BinaryReference::Stored(_) | BinaryReference::StoredExternal { .. }),
+        ) => {
+            let stored = binary.stored().expect("a stored binary");
+            binaries.text(&stored).map_err(ValueError::Read)?.into()
         }
     })
 }
@@ -382,8 +385,11 @@ pub(crate) fn bytes(value: &Value, binaries: &dyn BinaryContent) -> Result<Vec<u
         Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
             Ok(bytes.clone())
         }
-        Value::Binary(BinaryReference::Stored(stored)) => {
-            binaries.bytes(stored).map_err(ValueError::Read)
+        Value::Binary(
+            binary @ (BinaryReference::Stored(_) | BinaryReference::StoredExternal { .. }),
+        ) => {
+            let stored = binary.stored().expect("a stored binary");
+            binaries.bytes(&stored).map_err(ValueError::Read)
         }
         other => Ok(string_bytes(&text(other, binaries)?)),
     }
