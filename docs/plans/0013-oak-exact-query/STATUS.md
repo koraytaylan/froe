@@ -648,6 +648,14 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - Handed to the UTF-16 follow-up:
       - the `compare.rs` "not settled" comment (the probe settles it);
       - `similar/vectors.rs` `partial_cmp` treats `-0.0` like `0.0`.
+  - **Second-review Lucene fixes (`9a51bb20`):** C1, C2, C3, P1 and R1 are confirmed and fixed. Evidence is in `fixtures/query-lucene-review/`.
+    - **C1:** the V1 `rep:excerpt` NPE.
+    - **C2:** `"[]"` suggestions on hit rows.
+    - **C3:** the helpful-NPE text for `pr.first`.
+    - **P1:** the 3-level parser cause chains.
+    - **R1:** `{n,m}` with n>m builds its operand first.
+    - **L1:** its premise was partly wrong. Lucene reads `BitVector` versions 0..1, so froe now inverts them as Lucene does.
+    - **Handed to the review-fix agent:** `cursor/mod.rs::null_string_column` displays `NullPointerException: ` where Oak's `toString` shows the class alone.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
