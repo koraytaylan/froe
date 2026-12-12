@@ -822,23 +822,22 @@ pub(crate) fn qi_scoring_delete(port: u16) -> Fixture {
 // --- QI §8.5 auxiliary features ---
 
 /// QI §8.5's subtrees of `/content/aux`, one per definition.
-const AUX_SUBTREES: [&str; 9] = [
-    "e1", "excerpt", "spell", "suggest", "facets", "stat", "similar", "vectors", "hybrid",
+const AUX_SUBTREES: [&str; 10] = [
+    "e1", "excerpt", "spell", "suggest", "facets", "stat", "similar", "vectors", "hybrid", "escape",
 ];
 
-/// QI §8.5's definitions, each confined by `includedPaths` to its subtree.
-///
-/// E1 `auxPlain` (with the `jcr:content` aggregate), E2–E5 `auxExcerpt`
-/// (`functionName = lucene` for N1/X1), S1 `auxSpell`, S2 `auxSuggest`,
+/// QI §8.5's definitions: E1 `auxPlain` (`jcr:content` aggregate), E2–E5
+/// `auxExcerpt` (`functionName = lucene`: N1/X1), S1 `auxSpell`, S2 `auxSuggest`,
 /// F1–F3, F5 `auxFacets`, F4 `auxStat`, M1–M2 `auxSimilar`/`auxVectors`, H1
-/// `auxHybrid`.
+/// `auxHybrid`, E2–E4 `auxEscape` (names no other rule or case uses). `auxSpell`
+/// is `nodeScopeIndex`: Oak re-checks a suggestion on `:fulltext` (QI §6.4).
 const AUX_DEFINITIONS: &str = "
     index auxPlain; async=async; includedPaths=String[]:/content/aux/e1
     nt:file: title; name=jcr:title; propertyIndex; analyzed; nodeScopeIndex
     index auxExcerpt; async=async; includedPaths=String[]:/content/aux/excerpt; functionName=lucene
     nt:unstructured: title; name=jcr:title; analyzed; useInExcerpt
     index auxSpell; async=async; includedPaths=String[]:/content/aux/spell
-    nt:unstructured: title; name=jcr:title; analyzed; useInSpellcheck
+    nt:unstructured: title; name=jcr:title; analyzed; useInSpellcheck; nodeScopeIndex
     index auxSuggest; async=async; includedPaths=String[]:/content/aux/suggest
     nt:unstructured: title; name=jcr:title; analyzed; useInSuggest
     index auxFacets; async=async; includedPaths=String[]:/content/aux/facets
@@ -852,7 +851,9 @@ const AUX_DEFINITIONS: &str = "
     index auxVectors; async=async; includedPaths=String[]:/content/aux/vectors
     nt:unstructured: fv; useInSimilarity; similarityRerank; nodeScopeIndex
     index auxHybrid; async=String[]:async|nrt; includedPaths=String[]:/content/aux/hybrid
-    nt:unstructured: title; name=jcr:title; propertyIndex";
+    nt:unstructured: title; name=jcr:title; propertyIndex
+    index auxEscape; async=async; includedPaths=String[]:/content/aux/escape
+    oak:Unstructured: note; analyzed; useInExcerpt";
 
 /// The definitions' extra nodes.
 const AUX_DEFINITION_EXTRAS: &str = "/oak:index/auxPlain/aggregates
@@ -871,9 +872,9 @@ const AUX_CONTENT: &str = "
     hybrid jcr:title fox|hound";
 
 /// QI §8.5's content: E1's text `nt:file` (over 300 characters),
-/// [`AUX_CONTENT`], 30 faceted nodes in and out of a path with twelve tied
-/// labels, one with `"` and a control character (F1–F3), `a`/`b` (F5), and
-/// 50 hits for the statistical mode (F4).
+/// [`AUX_CONTENT`], E2's `note` with `/&<>"'`, 30 faceted nodes in and out
+/// of a path with twelve tied labels, one with `"` and a control character
+/// (F1–F3), `a`/`b` (F5), and 50 hits for the statistical mode (F4).
 fn aux_generated(batch: &mut Batch) {
     let text = "the quick brown fox jumps over the lazy dog.".repeat(8);
     batch.block(
@@ -895,7 +896,9 @@ fn aux_generated(batch: &mut Batch) {
             ));
         }
     }
-    batch.block("/content/aux", "facets\nfacets/in\nfacets/out\nstat");
+    let block = r#"escape // escape/n1 @oak:Unstructured; note=a/b & the <quick> "fox" isn't c/d
+        facets // facets/in // facets/out // stat"#;
+    batch.block("/content/aux", block);
     for index in 0..30 {
         let side = if index < 20 { "in" } else { "out" };
         let extra = if index == 0 { "|q\"uote\u{1}" } else { "" };
@@ -914,9 +917,9 @@ fn aux_generated(batch: &mut Batch) {
     }
 }
 
-/// QI §8.5's store: one definition per feature, each confined by
-/// `includedPaths` to its own subtree of `/content/aux`, so none plans
-/// another's case. Indexing a multi-valued facet, Oak adds `facets` and
+/// QI §8.5's store: one definition per feature over its own subtree of
+/// `/content/aux`, though `includedPaths` does not confine planning (the phase
+/// names the index there). Indexing a multi-valued facet, Oak adds `facets`,
 /// `facets/tags {multivalued}` to `auxFacets` and `facets/tags` to `auxStat`
 /// (`NodeStateFacetsConfig`): three nodes the fixture holds and no batch adds.
 pub(crate) fn qi_auxiliary(port: u16) -> Fixture {
@@ -987,9 +990,9 @@ fn query_fixtures_build() {
     check(PORT, &qi_scoring(PORT), 10 + 144);
     check(PORT, &qi_scoring_second_segment(PORT), 10 + 146);
     check(PORT, &qi_scoring_delete(PORT), 10 + 145);
-    // Definitions 52 (nine of 5, auxPlain's aggregate 3, suggestion, facets,
-    // auxFacets' two more), Oak's facet nodes 3, content 3 + 12 + 33 + 51 + 14.
-    check(PORT, &qi_auxiliary(PORT), 52 + 3 + 113);
+    // Definitions 57 (ten of 5, auxPlain's aggregate 3, suggestion, facets,
+    // auxFacets' two more), Oak's facet nodes 3, content 3+12+33+51+14+2.
+    check(PORT, &qi_auxiliary(PORT), 57 + 3 + 115);
 
     drop(sling);
     drop(volume);
