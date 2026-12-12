@@ -577,6 +577,16 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - Oak's debug log shows uncapped costs even with `setLimit(115)`, although the 1.90 bytecode reads `limit` in the plan loop.
       - Root cause open. Owner: the limit-planning follow-up (launched now). 1371 is recorded done when the phase passes.
     - **QI §8.4 #8 corrected:** reaching the Boolean rewrite needs a summed docFreq below `(int)(0.001*maxDoc)`; the phase uses 4000+ documents.
+  - **From 1370 (`4a472a8c`; the task stays open):** the Lucene phase compares every QI §8.2/§8.3 case (138, rows and EXPLAIN), with the variants built by editing and restarting. 134 match.
+    - **Fails:** the 4 rows cases of §8.2 #4 (V1 `AggregateIndex`). The EXPLAINs match, but froe yields no rows.
+      - Likely cause: `driver/selector.rs:448` treats only `"lucene"` as a full-text index, so froe re-evaluates `CONTAINS` on the node. Oak skips that for any `FulltextQueryIndex`, including `aggregate lucene`.
+      - Also unexplained: iteration stops after the first aggregated row.
+      - Owner: the V1-aggregate follow-up (launched now). 1370 is recorded done when the phase passes.
+    - **For 1375:**
+      - 1316's `qrel`, `qsync` and `ftTest` undercut `qtest` in the image, so cases name their index. Fix the preambles or add `queryPaths`.
+      - `issamenode` always plans traversal `oneNode` (§8.2 #7).
+      - `ftNoScope` gives no plan for `CONTAINS(*, …)` (§8.3 #12).
+    - **For phases that reboot:** wait for the `async` lane MBean after `wait_for_sling`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
