@@ -656,6 +656,22 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **R1:** `{n,m}` with n>m builds its operand first.
     - **L1:** its premise was partly wrong. Lucene reads `BitVector` versions 0..1, so froe now inverts them as Lucene does.
     - **Handed to the review-fix agent:** `cursor/mod.rs::null_string_column` displays `NullPointerException: ` where Oak's `toString` shows the class alone.
+  - **Review fixes (merged in `d6cdf7c4`):**
+    - **Fixed with regressions:** F1–F5, F7a, F7c, F8 and E1–E4, plus the existence-hash probing order, the null-message NPE and the lane-wait/boot robustness. Image evidence is in `fixtures/query-review-1375/`.
+    - **Housekeeping:**
+      - `driver/kinds.rs` is folded into `SelectorRow`;
+      - `long_mixed_chains_finish` uses a deterministic operation bound;
+      - the spec notes from 1368–1374 are folded in.
+    - **Open, owned (launched):**
+      - **F6:** the XPath per-shape depth bounds, measured in the image (the WIP is in scratch `f6-wip/`).
+      - **Review follow-up 3:**
+        - F7b, non-NAME `jcr:nodeTypeName`;
+        - the mirror-cursor record cycle (read limit or genuine hang, as Oak);
+        - native EXPLAIN over arrays (one identity-hash outcome, per the race policy);
+        - spellcheck/suggest `""` NPE messages.
+      - **UTF-16 follow-up 2:** the AST names, paths and literals, the Lucene field lookups, the `mlt`/spellcheck/suggest request text, the rewritten terms' field, and the full-text term after a boost.
+    - **Accepted:** the `index::value_pattern` structured reason is internal only; no output differs.
+  - **UTF-16 follow-up (`8e38d386`):** introduced `JavaText`. Lone surrogates now print as the image prints them (`?`) and are kept through values, errors, plan text, Lucene `Term.field` and excerpts. Also adds `Value::StoredDecimal`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
