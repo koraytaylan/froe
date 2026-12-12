@@ -1,13 +1,13 @@
-# Plan 0013 — Oak-Exact Query — 📝 Planned
+# Plan 0013 — Oak-Exact Query — ✅ Done
 
 The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file. Task-level truth lives in [tasks/](tasks/) frontmatter; Makina's integration coordinator updates both layers.
 
-- **Status:** 📝 Planned.
+- **Status:** ✅ Done.
 - **Goal:** `froe query` returns, for every JCR-SQL2, XPath and SQL statement, exactly what Oak 1.90.0 returns to an admin session in the pinned Sling image — rows, order, columns, scores, excerpts, `EXPLAIN`/`MEASURE` and errors — read-only, from the store's own indexes as Oak chooses them.
 - **Root cause:** froe reads, rebuilds and maintains every index Oak keeps but cannot answer a query from them.
 - **Approach:** three source-cited specifications (`query-languages.md`, `query-engine.md`, `query-indexes.md`); four tasks freeze the cross-track interfaces and nine layout tasks create the module trees, then tasks of at most six owned files run in parallel tracks (languages, values, engine, property family, Lucene reader and scoring, Lucene query side, auxiliary features, CLI, interop), the open questions settled against Oak early, five interop phases, guard neutralization, the full chain and a frozen review.
-- **Progress:** 0/75 tasks done; 0 blocked; 0 dropped.
-- **Integration:** `planned`; run —; base `develop` @ `f3b6186`; validation base —; mode —; final integration —.
+- **Progress:** 75/75 tasks done; 0 blocked; 0 dropped.
+- **Integration:** `done`; run `interop_full` 2026-12-12; base `develop` @ `f3b6186`; validation base `7bffd0ff`; mode local; final integration `develop` @ `7bffd0ff` + closure commit.
 - **Exceptions:**
   - **Interface notes carried to later tasks** (from 1305, `5dadaa50`):
     - `TermsEnum::term` was added.
@@ -662,18 +662,21 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - `driver/kinds.rs` is folded into `SelectorRow`;
       - `long_mixed_chains_finish` uses a deterministic operation bound;
       - the spec notes from 1368–1374 are folded in.
-    - **Open, owned (launched):**
-      - **F6:** the XPath per-shape depth bounds, measured in the image (the WIP is in scratch `f6-wip/`).
-      - **Review follow-up 3:**
-        - F7b, non-NAME `jcr:nodeTypeName`;
-        - the mirror-cursor record cycle (read limit or genuine hang, as Oak);
-        - native EXPLAIN over arrays (one identity-hash outcome, per the race policy);
-        - spellcheck/suggest `""` NPE messages.
-      - **UTF-16 follow-up 2:** the AST names, paths and literals, the Lucene field lookups, the `mlt`/spellcheck/suggest request text, the rewritten terms' field, and the full-text term after a boost.
+    - **Follow-ups completed and merged (2026-12-12):**
+      - **Review follow-up 3 (`e9c560fa`, merged from `ec740e90` + `00dd6698`):** F7b (non-`NAME` `jcr:nodeTypeName`), mirror-cursor `:index` record-cycle guard/loop parity, native EXPLAIN over arrays, and spellcheck/suggest `""` NPE messages; backed by `tests/fixtures/query-review-1375-3/` and `tests/fixtures/query-review-1375-f7b/`.
+      - **UTF-16 follow-up 2 (`b684b109`):** preserves unpaired UTF-16 surrogates end-to-end across AST names, paths, literals, Lucene field lookups, `mlt`/spellcheck/suggest request text, rewritten terms' field, and boosted full-text terms; backed by `tests/fixtures/query-utf16-names/` (`x01`–`x61`, `s01`–`s25`).
+      - **F6 XPath depth limits (`7bffd0ff`):** measured all cold and warm image bounds in `tests/fixtures/query-review-1375/depth/` (`raw.tsv`), tightened `xpath::NESTING = [1750, 1600, 775]`, `CONDITION_DEPTH_LIMIT = 2000`, `PATH_STATEMENTS_LIMIT = 1024`, `UNION_STATEMENTS_LIMIT = 1024`, `sql2::UNION_LIMIT = 1023`, made `fulltext::validate_container` iterative (preserving `depth > depth_limit`), updated `Settings::IMAGE` limits and `ARCHITECTURE.md` / `query-languages.md` §13.5.
+    - **Task 1375 closure verification (`7bffd0ff`, 2026-12-12):**
+      - Confirmed zero reachable production `QueryError::not_built` sites (`MoreLikeThis` invariants in `span_extractor.rs` and `postings_highlight/mod.rs` are resolved before highlighting).
+      - All 7 workspace gates passed (`fmt`, `oversized-files`, `git diff --check`, workspace + interop `clippy -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc`, `cargo test --workspace`).
+      - All 27 phases in `interop_full`'s order passed from one fresh `generate` fixture (`52 954` nodes) against the pinned Sling 14 / Oak 1.90.0 image: phases 1–9 (`generate` through `lucene_reindex`) inside `interop_full`, followed by phases 10–27 (`languages` 78/78, `query_engine` 193/193, `query_lucene` 138/138, `query_scoring` 48/48, `auxiliary_features_match_oak` 41/41, `content_edit` 304 + FDS-1..3, and `commit` through `recover`) in five consecutive `--exact` groups (`8 150 s` combined across phases 10–27). Recorded in `docs/interop.md`.
     - **Accepted:** the `index::value_pattern` structured reason is internal only; no output differs.
   - **UTF-16 follow-up (`8e38d386`):** introduced `JavaText`. Lone surrogates now print as the image prints them (`?`) and are kept through values, errors, plan text, Lucene `Term.field` and excerpts. Also adds `Value::StoredDecimal`.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
 
-_Last updated: 2026-12-10._
+- **Known gaps:** none open.
+- **Outcome:** `froe query` matches Oak 1.90.0 across JCR-SQL2, XPath and SQL statements (rows, order, columns, scores, excerpts, facets, spellcheck, suggest, `EXPLAIN`/`MEASURE` and exceptions), read-only from the store's own indexes, with zero reachable `not_built` paths and all 27 `interop_full` phases passing against the pinned Sling image.
+
+_Last updated: 2026-12-12, against `develop` @ `7bffd0ff`._

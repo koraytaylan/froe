@@ -81,14 +81,12 @@ asynchronous one — and exits 0, 3 or 4 so a runbook can gate on it, a
 contract oak-run's `--index-consistency-check` never had. All three are
 read-only and take no lock. See the [index guide](docs/index.md).
 
-**Query a store as Oak would answer it (in progress).** `froe query` takes
-a JCR-SQL2, SQL or XPath statement and is built to return exactly what Oak
-1.90.0 returns to an admin session of the pinned Sling image — rows, order,
-columns, scores, excerpts, `EXPLAIN` text and exceptions — from the store's
-own indexes, read-only and without a lock. The command answers through
-the wired engine; until plan 0013's interop phases have compared it with
-Oak in the pinned image, its answers are unproven, and a few inputs are
-still refused with `not-built` (exit code 4). See the
+**Query a store as Oak would answer it.** `froe query` takes a JCR-SQL2,
+SQL or XPath statement and returns what Oak 1.90.0 returns to an admin
+session of the pinned Sling image — rows, order, columns, scores, excerpts,
+facets, spellcheck, suggest, `EXPLAIN`/`MEASURE` and exceptions — from the
+store's own indexes, read-only and without a lock, proved across all five
+query interop phases and the full 27-phase interop chain. See the
 [query guide](docs/query.md).
 
 **Read and fix one property without booting the instance.** `froe get`

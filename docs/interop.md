@@ -98,7 +98,48 @@ $ cargo test -p froe-cli --features interop -- --ignored --test-threads=1 phase_
 $ cargo test -p froe-cli --features interop -- --ignored phase_baseline::read
 ```
 
-**Recorded chain (2026-12-11, commit `6ccf75e5`, closing plan 0012 task
+**Recorded chain (2026-12-12, commit `7bffd0ff`, closing plan 0013 task
+1375; Sling 14 / Oak 1.90.0 image by digest with `--pull=never`, Podman on
+macOS arm64).** All 27 phases in `interop_full`'s order passed from one
+fresh `generate` (`oak-segment-tar 1.90.0`, 52 954 nodes in the digest
+baseline). Phases 1–9 (`generate` through `lucene_reindex`) ran together
+inside `phase_recovery::interop_full` (~49 min before `timeout 3600` ended
+`languages`); phases 10–27 (`languages` through `recover`) then ran against
+that same recorded fixture, each in its own `cargo test --release … --exact`
+process in five consecutive groups (`8 150 s` combined across phases 10–27).
+Seconds are the test's own:
+
+| Phase | s | Result |
+| --- | ---: | --- |
+| generate | — | 52 954 nodes in the digest baseline |
+| read | — | digest identical to the baseline |
+| judge_smoke | — | 8 351 documents |
+| index_inventory | — | 26 definitions agree, 14 364 bytes identical; 8 351 documents clean |
+| property_reindex | — | 24 indexes, 49 digest lines differ, all in scope; reset matched (34 entries) |
+| lucene_dump | — | 24 and 8 351 documents agreed |
+| lucene_import | — | 33, 34, 12 and 14 digest lines differ, all in scope |
+| lucene_writer_conformance | — | 8 312 documents, 157 944 dump lines identical |
+| lucene_reindex | — | 8 372 documents, 149 770 lines; 24 documents, 1 986 lines; nested 86 documents, 3 561 lines; all identical in Oak's document order |
+| languages | 1 436 | 78/78 query pairs & EXPLAIN/typed checks identical |
+| query_engine | 1 991 | 193/193 query pairs & EXPLAIN/typed checks identical |
+| query_lucene | 515 | 138/138 query pairs & EXPLAIN/typed checks identical |
+| query_scoring | 317 | 48/48 scoring/ordering/EXPLAIN checks identical |
+| auxiliary_features_match_oak | 275 | 41/41 excerpt/similar/spellcheck/suggest/facets/native/hybrid checks identical |
+| content_edit | 1 476 | 304 main cases + FDS-1..3 (214 saved, 93 refused by both), 16 428 digest lines identical; 18 synchronous indexes, 414 897 enumerated lines; 35 + 9 + 13 directory files; data store 9 005 lines and 4 records |
+| commit | 161 | 2 nodes added, nothing else |
+| checkpoint | 1 | |
+| compact | 169 | 26 478 digest lines differ, all in scope |
+| compact_tail | 182 | 26 478, all in scope |
+| checkpoint_removal | 176 | content matches the baseline (88 entries) |
+| cleanup | 160 | 26 478, all in scope |
+| journal_retention | 163 | content matches the baseline (88 entries) |
+| compact_convergence | 168 | |
+| version_history_purge | 318 | digest identical (53 097 nodes) |
+| repair | 317 | digest identical (53 030 nodes) |
+| backup | 160 | digest identical (79 432 nodes) |
+| recover | 166 | digest identical (79 432 nodes) |
+
+**Earlier recorded chain (2026-12-11, commit `6ccf75e5`, closing plan 0012 task
 1212 and the clean-room programme's Wave 3; Sling 14 / Oak 1.90.0 image by
 digest with `--pull=never`, Podman on macOS arm64).** One fresh `generate`,
 then every phase in `interop_full`'s order, each in its own `cargo test

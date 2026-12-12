@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'git diff --check'
-status: planned
-merged_as: ""
+status: done
+merged_as: "d6cdf7c4, 8e38d386, e9c560fa, b684b109, 7bffd0ff"
 ---
 # Run The Chain Review And Record
 

@@ -13,16 +13,11 @@ The command is **read-only**. It takes no repository lock and creates no
 file, so it is safe against a running instance, under the same
 never-modify-in-place file protocol as the rest of froe's read path.
 
-> **Status: answering, not yet proven against Oak.** This guide describes
-> the command that plan [0013](plans/0013-oak-exact-query/SCOPE.md)
-> delivers. The command line, the output formats, the exit codes, the
-> caller-side checks and the engine behind them are built and wired: a
-> statement is parsed, planned over the store's own indexes and answered.
-> The plan's interop phases, which compare every answer with Oak's in the
-> pinned image, have not run yet, and a few inputs are still refused with
-> `not-built` (see [Until the plan closes](#until-the-plan-closes)). When
-> the plan closes, nothing returns `not-built`, and no feature answers with
-> a guess in the meantime.
+> **Status: proven against Oak.** `froe query` matches Oak 1.90.0 in the
+> pinned `apache/sling:14` image across all five query interop phases
+> (`languages` 78/78, `query_engine` 193/193, `query_lucene` 138/138,
+> `query_scoring` 48/48, `auxiliary_features_match_oak` 41/41) and all 27
+> phases of the full interop chain, with zero reachable `not-built` paths.
 
 The behaviour follows three specifications under `docs/analysis/`:
 [`query-languages.md`](analysis/query-languages.md) (QL: the tokenizers,
@@ -256,7 +251,7 @@ could otherwise drive the terminal.
 | 1 | froe failed: the store could not be read, or standard output could not be written. |
 | 2 | The command line is wrong: an unknown option or language, a malformed `--bind`. |
 | 3 | Oak, or the JCR caller, raised an exception. It is on standard error, after any rows already printed. |
-| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, `R-query-store-unreadable`, or `not-built` while the plan is incomplete. |
+| 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, or `R-query-store-unreadable`. |
 
 ## What is assumed about the JVM
 
@@ -329,17 +324,6 @@ does not hold, rather than on the store:
 A query never writes, so nothing is ever left half-done by a refusal: rows
 before it, if any, are on standard output, and the refusal is on standard
 error.
-
-## Until the plan closes
-
-What the command does today, while plan 0013 is incomplete:
-
-* **The answers are not yet proven** against Oak's in the pinned image:
-  the plan's interop phases (tasks 1368–1372) compare them case by case.
-* **A few inputs are still refused** with `not-built` and exit code 4,
-  naming the task that will answer them, for example the `EXPLAIN` of a
-  `native` query whose value is a multi-valued property or a binary held
-  outside the segment store.
 
 An index file missing from the `--data-store` directory is not refused:
 Oak's read fails while planning, the index is marked bad for the query,

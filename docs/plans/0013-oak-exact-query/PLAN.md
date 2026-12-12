@@ -1,6 +1,6 @@
 ---
 objective: "froe query answers every JCR-SQL2, XPath and JCR 1.0 SQL statement over a store exactly as Oak 1.90.0 answers it for an admin session in the pinned apache/sling:14 image — the same rows in the same order, the same columns and values (jcr:score, excerpts, facets, spellcheck, suggest), the same EXPLAIN and MEASURE text and the same exception class and message — read-only, using the store's own indexes as Oak's planner chooses them and traversal where Oak traverses, proved against Oak."
-status: planned
+status: done
 toolchains: [cargo, git, bash]
 preflight_checks:
   - name: baseline-build
