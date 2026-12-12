@@ -126,11 +126,11 @@ pub(super) fn excerpt(
             Ok(_) | Err(HighlightError::InvalidTokenOffsets(_)) => {}
             Err(HighlightError::Analysis(failure)) => return Err(stream_failure(&failure)),
             Err(HighlightError::Search(error)) => return Err(failure(&error)),
-            Err(HighlightError::Runtime(class)) => {
-                return Err(QueryError::refused(
-                    NOT_BUILT,
-                    format!("the highlighter's {class}, whose text froe does not reproduce"),
-                ));
+            // The extractor's or `substring`'s runtime exception escapes
+            // `getExcerpt` (it catches only `InvalidTokenOffsetsException`)
+            // and `loadDocs` (only `IOException`): the query fails with it.
+            Err(HighlightError::Runtime { class, message }) => {
+                return Err(QueryError::new(class, message));
             }
         }
     }
@@ -165,7 +165,7 @@ fn string_value(value: &StoredValue) -> Result<String, QueryError> {
 fn stream_failure(failure: &AnalysisError) -> QueryError {
     match failure {
         AnalysisError::Java(exception) if exception.is_io_exception() => {
-            QueryError::new(IO_EXCEPTION, exception.message.clone().unwrap_or_default())
+            QueryError::java(IO_EXCEPTION, exception.message.clone())
         }
         failure => analysis_refusal(failure),
     }

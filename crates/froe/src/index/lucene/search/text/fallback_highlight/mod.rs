@@ -79,9 +79,14 @@ pub(crate) enum HighlightError {
     /// A failure of the multi-term rewrite (`BooleanQuery.TooManyClauses`)
     /// or a query the highlighter cannot take.
     Search(SearchError),
-    /// A Java runtime exception the extractor throws on a malformed query,
-    /// by class name.
-    Runtime(&'static str),
+    /// A Java runtime exception the highlighter throws: the extractor's on
+    /// a malformed query, or `String.substring`'s on offsets out of order.
+    Runtime {
+        /// The exception's fully qualified class name.
+        class: &'static str,
+        /// Its message, as the image's JDK words it (`CompatVectors.java`).
+        message: String,
+    },
 }
 
 impl std::fmt::Display for HighlightError {
@@ -90,7 +95,7 @@ impl std::fmt::Display for HighlightError {
             Self::InvalidTokenOffsets(message) => f.write_str(message),
             Self::Analysis(error) => write!(f, "{error}"),
             Self::Search(error) => write!(f, "{error}"),
-            Self::Runtime(class) => f.write_str(class),
+            Self::Runtime { class, message } => write!(f, "{class}: {message}"),
         }
     }
 }
@@ -456,13 +461,21 @@ fn fragment_less(a: &TextFragment, b: &TextFragment) -> bool {
     }
 }
 
-/// `text.substring(start, end)` over UTF-16 units.
+/// `text.substring(start, end)` over UTF-16 units, and the JDK's
+/// `StringIndexOutOfBoundsException` (`Range [5, 3) out of bounds for
+/// length 10`) where the range does not fit.
 fn slice(units: &[u16], start: i32, end: i32) -> Result<&[u16], HighlightError> {
     usize::try_from(start)
         .ok()
         .zip(usize::try_from(end).ok())
         .and_then(|(start, end)| units.get(start..end))
-        .ok_or(HighlightError::Runtime("StringIndexOutOfBoundsException"))
+        .ok_or_else(|| HighlightError::Runtime {
+            class: "java.lang.StringIndexOutOfBoundsException",
+            message: format!(
+                "Range [{start}, {end}) out of bounds for length {}",
+                units.len()
+            ),
+        })
 }
 
 /// `SimpleHTMLEncoder.htmlEncode`, appended.

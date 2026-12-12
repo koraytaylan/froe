@@ -1,0 +1,12 @@
+query	lucene	hello	S:spellcheck?term=catz	0
+plan	:fulltext:hello ft:("hello")
+error	0	java.lang.NullPointerException	Cannot invoke "org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)" because "query" is null
+query	aggregate	hello	S:spellcheck?term=catz	0
+plan	aggregate :fulltext:hello ft:("hello")
+error	0	java.lang.NullPointerException	Cannot invoke "org.apache.lucene.search.Query.rewrite(org.apache.lucene.index.IndexReader)" because "query" is null
+query	lucene	hello	S:spellcheck?term=helo	0
+plan	:fulltext:hello ft:("hello")
+row	/	1.0	1
+col	rep:spellcheck()	V[hello]
+col	rep:suggest()	V[hello]
+end	1

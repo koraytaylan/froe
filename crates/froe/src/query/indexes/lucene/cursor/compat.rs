@@ -34,14 +34,12 @@
 //! # What froe refuses
 //!
 //! Only what it cannot word as Java does (`not-built`): a constructor
-//! failure froe's definition reader words differently (a pattern's
-//! `PatternSyntaxException`, `PathFilter`'s empty include set, a date
-//! setting's `NullPointerException`); the highlighter's own runtime
-//! exceptions; a binary stored under a full-text field name, which Oak
-//! never stores; an external binary `jcr:primaryType`; and the plan text of
-//! a native query over a binary value, whose text Oak takes from how the
-//! value was given (a `CAST` literal's string, a bound binary's record id),
-//! which froe's filter does not keep.
+//! failure past froe's own bounds (a pattern nested deeper than froe
+//! compiles); a binary stored under a full-text field name, which Oak
+//! never stores; and the plan text of a native query over an external
+//! binary, whose record id froe does not keep. An external binary
+//! `jcr:primaryType` the aggregator reads is the query's
+//! `R-query-external-blob` refusal.
 //!
 //! # The plan name
 //!
@@ -59,6 +57,8 @@ mod constructor;
 #[cfg(test)]
 mod feature_tests;
 mod features;
+#[cfg(test)]
+mod oak_tests;
 mod request;
 mod rows;
 #[cfg(test)]

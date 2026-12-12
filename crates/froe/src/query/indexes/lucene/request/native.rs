@@ -671,6 +671,31 @@ mod tests {
     }
 
     #[test]
+    fn a_cast_binary_with_another_branch_s_prefix_is_that_branch_s() {
+        // `CAST('mlt?…' AS BINARY)`: the `StringBasedBlob`'s `toString()`
+        // starts with `mlt?`, so the similarity branch answers it, not the
+        // parser; a bound binary's record id never has a prefix.
+        let feature = native();
+        for prefix in super::OTHER_PREFIXES {
+            let text = format!("{prefix}stream.body=fox&mlt.fl=:fulltext");
+            let cast = plan(Some(PropertyValue::single(
+                PropertyType::Binary,
+                Value::Binary(BinaryReference::Bytes(text.clone().into_bytes())),
+            )));
+            assert!(!feature.wants(&cast.filter), "{prefix}");
+            assert_eq!(
+                cast.filter.native_value(FUNCTION).as_deref(),
+                Some(text.as_str())
+            );
+            let bound = plan(Some(PropertyValue::single(
+                PropertyType::Binary,
+                Value::Binary(BinaryReference::Created(text.into_bytes())),
+            )));
+            assert!(feature.wants(&bound.filter), "{prefix}");
+        }
+    }
+
+    #[test]
     fn the_settings_bound_the_parse() {
         // `nesting_depth_limit` refuses a deeper nesting by name; the
         // clause limit is `BooleanQuery.maxClauseCount`.

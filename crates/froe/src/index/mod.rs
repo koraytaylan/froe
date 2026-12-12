@@ -123,6 +123,11 @@ pub enum IndexError {
     EmptyIncludeSet {
         /// The definition whose filter cannot be constructed.
         definition_path: String,
+        /// The include set as read, before unifying (`/` when absent),
+        /// which Oak's message prints.
+        includes: Vec<String>,
+        /// The exclude set as read, before unifying.
+        excludes: Vec<String>,
     },
     /// A single-valued `valueIncludedPrefixes` or `valueExcludedPrefixes` was
     /// not a `STRING`. Oak reads it as `null` and then throws a
@@ -275,7 +280,9 @@ impl fmt::Display for IndexError {
                 "the index definition at {definition_path} has a relative path {value:?} in its \
                  {path_set} list; Oak requires absolute paths"
             ),
-            IndexError::EmptyIncludeSet { definition_path } => write!(
+            IndexError::EmptyIncludeSet {
+                definition_path, ..
+            } => write!(
                 formatter,
                 "the index definition at {definition_path} excludes every one of its included \
                  paths, so Oak cannot construct its path filter"

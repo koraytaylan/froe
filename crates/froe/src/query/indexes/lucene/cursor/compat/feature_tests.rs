@@ -34,6 +34,10 @@ use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, 
 use crate::store::Repository;
 use crate::writer::content_edit::fixture::{Node, disk_store, standard_types};
 use crate::writer::content_edit::operation_tests::Scratch;
+use crate::writer::memory_segments::MemorySegments;
+use crate::writer::record_writer::{
+    ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordWriter,
+};
 
 const FULLTEXT: &str = ":fulltext";
 
@@ -507,4 +511,148 @@ fn the_definition_s_constructor_exceptions_escape_get_plans() {
         cause.message,
         "Invalid path in included paths list: content. Paths must be absolute."
     );
+}
+
+#[test]
+fn constructor_failures_are_worded_as_java_words_them() {
+    // `Pattern.compile` of `valueRegex`: the `PatternSyntaxException`
+    // escapes unwrapped (it is no `IllegalStateException`).
+    let regex = planning_failure(&broken("compat-regex", |node| {
+        node.string("valueRegex", "a(")
+    }));
+    assert!(regex.refusal.is_none(), "{regex:?}");
+    assert_eq!(regex.java_class, "java.util.regex.PatternSyntaxException");
+    assert_eq!(regex.message, "Unclosed group near index 2\na(");
+
+    // An `isRegexp` property name: `NamePattern` compiles its last element.
+    let name = planning_failure(&broken("compat-name-pattern", |node| {
+        node.child(
+            "indexRules",
+            Node::typed("nt:unstructured").child(
+                "nt:base",
+                Node::typed("nt:unstructured").child(
+                    "properties",
+                    Node::typed("nt:unstructured").child(
+                        "p",
+                        Node::typed("nt:unstructured")
+                            .string("name", "jcr:content/x[")
+                            .boolean("isRegexp", true)
+                            .boolean("nodeScopeIndex", true),
+                    ),
+                ),
+            ),
+        )
+    }));
+    assert!(name.refusal.is_none(), "{name:?}");
+    assert_eq!(name.java_class, "java.util.regex.PatternSyntaxException");
+    assert_eq!(
+        name.message,
+        "Unclosed character class near index 1\nx[\n ^"
+    );
+
+    // `PathFilter`'s empty include set prints the sets as read; the
+    // constructor's `try` wraps it (`CompatVectors.java`, `path_filter`).
+    let filter = planning_failure(&broken("compat-path-filter", |node| {
+        node.multiple("includedPaths", ContentType::String, &["/a", "/b"])
+            .multiple("excludedPaths", ContentType::String, &["/"])
+    }));
+    assert!(filter.refusal.is_none(), "{filter:?}");
+    assert_eq!(filter.java_class, "java.lang.IllegalStateException");
+    let raw = "No valid include provided. Includes [/a, /b], Excludes [/]";
+    assert_eq!(
+        filter.message,
+        format!("java.lang.IllegalStateException: {raw}")
+    );
+    assert_eq!(filter.cause.as_deref().expect("wrapped").message, raw);
+    let default = planning_failure(&broken("compat-path-default", |node| {
+        node.multiple("excludedPaths", ContentType::String, &["/"])
+    }));
+    assert_eq!(
+        default.message,
+        "java.lang.IllegalStateException: No valid include provided. Includes [/], Excludes [/]"
+    );
+
+    // A DATE `ISO8601` cannot parse, read as a LONG: `Conversions`'
+    // helpful `NullPointerException` (`CompatVectors.java`, `date_toLong`).
+    let date = planning_failure(&broken("compat-date", |node| {
+        node.prop("blobSize", ContentType::Date, "not a date")
+    }));
+    assert!(date.refusal.is_none(), "{date:?}");
+    assert_eq!(date.java_class, "java.lang.NullPointerException");
+    assert_eq!(
+        date.message,
+        "Cannot invoke \"java.util.Calendar.getTimeInMillis()\" because the return value of \
+         \"org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()\" is null"
+    );
+}
+
+/// A store whose `/f` holds the `jcr:primaryType` `primary` writes and a
+/// `jcr:content` child: the aggregator's parents of that child.
+fn parents_with_primary(
+    primary: impl FnOnce(&mut RecordWriter<MemorySegments>) -> PropertyToWrite,
+) -> Result<Vec<String>, QueryError> {
+    let mut writer = crate::writer::content_edit::fixture::writer();
+    let content = writer
+        .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+        .expect("jcr:content");
+    let property = primary(&mut writer);
+    let file = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "jcr:content".to_owned(),
+                node: content,
+            },
+            &[property],
+        )
+        .expect("/f");
+    let root = writer
+        .write_node(
+            Some("rep:root"),
+            &[],
+            &ChildNodesToWrite::One {
+                name: "f".to_owned(),
+                node: file,
+            },
+            &[],
+        )
+        .expect("the root");
+    let segments = writer.finish().expect("the store");
+    let root = crate::content::node::NodeState::new(&segments, root);
+    super::rows::aggregated_parents(&root, "/f/jcr:content")
+}
+
+#[test]
+fn the_aggregator_reads_jcr_primary_type_as_a_segment_property_state_does() {
+    // A single BINARY: `SegmentReader.readString` of its record, an inline
+    // blob's content as text.
+    for (content, parents) in [
+        (&b"nt:file"[..], vec!["/f".to_owned()]),
+        (&b"nt:folder"[..], Vec::new()),
+    ] {
+        let found = parents_with_primary(|writer| PropertyToWrite {
+            name: "jcr:primaryType".to_owned(),
+            property_type: ContentType::Binary,
+            values: PropertyValuesToWrite::Single(
+                writer.write_binary_content(content).expect("a blob"),
+            ),
+        })
+        .expect("read");
+        assert_eq!(found, parents);
+    }
+    // Multi-valued: `Validate.checkState(type.isArray())`'s bare
+    // `IllegalStateException`, which escapes the cursor.
+    let error = parents_with_primary(|writer| PropertyToWrite {
+        name: "jcr:primaryType".to_owned(),
+        property_type: ContentType::Name,
+        values: PropertyValuesToWrite::Multiple(vec![
+            writer.write_string("nt:file").expect("a name"),
+        ]),
+    })
+    .expect_err("Oak throws");
+    assert!(error.refusal.is_none());
+    assert_eq!(error.java_class, "java.lang.IllegalStateException");
+    assert_eq!(error.message, "");
+    assert!(error.null_message);
 }

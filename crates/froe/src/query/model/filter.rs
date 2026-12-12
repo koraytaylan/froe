@@ -46,7 +46,7 @@ use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_
 
 use super::ast::{FullTextExpression, QueryOptions};
 use super::values::conversion::{NO_STORE, text as value_text};
-use super::values::{PropertyType, PropertyValue, Value};
+use super::values::{BinaryReference, PropertyType, PropertyValue, Value};
 
 /// `NativeFunctionImpl.NATIVE_PREFIX`: the start of the property name a
 /// native function restricts (QI §6.1).
@@ -391,10 +391,14 @@ impl Filter {
     /// `None` without that restriction or its `first` (where Oak would
     /// throw a `NullPointerException`; only a join's `EQUAL null` on a
     /// property named `native*…` gets there), and for a value whose Java
-    /// text froe does not reproduce: a BINARY (`Blob.toString()`) and an
-    /// array (`Iterable.toString()`). Neither starts with a prefix a caller
-    /// tests (`mlt?`, `suggest?`, `spellcheck?`), and a native query is a
-    /// single literal.
+    /// text froe does not reproduce: a stored or bound BINARY
+    /// (`Blob.toString()`, a segment record id) and an array
+    /// (`Iterable.toString()`). Neither starts with a prefix a caller tests
+    /// (`mlt?`, `suggest?`, `spellcheck?`), and a native query is a single
+    /// literal. A value CAST to BINARY ([`BinaryReference::Bytes`]) is a
+    /// `StringBasedBlob`, whose `toString()` is its string: that string,
+    /// so that `CAST('mlt?…' AS BINARY)` reaches the branch its prefix
+    /// names.
     pub(crate) fn native_value(&self, function_name: &str) -> Option<String> {
         let restriction = self.property_restriction(function_name)?;
         let first = restriction.first.as_ref()?;
@@ -405,6 +409,9 @@ impl Filter {
             return Some(String::from_utf16_lossy(units));
         }
         match first.values.as_slice() {
+            [Value::Binary(BinaryReference::Bytes(bytes))] => {
+                Some(String::from_utf8_lossy(bytes).into_owned())
+            }
             [Value::Binary(_)] => None,
             [value] => value_text(value, NO_STORE).ok(),
             _ => None,
@@ -577,12 +584,22 @@ mod tests {
             ),
         );
         put(
+            "bound",
+            PropertyValue::single(
+                PropertyType::Binary,
+                Value::Binary(BinaryReference::Created(b"a".to_vec())),
+            ),
+        );
+        put(
             "array",
             PropertyValue::array(PropertyType::String, vec![Value::String("a".into())]),
         );
         assert_eq!(filter.native_value("long").as_deref(), Some("-5"));
         assert_eq!(filter.native_value("double").as_deref(), Some("1.0"));
-        assert_eq!(filter.native_value("binary"), None);
+        // A CAST's `StringBasedBlob` is its string; a bound blob's record id
+        // is not known here.
+        assert_eq!(filter.native_value("binary").as_deref(), Some("a"));
+        assert_eq!(filter.native_value("bound"), None);
         assert_eq!(filter.native_value("array"), None);
         let mut not_null = self::filter();
         not_null

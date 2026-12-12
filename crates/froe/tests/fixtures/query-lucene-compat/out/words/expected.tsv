@@ -1,0 +1,63 @@
+query	aggregate	fox	-	1
+plan	aggregate :fulltext:fox ft:("fox")
+row	/content/f/n2	3.0709891319274902	0
+col	rep:excerpt	V
+row	/content/f/file1/jcr:content	1.0857586860656738	0
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped... catch the &lt;thief&gt; before winter came. Another <strong>fox</strong> was seen much later, near the end.
+row	/content/f/file1	1.0857586860656738	0
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped... catch the &lt;thief&gt; before winter came. Another <strong>fox</strong> was seen much later, near the end.
+end	3
+query	aggregate	hello OR fox	-	1
+plan	aggregate :fulltext:hello ft:("hello") :fulltext:fox ft:("fox") 
+row	/content/f/n1	4.640542984008789	0
+col	rep:excerpt	V
+row	/content/f/n2	3.0709891319274902	0
+col	rep:excerpt	V
+row	/content/f/file1/jcr:content	1.0857586860656738	0
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped... catch the &lt;thief&gt; before winter came. Another <strong>fox</strong> was seen much later, near the end.
+row	/content/f/file1	1.0857586860656738	0
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped... catch the &lt;thief&gt; before winter came. Another <strong>fox</strong> was seen much later, near the end.
+end	4
+query	lucene	fox	-	1
+plan	:fulltext:fox ft:("fox")
+row	/content/f/n2	3.0709891319274902	0
+col	rep:excerpt	V
+row	/content/f/file1/jcr:content	1.0857586860656738	0
+col	rep:excerpt	V a few goats behind wooden fences. One night the quick brown <strong>fox</strong> crept past the sleeping dog, slipped... catch the &lt;thief&gt; before winter came. Another <strong>fox</strong> was seen much later, near the end.
+end	2
+query	lucene	hello	S:spellcheck?term=helo	0
+plan	:fulltext:hello ft:("hello")
+row	/	1.0	1
+col	rep:spellcheck()	V[hello]
+col	rep:suggest()	V[hello]
+end	1
+query	lucene	hello	C:spellcheck?term=helo	0
+plan	:fulltext:hello ft:("hello")
+row	/	1.0	1
+col	rep:spellcheck()	V[hello]
+col	rep:suggest()	V[hello]
+end	1
+query	lucene	hello	S:suggest?term=hel	0
+plan	:fulltext:hello ft:("hello")
+row	/	1.0	1
+col	rep:spellcheck()	V[{term=hello,weight=1}, {term=help with the helmet,weight=1}]
+col	rep:suggest()	V[{term=hello,weight=1}, {term=help with the helmet,weight=1}]
+end	1
+query	lucene	hello	C:suggest?term=hel	0
+plan	:fulltext:hello ft:("hello")
+row	/	1.0	1
+col	rep:spellcheck()	V[{term=hello,weight=1}, {term=help with the helmet,weight=1}]
+col	rep:suggest()	V[{term=hello,weight=1}, {term=help with the helmet,weight=1}]
+end	1
+query	lucene	hello	S:mlt?stream.body=hello world&mlt.fl=:fulltext&mlt.mindf=1&mlt.mintf=1	0
+plan	+:fulltext:hello +(mlt?stream.body=hello (world&mlt.fl=:fulltext world&mlt.fl=:mlt world&mlt.fl=:mindf world&mlt.fl=:1 world&mlt.fl=:mlt world&mlt.fl=:mintf world&mlt.fl=:1)) ft:("hello")
+end	0
+query	lucene	hello	C:mlt?stream.body=hello world&mlt.fl=:fulltext&mlt.mindf=1&mlt.mintf=1	0
+plan	+:fulltext:hello +(mlt?stream.body=hello (world&mlt.fl=:fulltext world&mlt.fl=:mlt world&mlt.fl=:mindf world&mlt.fl=:1 world&mlt.fl=:mlt world&mlt.fl=:mintf world&mlt.fl=:1)) ft:("hello")
+end	0
+query	lucene	hello	C:text:fox	0
+plan	+:fulltext:hello +text:fox ft:("hello")
+end	0
+query	lucene	hello	B:mlt?stream.body=hello world&mlt.fl=:fulltext&mlt.mindf=1&mlt.mintf=1	0
+plan	-
+end	0

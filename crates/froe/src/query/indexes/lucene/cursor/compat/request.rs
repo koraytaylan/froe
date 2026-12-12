@@ -355,10 +355,7 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 
 /// A Java exception and its causes.
 pub(super) fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::new(
-        exception.class_name.clone(),
-        exception.message.clone().unwrap_or_default(),
-    );
+    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,
@@ -478,10 +475,7 @@ fn full_text_query(
             let mut query = token_to_query(text, field, request)?;
             if let Some(boost) = boost {
                 let value = parse_float(boost).map_err(|error| {
-                    QueryError::new(
-                        NumberFormatError::CLASS_NAME,
-                        error.message().unwrap_or_default(),
-                    )
+                    QueryError::java(NumberFormatError::CLASS_NAME, error.message())
                 })?;
                 set_boost(&mut query, value);
             }
