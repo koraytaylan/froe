@@ -1646,6 +1646,27 @@ aggregator, and the intersection/concatenation cursors. Notes:
   fragment wins, none gives `""`. A V1 definition stores a property
   under its own name (`full:` is V2's) and a string's `:fulltext`
   unstored, so only an extracted binary's text can give a non-empty one.
+* Row columns (`LucenePathCursor`): `rep:excerpt` (exactly) is
+  `PropertyValues.newString(excerpt)`, so a row without one throws a
+  `NullPointerException` with a `null` message when read: a hit whose
+  filter's `rep:excerpt` restriction is not IS NOT NULL, and the virtual
+  row. A selected `rep:excerpt…` column restricts `rep:excerpt` to EQUAL
+  (`SelectorImpl.createFilter`), and `getPropertyRestriction` prefers it
+  (and a LIKE) over a condition's IS NOT NULL, so selecting the column
+  always throws; only an `[rep:excerpt] IS NOT NULL` condition (alone, or
+  with a `<>`) computes an excerpt, and only its existence is ever tested.
+  `rep:excerpt(…)` reads the path cursor's null. `rep:spellcheck()` and
+  `rep:suggest()` of a hit are `IterableUtils.toString(emptySet())`,
+  `[]`. `AggregationCursor`'s rows read the current row's values, a
+  throwing column included (probed,
+  `fixtures/query-lucene-review/out/v1old.tsv`, `v1.tsv`).
+* A skip-tokenization property (`jcr:uuid`, …) restricted by an upper
+  bound alone reads `pr.first.getValue(STRING)` of a `null`:
+  `NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.
+  PropertyValue.getValue(org.apache.jackrabbit.oak.api.Type)" because
+  "pr.first" is null`, from the plan text and the cursor. It needs an
+  `includePropertyTypes` naming the type: unset, `all` is -1, which
+  `includePropertyType` reads as no type (probed, `v1types.tsv`).
 * `mlt?` against a live reader adds `MoreLikeThisHelper`'s query and is
   parsed too (on the default field `""`, a MUST clause no document
   matches). `spellcheck?` and `suggest?` return the helpers' requests,
@@ -1998,6 +2019,8 @@ the image's `en_US` (verified in the image, task 1350 of plan 0013,
 * a lexical error (`TokenMgrError`, an `Error`) is caught there too and
   becomes a `QueryNodeParseException` whose detail is JavaCC's text:
   `…cannot parse a ]: Lexical error at line 1, column 4.  Encountered: <EOF> after : "" `.
+  The `TokenMgrError` is kept as its cause (`new QueryNodeParseException(tme)`),
+  the third link under Oak's `RuntimeException`.
   The column is the offset after the characters the token automaton read
   (plus one when the input ended there); a final `\n` or `\r` gives line 2,
   column 0; `after` is the token's characters read so far, escaped by
@@ -2005,7 +2028,9 @@ the image's `en_US` (verified in the image, task 1350 of plan 0013,
   for them, so a grammar error before the bad character wins;
 * `TooManyClauses`: `TOO_MANY_BOOLEAN_CLAUSES: Too many boolean clauses, the
   maximum supported is 1,024: <the boolean node's toQueryString>` (the limit
-  goes through `MessageFormat`, hence `1,024`);
+  goes through `MessageFormat`, hence `1,024`), the `TooManyClauses`
+  (`maxClauseCount is set to 1024`) its cause, the chain's third link
+  (probed through EXPLAIN, `fixtures/query-lucene-review/out/v2.tsv`);
 * exceptions that are not `QueryNodeException`s escape unwrapped: lower-casing
   an escaped text that grows (§4.5.6 step 8) throws
   `java.lang.ArrayIndexOutOfBoundsException: arraycopy: last source index 5 out of bounds for boolean[4]`

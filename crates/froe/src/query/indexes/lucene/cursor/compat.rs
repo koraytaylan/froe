@@ -60,6 +60,8 @@ mod features;
 #[cfg(test)]
 mod oak_tests;
 mod request;
+#[cfg(test)]
+mod review_tests;
 mod rows;
 #[cfg(test)]
 mod tests;

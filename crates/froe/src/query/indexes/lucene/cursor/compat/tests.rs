@@ -69,13 +69,13 @@ impl NodeTypeInfo for NoTypes {
 }
 
 /// Applies `lines` to the store at `scratch`.
-fn commit(scratch: &Scratch, lines: &[String]) {
+pub(super) fn commit(scratch: &Scratch, lines: &[String]) {
     let borrowed: Vec<&str> = lines.iter().map(String::as_str).collect();
     apply_edit(&scratch.0, operations(&borrowed), EditOptions::default()).expect("committed");
 }
 
 /// `add-node` of `path` typed `primary`, with a `text` when given.
-fn add(path: &str, primary: &str, text: Option<&str>) -> String {
+pub(super) fn add(path: &str, primary: &str, text: Option<&str>) -> String {
     let properties = text.map_or_else(String::new, |text| {
         format!(r#","properties":{{"text":{{"type":"String","value":"{text}"}}}}"#)
     });
@@ -662,7 +662,7 @@ impl crate::query::RowSink for Paths {
 /// A store whose only full-text definition is `old` (compatVersion 1),
 /// with `z1`–`z3` as the image's `qv1` phase writes them and an `nt:file`
 /// whose own node holds no text.
-fn version_one_only() -> Scratch {
+pub(super) fn version_one_only() -> Scratch {
     let scratch = Scratch::new("lucene-compat-engine");
     let mut types = standard_types();
     types.push(TypeDef::primary("nt:file"));

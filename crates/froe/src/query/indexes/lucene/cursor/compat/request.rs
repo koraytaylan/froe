@@ -44,6 +44,13 @@ use super::name_of;
 pub(super) const NULL_TERM_TEXT: &str =
     "Cannot invoke \"java.lang.CharSequence.length()\" because \"text\" is null";
 
+/// The `NullPointerException` text of `pr.first.getValue(STRING)` for a
+/// skip-tokenization property (`jcr:uuid`, …) restricted by an upper bound
+/// alone (`LuceneIndex.java:745`), the image's helpful message, probed in
+/// `tests/fixtures/query-lucene-review/out/v1types.tsv` (`c3/*`).
+pub(super) const NULL_FIRST_TEXT: &str = "Cannot invoke \"org.apache.jackrabbit.oak.api.PropertyValue.\
+     getValue(org.apache.jackrabbit.oak.api.Type)\" because \"pr.first\" is null";
+
 /// `java.lang.StringIndexOutOfBoundsException`.
 const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
 
@@ -373,7 +380,12 @@ pub(super) fn analysis_refusal(error: &AnalysisError) -> QueryError {
 }
 
 /// A `NullPointerException`, whose message the image's helpful messages
-/// would spell out; no caller shows it.
+/// would spell out; no caller shows it. Its callers are a spellcheck or
+/// suggest request made into a query, which needs a reader; a native
+/// restriction without a value, which is always EQUAL; and `tokenize`'s
+/// `null`, which only an `IOException` thrown while streaming gives — and
+/// no analyzer an Oak definition can build throws one there
+/// (`tests/fixtures/lucene-query-analyzer-failures/README.md`).
 fn null_pointer() -> QueryError {
     QueryError::new(NULL_POINTER_EXCEPTION, "")
 }
@@ -780,7 +792,10 @@ fn property_constraint(
     let units = restriction.value_units.as_deref();
     let binaries = request.binaries;
     if NOT_TOKENIZED.contains(&name) {
-        let first = restriction.first.as_ref().ok_or_else(null_pointer)?;
+        let first = restriction
+            .first
+            .as_ref()
+            .ok_or_else(|| QueryError::new(NULL_POINTER_EXCEPTION, NULL_FIRST_TEXT))?;
         qs.push(term_query(term(
             name,
             &string_units(first, units, binaries)?,

@@ -442,9 +442,19 @@ impl Tree {
 /// The exception a `QueryNodeException` becomes in Oak's
 /// `tokenToQuery`: `new RuntimeException(e)`, whose message is
 /// `e.toString()` — the message key, `": "`, and the localized message —
-/// with the parser's exception as its cause.
-fn query_node_exception_units(class_name: &str, key: &str, message: &[u16]) -> StandardParseError {
-    let cause = JavaException::with_units(class_name, message);
+/// with the parser's exception as its cause, and `inner`, what the parser
+/// caught (`StandardSyntaxParser.parse`'s `TokenMgrError`,
+/// `BooleanQueryNodeBuilder`'s `TooManyClauses`), as that exception's.
+fn query_node_exception_units(
+    class_name: &str,
+    key: &str,
+    message: &[u16],
+    inner: Option<JavaException>,
+) -> StandardParseError {
+    let mut cause = JavaException::with_units(class_name, message);
+    if let Some(inner) = inner {
+        cause = cause.caused_by(inner);
+    }
     let mut wrapped: Vec<u16> = key.encode_utf16().collect();
     wrapped.extend(": ".encode_utf16());
     wrapped.extend_from_slice(message);

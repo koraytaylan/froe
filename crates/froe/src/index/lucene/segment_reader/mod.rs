@@ -262,38 +262,137 @@ fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<
 ///
 /// A sparse vector's size is refused above `document_count` before its
 /// bits are allocated: Lucene asserts the two are equal.
+///
+/// Lucene 4.7.2's `BitVector(Directory, String, IOContext)` reads every
+/// version `CodecUtil.checkHeader` admits (`VERSION_START` 0 to
+/// `VERSION_CURRENT` 1) and the header-less `VERSION_PRE`: before
+/// `VERSION_DGAPS_CLEARED` (1) a sparse vector lists its *set* bytes
+/// (`readSetDgaps`) and the bits mark deleted documents, so they are
+/// inverted (`invertAll`, the unused bits of the last byte kept clear).
+/// Oak never writes such a file: every Lucene 4 codec writes
+/// `VERSION_CURRENT`, and oak-lucene 1.90.0's `Codec` services register
+/// no `Lucene3x`, whose segments alone could carry an older `.del`. They
+/// are read as Lucene reads them all the same.
 pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> Result<Vec<u8>> {
+    /// `BitVector.VERSION_PRE`: no header.
+    const VERSION_PRE: i32 = -1;
+    /// `BitVector.VERSION_DGAPS_CLEARED`, also `VERSION_CURRENT`.
+    const VERSION_DGAPS_CLEARED: i32 = 1;
     let mut input = ByteInput::new(name, bytes);
     let first = input.int()?;
-    let size = if first == -2 {
-        input.header("BitVector", 0, 1)?;
-        input.int()?
+    let (version, size) = if first == -2 {
+        let version = input.header("BitVector", 0, VERSION_DGAPS_CLEARED)?;
+        (version, input.int()?)
     } else {
-        first
+        (VERSION_PRE, first)
     };
-    let raw = if size == -1 {
+    let (mut raw, size) = if size == -1 {
         let size = usize::try_from(input.int()?).map_err(|_| input.malformed("a negative size"))?;
         if size > usize::try_from(document_count).unwrap_or(0) {
             return Err(input.malformed(format!("{size} bits for {document_count} documents")));
         }
         let count =
             usize::try_from(input.int()?).map_err(|_| input.malformed("a negative count"))?;
-        let mut bits = vec![0xffu8; size.div_ceil(8)];
-        let mut cleared = size.saturating_sub(count);
+        let cleared_dgaps = version >= VERSION_DGAPS_CLEARED;
+        // `readClearedDgaps` starts from every bit set and counts the
+        // cleared ones down; `readSetDgaps` from none, counting the set.
+        let mut bits = vec![if cleared_dgaps { 0xffu8 } else { 0 }; size.div_ceil(8)];
+        let mut left = if cleared_dgaps {
+            size.saturating_sub(count)
+        } else {
+            count
+        };
         let mut last = 0usize;
-        while cleared > 0 {
+        while left > 0 {
             last += input.length_vint()?;
             let byte = input.byte()?;
             *bits
                 .get_mut(last)
                 .ok_or_else(|| input.malformed("a d-gap past the end"))? = byte;
-            cleared = cleared.saturating_sub(8 - byte.count_ones() as usize);
+            let counted = if cleared_dgaps {
+                8 - byte.count_ones() as usize
+            } else {
+                byte.count_ones() as usize
+            };
+            left = left.saturating_sub(counted);
         }
-        bits
+        (bits, size)
     } else {
         let size = usize::try_from(size).map_err(|_| input.malformed("a negative size"))?;
         let _count = input.int()?;
-        input.take(size.div_ceil(8))?.to_vec()
+        (input.take(size.div_ceil(8))?.to_vec(), size)
     };
+    if version < VERSION_DGAPS_CLEARED {
+        // `invertAll`, then `clearUnusedBits`.
+        for byte in &mut raw {
+            *byte = !*byte;
+        }
+        if let Some(last) = raw.last_mut()
+            && size % 8 != 0
+        {
+            *last &= (1u8 << (size % 8)) - 1;
+        }
+    }
     Ok(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_live_bits;
+    use crate::index::lucene::CODEC_MAGIC;
+
+    /// A `.del` file: `-2`, `CodecUtil.writeHeader("BitVector", version)`
+    /// and `body`; or, for `None`, the header-less `VERSION_PRE` `body`.
+    fn file(version: Option<i32>, body: &[i32], tail: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        if let Some(version) = version {
+            bytes.extend((-2i32).to_be_bytes());
+            bytes.extend(CODEC_MAGIC.to_be_bytes());
+            bytes.push(9);
+            bytes.extend(b"BitVector");
+            bytes.extend(version.to_be_bytes());
+        }
+        for value in body {
+            bytes.extend(value.to_be_bytes());
+        }
+        bytes.extend(tail);
+        bytes
+    }
+
+    // Lucene 4.7.2's `BitVector` reads `checkHeader`'s whole range
+    // (`VERSION_START` 0 to `VERSION_CURRENT` 1) and the header-less
+    // `VERSION_PRE`. Before `VERSION_DGAPS_CLEARED` the bits mark deleted
+    // documents and a sparse vector lists its set bytes, so the bits are
+    // inverted, the unused bits of the last byte cleared (task 1375
+    // review, L1). Ten documents, the third and the ninth deleted.
+    #[test]
+    fn every_version_bit_vector_reads_is_read_as_lucene_reads_it() {
+        let live = vec![0b1111_1011u8, 0b0000_0010];
+        let deleted = [0b0000_0100u8, 0b0000_0001];
+        // `VERSION_DGAPS_CLEARED`: dense, then cleared d-gaps.
+        let dense = file(Some(1), &[10, 8], &live);
+        assert_eq!(read_live_bits("_0_1.del", &dense, 10).expect("reads"), live);
+        let sparse = file(Some(1), &[-1, 10, 8], &[0, 0b1111_1011, 1, 0b1111_1110]);
+        assert_eq!(
+            read_live_bits("_0_1.del", &sparse, 10).expect("reads"),
+            [0b1111_1011, 0b1111_1110]
+        );
+        // `VERSION_START` and `VERSION_PRE`: deleted bits, inverted.
+        for version in [Some(0), None] {
+            let dense = file(version, &[10, 2], &deleted);
+            assert_eq!(
+                read_live_bits("_0_1.del", &dense, 10).expect("reads"),
+                live,
+                "{version:?}"
+            );
+            let sparse = file(version, &[-1, 10, 2], &[0, deleted[0], 1, deleted[1]]);
+            assert_eq!(
+                read_live_bits("_0_1.del", &sparse, 10).expect("reads"),
+                live,
+                "{version:?}"
+            );
+        }
+        // Past `VERSION_CURRENT`: `checkHeader` refuses it.
+        assert!(read_live_bits("_0_1.del", &file(Some(2), &[10, 8], &live), 10).is_err());
+    }
 }
