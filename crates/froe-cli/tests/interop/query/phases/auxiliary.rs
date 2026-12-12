@@ -28,13 +28,18 @@
 //!   `OPTION(INDEX NAME …)`; each is also asked as the sketch wrote it.
 //! * Spellcheck and suggest on `[nt:base]` traverse (the definitions' rules
 //!   are `nt:unstructured`), and give no rows; on `[nt:unstructured]` the
-//!   suggester answers. Spellcheck gives no rows even through `auxSpell`:
-//!   a suggested word survives Oak's re-check only when it is a whole
-//!   `useInSuggest` value (QI §3.7.2), and `auxSpell` is not `useInSuggest`.
+//!   suggester answers. Oak re-checks each suggestion as a phrase on
+//!   `:fulltext`, since `auxSpell`'s rule is full-text enabled (QI §6.4),
+//!   so `auxSpell`'s `jcr:title` is `nodeScopeIndex`: without it every
+//!   suggestion is dropped and S1 has no positive rows.
 //! * `[rep:excerpt(jcr:title)]` throws `IllegalArgumentException: Invalid
 //!   path: rep:excerpt(jcr:title)` while iterating: the column's name is
 //!   mapped as a JCR path. E2 and E4 are asked that way, as QI §8.5 writes
-//!   them, and again over `auxSimilar`'s `text`, a name without a prefix.
+//!   them, again over `auxSimilar`'s `text`, a name without a prefix, and
+//!   over `auxEscape`'s `note`, whose value holds `/`, `&`, `<`, `>`, `"`
+//!   and `'` around its `fox`, for E2's `&#x2F;`. The property excerpt
+//!   (the Highlighter path) escapes them; the node excerpt (the postings
+//!   path, E3) leaves every one as it is.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -87,6 +92,44 @@ const HYBRID_NEW_TITLE: &str = "vixen";
 const HYBRID_STATEMENT: &str = "SELECT [jcr:path] FROM [nt:unstructured] AS s \
     WHERE ISDESCENDANTNODE(s, '/content/aux/hybrid') AND s.[jcr:title] IN ('fox', 'vixen')";
 
+/// The positive paths: per case, a column and text one of Oak's values in
+/// it must hold, so a fixture that stops producing them fails the phase
+/// rather than comparing two empty answers.
+const POSITIVE: [(&str, &str, &str); 5] = [
+    ("QI §8.5 #11 (appel)", "rep:spellcheck()", "apple"),
+    ("QI §8.5 #11 (aply)", "rep:spellcheck()", "apply"),
+    ("QI §8.5 #11 (apricoat)", "rep:spellcheck()", "apricot"),
+    // The Highlighter path escapes every one.
+    (
+        "QI §8.5 #2 (note)",
+        "rep:excerpt(note)",
+        "a&#x2F;b &amp; the &lt;quick&gt; &quot;<strong>fox</strong>&quot; isn&#x27;t c&#x2F;d",
+    ),
+    // The postings path escapes nothing.
+    (
+        "QI §8.5 #3 (note)",
+        "rep:excerpt",
+        "[a/b & the <quick> \"<b>fox</b>\" isn't c/d]",
+    ),
+];
+
+/// Asserts every [`POSITIVE`] case's Oak answer holds its text.
+fn assert_positive(cases: &[QueryCase<'_>], answers: &[OakAnswer]) {
+    for (name, column, text) in POSITIVE {
+        let (_, answer) = cases
+            .iter()
+            .zip(answers)
+            .find(|(case, _)| case.name == name)
+            .unwrap_or_else(|| panic!("no case {name:?}"));
+        let values = answer.column(column);
+        eprintln!("  {PHASE} {name}: Oak's {column} {values:?}");
+        assert!(
+            values.iter().flatten().any(|value| value.contains(text)),
+            "{PHASE} {name}: no {column} value holds {text:?}: {values:?}"
+        );
+    }
+}
+
 /// `SELECT [jcr:path], [rep:facet(tags)] FROM [nt:unstructured] AS s WHERE `.
 macro_rules! facets {
     ($rest:literal) => {
@@ -131,6 +174,13 @@ fn cases() -> Vec<QueryCase<'static>> {
                  WHERE ISDESCENDANTNODE(s, '/content/aux/similar') AND CONTAINS(s.[text], 'red')",
             ),
         ),
+        case(
+            "QI §8.5 #2 (note)",
+            sql2(
+                "SELECT [jcr:path], [rep:excerpt(note)] FROM [oak:Unstructured] AS s \
+                 WHERE ISDESCENDANTNODE(s, '/content/aux/escape') AND CONTAINS(s.[note], 'fox')",
+            ),
+        ),
         // E3: the node excerpt through the postings highlighter.
         case(
             "QI §8.5 #3",
@@ -138,6 +188,13 @@ fn cases() -> Vec<QueryCase<'static>> {
                 "SELECT [jcr:path], [rep:excerpt] FROM [nt:unstructured] AS s \
                  WHERE ISDESCENDANTNODE(s, '/content/aux/excerpt') \
                  AND CONTAINS(s.[jcr:title], 'fox')",
+            ),
+        ),
+        case(
+            "QI §8.5 #3 (note)",
+            sql2(
+                "SELECT [jcr:path], [rep:excerpt] FROM [oak:Unstructured] AS s \
+                 WHERE ISDESCENDANTNODE(s, '/content/aux/escape') AND CONTAINS(s.[note], 'fox')",
             ),
         ),
         // E4: both, the property column null (quirk N.2.2).
@@ -155,6 +212,13 @@ fn cases() -> Vec<QueryCase<'static>> {
             sql2(
                 "SELECT [jcr:path], [rep:excerpt], [rep:excerpt(text)] FROM [nt:unstructured] AS s \
                  WHERE ISDESCENDANTNODE(s, '/content/aux/similar') AND CONTAINS(s.[text], 'red')",
+            ),
+        ),
+        case(
+            "QI §8.5 #4 (note)",
+            sql2(
+                "SELECT [jcr:path], [rep:excerpt], [rep:excerpt(note)] FROM [oak:Unstructured] AS s \
+                 WHERE ISDESCENDANTNODE(s, '/content/aux/escape') AND CONTAINS(s.[note], 'fox')",
             ),
         ),
         // F1: tied counts, label order and the 10-entry cut.
@@ -229,6 +293,20 @@ fn cases() -> Vec<QueryCase<'static>> {
             sql2(
                 "SELECT [rep:spellcheck()] FROM [nt:unstructured] AS s \
                  WHERE SPELLCHECK('app') OPTION(INDEX NAME auxSpell)",
+            ),
+        ),
+        case(
+            "QI §8.5 #11 (aply)",
+            sql2(
+                "SELECT [rep:spellcheck()] FROM [nt:unstructured] AS s \
+                 WHERE SPELLCHECK('aply') OPTION(INDEX NAME auxSpell)",
+            ),
+        ),
+        case(
+            "QI §8.5 #11 (apricoat)",
+            sql2(
+                "SELECT [rep:spellcheck()] FROM [nt:unstructured] AS s \
+                 WHERE SPELLCHECK('apricoat') OPTION(INDEX NAME auxSpell)",
             ),
         ),
         case(
@@ -589,6 +667,7 @@ fn auxiliary_features_match_oak() {
     for (case, answer) in cases.iter().zip(&answers) {
         log_answer(case, answer);
     }
+    let positive = catch_unwind(AssertUnwindSafe(|| assert_positive(&cases, &answers)));
 
     let store = query_store_from_volume(&volume.name, PHASE);
     let row_values = compare_row_values(&oak_318, &store);
@@ -602,7 +681,9 @@ fn auxiliary_features_match_oak() {
         "{PHASE}: {}",
         row_values.join("\n\n")
     );
-    if let Err(panic) = rest {
-        std::panic::resume_unwind(panic);
+    for outcome in [positive, rest] {
+        if let Err(panic) = outcome {
+            std::panic::resume_unwind(panic);
+        }
     }
 }
