@@ -7,17 +7,21 @@
 //! Everything here runs while the query is planned, so an exception is
 //! raised before any row.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue;
 use crate::content::{NodeState, PropertyState};
 use crate::query::QueryError;
+use crate::segment::record::RecordIdentifier;
 
 use super::{
     ILLEGAL_STATE_EXCEPTION, NULL_POINTER_EXCEPTION, NUMBER_FORMAT_EXCEPTION,
     STORE_UNREADABLE_RULE, stored, unreadable,
 };
+
+/// The refusal past the depth the image's stack answers.
+const STACK_DEPTH_RULE: &str = "R-query-stack-depth";
 
 /// `ApproximateCounter.COUNT_PROPERTY_PREFIX`.
 const COUNT_PROPERTY_PREFIX: &str = ":count_";
@@ -210,7 +214,8 @@ fn descend<'p>(node: &NodeState<'p>, path: &str) -> Result<Option<NodeState<'p>>
 /// found (QI §2.3.3).
 ///
 /// Oak recurses; this walks an explicit stack to the same order, and
-/// refuses a node-record cycle where Oak would recurse forever.
+/// refuses a node-record cycle only where Oak recurses forever
+/// ([`CountingNodeVisitor::visit`]).
 pub(crate) struct CountingNodeVisitor {
     max_count: i32,
     count: i32,
@@ -220,7 +225,7 @@ pub(crate) struct CountingNodeVisitor {
 /// One node whose children the visitor is iterating.
 struct Frame<'p> {
     children: std::vec::IntoIter<(String, NodeState<'p>)>,
-    record: crate::segment::record::RecordIdentifier,
+    record: RecordIdentifier,
 }
 
 impl CountingNodeVisitor {
@@ -235,14 +240,23 @@ impl CountingNodeVisitor {
 
     /// `visit(state)`. A node that does not exist (`None`) has neither
     /// properties nor children.
+    ///
+    /// A node record met again below itself (a record cycle, which no
+    /// store Oak writes has) is walked as Oak recurses into it: the lap
+    /// from its first visit to its second repeats exactly from the second,
+    /// so when that lap counted a `match`, Oak keeps counting until
+    /// `maxCount` stops it, and so does this walk; when it counted none,
+    /// Oak recurses until its stack overflows (`StackOverflowError`),
+    /// refused as `R-query-stack-depth`.
     pub(crate) fn visit(&mut self, state: Option<&NodeState<'_>>) -> Result<(), QueryError> {
         let Some(state) = state else {
             return Ok(());
         };
         let mut stack: Vec<Frame<'_>> = Vec::new();
-        let mut on_path = HashSet::new();
+        let mut on_path: HashMap<RecordIdentifier, Vec<i32>> = HashMap::new();
+        let before = self.count;
         if self.enter(state, 0)? {
-            Self::push(&mut stack, &mut on_path, state)?;
+            Self::push(&mut stack, &mut on_path, state, before)?;
         }
         while let Some(frame) = stack.last_mut() {
             if self.count >= self.max_count {
@@ -250,12 +264,15 @@ impl CountingNodeVisitor {
             }
             let Some((_, child)) = frame.children.next() else {
                 let frame = stack.pop().expect("the last frame");
-                on_path.remove(&frame.record);
+                if let Some(counts) = on_path.get_mut(&frame.record) {
+                    counts.pop();
+                }
                 continue;
             };
             let depth = i32::try_from(stack.len()).unwrap_or(i32::MAX);
+            let before = self.count;
             if self.enter(&child, depth)? {
-                Self::push(&mut stack, &mut on_path, &child)?;
+                Self::push(&mut stack, &mut on_path, &child, before)?;
             }
         }
         Ok(())
@@ -275,15 +292,19 @@ impl CountingNodeVisitor {
         Ok(self.count < self.max_count)
     }
 
+    /// Descends into `state`, entered when the count was `before`.
     fn push<'p>(
         stack: &mut Vec<Frame<'p>>,
-        on_path: &mut HashSet<crate::segment::record::RecordIdentifier>,
+        on_path: &mut HashMap<RecordIdentifier, Vec<i32>>,
         state: &NodeState<'p>,
+        before: i32,
     ) -> Result<(), QueryError> {
         let record = state.record_identifier();
-        if !on_path.insert(record) {
-            return Err(cycle(record));
+        let counts = on_path.entry(record).or_default();
+        if counts.last() == Some(&before) {
+            return Err(endless_cycle(record));
         }
+        counts.push(before);
         let children = state
             .child_node_entries()
             .map_err(|error| unreadable(&error))?;
@@ -315,6 +336,18 @@ impl CountingNodeVisitor {
         let estimated_nodes = estimated_nodes.min(i64::from(i32::MAX));
         Ok(self.count.max(estimated_nodes as i32))
     }
+}
+
+/// The refusal of a record cycle whose every lap counts no `match`: Oak's
+/// recursive `CountingNodeVisitor` overflows its stack.
+fn endless_cycle(record: RecordIdentifier) -> QueryError {
+    QueryError::refused(
+        STACK_DEPTH_RULE,
+        format!(
+            "node record {record} lies in its own subtree below an index node and no node of \
+             the cycle has match: the image's recursive count overflows its stack"
+        ),
+    )
 }
 
 /// The refusal of a node record that is its own ancestor.
@@ -476,7 +509,7 @@ mod tests {
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
     use crate::query::indexes::property::test_support::{
-        ImageOutcome, as_outcome, image_outcome, with_cyclic_index,
+        ImageOutcome, as_outcome, image_outcome, with_cyclic_index, with_cyclic_index_matching,
     };
     use crate::writer::content_edit::fixture::{self, Node};
 
@@ -799,20 +832,30 @@ mod tests {
         });
     }
 
-    /// A node record that is its own child: Oak's visitor recurses
-    /// forever; froe refuses at the record that closes the cycle, before
-    /// `maxCount` is reached.
+    /// Review finding F7c (task 1375): a node record that is its own child.
+    /// With `match` on it, each lap counts, so Oak's recursive visitor stops
+    /// at `maxCount` (count 5, depths 0..4, average 2: `5 * 1.1^2` = 6);
+    /// without, Oak recurses until its stack overflows, refused by name.
     #[test]
-    fn a_node_record_cycle_is_refused() {
+    fn a_node_record_cycle_counts_until_max_count_or_is_refused() {
         with_cyclic_index(|meta| {
             let index = meta
                 .child_node(":index")
                 .expect("readable")
                 .expect("present");
             let mut visitor = CountingNodeVisitor::new(5);
+            visitor.visit(Some(&index)).expect("counted");
+            assert_eq!(visitor.count(), 5);
+            assert_eq!(visitor.estimated_count(), Ok(6));
+        });
+        with_cyclic_index_matching(false, |meta| {
+            let index = meta
+                .child_node(":index")
+                .expect("readable")
+                .expect("present");
+            let mut visitor = CountingNodeVisitor::new(5);
             let error = visitor.visit(Some(&index)).expect_err("refused");
-            assert_eq!(error.refusal, Some("R-query-store-unreadable"), "{error}");
-            assert!(error.message.contains("form a cycle"), "{error}");
+            assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
         });
     }
 }
