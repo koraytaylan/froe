@@ -111,13 +111,7 @@ impl ValueError {
             Self::Java(JavaException {
                 java_class,
                 message,
-            }) => {
-                // NULL MESSAGE (owner: 1365, `wire-the-query-api`):
-                // `QueryError.message` cannot yet say `null`, so a Java
-                // `null` message (the multi-valued `IllegalStateException`,
-                // `new BigDecimal("")`) becomes "" here until it can.
-                QueryError::new(java_class, message.unwrap_or_default())
-            }
+            }) => QueryError::java(java_class, message),
             Self::Read(error) => error,
         }
     }
@@ -337,7 +331,9 @@ pub(crate) fn text(value: &Value, binaries: &dyn BinaryContent) -> Result<String
         Value::Double(number) => double_to_string(*number),
         Value::Decimal(number) => number.to_string(),
         Value::Boolean(flag) => flag.to_string(),
-        Value::Binary(BinaryReference::Bytes(bytes)) => java_utf8(bytes),
+        Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
+            java_utf8(bytes)
+        }
         Value::Binary(BinaryReference::Stored(stored)) => {
             binaries.text(stored).map_err(ValueError::Read)?
         }
@@ -348,7 +344,9 @@ pub(crate) fn text(value: &Value, binaries: &dyn BinaryContent) -> Result<String
 /// any other value's text (`StringBasedBlob`).
 pub(crate) fn bytes(value: &Value, binaries: &dyn BinaryContent) -> Result<Vec<u8>, ValueError> {
     match value {
-        Value::Binary(BinaryReference::Bytes(bytes)) => Ok(bytes.clone()),
+        Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
+            Ok(bytes.clone())
+        }
         Value::Binary(BinaryReference::Stored(stored)) => {
             binaries.bytes(stored).map_err(ValueError::Read)
         }

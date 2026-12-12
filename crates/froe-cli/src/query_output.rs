@@ -260,7 +260,7 @@ fn binary_bytes(
     provider: Option<&dyn SegmentProvider>,
 ) -> Result<Vec<u8>, ValueFailure> {
     match binary {
-        BinaryReference::Bytes(bytes) => Ok(bytes.clone()),
+        BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes) => Ok(bytes.clone()),
         BinaryReference::Stored(BinaryValue::External { blob_identifier }) => {
             Err(ValueFailure::ExternalBinary {
                 blob_identifier: blob_identifier.clone(),

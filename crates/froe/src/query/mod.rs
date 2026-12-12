@@ -20,8 +20,11 @@
 //!   (QE, QL §10–§12);
 //! * `indexes` — traversal, the property family and Lucene (QI).
 //!
-//! Until `wire-the-query-api` (task 1365) lands, [`run`] answers every
-//! request with the `not-built` refusal (`QueryError::not_built`).
+//! [`run`] opens what Oak's caller has — the repository root, the
+//! node-type registry, the image's settings and the `--data-store`
+//! directory — offers the query indexes in Oak's provider order
+//! (`indexes::offered_indexes`, QE §1.1) and runs the statement through
+//! the engine's driver.
 
 use std::fmt;
 use std::path::PathBuf;
@@ -112,21 +115,74 @@ pub struct QueryOutcome {
 
 /// Answers `request` over the content tree below `super_root` (the head's
 /// super-root, whose `root` child is the repository root), delivering the
-/// columns and rows to `sink`.
+/// columns and rows to `sink`, as the JCR caller's `createQuery`, its
+/// `bindValue` calls in order, `execute` and the iteration of the rows do
+/// (QL §1.2).
+///
+/// A sink method that fails stops the run at once; the caller reports its
+/// own failure in place of the error returned then.
 ///
 /// # Errors
 ///
 /// A [`QueryError`] carrying the exception Oak raises for the same
-/// statement and store, or a refusal. Until `wire-the-query-api` lands
-/// every request is refused as `not-built` (`QueryError::not_built`).
+/// statement and store, in its phase, or a refusal.
 pub fn run(
     provider: &dyn SegmentProvider,
     super_root: &NodeState<'_>,
     request: &QueryRequest,
     sink: &mut dyn RowSink,
 ) -> Result<QueryOutcome, QueryError> {
-    let _ = (provider, super_root, request, sink);
-    Err(QueryError::not_built("wire-the-query-api"))
+    let root = super_root
+        .child_node("root")
+        .map_err(|error| indexes::property::unreadable(&error))?
+        .ok_or_else(|| {
+            QueryError::refused(
+                indexes::property::STORE_UNREADABLE_RULE,
+                "the head has no repository root",
+            )
+        })?;
+    let registry = indexes::type_registry::TypeRegistry::new(&root)
+        .map_err(|error| indexes::property::unreadable(&error))?;
+    let cx = model::index_api::QueryContext {
+        provider,
+        root,
+        settings: &model::settings::Settings::IMAGE,
+        node_types: &registry,
+        data_store: request.data_store.as_deref(),
+    };
+    let binaries = engine::evaluate::StoreBinaries { provider };
+    let offered = indexes::OfferedIndexes::new(&binaries);
+    let offered = offered.as_list();
+    let request = bound_by_the_caller(request);
+    if !request.bindings.is_empty() {
+        // `QueryImpl.bindValue`: the first call parses the statement.
+        engine::driver::check_bind_names(&cx, &offered, &request)?;
+    }
+    engine::driver::execute(&cx, &offered, &request, sink)
+}
+
+/// `request` with each bound binary as the JCR caller's `ValueFactory`
+/// makes it: written to the session's segment store
+/// ([`BinaryReference::Created`](model::values::BinaryReference::Created)).
+fn bound_by_the_caller(request: &QueryRequest) -> std::borrow::Cow<'_, QueryRequest> {
+    use model::values::{BinaryReference, Value};
+    let made_here = |value: &Value| matches!(value, Value::Binary(BinaryReference::Bytes(_)));
+    if !request
+        .bindings
+        .iter()
+        .any(|(_, value)| value.values.iter().any(made_here))
+    {
+        return std::borrow::Cow::Borrowed(request);
+    }
+    let mut owned = request.clone();
+    for (_, value) in &mut owned.bindings {
+        for value in &mut value.values {
+            if let Value::Binary(BinaryReference::Bytes(bytes)) = value {
+                *value = Value::Binary(BinaryReference::Created(std::mem::take(bytes)));
+            }
+        }
+    }
+    std::borrow::Cow::Owned(owned)
 }
 
 /// When Oak raised an exception, relative to the rows (QL §1.3).
@@ -171,8 +227,13 @@ fn is_illegal_argument(java_class: &str) -> bool {
 pub struct QueryError {
     /// The fully qualified Java class of the exception Oak throws.
     pub java_class: String,
-    /// Its message (`getMessage()`).
+    /// Its message (`getMessage()`); empty when [`null_message`] is set.
+    ///
+    /// [`null_message`]: QueryError::null_message
     pub message: String,
+    /// `getMessage()` is Java's `null`: `toString()` is then the class
+    /// name alone.
+    pub null_message: bool,
     /// When Oak throws it.
     pub phase: ErrorPhase,
     /// Its cause, when Oak chains one.
@@ -196,7 +257,18 @@ impl QueryError {
             phase: ErrorPhase::BeforeRows,
             cause: None,
             refusal: None,
+            null_message: false,
         }
+    }
+
+    /// The exception `java_class` with `message`, where `None` is Java's
+    /// `null` message, thrown before any row.
+    #[must_use]
+    pub(crate) fn java(java_class: impl Into<String>, message: Option<String>) -> Self {
+        let null_message = message.is_none();
+        let mut error = Self::new(java_class, message.unwrap_or_default());
+        error.null_message = null_message;
+        error
     }
 
     /// The refusal `rule` (`R-query-…`), raised before any row.
@@ -212,6 +284,7 @@ impl QueryError {
             phase: ErrorPhase::BeforeRows,
             cause: None,
             refusal: Some(rule),
+            null_message: false,
         }
     }
 
@@ -227,6 +300,7 @@ impl QueryError {
             phase: ErrorPhase::BeforeRows,
             cause: None,
             refusal: Some(NOT_BUILT),
+            null_message: false,
         }
     }
 
@@ -262,10 +336,11 @@ impl QueryError {
         if error.refusal.is_none() && is_illegal_argument(&error.java_class) {
             Self {
                 java_class: REPOSITORY_EXCEPTION.to_owned(),
-                message: format!("{}: {}", error.java_class, error.message),
+                message: error.java_text(),
                 phase: ErrorPhase::WhileIterating,
                 cause: Some(Box::new(error)),
                 refusal: None,
+                null_message: false,
             }
         } else {
             error.while_iterating()
@@ -289,13 +364,26 @@ impl QueryError {
 
     /// The message the JCR caller sees (QL §1.3): for an exception the
     /// JCR layer wraps in `InvalidQueryException(e)`, `e.toString()`
-    /// (`<class>: <message>`); otherwise Oak's own message.
+    /// (`<class>: <message>`, or the class alone for a `null` message);
+    /// otherwise Oak's own message, `None` for Java's `null`.
     #[must_use]
-    pub fn jcr_message(&self) -> String {
+    pub fn jcr_message(&self) -> Option<String> {
         if self.is_mapped_to_invalid_query() {
-            format!("{}: {}", self.java_class, self.message)
+            Some(self.java_text())
+        } else if self.null_message {
+            None
         } else {
-            self.message.clone()
+            Some(self.message.clone())
+        }
+    }
+
+    /// `Throwable.toString()` of Oak's exception: `<class>: <message>`,
+    /// or the class alone when the message is `null`.
+    fn java_text(&self) -> String {
+        if self.null_message {
+            self.java_class.clone()
+        } else {
+            format!("{}: {}", self.java_class, self.message)
         }
     }
 
@@ -309,17 +397,16 @@ impl QueryError {
 }
 
 impl fmt::Display for QueryError {
-    /// The JCR caller's text, `<class>: <message>` (QL §1.3), or
-    /// `<refusal>: <message>` for a refusal.
+    /// The JCR caller's text, `Throwable.toString()` of what it catches:
+    /// `<class>: <message>` (QL §1.3), the class alone for a `null`
+    /// message; or `<refusal>: <message>` for a refusal.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match (self.refusal, self.jcr_class()) {
-            (Some(rule), _) => write!(formatter, "{rule}: {}", self.message),
-            (None, class) => write!(
-                formatter,
-                "{}: {}",
-                class.unwrap_or_default(),
-                self.jcr_message()
-            ),
+        match (self.refusal, self.jcr_class(), self.jcr_message()) {
+            (Some(rule), _, _) => write!(formatter, "{rule}: {}", self.message),
+            (None, class, Some(message)) => {
+                write!(formatter, "{}: {message}", class.unwrap_or_default())
+            }
+            (None, class, None) => formatter.write_str(class.unwrap_or_default()),
         }
     }
 }
@@ -398,7 +485,7 @@ mod tests {
             let error = QueryError::new(class, message);
             assert_eq!(error.to_string(), format!("{class}: {message}"));
             assert_eq!(error.jcr_class(), Some(class));
-            assert_eq!(error.jcr_message(), message);
+            assert_eq!(error.jcr_message().as_deref(), Some(message));
         }
     }
 

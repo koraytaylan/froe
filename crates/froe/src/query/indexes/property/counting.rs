@@ -49,7 +49,7 @@ pub(crate) fn long_value(
     property: &PropertyState,
 ) -> Result<i64, QueryError> {
     let PropertyValues::Single(value) = &property.values else {
-        return Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, String::new()));
+        return Err(QueryError::java(ILLEGAL_STATE_EXCEPTION, None));
     };
     match value {
         PropertyValue::Long(number) => Ok(*number),
@@ -65,9 +65,8 @@ pub(crate) fn long_value(
 
 /// `Long.parseLong(text)`.
 fn parse_long(text: &str) -> Result<i64, QueryError> {
-    crate::java_number::parse_long_str(text, 10).map_err(|error| {
-        QueryError::new(NUMBER_FORMAT_EXCEPTION, error.message().unwrap_or_default())
-    })
+    crate::java_number::parse_long_str(text, 10)
+        .map_err(|error| QueryError::java(NUMBER_FORMAT_EXCEPTION, error.message()))
 }
 
 /// `ApproximateCounter.getCountSync(node)`: `-1` when the node carries no

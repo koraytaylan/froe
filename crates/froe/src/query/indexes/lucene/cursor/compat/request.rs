@@ -235,15 +235,23 @@ fn native_text(
 
 /// `Blob.toString()` of a binary value: a segment blob's record id
 /// (`Record.toString`, `<segment>.<record number as %08x>`), which froe
-/// knows for a binary stored inline.
+/// knows for a binary stored inline, and gives a bound binary as
+/// `native::BOUND_BINARY_RECORD_ID` (task 1365); a `StringBasedBlob`'s
+/// string itself.
 fn blob_text(binary: &BinaryReference) -> NativeText {
     match binary {
         BinaryReference::Stored(BinaryValue::Inline {
             record_identifier, ..
         }) => NativeText::Known(record_identifier.to_string().encode_utf16().collect()),
-        BinaryReference::Stored(BinaryValue::External { .. }) | BinaryReference::Bytes(_) => {
-            NativeText::RecordId
+        BinaryReference::Bytes(bytes) => {
+            NativeText::Known(String::from_utf8_lossy(bytes).encode_utf16().collect())
         }
+        BinaryReference::Created(_) => NativeText::Known(
+            crate::query::indexes::lucene::request::native::BOUND_BINARY_RECORD_ID
+                .encode_utf16()
+                .collect(),
+        ),
+        BinaryReference::Stored(BinaryValue::External { .. }) => NativeText::RecordId,
     }
 }
 
@@ -267,8 +275,9 @@ fn native(
                     qs.push(term_query(term("", &[])));
                     Ok(None)
                 }
-                // Its EXPLAIN text is a record id froe cannot know.
-                Reader::Plan => Err(QueryError::not_built("1365")),
+                // Its EXPLAIN text is a record id froe does not keep
+                // (owner: task 1375).
+                Reader::Plan => Err(QueryError::not_built("1375")),
             };
         }
     };

@@ -77,9 +77,55 @@ pub(crate) const INDEX_OUT_OF_BOUNDS_EXCEPTION: &str = "java.lang.IndexOutOfBoun
 pub(crate) const RUNTIME_NODE_TRAVERSAL_EXCEPTION: &str =
     "org.apache.jackrabbit.oak.query.RuntimeNodeTraversalException";
 
-/// The refusal of a store read that failed.
-pub(crate) fn unreadable(error: &impl std::fmt::Display) -> QueryError {
-    QueryError::refused(STORE_UNREADABLE_RULE, error.to_string())
+/// `org.apache.jackrabbit.oak.segment.SegmentNotFoundException`, an
+/// `IllegalRepositoryStateException` (a `RuntimeException`), which no
+/// layer between the segment store and the JCR caller catches or wraps.
+pub(crate) const SEGMENT_NOT_FOUND_EXCEPTION: &str =
+    "org.apache.jackrabbit.oak.segment.SegmentNotFoundException";
+
+/// A store read that failed, as the query reports it.
+///
+/// A record in a segment no archive holds is what Oak's own read throws:
+/// `SegmentNotFoundException("Segment <uuid> not found")` (its constructor
+/// in `oak-segment-tar` 1.90.0, read from the image's jar; the id is
+/// `SegmentId.toString()`, the canonical UUID). Any other failure — a
+/// malformed record, which no store Oak wrote holds — stays the
+/// `R-query-store-unreadable` refusal. The phase is the caller's to set.
+pub(crate) fn unreadable<E: std::fmt::Display + 'static>(error: &E) -> QueryError {
+    match missing_segment(error) {
+        Some(segment) => QueryError::new(
+            SEGMENT_NOT_FOUND_EXCEPTION,
+            format!("Segment {segment} not found"),
+        ),
+        None => QueryError::refused(STORE_UNREADABLE_RULE, error.to_string()),
+    }
+}
+
+/// The segment a failed read missed: a [`crate::Error::SegmentNotFound`],
+/// directly, in an [`IndexError::Record`](crate::index::IndexError), or
+/// carried by an I/O error.
+fn missing_segment(error: &dyn std::any::Any) -> Option<String> {
+    use crate::index::IndexError;
+    let store = |error: &crate::Error| match error {
+        crate::Error::SegmentNotFound { segment_identifier } => {
+            Some(segment_identifier.to_string())
+        }
+        _ => None,
+    };
+    if let Some(error) = error.downcast_ref::<crate::Error>() {
+        return store(error);
+    }
+    if let Some(IndexError::Record(error)) = error.downcast_ref::<IndexError>() {
+        return store(error);
+    }
+    let inner = error.downcast_ref::<std::io::Error>()?.get_ref()?;
+    if let Some(error) = inner.downcast_ref::<crate::Error>() {
+        return store(error);
+    }
+    match inner.downcast_ref::<IndexError>() {
+        Some(IndexError::Record(error)) => store(error),
+        _ => None,
+    }
 }
 
 /// `FilterIterators.checkReadLimit(count, settings)` (QL §13.1): the
@@ -556,6 +602,37 @@ pub(crate) mod test_support {
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
+
+    // Task 1365: a read that misses a segment is Oak's own
+    // `SegmentNotFoundException` ("Segment <uuid> not found"), however it
+    // reaches the query; any other failed read stays a refusal.
+    #[test]
+    fn a_missing_segment_is_oaks_segment_not_found_exception() {
+        use crate::index::IndexError;
+        use crate::segment::identifier::SegmentIdentifier;
+        let missing = || crate::Error::SegmentNotFound {
+            segment_identifier: SegmentIdentifier::new(
+                0x0123_4567_89ab_4def,
+                0xa123_4567_89ab_cdef,
+            ),
+        };
+        let expected = "org.apache.jackrabbit.oak.segment.SegmentNotFoundException: \
+                        Segment 01234567-89ab-4def-a123-456789abcdef not found";
+        assert_eq!(super::unreadable(&missing()).to_string(), expected);
+        assert_eq!(
+            super::unreadable(&IndexError::Record(missing())).to_string(),
+            expected
+        );
+        let io = std::io::Error::other(IndexError::Record(missing()));
+        assert_eq!(super::unreadable(&io).to_string(), expected);
+        let malformed = crate::Error::InvalidFormat {
+            details: "x".to_owned(),
+        };
+        assert_eq!(
+            super::unreadable(&malformed).refusal,
+            Some(super::STORE_UNREADABLE_RULE)
+        );
+    }
 
     use super::{
         ChainedPaths, IndexPaths, ListPaths, PathCursor, PathIterable, concat, first_element,

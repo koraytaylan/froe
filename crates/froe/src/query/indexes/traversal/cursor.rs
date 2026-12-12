@@ -18,13 +18,16 @@
 //!   one, so the read that fails the limit loses the row before it: with
 //!   no hidden entries, the image delivers 100998 rows and then throws.
 //!
-//! Two departures froe makes for a corrupt store, neither reachable from a
-//! store Oak wrote: an empty child name (where Oak's `isHidden` throws a
-//! `StringIndexOutOfBoundsException`) is refused as
-//! `R-query-store-unreadable`, as is any record froe cannot read; and the
-//! child lists of the nodes on the walk's stack are shared by record, so
-//! a node-record cycle — which Oak walks until the read limit stops it —
-//! costs memory once per distinct record rather than once per level.
+//! For a corrupt store, neither reachable from a store Oak wrote: an empty
+//! child name fails as Oak's `isHidden` (`name.charAt(0)`) fails, with the
+//! image JDK's `StringIndexOutOfBoundsException: Index 0 out of bounds for
+//! length 0` (probed); a missing segment is Oak's
+//! `SegmentNotFoundException` and any other record froe cannot read is
+//! refused as `R-query-store-unreadable` (`property::unreadable`). One
+//! departure: the child lists of the nodes on the walk's stack are shared
+//! by record, so a node-record cycle — which Oak walks until the read
+//! limit stops it — costs memory once per distinct record rather than once
+//! per level.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -32,9 +35,11 @@ use std::rc::Rc;
 use crate::content::NodeState;
 use crate::query::QueryError;
 use crate::query::indexes::property::{
-    ILLEGAL_ARGUMENT_EXCEPTION, STORE_UNREADABLE_RULE, check_read_limit, concat, parent_path,
-    unreadable,
+    ILLEGAL_ARGUMENT_EXCEPTION, check_read_limit, concat, parent_path, unreadable,
 };
+
+/// `java.lang.StringIndexOutOfBoundsException`.
+const STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION: &str = "java.lang.StringIndexOutOfBoundsException";
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{Cursor, IndexRow};
 use crate::query::model::settings::Settings;
@@ -222,9 +227,9 @@ impl<'a> TraversingCursor<'a> {
                 check_read_limit(self.read_count, self.settings)?;
             }
             if name.is_empty() {
-                return Err(QueryError::refused(
-                    STORE_UNREADABLE_RULE,
-                    format!("a child of {} has an empty name", self.parent_path),
+                return Err(QueryError::new(
+                    STRING_INDEX_OUT_OF_BOUNDS_EXCEPTION,
+                    "Index 0 out of bounds for length 0",
                 )
                 .while_iterating());
             }
