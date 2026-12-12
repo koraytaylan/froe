@@ -235,9 +235,10 @@ fn native_text(
 
 /// `Blob.toString()` of a binary value: a segment blob's record id
 /// (`Record.toString`, `<segment>.<record number as %08x>`), which froe
-/// knows for a binary stored inline, and gives a bound binary as
-/// `native::BOUND_BINARY_RECORD_ID` (task 1365); a `StringBasedBlob`'s
-/// string itself.
+/// knows for a binary stored inline, and gives a bound binary the caller
+/// wrote to the segment store (`Created`) as
+/// `native::BOUND_BINARY_RECORD_ID`; a `StringBasedBlob`'s string itself
+/// (a cast, or a BINARY bind value made from text, task 1375).
 fn blob_text(binary: &BinaryReference) -> NativeText {
     match binary {
         BinaryReference::Stored(BinaryValue::Inline {

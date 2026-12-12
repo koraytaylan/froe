@@ -1,0 +1,19 @@
+bin	blob-class	org.apache.jackrabbit.oak.plugins.memory.StringBasedBlob
+bin	blob-toString	title:hello
+bin	converted-text	title:hello
+q	binary-bind-explain	columns jcr:path
+q	binary-bind-explain	row | [nt:unstructured] as [x] /* nodeType\n    path: /\n    primaryTypes: [nt:unstructured, rep:root]\n    mixinTypes: []\n */ | SELECT [jcr:path] FROM [nt:unstructured] AS x WHERE x.[p] = $v
+q	binary-bind-explain	done 1
+q	binary-bind-rows	columns jcr:path
+q	binary-bind-rows	row | /t/a
+q	binary-bind-rows	done 1
+q	partial-x	exception execute java.lang.NullPointerException: Cannot invoke "javax.jcr.Value.getType()" because "value" is null
+q	partial-y	exception execute java.lang.NullPointerException: Cannot invoke "javax.jcr.Value.getType()" because "value" is null
+q	partial-none	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Bind variable value not set: x || cause java.lang.IllegalArgumentException: Bind variable value not set: x
+q	partial-both	columns jcr:path
+q	partial-both	done 0
+q	partial-x-explain	exception execute java.lang.NullPointerException: Cannot invoke "javax.jcr.Value.getType()" because "value" is null
+q	value-pattern	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^
+q	value-pattern-explain	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^
+q	value-pattern-not-null	exception execute javax.jcr.query.InvalidQueryException: java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^ || cause java.util.regex.PatternSyntaxException: Unclosed character class near index 0\n[\n^
+# end

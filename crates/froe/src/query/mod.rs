@@ -190,12 +190,11 @@ pub fn run(
     let binaries = engine::evaluate::StoreBinaries { provider };
     let offered = indexes::OfferedIndexes::new(&binaries);
     let offered = offered.as_list();
-    let request = bound_by_the_caller(request);
     if !request.bindings.is_empty() {
         // `QueryImpl.bindValue`: the first call parses the statement.
-        engine::driver::check_bind_names(&cx, &offered, &request)?;
+        engine::driver::check_bind_names(&cx, &offered, request)?;
     }
-    engine::driver::execute(&cx, &offered, &request, sink)
+    engine::driver::execute(&cx, &offered, request, sink)
 }
 
 /// A store's provider with the `FileDataStore` its external binaries are
@@ -244,30 +243,6 @@ impl SegmentProvider for WithDataStore<'_> {
     fn data_store(&self) -> Option<&std::path::Path> {
         self.data_store
     }
-}
-
-/// `request` with each bound binary as the JCR caller's `ValueFactory`
-/// makes it: written to the session's segment store
-/// ([`BinaryReference::Created`](model::values::BinaryReference::Created)).
-fn bound_by_the_caller(request: &QueryRequest) -> std::borrow::Cow<'_, QueryRequest> {
-    use model::values::{BinaryReference, Value};
-    let made_here = |value: &Value| matches!(value, Value::Binary(BinaryReference::Bytes(_)));
-    if !request
-        .bindings
-        .iter()
-        .any(|(_, value)| value.values.iter().any(made_here))
-    {
-        return std::borrow::Cow::Borrowed(request);
-    }
-    let mut owned = request.clone();
-    for (_, value) in &mut owned.bindings {
-        for value in &mut value.values {
-            if let Value::Binary(BinaryReference::Bytes(bytes)) = value {
-                *value = Value::Binary(BinaryReference::Created(std::mem::take(bytes)));
-            }
-        }
-    }
-    std::borrow::Cow::Owned(owned)
 }
 
 /// When Oak raised an exception, relative to the rows (QL §1.3).

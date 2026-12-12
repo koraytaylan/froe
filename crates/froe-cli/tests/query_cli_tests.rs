@@ -536,6 +536,13 @@ fn caller_exceptions_print_with_the_exception_exit_code() {
             vec!["--bind", "v=Date:yesterday"],
             "javax.jcr.ValueFormatException: Invalid date yesterday\n",
         ),
+        // Every value is created before the first `bindValue` (review
+        // finding F8, task 1375): the malformed second value fails before
+        // the first binding's unknown name could.
+        (
+            vec!["--bind", "bogus=1", "--bind", "v=Long:x"],
+            "javax.jcr.ValueFormatException: Invalid value x for type Long\n",
+        ),
     ] {
         let output = froe_query(&store.path, &options, "select * from [nt:base]");
         assert_eq!(output.status.code(), Some(3), "{options:?}: {output:?}");

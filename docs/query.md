@@ -93,9 +93,13 @@ nothing for them to change: `froe query` reports no progress (see
 ### Bind variables
 
 `froe query` plays the JCR caller: it calls `setLimit`, then `setOffset`,
-then for each `--bind`, in order, `ValueFactory.createValue` and
-`bindValue`, and only then `execute`. A failure in any of these is reported
-exactly as a Java caller would see it.
+then `ValueFactory.createValue` for every `--bind`, in order, then
+`bindValue` for each, in the same order, and only then `execute`. A
+failure in any of these is reported exactly as a Java caller would see it.
+Every value is created before the first is bound, as a caller that
+gathers its values first does (the image probes bind this way), so a
+`--bind` whose value is malformed fails before a later `bindValue` could
+reject a name.
 
 `TYPE` is a JCR `PropertyType` name, matched exactly: `String`, `Binary`,
 `Long`, `Double`, `Date`, `Boolean`, `Name`, `Path`, `Reference`,
@@ -111,7 +115,7 @@ t=String:Long:5` binds the string `Long:5`.
 | `Decimal` | `new BigDecimal(TEXT)` | `… Invalid value TEXT for type Decimal` |
 | `Boolean` | `Boolean.parseBoolean`: `true` in any case is true, anything else false | none |
 | `Date` | checked with Jackrabbit's `ISO8601.parse`, kept as written | `javax.jcr.ValueFormatException: Invalid date TEXT` |
-| `Binary` | the text's UTF-8 bytes | none |
+| `Binary` | a `StringBasedBlob` over the text (its UTF-8 bytes; a native query reads the text itself) | none |
 | `String` | as written | none |
 | `Name` | an expanded `{uri}local` name mapped to its prefix through the store's namespace registry, then checked as a JCR name | `… Invalid name: TEXT` |
 | `Path` | `[identifier]` kept as written; anything else mapped as a name is, `.`, `..` and `[1]` normalised, then checked as a JCR path | `… Invalid path: TEXT` |
@@ -119,10 +123,14 @@ t=String:Long:5` binds the string `Long:5`.
 | `WeakReference` | the same | `… Invalid weak reference value TEXT` |
 | `URI` | checked as `new java.net.URI(TEXT)` parses it, kept as written | `… Invalid value TEXT for type URI` |
 
-A bind name the statement does not use, and a variable the statement uses
-but no `--bind` sets, fail as Oak fails them
-(`java.lang.IllegalArgumentException: Variable name … is not a valid variable in this query`,
-`Bind variable value not set: …`).
+A bind name the statement does not use fails as `bindValue` fails it
+(`java.lang.IllegalArgumentException: Variable name … is not a valid variable in this query`).
+A variable the statement uses but no `--bind` sets fails as Oak fails it:
+with no `--bind` at all, `javax.jcr.query.InvalidQueryException:
+java.lang.IllegalArgumentException: Bind variable value not set: …`; once
+any `--bind` is given, the first `bindValue` has registered every
+variable with no value, and `execute` throws
+`java.lang.NullPointerException: Cannot invoke "javax.jcr.Value.getType()" because "value" is null`.
 
 A `--bind` argument without `=` or without a name is a command-line error
 (exit code 2), not a Java exception.

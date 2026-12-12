@@ -227,8 +227,9 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
     // Read-only, without the lock or progress: nothing is created, and
     // standard error stays free for the exception.
     let repository = Repository::open(&command_line.repository)?;
-    // The caller's order: setLimit, setOffset, then each createValue and
-    // bindValue; `run` raises what `bindValue` and `execute` raise.
+    // The caller's order (docs/query.md, *Bind variables*): setLimit,
+    // setOffset, then createValue for every binding, then `run`, which
+    // raises what each bindValue, in order, and `execute` raise.
     if let Err(error) = check_window(command_line.limit, command_line.offset) {
         return Ok(report_query_error(&error));
     }

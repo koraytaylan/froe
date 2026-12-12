@@ -80,6 +80,12 @@ use validator::QueryValidator;
 /// `java.io.IOException`: the sink could not take a row. The caller's
 /// own failure, which it reports in place of this error.
 const IO_EXCEPTION: &str = "java.io.IOException";
+/// `java.lang.NullPointerException`.
+const NULL_POINTER_EXCEPTION: &str = "java.lang.NullPointerException";
+/// The image's helpful `NullPointerException` text for a variable left
+/// unbound once another was bound (`convertMap`'s `value.getType()`).
+const UNBOUND_VARIABLE: &str =
+    "Cannot invoke \"javax.jcr.Value.getType()\" because \"value\" is null";
 /// `QueryConstants.REP_FACET + "("`, the start of a facet column's name
 /// (`FacetMerger.hasFacets`).
 const FACET_COLUMN_PREFIX: &str = "rep:facet(";
@@ -142,7 +148,10 @@ pub(crate) fn execute(
 /// (`QueryManagerImpl.parse` → `QueryEngineImpl.getBindVariableNames`,
 /// this module's `parse_query`), and a name the first query does not use
 /// is `IllegalArgumentException("Variable name <name> is not a valid
-/// variable in this query")`.
+/// variable in this query")`. Then `execute`: a variable no binding sets
+/// is the `NullPointerException` of `QueryManagerImpl.convertMap` (with no
+/// binding at all `parse()` never ran, the map is empty, and the engine's
+/// own `Bind variable value not set` is raised later).
 ///
 /// # Errors
 ///
@@ -182,18 +191,29 @@ pub(crate) fn check_bind_names(
         .flat_map(|initialised| &initialised.bind_variable_names)
         .map(String::as_str)
         .collect();
-    match request
+    if let Some((name, _)) = request
         .bindings
         .iter()
         .find(|(name, _)| !names.contains(name.as_str()))
     {
-        Some((name, _)) => Err(QueryError::new(
+        return Err(QueryError::new(
             ILLEGAL_ARGUMENT,
             format!("Variable name {name} is not a valid variable in this query"),
         )
-        .while_iterating()),
-        None => Ok(()),
+        .while_iterating());
     }
+    // `parse()` put every variable in `bindVariableMap` with `null`, so a
+    // variable no `bindValue` set reaches `QueryManagerImpl.convertMap`'s
+    // `PropertyStates.createProperty("", null)` first thing in `execute`:
+    // the helpful `NullPointerException`, which nothing maps (probed,
+    // `tests/fixtures/query-review-1375/`, `partial-*`).
+    if names
+        .iter()
+        .any(|name| !request.bindings.iter().any(|(bound, _)| bound == name))
+    {
+        return Err(QueryError::new(NULL_POINTER_EXCEPTION, UNBOUND_VARIABLE));
+    }
+    Ok(())
 }
 
 /// `QueryEngineImpl.parseQuery`: the length limit, the validator, the

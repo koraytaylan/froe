@@ -51,12 +51,17 @@
 //! string itself; a `SegmentBlob` gives its record id,
 //! `String.format("%s.%08x", segmentId, recordNumber)` (`RecordId`). A
 //! stored inline binary (a join's value) has its own record id. A BINARY
-//! bind value is written by the caller's `ValueFactory` to a fresh segment
-//! whose id is random; per the plan's thread-race policy (one real Oak
-//! outcome), froe uses [`BOUND_BINARY_RECORD_ID`], a record id Oak could
-//! have produced for that write. The id parses on the default field `""`,
-//! which no Oak document has, so it matches nothing; its EXPLAIN text is
-//! the parsed id.
+//! bind value made from text (`ValueFactory.createValue(text, BINARY)`,
+//! what `froe query --bind NAME=Binary:TEXT` binds,
+//! [`BinaryReference::Bytes`]) is a `StringBasedBlob` too: its text is
+//! the string (probed, task 1375). Only a binary the caller first wrote
+//! to the session's segment store (`createBinary(InputStream)`,
+//! [`BinaryReference::Created`], which froe never makes itself) lands in a
+//! fresh segment whose id is random; per the plan's thread-race policy
+//! (one real Oak outcome), froe uses [`BOUND_BINARY_RECORD_ID`], a record
+//! id Oak could have produced for that write. The id parses on the default
+//! field `""`, which no Oak document has, so it matches nothing; its
+//! EXPLAIN text is the parsed id.
 
 use crate::content::BinaryValue;
 use crate::index::lucene::analysis::Analyzer;
@@ -633,9 +638,10 @@ mod tests {
     #[test]
     fn a_binary_value_is_parsed_as_the_blob_text() {
         // `String.valueOf(blob)` (task 1365): a `StringBasedBlob` (a string
-        // cast to BINARY) is the string; a bound binary is the record id of
-        // its fresh segment (`BOUND_BINARY_RECORD_ID`), both parsed on the
-        // default field `""`, as in EXPLAIN.
+        // cast to BINARY, or a BINARY bind value made from text) is the
+        // string; a binary the caller wrote to the segment store first is
+        // the record id of its fresh segment (`BOUND_BINARY_RECORD_ID`),
+        // both parsed on the default field `""`, as in EXPLAIN.
         let settings = Settings::IMAGE;
         with_context(&settings, |cx| {
             let feature = native();
@@ -674,7 +680,7 @@ mod tests {
     fn a_cast_binary_with_another_branch_s_prefix_is_that_branch_s() {
         // `CAST('mlt?…' AS BINARY)`: the `StringBasedBlob`'s `toString()`
         // starts with `mlt?`, so the similarity branch answers it, not the
-        // parser; a bound binary's record id never has a prefix.
+        // parser; a written binary's record id never has a prefix.
         let feature = native();
         for prefix in super::OTHER_PREFIXES {
             let text = format!("{prefix}stream.body=fox&mlt.fl=:fulltext");

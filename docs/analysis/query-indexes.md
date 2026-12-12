@@ -4118,22 +4118,30 @@ read before any prefix test (task 1364). A restriction with no `first`
 throws `NullPointerException` there; only a join's `EQUAL null` makes
 one, at execution (prepare time sees `KNOWN_VALUE`), where `loadDocs`
 catches it: no rows for that join row. A BINARY value's text is the
-blob's `toString()`. For a stored or bound binary that is a segment record
-id (`RecordId.toString`, `String.format("%s.%08x", segmentId,
+blob's `toString()`. For a stored binary that is a segment record id
+(`RecordId.toString`, `String.format("%s.%08x", segmentId,
 recordNumber)`, read from the image's `oak-segment-tar` jar), parsed on
 the default field `""`, which no Oak document has, so it matches nothing.
-A bound binary is written by the caller's `ValueFactory` to a fresh
-segment with a random id; per the plan's thread-race policy froe prints
-one record id Oak could have produced for that write
-(`native::BOUND_BINARY_RECORD_ID`, record 0 of a data segment id with the
-version-4 and data bits), so its EXPLAIN is that id parsed. A literal or
-bind value CAST or converted to BINARY is instead a `StringBasedBlob`
-(`Conversions.convert(…).toBinary()`), whose `toString()` is the string
-itself (`StringBasedBlob.toString` returns its value, read from the
-image's `oak-store-spi` jar), which the prefix tests and the parser then
-read. froe tells the forms apart (task 1365): `BinaryReference::Bytes` is
-the `StringBasedBlob`, `BinaryReference::Created` a bound binary
-(`query::run` makes every BINARY bind value one), `Stored` a store's.
+A literal or bind value CAST or converted to BINARY is instead a
+`StringBasedBlob` (`Conversions.convert(…).toBinary()`), whose
+`toString()` is the string itself (`StringBasedBlob.toString` returns its
+value, read from the image's `oak-store-spi` jar), which the prefix tests
+and the parser then read. So is a BINARY bind value made from text,
+`ValueFactory.createValue(text, PropertyType.BINARY)` (what `froe query
+--bind NAME=Binary:TEXT` binds): `PartialValueFactory` makes
+`BinaryPropertyState.binaryProperty("", text)`, a `StringBasedBlob`, and
+`QueryManagerImpl.convertMap` hands that blob on; nothing is written to a
+segment, so `native('lucene', $v)` bound to `Binary:title:hello` parses
+`title:hello` (probed, task 1375, `fixtures/query-review-1375/`). Only a
+binary the caller first wrote to the session's segment store
+(`ValueFactory.createBinary(InputStream)`) lands in a fresh segment with a
+random id; per the plan's thread-race policy froe prints one record id
+Oak could have produced for that write (`native::BOUND_BINARY_RECORD_ID`,
+record 0 of a data segment id with the version-4 and data bits). froe
+tells the forms apart: `BinaryReference::Bytes` is the `StringBasedBlob`,
+`BinaryReference::Created` a binary the caller wrote first (froe itself
+never makes one; a library caller binding such a value does), `Stored` a
+store's.
 `Filter::native_value` gives a `StringBasedBlob`'s string, so a
 `CAST('mlt?…' AS BINARY)` (or `spellcheck?`/`suggest?`) reaches that
 helper's branch in both versions, as a string would (the compatVersion 1
