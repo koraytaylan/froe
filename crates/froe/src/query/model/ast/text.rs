@@ -161,9 +161,18 @@ impl Display for Source {
 /// `SelectorImpl.toString()`: `[nodeTypeName] as [sel]`, the type node's
 /// `jcr:nodeTypeName` (`NodeTypeInfo.getNodeTypeName()`), not the name as
 /// written.
+///
+/// A `null` name (task 1375's F7b) is `quote(null)`'s
+/// `NullPointerException` in Oak, which `Display` cannot raise; it prints
+/// `null` instead. Oak reads this text only for a union's statement and
+/// plan, after `getPlan()`, whose selector text fails first
+/// (`engine::selection::explain`), so the stand-in is never shown.
 impl Display for Selector {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        quote(formatter, &self.node_type_name)?;
+        match &self.node_type_name {
+            Some(name) => quote(formatter, name)?,
+            None => formatter.write_str("null")?,
+        }
         formatter.write_str(" as ")?;
         quote(formatter, &self.selector_name)
     }

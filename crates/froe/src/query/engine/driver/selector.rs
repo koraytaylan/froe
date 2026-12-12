@@ -522,8 +522,8 @@ impl PlannedSelectors for QuerySelectors<'_, '_> {
         &self.names[selector]
     }
 
-    fn node_type_name(&self, selector: usize) -> &str {
-        &self.states[selector].ast.node_type_name
+    fn node_type_name(&self, selector: usize) -> Option<&str> {
+        self.states[selector].ast.node_type_name.as_deref()
     }
 
     fn execution_plan(&self, selector: usize) -> Option<Rc<SelectorExecutionPlan>> {

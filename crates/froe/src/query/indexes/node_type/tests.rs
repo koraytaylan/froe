@@ -38,7 +38,8 @@ fn set(names: &[&str]) -> GenericJavaHashSet<String> {
 fn selector(name: &str, supertypes: &[&str], primaries: &[&str], mixins: &[&str]) -> Filter {
     let selector = Selector {
         node_type: name.to_owned(),
-        node_type_name: name.to_owned(),
+        node_type_name: Some(name.to_owned()),
+        is_mixin: false,
         selector_name: name.to_owned(),
         matches_all_types: name == "nt:base",
         supertypes: set(supertypes),

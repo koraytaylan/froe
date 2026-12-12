@@ -249,7 +249,8 @@ impl Selectors for Fakes {
 fn selector(name: &str) -> AstSource {
     AstSource::Selector(Selector {
         node_type: "nt:base".to_owned(),
-        node_type_name: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        is_mixin: false,
         selector_name: name.to_owned(),
         matches_all_types: true,
         supertypes: GenericJavaHashSet::new(),

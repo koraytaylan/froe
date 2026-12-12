@@ -684,11 +684,33 @@ pub(crate) fn disk_store(
     store.close().unwrap();
 }
 
+/// [`store`] with each type node passed through `edit`, for a registry Oak
+/// would not write (a type node whose `jcr:nodeTypeName` is not a `NAME`).
+pub(crate) fn store_editing_types(
+    types: &[TypeDef],
+    edit: &dyn Fn(&str, Node) -> Node,
+    content: Vec<(&str, Node)>,
+) -> (MemorySegments, RecordIdentifier) {
+    let super_root = super_root_editing(types, edit, content);
+    let mut writer = writer();
+    let head = write(&mut writer, &super_root);
+    (writer.finish().unwrap(), head)
+}
+
 /// The super-root of a fixture store.
 fn super_root(types: &[TypeDef], content: Vec<(&str, Node)>) -> Node {
+    super_root_editing(types, &|_, node| node, content)
+}
+
+/// [`super_root`], each type node passed through `edit`.
+fn super_root_editing(
+    types: &[TypeDef],
+    edit: &dyn Fn(&str, Node) -> Node,
+    content: Vec<(&str, Node)>,
+) -> Node {
     let mut node_types = Node::typed("rep:nodeTypes");
     for definition in types {
-        node_types = node_types.child(definition.name, definition.node());
+        node_types = node_types.child(definition.name, edit(definition.name, definition.node()));
     }
     let prefixes = ["jcr", "nt", "mix", "rep", "sling", "my", "oak", "cq", "dam"];
     let mut namespaces = Node::typed("rep:Unstructured").child(
