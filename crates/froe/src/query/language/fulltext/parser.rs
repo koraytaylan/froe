@@ -497,7 +497,10 @@ mod tests {
     }
 
     fn text_of(property: Option<&str>, text: &str) -> String {
-        parse(property, text).expect("parses").text_form().into_lossy()
+        parse(property, text)
+            .expect("parses")
+            .text_form()
+            .into_lossy()
     }
 
     fn error_of(text: &str) -> String {

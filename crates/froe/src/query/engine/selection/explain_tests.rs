@@ -326,7 +326,9 @@ impl QueryIndex for FakeIndex {
         _sort: &[OrderEntry],
         _cx: &QueryContext<'_>,
     ) -> Result<Vec<IndexPlan>, QueryError> {
-        self.planned.borrow_mut().push(filter.path.lossy().to_owned());
+        self.planned
+            .borrow_mut()
+            .push(filter.path.lossy().to_owned());
         let mut plan = IndexPlan::new("fake".to_owned(), filter.clone());
         #[expect(clippy::cast_precision_loss, reason = "a short test path")]
         let cost = 1.0e8 * filter.path.lossy().len() as f64;
@@ -641,7 +643,11 @@ fn union_plan_and_statement() {
         &"C".into(),
     );
     assert_eq!(plan, "A union B union all C");
-    let row = explain_union(plan, &crate::java_text::JavaText::from("explain measure select a from [x]")).unwrap();
+    let row = explain_union(
+        plan,
+        &crate::java_text::JavaText::from("explain measure select a from [x]"),
+    )
+    .unwrap();
     assert_eq!(row.plan, "A union B union all C");
     assert_eq!(row.statement, "measure select a from [x]");
     assert_eq!(

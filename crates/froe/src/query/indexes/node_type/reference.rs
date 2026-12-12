@@ -178,14 +178,7 @@ fn query<'a>(
         let Some(property_name) = restriction.property_name.as_str() else {
             return Ok(empty_cursor(settings));
         };
-        return lookup(
-            root,
-            &uuid,
-            property_name,
-            kind,
-            filter,
-            settings,
-        );
+        return lookup(root, &uuid, property_name, kind, filter, settings);
     }
     Ok(empty_cursor(settings))
 }

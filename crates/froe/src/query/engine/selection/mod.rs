@@ -41,8 +41,8 @@ use crate::query::model::ast::{DynamicOperand, Ordering, Traversal};
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::{JavaText, PropertyType};
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, NULL_POINTER};
+use crate::query::model::values::{JavaText, PropertyType};
 
 /// `QueryConstants.FUNCTION_RESTRICTION_PREFIX`.
 pub(crate) const FUNCTION_RESTRICTION_PREFIX: &str = "function*";
@@ -500,9 +500,7 @@ pub(crate) fn can_sort_by_index(
     }
     for (entry, ordering) in entries.iter().zip(orderings) {
         let name = order_entry_property_name(&ordering.operand, &selectors[0], names)?;
-        if name.as_ref() != Some(&entry.property_name)
-            || ordering.descending != entry.descending
-        {
+        if name.as_ref() != Some(&entry.property_name) || ordering.descending != entry.descending {
             return Ok(false);
         }
     }
@@ -535,9 +533,7 @@ pub(crate) fn verify_not_potentially_slow(
     if traversal == Traversal::Fail {
         let mut message = JavaText::from("Traversal query (query without index): ");
         message.push_text(statement);
-        message.push_str(&format!(
-            "; called by {CALLER}; consider creating an index"
-        ));
+        message.push_str(&format!("; called by {CALLER}; consider creating an index"));
         return Err(QueryError::new(ILLEGAL_ARGUMENT, message));
     }
     Ok(())

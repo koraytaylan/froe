@@ -143,6 +143,19 @@ impl Node {
         self = self.names(":childOrder", &names);
         self
     }
+
+    /// Replaces `primary` type `from` with `to` recursively across this subtree.
+    pub(crate) fn replace_primary(mut self, from: &str, to: &str) -> Self {
+        if self.primary.as_deref() == Some(from) {
+            self.primary = Some(to.to_owned());
+        }
+        self.children = self
+            .children
+            .into_iter()
+            .map(|(name, child)| (name, child.replace_primary(from, to)))
+            .collect();
+        self
+    }
 }
 
 pub(crate) fn write<Sink: crate::writer::record_writer::SegmentSink>(
@@ -695,6 +708,26 @@ pub(crate) fn store_editing_types(
     let mut writer = writer();
     let head = write(&mut writer, &super_root);
     (writer.finish().unwrap(), head)
+}
+
+/// [`disk_store`] with each type node passed through `edit`.
+pub(crate) fn disk_store_editing_types(
+    directory: &std::path::Path,
+    types: &[TypeDef],
+    edit: &dyn Fn(&str, Node) -> Node,
+    content: Vec<(&str, Node)>,
+) {
+    let super_root = super_root_editing(types, edit, content);
+    std::fs::create_dir_all(directory).unwrap();
+    let store = crate::writer::store_writer::WritableRepository::open(directory).unwrap();
+    let generation = store.writing_generation().unwrap();
+    let mut writer = store.record_writer(generation);
+    let head = write(&mut writer, &super_root);
+    writer.finish().unwrap();
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.flush().unwrap();
+    store.close().unwrap();
 }
 
 /// The super-root of a fixture store.

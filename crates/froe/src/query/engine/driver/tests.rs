@@ -30,6 +30,7 @@ mod qe;
 mod qe_joins;
 mod qe_results;
 mod ql;
+mod utf16;
 mod values;
 
 /// What the sink received.

@@ -484,7 +484,10 @@ fn the_queue_pops_ties_in_heap_order() {
 /// The parameter map keeps the last value of a key, in `HashMap` order.
 #[test]
 fn parameters_parse_as_oak_parses_them() {
-    let map = parameter_map(&crate::java_text::JavaText::from("mlt.maxdfp=1&mlt.maxdf=2&mlt.fl=:path&mlt.fl=x")).expect("parsed");
+    let map = parameter_map(&crate::java_text::JavaText::from(
+        "mlt.maxdfp=1&mlt.maxdf=2&mlt.fl=:path&mlt.fl=x",
+    ))
+    .expect("parsed");
     let entries: Vec<(&str, &JavaText)> = map.iter().collect();
     assert_eq!(entries.len(), 3);
     assert!(entries.contains(&("mlt.fl", &"x".into())));

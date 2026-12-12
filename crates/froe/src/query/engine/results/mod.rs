@@ -40,8 +40,8 @@ use std::rc::Rc;
 
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
-use crate::query::model::values::{JavaText, PropertyValue};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
+use crate::query::model::values::{JavaText, PropertyValue};
 
 #[allow(
     dead_code,

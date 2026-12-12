@@ -181,7 +181,11 @@ fn a_folder_selector_reads_its_type_keys_in_reverse_set_order() {
             .filter(|path| path.starts_with("/content/qe/"))
             .collect();
         assert_eq!(rows(root, &below).expect("rows"), expected);
-        assert!(plan_text(&below).lossy().contains("    path: /content/qe\n"));
+        assert!(
+            plan_text(&below)
+                .lossy()
+                .contains("    path: /content/qe\n")
+        );
     });
 }
 

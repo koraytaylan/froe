@@ -870,10 +870,7 @@ fn descending(orderings: &[Ordering]) -> Vec<bool> {
 /// The one row of an `EXPLAIN`, without trees.
 fn explain_rows<'e>(values: Vec<Option<PropertyValue>>) -> Rows<'e> {
     let columns = Rc::new(RowColumns {
-        names: EXPLAIN_COLUMNS
-            .iter()
-            .map(|&name| name.into())
-            .collect(),
+        names: EXPLAIN_COLUMNS.iter().map(|&name| name.into()).collect(),
     });
     Box::new(RowList::new(vec![ResultRow {
         columns,

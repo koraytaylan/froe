@@ -185,7 +185,10 @@ impl<'definition> Spellcheck<'definition> {
     fn spellcheck_request(&self, filter: &Filter) -> Option<JavaText> {
         let name = self.function_name.as_ref()?;
         let value = native_value(filter, name)?;
-        value.lossy().starts_with(SPELLCHECK_PREFIX).then_some(value)
+        value
+            .lossy()
+            .starts_with(SPELLCHECK_PREFIX)
+            .then_some(value)
     }
 
     /// `aclCheckField`.
@@ -348,7 +351,8 @@ impl LuceneFeature for Spellcheck<'_> {
             }
             None => None,
         };
-        let units = spellcheck_query_units(&replace_all_units(&request.units(), SPELLCHECK_PREFIX))?;
+        let units =
+            spellcheck_query_units(&replace_all_units(&request.units(), SPELLCHECK_PREFIX))?;
         // No commit is an empty reader: no terms, no suggestions.
         let Some(reader) = reader else {
             return Ok(Some(Vec::new()));

@@ -68,7 +68,8 @@ fn concat(parent: &[u16], sub: &[u16]) -> Result<Vec<u16>, QueryError> {
         return Ok(parent.to_vec());
     }
     if sub[0] == u16::from(b'/') {
-        let mut message = crate::query::model::values::JavaText::from("Cannot append absolute path ");
+        let mut message =
+            crate::query::model::values::JavaText::from("Cannot append absolute path ");
         message.push_text(&crate::query::model::values::JavaText::from_units(sub));
         return Err(QueryError::new(ILLEGAL_ARGUMENT_EXCEPTION, message));
     }

@@ -12,9 +12,7 @@ use crate::query::indexes::property::parent_path;
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
-use crate::query::model::values::{
-    BinaryReference, JavaText, PropertyType, PropertyValue, Value,
-};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use crate::regex::{Limit, RegexError};
 

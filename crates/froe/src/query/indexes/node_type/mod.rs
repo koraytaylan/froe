@@ -190,7 +190,8 @@ fn query<'a>(
     settings: &'a Settings,
 ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
     if filter.matches_all_types || !is_indexed(root, &filter.path, filter)? {
-        let filter_text = crate::query::model::values::JavaText::from_units(&filter.java_text(NO_STORE)?);
+        let filter_text =
+            crate::query::model::values::JavaText::from_units(&filter.java_text(NO_STORE)?);
         let mut message = crate::query::model::values::JavaText::from(
             "NodeType index is used even when no index is available for filter ",
         );
@@ -245,7 +246,7 @@ fn collection_text(set: &GenericJavaHashSet<String>) -> String {
 /// it), and that read can throw. So the levels are replayed in order,
 /// each node's two answers kept once read. A level past
 /// [`IS_INDEXED_DEPTH_LIMIT`] is refused, where Oak's stack overflows.
-fn is_indexed(
+pub(crate) fn is_indexed(
     root: &NodeState<'_>,
     path: &crate::query::model::values::JavaText,
     filter: &Filter,

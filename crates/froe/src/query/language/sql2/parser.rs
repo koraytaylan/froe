@@ -14,13 +14,17 @@
 
 use crate::java_hash::JavaHashMap;
 use crate::query::QueryError;
-use crate::query::model::values::JavaText;
 use crate::query::model::ast::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
-    QueryOptions, Selector, Source, Statement, Traversal, Union,
+    QueryOptions, Selector, Source, Statement, Union,
 };
+use crate::query::model::values::JavaText;
 
 use super::lexer::{Lexer, TokenType, text, units};
+use super::operands::{
+    add_column_if_necessary, class_name, comparison, is_function, jcr_name, make_column, traversal,
+    value_text,
+};
 use super::{Dialect, TypeLookup, set_limit, set_measure, set_offset, set_options, set_orderings};
 
 /// The refusal past a nesting or tree-depth bound.
@@ -66,11 +70,11 @@ impl Node {
     reason = "the fields keep the names of `ColumnOrWildcard`'s"
 )]
 #[derive(Default)]
-struct ColumnOrWildcard {
-    selector_name: Option<String>,
+pub(super) struct ColumnOrWildcard {
+    pub(super) selector_name: Option<String>,
     /// `None` for a wildcard.
-    property_name: Option<JavaText>,
-    column_name: Option<JavaText>,
+    pub(super) property_name: Option<JavaText>,
+    pub(super) column_name: Option<JavaText>,
 }
 
 /// The parser's state (`SQL2Parser`).
@@ -894,114 +898,5 @@ impl<'a> Parser<'a> {
             // `\'` is a quote: the text has no backslash.
             Err(self.syntax_error("only ESCAPE '' is supported"))
         }
-    }
-}
-
-/// `ComparisonImpl(left, operator, right)`.
-fn comparison(
-    operand1: DynamicOperand,
-    operator: Operator,
-    operand2: crate::query::model::ast::StaticOperand,
-) -> Node {
-    Node::leaf(Constraint::Comparison {
-        operand1,
-        operator,
-        operand2,
-    })
-}
-
-/// `AstElementFactory.column`: a `FacetColumnImpl` for a `rep:facet…`
-/// property.
-fn make_column(selector_name: String, property_name: JavaText, column_name: JavaText) -> Column {
-    Column {
-        facet: property_name.lossy().starts_with("rep:facet"),
-        selector_name,
-        property_name,
-        column_name,
-    }
-}
-
-/// `addColumnIfNecessary(list, name, name)` (SQL-1, QL §6).
-fn add_column_if_necessary(list: &mut Vec<ColumnOrWildcard>, name: &str) {
-    if list
-        .iter()
-        .any(|column| column.column_name.as_ref().is_some_and(|column| column == name))
-    {
-        return;
-    }
-    list.push(ColumnOrWildcard {
-        selector_name: None,
-        property_name: Some(name.into()),
-        column_name: Some(name.into()),
-    });
-}
-
-/// `namePathMapper.getJcrName(oakName)` without session remappings: the
-/// name itself, after `checkArgument` refuses a hidden (`:…`) or expanded
-/// (`{ns}…`) name with an `IllegalArgumentException` whose message is the
-/// name.
-fn jcr_name(name: String) -> Result<String, QueryError> {
-    let expanded = name.strip_prefix('{').is_some_and(|rest| {
-        rest.find('}').is_some_and(|brace| {
-            let namespace = &rest[..brace];
-            namespace.is_empty() || namespace == "internal" || namespace.contains(':')
-        })
-    });
-    if name.starts_with(':') || expanded {
-        return Err(QueryError::new("java.lang.IllegalArgumentException", name));
-    }
-    Ok(name)
-}
-
-/// `getValue(Type.STRING)` of a literal.
-pub(super) fn value_text(
-    value: &crate::query::model::values::PropertyValue,
-) -> Result<crate::query::model::values::JavaText, QueryError> {
-    use crate::query::model::values::conversion::{NO_STORE, text};
-    let Some(first) = value.values.first() else {
-        return Ok(crate::query::model::values::JavaText::new());
-    };
-    text(first, NO_STORE)
-        .map_err(crate::query::model::values::conversion::ValueError::into_query_error)
-}
-
-/// `name.equalsIgnoreCase(function)`.
-pub(super) fn is_function(name: &str, function: &str) -> bool {
-    crate::java::equals_ignore_case(name, function)
-}
-
-/// `Traversal.valueOf(name.toUpperCase(Locale.ENGLISH))`; any other name
-/// is `IllegalArgumentException("No enum constant …")` (QL §4.10).
-fn traversal(name: &[u16]) -> Result<Traversal, QueryError> {
-    let upper = text(&super::operands::to_upper_case_english(name));
-    match upper.as_str() {
-        "OK" => Ok(Traversal::Ok),
-        "WARN" => Ok(Traversal::Warn),
-        "FAIL" => Ok(Traversal::Fail),
-        "DEFAULT" => Ok(Traversal::Default),
-        _ => Err(QueryError::new(
-            "java.lang.IllegalArgumentException",
-            format!(
-                "No enum constant org.apache.jackrabbit.oak.query.QueryOptions.Traversal.{upper}"
-            ),
-        )),
-    }
-}
-
-/// The class `left.getClass().getName()` names.
-fn class_name(operand: &DynamicOperand) -> &'static str {
-    match operand {
-        DynamicOperand::PropertyValue { .. } => {
-            "org.apache.jackrabbit.oak.query.ast.PropertyValueImpl"
-        }
-        DynamicOperand::Length(_) => "org.apache.jackrabbit.oak.query.ast.LengthImpl",
-        DynamicOperand::NodeName(_) => "org.apache.jackrabbit.oak.query.ast.NodeNameImpl",
-        DynamicOperand::NodeLocalName(_) => "org.apache.jackrabbit.oak.query.ast.NodeLocalNameImpl",
-        DynamicOperand::Path(_) => "org.apache.jackrabbit.oak.query.ast.PathImpl",
-        DynamicOperand::Score(_) => "org.apache.jackrabbit.oak.query.ast.FullTextSearchScoreImpl",
-        DynamicOperand::LowerCase(_) => "org.apache.jackrabbit.oak.query.ast.LowerCaseImpl",
-        DynamicOperand::UpperCase(_) => "org.apache.jackrabbit.oak.query.ast.UpperCaseImpl",
-        DynamicOperand::Coalesce(..) => "org.apache.jackrabbit.oak.query.ast.CoalesceImpl",
-        DynamicOperand::First(_) => "org.apache.jackrabbit.oak.query.ast.FirstImpl",
     }
 }

@@ -539,7 +539,8 @@ fn sort_orders_name_properties_and_functions() {
     assert_eq!(
         operand_function(&lower, "a", &AsWritten)
             .unwrap()
-            .as_ref().and_then(|text| text.as_str()),
+            .as_ref()
+            .and_then(|text| text.as_str()),
         Some("lower*@title")
     );
     assert_eq!(operand_function(&lower, "b", &AsWritten).unwrap(), None);
@@ -552,7 +553,8 @@ fn sort_orders_name_properties_and_functions() {
     assert_eq!(
         operand_function(&coalesce, "a", &AsWritten)
             .unwrap()
-            .as_ref().and_then(|text| text.as_str()),
+            .as_ref()
+            .and_then(|text| text.as_str()),
         Some("coalesce*@x*upper*@:name")
     );
     let mixed =
@@ -562,14 +564,16 @@ fn sort_orders_name_properties_and_functions() {
     assert_eq!(
         operand_function(&first, "a", &AsWritten)
             .unwrap()
-            .as_ref().and_then(|text| text.as_str()),
+            .as_ref()
+            .and_then(|text| text.as_str()),
         Some("first*@:path")
     );
     let local = DynamicOperand::NodeLocalName("a".to_owned());
     assert_eq!(
         operand_function(&local, "a", &AsWritten)
             .unwrap()
-            .as_ref().and_then(|text| text.as_str()),
+            .as_ref()
+            .and_then(|text| text.as_str()),
         Some("@:localname")
     );
     let score = DynamicOperand::Score("a".to_owned());
@@ -603,7 +607,8 @@ fn sort_orders_name_properties_and_functions() {
     assert_eq!(
         order_entry_property_name(&property("a", "num"), "a", &AsWritten)
             .unwrap()
-            .as_ref().and_then(|text| text.as_str()),
+            .as_ref()
+            .and_then(|text| text.as_str()),
         Some("num")
     );
     assert_eq!(
@@ -666,11 +671,28 @@ fn traversal_fails_only_when_asked_to() {
     let image = Settings::IMAGE;
     let statement = "SELECT * FROM [nt:base]";
     for traversal in [Traversal::Ok, Traversal::Warn, Traversal::Default] {
-        verify_not_potentially_slow(true, traversal, &image, &crate::java_text::JavaText::from(statement)).expect("allowed");
+        verify_not_potentially_slow(
+            true,
+            traversal,
+            &image,
+            &crate::java_text::JavaText::from(statement),
+        )
+        .expect("allowed");
     }
-    verify_not_potentially_slow(false, Traversal::Fail, &image, &crate::java_text::JavaText::from(statement)).expect("not slow");
-    let error =
-        verify_not_potentially_slow(true, Traversal::Fail, &image, &crate::java_text::JavaText::from(statement)).expect_err("fails");
+    verify_not_potentially_slow(
+        false,
+        Traversal::Fail,
+        &image,
+        &crate::java_text::JavaText::from(statement),
+    )
+    .expect("not slow");
+    let error = verify_not_potentially_slow(
+        true,
+        Traversal::Fail,
+        &image,
+        &crate::java_text::JavaText::from(statement),
+    )
+    .expect_err("fails");
     assert_eq!(error.java_class, ILLEGAL_ARGUMENT);
     assert_eq!(
         error.message,
@@ -681,7 +703,18 @@ fn traversal_fails_only_when_asked_to() {
         fail_traversal: true,
         ..Settings::IMAGE
     };
-    verify_not_potentially_slow(true, Traversal::Default, &failing, &crate::java_text::JavaText::from(statement))
-        .expect_err("the setting fails it");
-    verify_not_potentially_slow(true, Traversal::Warn, &failing, &crate::java_text::JavaText::from(statement)).expect("explicit");
+    verify_not_potentially_slow(
+        true,
+        Traversal::Default,
+        &failing,
+        &crate::java_text::JavaText::from(statement),
+    )
+    .expect_err("the setting fails it");
+    verify_not_potentially_slow(
+        true,
+        Traversal::Warn,
+        &failing,
+        &crate::java_text::JavaText::from(statement),
+    )
+    .expect("explicit");
 }

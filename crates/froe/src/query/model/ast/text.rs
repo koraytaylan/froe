@@ -78,27 +78,24 @@ test_display!(
 /// `text` with every `from` replaced by `to`, appended to `out`: Java's
 /// `replace`/`replaceAll` of an ASCII character, unit by unit.
 fn push_replacing(out: &mut JavaText, text: &JavaText, from: char, to: &str) {
-    match text.as_str() {
-        Some(text) => {
-            for (index, part) in text.split(from).enumerate() {
-                if index > 0 {
-                    out.push_str(to);
-                }
-                out.push_str(part);
+    if let Some(text) = text.as_str() {
+        for (index, part) in text.split(from).enumerate() {
+            if index > 0 {
+                out.push_str(to);
+            }
+            out.push_str(part);
+        }
+    } else {
+        let from = u16::try_from(u32::from(from)).expect("an ASCII character");
+        let mut units = Vec::with_capacity(text.len_utf16());
+        for &unit in text.units().iter() {
+            if unit == from {
+                units.extend(to.encode_utf16());
+            } else {
+                units.push(unit);
             }
         }
-        None => {
-            let from = u16::try_from(u32::from(from)).expect("an ASCII character");
-            let mut units = Vec::with_capacity(text.len_utf16());
-            for &unit in text.units().iter() {
-                if unit == from {
-                    units.extend(to.encode_utf16());
-                } else {
-                    units.push(unit);
-                }
-            }
-            out.push_text(&JavaText::from_units(&units));
-        }
+        out.push_text(&JavaText::from_units(&units));
     }
 }
 
@@ -423,29 +420,14 @@ impl JavaString for Constraint {
                 property_name,
                 expression,
                 negated,
-            } => {
-                // `NotFullTextSearchImpl`: `"not " + super.toString()`.
-                if *negated {
-                    out.push_str("not ");
-                }
-                out.push_str("contains(");
-                quote_str(out, selector_name);
-                out.push('.');
-                let star = JavaText::from("*");
-                let name = property_name.as_ref().unwrap_or(&star);
-                match relative_path {
-                    Some(path) => {
-                        let mut full = path.clone();
-                        full.push('/');
-                        full.push_text(name);
-                        quote(out, &full);
-                    }
-                    None => quote(out, name),
-                }
-                out.push_str(", ");
-                expression.write_java(out);
-                out.push(')');
-            }
+            } => write_full_text_search(
+                out,
+                selector_name,
+                relative_path.as_ref(),
+                property_name.as_ref(),
+                expression,
+                *negated,
+            ),
             Self::SameNode {
                 selector_name,
                 path,
@@ -471,17 +453,7 @@ impl JavaString for Constraint {
                 selector_name,
                 property_name,
                 path_expression,
-            } => {
-                out.push_str("similar(");
-                quote_str(out, selector_name);
-                if let Some(property) = property_name {
-                    out.push('.');
-                    out.push_text(property);
-                }
-                out.push_str(", ");
-                path_expression.write_java(out);
-                out.push(')');
-            }
+            } => write_similar(out, selector_name, property_name.as_ref(), path_expression),
             Self::Native {
                 selector_name,
                 language,
@@ -497,6 +469,56 @@ impl JavaString for Constraint {
             }
         }
     }
+}
+
+/// `FullTextSearchImpl.toString()` / `NotFullTextSearchImpl.toString()`.
+fn write_full_text_search(
+    out: &mut JavaText,
+    selector_name: &str,
+    relative_path: Option<&JavaText>,
+    property_name: Option<&JavaText>,
+    expression: &StaticOperand,
+    negated: bool,
+) {
+    // `NotFullTextSearchImpl`: `"not " + super.toString()`.
+    if negated {
+        out.push_str("not ");
+    }
+    out.push_str("contains(");
+    quote_str(out, selector_name);
+    out.push('.');
+    let star = JavaText::from("*");
+    let name = property_name.unwrap_or(&star);
+    match relative_path {
+        Some(path) => {
+            let mut full = path.clone();
+            full.push('/');
+            full.push_text(name);
+            quote(out, &full);
+        }
+        None => quote(out, name),
+    }
+    out.push_str(", ");
+    expression.write_java(out);
+    out.push(')');
+}
+
+/// `SimilarImpl.toString()`.
+fn write_similar(
+    out: &mut JavaText,
+    selector_name: &str,
+    property_name: Option<&JavaText>,
+    path_expression: &StaticOperand,
+) {
+    out.push_str("similar(");
+    quote_str(out, selector_name);
+    if let Some(property) = property_name {
+        out.push('.');
+        out.push_text(property);
+    }
+    out.push_str(", ");
+    path_expression.write_java(out);
+    out.push(')');
 }
 
 /// The children, each `protect`ed, joined by `separator`.

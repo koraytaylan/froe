@@ -288,7 +288,10 @@ impl PlanResult {
     pub(crate) fn property_name<'a>(&'a self, restriction: &'a PropertyRestriction) -> &'a str {
         let name = restriction.property_name.lossy();
         match restriction.property_name.as_str() {
-            Some(exact) => self.rel_prop_mapping.get(exact).map_or(name, String::as_str),
+            Some(exact) => self
+                .rel_prop_mapping
+                .get(exact)
+                .map_or(name, String::as_str),
             None => name,
         }
     }
@@ -756,12 +759,10 @@ fn is_valid_path(path: &str) -> bool {
 /// ancestor of the filter's path.
 fn check_for_query_paths(definition: &LuceneDefinition, filter: &Filter) -> bool {
     definition.query_paths.as_ref().is_none_or(|paths| {
-        paths
-            .iter()
-            .any(|path| {
-                let path = JavaText::from(path);
-                path == filter.path || filter_is_ancestor(&path, &filter.path)
-            })
+        paths.iter().any(|path| {
+            let path = JavaText::from(path);
+            path == filter.path || filter_is_ancestor(&path, &filter.path)
+        })
     })
 }
 

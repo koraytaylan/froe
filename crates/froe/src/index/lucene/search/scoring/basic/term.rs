@@ -52,11 +52,8 @@ impl TermWeight {
         let Some(field) = self.term.field.as_str() else {
             return Ok(None);
         };
-        let Some(found) = leaf.term_postings(
-            field,
-            &self.term.bytes,
-            PostingsFlags::Frequencies,
-        )?
+        let Some(found) =
+            leaf.term_postings(field, &self.term.bytes, PostingsFlags::Frequencies)?
         else {
             return Ok(None);
         };

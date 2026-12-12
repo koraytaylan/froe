@@ -450,7 +450,9 @@ mod tests {
     #[test]
     fn a_lone_prefix_fails_with_string_index_out_of_bounds() {
         for text in ["?", "  ?\t"] {
-            let error = vector_query_text(&crate::java_text::JavaText::from(text), &Settings::IMAGE).expect_err("fails");
+            let error =
+                vector_query_text(&crate::java_text::JavaText::from(text), &Settings::IMAGE)
+                    .expect_err("fails");
             assert_eq!(
                 error.java_class,
                 "java.lang.StringIndexOutOfBoundsException"
@@ -512,7 +514,8 @@ mod tests {
         );
         assert!(valid(&at_limit));
         let deeper = format!("?{{\"a\":{}{}}}?q", "[".repeat(limit), "]".repeat(limit));
-        let error = vector_query_text(&crate::java_text::JavaText::from(&deeper), &Settings::IMAGE).expect_err("refused");
+        let error = vector_query_text(&crate::java_text::JavaText::from(&deeper), &Settings::IMAGE)
+            .expect_err("refused");
         assert_eq!(error.refusal, Some("R-query-stack-depth"));
         assert!(error.to_string().starts_with("R-query-stack-depth: "));
         let error =
@@ -538,7 +541,10 @@ mod tests {
         else {
             panic!("a CONTAINS");
         };
-        assert_eq!(property.as_ref().and_then(|text| text.as_str()), Some("title"));
+        assert_eq!(
+            property.as_ref().and_then(|text| text.as_str()),
+            Some("title")
+        );
         assert_eq!(raw_text, raw);
         assert_eq!(base.text_form(), r#"title:"hello" title:"world""#);
         assert_eq!(constraint.text_form(), r#"title:"hello" title:"world""#);

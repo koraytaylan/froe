@@ -52,8 +52,8 @@ use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 use crate::regex::{Pattern, RegexError};
 
 use super::join::{JoinTree, Source};
-use crate::query::model::ast::JavaString;
 use super::{ChosenIndex, SelectorExecutionPlan};
+use crate::query::model::ast::JavaString;
 
 /// The selector name of the `EXPLAIN` columns (`new ColumnImpl("explain",
 /// …)`).

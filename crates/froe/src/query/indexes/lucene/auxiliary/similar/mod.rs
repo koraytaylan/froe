@@ -71,6 +71,7 @@ mod tests;
 mod vectors;
 
 use super::spellcheck::java_error;
+use super::suggest::{java_split_units, replace_all_units};
 use crate::index::IndexError;
 use crate::index::definition::IndexDefinition;
 use crate::index::lucene::analysis::custom::{AnalysisError, StreamStage, unsupported_rule};
@@ -89,7 +90,6 @@ use crate::query::indexes::lucene::{LuceneFeature, LuceneHit};
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, QueryContext};
 use crate::query::model::values::JavaText;
-use super::suggest::{java_split_units, replace_all_units};
 
 /// The prefix of a more-like-this native query (`getLuceneRequest`).
 const MLT_PREFIX: &str = "mlt?";

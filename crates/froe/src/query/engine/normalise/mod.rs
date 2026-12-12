@@ -133,12 +133,13 @@ impl OakNames for MapperNames<'_> {
                 message("Invalid path: ", path),
             ));
         }
-        path.map_opaque(|path| self.0.oak_path(path)).ok_or_else(|| {
-            QueryError::new(
-                ILLEGAL_ARGUMENT,
-                message("Invalid path or namespace prefix: ", path),
-            )
-        })
+        path.map_opaque(|path| self.0.oak_path(path))
+            .ok_or_else(|| {
+                QueryError::new(
+                    ILLEGAL_ARGUMENT,
+                    message("Invalid path or namespace prefix: ", path),
+                )
+            })
     }
 }
 
@@ -452,10 +453,7 @@ pub(crate) fn normalize_property_name(
         names.oak_path(&JavaText::from_units(parent))?
     };
     // `getName`: after the last `/` (a path ending in `/` names "").
-    let last = units
-        .rsplit(|&unit| unit == SLASH)
-        .next()
-        .unwrap_or(&units);
+    let last = units.rsplit(|&unit| unit == SLASH).next().unwrap_or(&units);
     let last = non_relative(last)?;
     concat(&relative, &last)
 }
@@ -748,8 +746,10 @@ fn simplify_inner(constraint: Constraint) -> Simple {
             match negation(simple) {
                 // `not.simplify()`: an `AND`/`OR`'s `not()` is simplified
                 // already, and is simplified again.
-                Ok(not) => simplify_inner(not),
-                Err(simple) => Simple::One(Hashed::new(Constraint::Not(Box::new(simple)))),
+                Negation::Simplified(not) => simplify_inner(not),
+                Negation::Unchanged(simple) => {
+                    Simple::One(Hashed::new(Constraint::Not(Box::new(simple))))
+                }
             }
         }
         Constraint::In { operand1, operand2 } => {
@@ -759,9 +759,14 @@ fn simplify_inner(constraint: Constraint) -> Simple {
     }
 }
 
+enum Negation {
+    Simplified(Constraint),
+    Unchanged(Constraint),
+}
+
 /// `ConstraintImpl.not()`: the simpler negation, or the constraint back
 /// when there is none.
-fn negation(constraint: Constraint) -> Result<Constraint, Constraint> {
+fn negation(constraint: Constraint) -> Negation {
     let negated = |children: Vec<Constraint>| -> Vec<Constraint> {
         children
             .into_iter()
@@ -770,23 +775,27 @@ fn negation(constraint: Constraint) -> Result<Constraint, Constraint> {
     };
     match constraint {
         // `new OrImpl(list).simplify()`, `new AndImpl(list).simplify()`.
-        Constraint::And(children) => Ok(simplify(Constraint::Or(negated(children)))),
-        Constraint::Or(children) => Ok(simplify(Constraint::And(negated(children)))),
-        Constraint::Not(child) => Ok(*child),
+        Constraint::And(children) => {
+            Negation::Simplified(simplify(Constraint::Or(negated(children))))
+        }
+        Constraint::Or(children) => {
+            Negation::Simplified(simplify(Constraint::And(negated(children))))
+        }
+        Constraint::Not(child) => Negation::Simplified(*child),
         Constraint::FullTextSearch {
             selector_name,
             relative_path,
             property_name,
             expression,
             negated,
-        } => Ok(Constraint::FullTextSearch {
+        } => Negation::Simplified(Constraint::FullTextSearch {
             selector_name,
             relative_path,
             property_name,
             expression,
             negated: !negated,
         }),
-        other => Err(other),
+        other => Negation::Unchanged(other),
     }
 }
 

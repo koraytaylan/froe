@@ -270,7 +270,7 @@ impl Restrictor<'_> {
                 if on(f, selector_name) {
                     let value = self.value(expression)?;
                     f.restrict_property(
-                        &format!("{NATIVE_PREFIX}{language}"),
+                        format!("{NATIVE_PREFIX}{language}"),
                         Operator::Equal,
                         Some(value),
                         None,
@@ -548,7 +548,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::Long),
@@ -585,7 +585,7 @@ impl Restrictor<'_> {
                     }
                     let fn_name = function(f)?;
                     f.restrict_property(
-                        &function_name(fn_name),
+                        function_name(fn_name),
                         operator,
                         Some(value),
                         Some(PropertyType::String),
@@ -600,7 +600,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::String),
@@ -618,9 +618,9 @@ impl Restrictor<'_> {
                 let path = self.string(&value)?;
                 let fn_name = function(f)?;
                 f.restrict_property(
-                    &function_name(fn_name),
+                    function_name(fn_name),
                     operator,
-                    Some(string_value(path.into())),
+                    Some(string_value(path)),
                     None,
                     binaries,
                 )?;
@@ -631,7 +631,7 @@ impl Restrictor<'_> {
                 }
                 if let Some(name) = function(f)? {
                     f.restrict_property(
-                        &function_name(Some(name)),
+                        function_name(Some(name)),
                         operator,
                         value,
                         Some(PropertyType::String),

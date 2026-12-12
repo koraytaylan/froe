@@ -231,7 +231,10 @@ fn lines_for(statement: &str) -> Vec<String> {
                     lines.push(format!("members {} {hash}", members.len()));
                 } else {
                     for member in members {
-                        lines.push(format!("member {}", summary(member.statement.lossy().to_owned())));
+                        lines.push(format!(
+                            "member {}",
+                            summary(member.statement.lossy().to_owned())
+                        ));
                     }
                 }
                 alternative_statement = Some(union);
@@ -451,7 +454,10 @@ fn sql2_explain_statement_columns() {
             alternative(parsed, &Settings::IMAGE).unwrap().is_none(),
             "{line}"
         );
-        assert_eq!(explained(parsed.statement.lossy()), &line["explain ".len()..]);
+        assert_eq!(
+            explained(parsed.statement.lossy()),
+            &line["explain ".len()..]
+        );
         init(&mut statement).expect(line);
     }
     assert_eq!(explains, 13);
@@ -677,7 +683,8 @@ fn init_rejects_two_selectors_of_one_name() {
 /// `normalizePropertyName` over relative paths and `*`.
 #[test]
 fn property_names_normalise_element_by_element() {
-    let normal = |name: &str| normalize_property_name(&crate::java_text::JavaText::from(name), &Names);
+    let normal =
+        |name: &str| normalize_property_name(&crate::java_text::JavaText::from(name), &Names);
     assert_eq!(normal("*").unwrap(), "*");
     assert_eq!(normal("a/b").unwrap(), "a/b");
     assert_eq!(normal("{urn:t}c/*/{urn:t}x").unwrap(), "t:c/*/t:x");

@@ -32,6 +32,8 @@
 pub(crate) mod joins;
 pub(crate) mod operands;
 mod store;
+#[cfg(test)]
+pub(super) mod tests;
 
 pub(crate) use store::{StoreBinaries, StoreMapper};
 
@@ -150,7 +152,7 @@ impl Evaluator<'_> {
         property_type: Option<PropertyType>,
     ) -> Result<Option<Current>, QueryError> {
         let name = self.oak_property_name(name)?;
-        self.current_oak_property(row, selector, &lookup_name(&name), property_type)
+        self.current_oak_property_text(row, selector, &name, property_type)
     }
 
     /// `ConstraintImpl.evaluate()` for the current row (QE §3.3).
@@ -256,12 +258,7 @@ impl Evaluator<'_> {
                 selector_name,
                 property_name,
                 path_expression,
-            } => self.similar(
-                row,
-                selector_name,
-                property_name.as_ref(),
-                path_expression,
-            ),
+            } => self.similar(row, selector_name, property_name.as_ref(), path_expression),
         }
     }
 
@@ -476,21 +473,44 @@ impl Evaluator<'_> {
             return Ok(true);
         };
         let property_name = self.oak_property_name(property_name)?;
-        let property_name = &lookup_name(&property_name);
         let old = self.settings.use_old_inexistence_check;
-        let mut tree = Some(start);
-        for element in path_elements(operands::parent_path(property_name)) {
-            if !walk.exists(&tree)? {
+        if let Some(property_name) = property_name.as_str() {
+            let mut tree = Some(start);
+            for element in path_elements(operands::parent_path(property_name)) {
+                if !walk.exists(&tree)? {
+                    return Ok(!old);
+                }
+                let Some(at) = tree else {
+                    return Ok(!old);
+                };
+                tree = Walk::step(&at, element);
+            }
+            let exists = walk.exists(&tree)?;
+            let has = match (&tree, exists) {
+                (Some(path), true) => row.node_property(path, path_name(property_name))?.is_some(),
+                _ => false,
+            };
+            return Ok(if old { exists && !has } else { !exists || !has });
+        }
+        let units = property_name.units();
+        let slash = u16::from(b'/');
+        let parts: Vec<&[u16]> = units.split(|&unit| unit == slash).collect();
+        let (parent_parts, leaf) = if parts.len() > 1 {
+            (&parts[..parts.len() - 1], parts[parts.len() - 1])
+        } else {
+            (&[][..], parts[0])
+        };
+        let mut tree = walk.current_tree_units(selector);
+        for element in parent_parts {
+            let (exists, _) = walk.exists_units(tree.as_deref())?;
+            if !exists {
                 return Ok(!old);
             }
-            let Some(at) = tree else {
-                return Ok(!old);
-            };
-            tree = Walk::step(&at, element);
+            tree = Walk::step_units(tree, element);
         }
-        let exists = walk.exists(&tree)?;
-        let has = match (&tree, exists) {
-            (Some(path), true) => row.node_property(path, path_name(property_name))?.is_some(),
+        let (exists, valid_path) = walk.exists_units(tree.as_deref())?;
+        let has = match (exists, valid_path, String::from_utf16(leaf)) {
+            (true, Some(path), Ok(leaf)) => row.node_property(&path, &leaf)?.is_some(),
             _ => false,
         };
         Ok(if old { exists && !has } else { !exists || !has })
@@ -720,24 +740,6 @@ pub(crate) fn is_ancestor(ancestor: &str, path: &str) -> bool {
         && path.as_bytes()[ancestor.len()] == b'/'
 }
 
-/// The name [`Evaluator::current_oak_property`] reads for an Oak name:
-/// the name itself, or, for one holding an unpaired surrogate, each
-/// element that holds one made empty. No stored node or property name
-/// holds an unpaired surrogate, and an empty element names none either
-/// (`getChild("")`), while `..` still walks back from it as from Oak's
-/// non-existent `Tree`; an index column is named by no such name.
-pub(crate) fn lookup_name(name: &JavaText) -> std::borrow::Cow<'_, str> {
-    if let Some(name) = name.as_str() {
-        return std::borrow::Cow::Borrowed(name);
-    }
-    let units = name.units();
-    let elements: Vec<String> = units
-        .split(|&unit| unit == u16::from(b'/'))
-        .map(|element| String::from_utf16(element).unwrap_or_default())
-        .collect();
-    std::borrow::Cow::Owned(elements.join("/"))
-}
-
 /// `PathUtils.concat(parentPath, subPath)` of two non-null paths.
 ///
 /// # Errors
@@ -801,7 +803,11 @@ fn operand_text(
         .map(string_value)
         .unwrap_or_default();
     let mut quoted = JavaText::from("'");
-    for part in text.units().split(|&unit| unit == u16::from(b'\'')).enumerate() {
+    for part in text
+        .units()
+        .split(|&unit| unit == u16::from(b'\''))
+        .enumerate()
+    {
         if part.0 > 0 {
             quoted.push_str("''");
         }
@@ -819,236 +825,5 @@ fn operand_text(
             cast.push(')');
             cast
         }
-    }
-}
-
-#[cfg(test)]
-pub(super) mod tests {
-    use super::joins::test_row::{TestRow, long, string, with};
-    use super::*;
-    use crate::query::model::ast::DynamicOperand;
-
-    pub(super) fn property(name: &str) -> DynamicOperand {
-        DynamicOperand::PropertyValue {
-            selector_name: "s".into(),
-            property_name: name.into(),
-            property_type: None,
-        }
-    }
-
-    pub(super) fn compare(
-        operand1: DynamicOperand,
-        operator: Operator,
-        value: PropertyValue,
-    ) -> Constraint {
-        Constraint::Comparison {
-            operand1,
-            operator,
-            operand2: StaticOperand::Literal(value),
-        }
-    }
-
-    pub(super) fn decimal(text: &str) -> PropertyValue {
-        let value = crate::query::model::values::JavaBigDecimal::parse(text).expect("a decimal");
-        PropertyValue::single(PropertyType::Decimal, Value::Decimal(value))
-    }
-
-    /// `constraint` on the S1 node `path` as selector `s`: the outcome,
-    /// `evaluateStop()`, or the error's `class: message`.
-    pub(super) fn on(
-        path: &str,
-        settings: &Settings,
-        row: impl FnOnce(&mut TestRow),
-        constraint: &Constraint,
-    ) -> Result<(bool, bool), String> {
-        let mut test_row = TestRow::s1(&[Some(path), None]);
-        row(&mut test_row);
-        with(&["s", "o"], &[], settings, |evaluator| {
-            let outcome = evaluator.evaluate(constraint, &test_row);
-            let stop = evaluator.evaluate_stop(constraint, &test_row);
-            outcome
-                .and_then(|outcome| Ok((outcome, stop?)))
-                .map_err(|error| format!("{}: {}", error.java_class, error.message.lossy()))
-        })
-    }
-
-    pub(super) fn holds(path: &str, constraint: &Constraint) -> bool {
-        on(path, &Settings::IMAGE, |_| {}, constraint)
-            .expect("evaluates")
-            .0
-    }
-
-    /// QL §14 #8–#10, §11.3: the literal converted to the property's type
-    /// (DECIMAL 1.5 → LONG 1), else both to STRING; arrays match by element.
-    #[test]
-    fn comparisons_convert_as_oak_does() {
-        let n_gt = |value| compare(property("n"), Operator::GreaterThan, value);
-        assert!(!holds("/content/t/a", &n_gt(decimal("1.5"))));
-        assert!(holds("/content/t/b", &n_gt(decimal("1.5"))));
-        assert!(holds("/content/t/a", &n_gt(decimal("-1.5"))));
-        let date = PropertyValue::single(
-            PropertyType::Date,
-            Value::Date("2019-01-01T00:00:00.000Z".into()),
-        );
-        assert!(holds(
-            "/content/t/a",
-            &compare(property("d"), Operator::GreaterThan, date)
-        ));
-        assert!(holds(
-            "/content/t/a",
-            &compare(property("n"), Operator::Equal, string("1"))
-        ));
-        assert!(!holds(
-            "/content/t/a",
-            &compare(property("p"), Operator::Equal, long(1))
-        ));
-        // 'x' is no LONG: the NumberFormatException is caught, both compare
-        // as STRING.
-        assert!(holds(
-            "/content/t/a",
-            &compare(property("n"), Operator::LessThan, string("x"))
-        ));
-        assert!(holds(
-            "/content/t/d",
-            &compare(property("p"), Operator::Equal, string("c"))
-        ));
-        assert!(holds(
-            "/content/t/d",
-            &compare(property("p"), Operator::NotEqual, string("a"))
-        ));
-        assert!(holds(
-            "/content/t/b",
-            &compare(property("tags"), Operator::GreaterOrEqual, string("y"))
-        ));
-        assert!(!holds(
-            "/content/t/e",
-            &compare(property("p"), Operator::NotEqual, string("a"))
-        ));
-        // QL §14 #11: a failing CAST throws while evaluating.
-        let cast = Constraint::Comparison {
-            operand1: property("n"),
-            operator: Operator::Equal,
-            operand2: StaticOperand::Cast {
-                value: string("x"),
-                target: Some(PropertyType::Long),
-            },
-        };
-        let error = on("/content/t/a", &Settings::IMAGE, |_| {}, &cast).expect_err("NFE");
-        assert_eq!(
-            error,
-            "java.lang.NumberFormatException: For input string: \"x\""
-        );
-    }
-
-    /// QL §14 #16–#17 and the module docs: `IS NOT NULL`, `IS NULL`, `IN`.
-    #[test]
-    fn existence_inexistence_and_lists() {
-        let exists = |name: &str| Constraint::PropertyExistence {
-            selector_name: "s".into(),
-            property_name: name.into(),
-        };
-        let null = |name: &str| Constraint::PropertyInexistence {
-            selector_name: "s".into(),
-            property_name: name.into(),
-        };
-        assert!(holds("/content/t/a", &exists("jcr:content/title")));
-        assert!(!holds("/content/t/e", &exists("p")));
-        assert!(holds("/content/t/e", &null("p")));
-        assert!(!holds("/content/t/a", &null("jcr:content/title")));
-        assert!(holds("/content/t/a", &null("jcr:content/nope")));
-        // A missing intermediate node: a match, unless the old check is on.
-        assert!(holds("/content/t/e", &null("jcr:content/title")));
-        assert!(holds("/content/t/a", &null("x/../p")));
-        let old = Settings {
-            use_old_inexistence_check: true,
-            ..Settings::IMAGE
-        };
-        let under = |path: &str, constraint: &Constraint| {
-            on(path, &old, |_| {}, constraint).expect("evaluates").0
-        };
-        assert!(!under("/content/t/e", &null("jcr:content/title")));
-        assert!(!under("/content/t/a", &null("x/../p")));
-        assert!(under("/content/t/a", &null("jcr:content/nope")));
-        let list = |values: Vec<PropertyValue>| Constraint::In {
-            operand1: property("p"),
-            operand2: values.into_iter().map(StaticOperand::Literal).collect(),
-        };
-        assert!(holds("/content/t/d", &list(vec![string("z"), string("a")])));
-        assert!(!holds("/content/t/b", &list(vec![string("z"), long(1)])));
-        let n_in = Constraint::In {
-            operand1: property("n"),
-            operand2: vec![StaticOperand::Literal(string("2"))],
-        };
-        assert!(holds("/content/t/b", &n_in));
-    }
-
-    /// QL §8.6, QE §3.3: full text decided by the index; without one,
-    /// rejected and stopping, unless compared without an index.
-    #[test]
-    fn full_text_follows_the_index() {
-        let contains = |property: Option<&str>, text: &str, negated| Constraint::FullTextSearch {
-            selector_name: "s".into(),
-            relative_path: None,
-            property_name: (property.map(str::to_owned)).map(crate::java_text::JavaText::from),
-            expression: StaticOperand::Literal(string(text)),
-            negated,
-        };
-        let image = &Settings::IMAGE;
-        let index = |row: &mut TestRow| row.full_text = true;
-        assert_eq!(
-            on(
-                "/content/t/c",
-                image,
-                |_| {},
-                &contains(None, "hello", false)
-            ),
-            Ok((false, true))
-        );
-        assert_eq!(
-            on("/content/t/c", image, index, &contains(None, "x", false)),
-            Ok((true, false))
-        );
-        assert_eq!(
-            on(
-                "/content/t/a",
-                image,
-                index,
-                &contains(Some("title"), "x", false)
-            ),
-            Ok((false, false))
-        );
-        assert_eq!(
-            on(
-                "/content/t/a",
-                image,
-                index,
-                &contains(Some("title"), "x", true)
-            ),
-            Ok((true, false))
-        );
-        let without = Settings {
-            full_text_comparison_without_index: true,
-            ..Settings::IMAGE
-        };
-        let text = |constraint: &Constraint| {
-            on("/content/t/c", &without, |_| {}, constraint).expect("evaluates")
-        };
-        assert_eq!(text(&contains(None, "hello", false)), (true, false));
-        assert_eq!(text(&contains(None, "hello", true)), (false, false));
-        assert_eq!(text(&contains(Some("p"), "c", false)), (true, false));
-        assert_eq!(text(&contains(None, "wor*", false)), (true, false));
-        assert_eq!(negated_raw_text(&"  a or  b ".into()), "-a or -b");
-        // AND stops when one child does, OR only when all do.
-        let and = Constraint::And(vec![
-            contains(None, "x", false),
-            compare(property("p"), Operator::Equal, string("c")),
-        ]);
-        assert_eq!(on("/content/t/c", image, |_| {}, &and), Ok((false, true)));
-        let or = Constraint::Or(vec![
-            contains(None, "x", false),
-            compare(property("p"), Operator::Equal, string("c")),
-        ]);
-        assert_eq!(on("/content/t/c", image, |_| {}, &or), Ok((true, false)));
-        assert!(!holds("/content/t/c", &Constraint::Not(Box::new(or))));
     }
 }

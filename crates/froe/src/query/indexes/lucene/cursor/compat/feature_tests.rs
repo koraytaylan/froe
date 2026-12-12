@@ -693,6 +693,6 @@ fn a_definition_without_an_nt_base_rule_throws_the_image_s_null_pointer() {
     let error = is_excluded_property(&restriction, None).expect_err("an NPE");
     assert_eq!(error.java_class, "java.lang.NullPointerException");
     assert_eq!(error.message, NULL_RULE_TEXT);
-    restriction.property_name = "a/p".to_owned();
+    restriction.property_name = "a/p".into();
     assert_eq!(is_excluded_property(&restriction, None), Ok(true));
 }

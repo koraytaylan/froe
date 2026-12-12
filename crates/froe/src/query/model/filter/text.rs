@@ -17,9 +17,9 @@
 use std::fmt;
 
 use crate::query::QueryError;
-use crate::query::model::values::{JavaText, PropertyValue};
 use crate::query::model::values::compare::internal_string;
 use crate::query::model::values::conversion::{BinaryContent, ValueError};
+use crate::query::model::values::{JavaText, PropertyValue};
 
 use super::{Filter, PathRestriction, PropertyRestriction};
 

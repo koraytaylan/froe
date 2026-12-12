@@ -402,7 +402,8 @@ impl Filter {
     /// `getPropertyRestrictions(name)`: the property's restrictions in the
     /// order they were added.
     pub(crate) fn property_restrictions_of(&self, property_name: &str) -> &[PropertyRestriction] {
-        self.property_restrictions.get(&JavaText::from(property_name))
+        self.property_restrictions
+            .get(&JavaText::from(property_name))
     }
 
     /// `getPropertyRestriction(name)`: none, the only one, or the first
@@ -539,31 +540,21 @@ mod tests {
         let mut filter = filter();
         assert!(filter.property_restriction("p").is_none());
         let only = restriction("p", None, Some("z"));
-        filter
-            .property_restrictions
-            .put("p".into(), only.clone());
+        filter.property_restrictions.put("p".into(), only.clone());
         assert_eq!(filter.property_restriction("p"), Some(&only));
         let first_range = restriction("p", Some("a"), None);
         let equal = restriction("p", Some("m"), Some("m"));
         let second_equal = restriction("p", Some("n"), Some("n"));
-        filter
-            .property_restrictions
-            .put("p".into(), first_range);
-        filter
-            .property_restrictions
-            .put("p".into(), equal.clone());
-        filter
-            .property_restrictions
-            .put("p".into(), second_equal);
+        filter.property_restrictions.put("p".into(), first_range);
+        filter.property_restrictions.put("p".into(), equal.clone());
+        filter.property_restrictions.put("p".into(), second_equal);
         assert_eq!(filter.property_restriction("p"), Some(&equal));
         // Among ranges alone the first wins.
         let mut ranges = self::filter();
         ranges
             .property_restrictions
             .put("p".into(), restriction("p", None, None));
-        ranges
-            .property_restrictions
-            .put("p".into(), only.clone());
+        ranges.property_restrictions.put("p".into(), only.clone());
         ranges
             .property_restrictions
             .put("p".into(), restriction("p", Some("b"), None));
@@ -615,9 +606,7 @@ mod tests {
             let mut restriction = PropertyRestriction::new(name.to_owned());
             restriction.first = Some(value.clone());
             restriction.last = Some(value);
-            filter
-                .property_restrictions
-                .put(name.into(), restriction);
+            filter.property_restrictions.put(name.into(), restriction);
         };
         put(
             "long",

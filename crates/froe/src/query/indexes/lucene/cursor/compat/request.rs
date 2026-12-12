@@ -28,7 +28,7 @@ use crate::query::indexes::lucene::auxiliary::spellcheck::spellcheck_query;
 use crate::query::indexes::lucene::auxiliary::suggest::suggest_query;
 use crate::query::indexes::lucene::planner::LuceneDefinition;
 use crate::query::indexes::lucene::request::{boolean, native, perform_additional_wraps};
-use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, parent_path, unreadable};
+use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, unreadable};
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{
     Filter, PathRestriction, PropertyRestriction, parent_path as filter_parent_path,
@@ -36,7 +36,6 @@ use crate::query::model::filter::{
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
 use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
-
 
 /// The `NullPointerException` text of `pr.first.getValue(STRING)` for a
 /// skip-tokenization property (`jcr:uuid`, …) restricted by an upper bound

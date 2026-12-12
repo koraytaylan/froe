@@ -546,7 +546,11 @@ fn an_earlier_clause_limit_wins_over_a_later_conversion_failure() {
         .values()
         .next()
         .map(|restriction| restriction.property_name.clone());
-    assert_eq!(first.as_ref().and_then(|text| text.as_str()), Some("price"), "the names' hash order");
+    assert_eq!(
+        first.as_ref().and_then(|text| text.as_str()),
+        Some("price"),
+        "the names' hash order"
+    );
     let plan = IndexPlan::new("/oak:index/qtest".to_owned(), filter);
     let error = planned_within(&plan, 1024).expect_err("a failure");
     assert_eq!(thrown(&error), TOO_MANY);
