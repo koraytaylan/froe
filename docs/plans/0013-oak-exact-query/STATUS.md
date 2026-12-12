@@ -563,6 +563,15 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **`[id]` paths:** Oak's query mapper does not resolve them (no `IdentifierManager`), so froe's `None` was already right. Confirmed in the image.
     - **`--bind`:** Name, Path, Reference, WeakReference and URI values are checked through the new `query::value_factory`, with ValueFactory's texts.
     - **Open (1375):** for an external record whose length bytes the identifier does not determine (identifiers ≥4096 or <6 bytes), read the identifier record's actual bytes from the segment, as `readString` does, instead of refusing as `R-query-store-unreadable`.
+  - **From 1372 (`51a09869`):** the auxiliary features are proven against the image. All QI §8.5 cases 1–18 were compared (37 comparisons) and froe agrees on every one; no fixes were needed.
+    - **Spec findings (1375 folds them into QI §8.5 and N.2.2):**
+      - `includedPaths` does not confine planning, so the facet, vector and spellcheck cases name their index; the unnamed forms give 0 rows on both sides.
+      - `[rep:excerpt(jcr:title)]` throws `IllegalArgumentException: Invalid path` while iterating (E2/E4 as written).
+      - Spellcheck needs a `useInSuggest` value to survive the re-check.
+    - **Auxiliary fixture follow-up (launched now):** make the positive paths testable, then prove them in the image:
+      - add `useInSuggest` to `auxSpell` (1316's `qi_auxiliary`) for a positive spellcheck result;
+      - add an unprefixed excerpt property holding `/` and the other entity characters for E2's `&#x2F;`;
+      - correct the `qi_auxiliary` docs ("none plans another's case").
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
