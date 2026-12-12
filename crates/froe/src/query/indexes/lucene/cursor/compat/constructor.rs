@@ -11,15 +11,30 @@
 //! all outside that `try`.
 //!
 //! froe's definition reader reports these as
-//! [`IndexError::DefinitionRejected`] and the path-filter variants; this
-//! module gives each its Java exception. What froe words differently from
-//! Java (a pattern's `PatternSyntaxException`, `PathFilter`'s
-//! `No valid include provided` with the sets' `toString`) stays refused.
+//! [`IndexError::DefinitionRejected`], the path-filter variants and the
+//! pattern variants; this module gives each its Java exception:
+//!
+//! * a pattern `Pattern.compile` rejects (`valuePattern`, `valueRegex`,
+//!   `queryFilterRegex`, an `isRegexp` name) is compiled again with
+//!   [`crate::regex`] for the `PatternSyntaxException`'s own message, which
+//!   nothing wraps (it is no `IllegalStateException`);
+//! * `PathFilter`'s `Validate.checkState(!includeCopy.isEmpty(), "No valid
+//!   include provided. Includes %s, Excludes %s", includes, excludes)`
+//!   prints the sets as read (`AbstractCollection.toString`, `[/]` for the
+//!   default include), wrapped by the constructor's `try`;
+//! * a DATE setting `ISO8601` cannot parse, read as a LONG or a DOUBLE, is
+//!   the JDK's helpful `NullPointerException` out of `Conversions`'
+//!   converter ([`DATE_NULL_POINTER_TEXT`]).
+//!
+//! What froe still cannot word (a pattern past froe's own bounds) stays
+//! refused.
 
 use crate::index::lucene::analysis::custom::{AnalysisError, build_default_analyzer};
 use crate::index::lucene::documents::custom_analyzers::read_analyzers;
+use crate::index::lucene::documents::name_pattern::ALL_PROPERTIES;
 use crate::index::{FilterPathSet, IndexError};
 use crate::query::QueryError;
+use crate::regex::{Pattern, RegexError};
 
 use super::NOT_BUILT;
 use super::request::java_error;
@@ -33,6 +48,13 @@ const PROPERTY_DEFINITION_NOTE: &str = " (the property definition ";
 /// What froe's reader appends to the aggregate include's
 /// `ArrayIndexOutOfBoundsException` message.
 const AGGREGATE_NOTE: &str = " (an aggregate include whose path has no element)";
+
+/// The image's `NullPointerException` text for `Conversions.convert(value,
+/// DATE).toLong()` (and `toDouble()`) of a date `ISO8601` cannot parse
+/// (`CompatVectors.java`, `date_toLong`).
+pub(super) const DATE_NULL_POINTER_TEXT: &str = "Cannot invoke \
+     \"java.util.Calendar.getTimeInMillis()\" because the return value of \
+     \"org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()\" is null";
 
 /// The messages froe's reader gives unwrapped although Oak throws them
 /// inside the constructor's `try`.
@@ -61,9 +83,43 @@ pub(super) fn constructor_exception(
                 "Invalid path in {list} paths list: {value}. Paths must be absolute."
             )))
         }
+        IndexError::EmptyIncludeSet {
+            includes, excludes, ..
+        } => Some(wrapped_state(&format!(
+            "No valid include provided. Includes [{}], Excludes [{}]",
+            includes.join(", "),
+            excludes.join(", ")
+        ))),
+        IndexError::ValuePatternFailed { pattern, .. } => pattern_syntax(pattern),
+        // `NamePattern` compiles the name's last element (the whole text
+        // for the all-properties pattern), as froe's reader does.
+        IndexError::NamePatternFailed { pattern, .. } => {
+            let expression = if pattern == ALL_PROPERTIES {
+                pattern.as_str()
+            } else {
+                super::name_of(pattern)
+            };
+            pattern_syntax(expression)
+        }
         IndexError::DefinitionRejected {
             exception, details, ..
         } => rejected(exception, details, state, path),
+        _ => None,
+    }
+}
+
+/// What `Pattern.compile(source)` throws, compiled again; `None` when it
+/// compiles or froe refuses it by its own bound.
+fn pattern_syntax(source: &str) -> Option<QueryError> {
+    match Pattern::compile(source) {
+        Err(RegexError::Syntax(error)) => Some(QueryError::new(
+            "java.util.regex.PatternSyntaxException",
+            error.to_string(),
+        )),
+        Err(RegexError::IndexOutOfBounds(read)) => Some(QueryError::new(
+            "java.lang.ArrayIndexOutOfBoundsException",
+            read.string_message(),
+        )),
         _ => None,
     }
 }
@@ -130,8 +186,17 @@ fn rejected(
             Some(QueryError::new("java.lang.NumberFormatException", message))
         }
         "ArithmeticException" => Some(QueryError::new("java.lang.ArithmeticException", message)),
-        // A date `ConfigUtil` cannot convert throws the JDK's helpful
-        // `NullPointerException`, which froe's reader does not word.
+        // Without a message: a date `ConfigUtil` cannot convert, the JDK's
+        // helpful text out of `Conversions`; with one, froe's reader worded
+        // it (`getPropertyType`'s).
+        "NullPointerException" => Some(QueryError::new(
+            "java.lang.NullPointerException",
+            if details == "(no message)" {
+                DATE_NULL_POINTER_TEXT
+            } else {
+                message
+            },
+        )),
         _ => None,
     }
 }

@@ -1649,15 +1649,46 @@ aggregator, and the intersection/concatenation cursors. Notes:
   `AggregationCursor` drops; their re-check phrase is unescaped, on
   `:suggest` (spellcheck) or `:fulltext` (suggest), and only an
   `IOException` is caught. `spellcheck?` without `term` throws
-  `new Term(":spellcheck", null)`'s `NullPointerException`.
+  `new Term(":spellcheck", null)`'s `NullPointerException`. The
+  `:suggest` field's terms are whole property values (measured in the
+  image, `fixtures/query-lucene-compat/`), so a spellcheck word survives
+  its re-check only when it is a whole `useInSuggest` value; the
+  `:spellcheck` field is not analyzed with the definition's analyzer, so
+  a suggestion that analyzer drops (a custom `Length` filter's short
+  word) has no token and the re-check searches `null`:
+  `NullPointerException: Cannot invoke "org.apache.lucene.search.Query.
+  rewrite(org.apache.lucene.index.IndexReader)" because "query" is null`,
+  through `AggregationCursor` too.
 * `tokenize` reads `text.charAt(offset)`: an analyzer offset past the end
   throws `StringIndexOutOfBoundsException` (`Index i out of bounds for
   length n`).
-* Refused as not built: a constructor failure froe's definition reader
-  words differently from Java (a pattern's `PatternSyntaxException`,
-  `PathFilter`'s empty include set, a date setting's helpful
-  `NullPointerException`), the highlighter's own runtime exceptions, and
-  the plan text of a binary native value (§6.7).
+* Constructor failures as Java words them: a pattern's
+  `PatternSyntaxException` (unwrapped, its `getMessage()`); `PathFilter`'s
+  `IllegalStateException("No valid include provided. Includes [..],
+  Excludes [..]")` printing the sets as read (`[/]` for the default
+  include), wrapped by the constructor's `try`; a DATE setting `ISO8601`
+  cannot parse, read as a LONG or DOUBLE: `NullPointerException: Cannot
+  invoke "java.util.Calendar.getTimeInMillis()" because the return value
+  of "org.apache.jackrabbit.oak.plugins.value.Conversions$5.toCalendar()"
+  is null` (probed, `CompatVectors.java`).
+* The highlighter's runtime exceptions escape `getExcerpt` and
+  `loadDocs`: `WeightedSpanTermExtractor`'s `new List[maxPosition + 1]`
+  (`NegativeArraySizeException: -4`) and `disjunctLists[position]`
+  (`ArrayIndexOutOfBoundsException: Index -2 out of bounds for length
+  4`), and `substring`'s `StringIndexOutOfBoundsException: Range [5, 3)
+  out of bounds for length 10` (unreachable with Lucene's own offsets,
+  which `OffsetAttribute.setOffset` validates). The extractor throws in
+  `QueryScorer.init`, before the highlighter's `try`, so the analyzer's
+  stream is left unclosed (a later query of the same JVM thread sees
+  `TokenStream contract violation: close() call missing`; JVM history).
+* `SimpleNodeAggregator.isNodeType` reads `jcr:primaryType` with
+  `getValue(STRING)`: a multi-valued one throws `Validate.checkState`'s
+  bare `IllegalStateException` (null message) out of the cursor; a
+  single BINARY is its record read as a string (an inline blob's UTF-8
+  content), so a binary `nt:file` aggregates. An external one is froe's
+  `R-query-external-blob` refusal.
+* Still refused: the plan text of a native query over an external
+  binary (§6.7).
 
 The Sling image's `/oak:index/lucene` is compatVersion 2 (see
 [`../interop.md`](../interop.md)).
@@ -4098,6 +4129,10 @@ image's `oak-store-spi` jar), which the prefix tests and the parser then
 read. froe tells the forms apart (task 1365): `BinaryReference::Bytes` is
 the `StringBasedBlob`, `BinaryReference::Created` a bound binary
 (`query::run` makes every BINARY bind value one), `Stored` a store's.
+`Filter::native_value` gives a `StringBasedBlob`'s string, so a
+`CAST('mlt?…' AS BINARY)` (or `spellcheck?`/`suggest?`) reaches that
+helper's branch in both versions, as a string would (the compatVersion 1
+fixture `fixtures/query-lucene-compat/` checks the plan text and rows).
 
 ### 6.8 `oak:scoreExplanation`
 

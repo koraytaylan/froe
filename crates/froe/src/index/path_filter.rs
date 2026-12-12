@@ -75,6 +75,8 @@ impl PathFilter {
         if included_paths.is_empty() {
             return Err(IndexError::EmptyIncludeSet {
                 definition_path: definition_path.to_owned(),
+                includes: includes.to_vec(),
+                excludes: excludes.to_vec(),
             });
         }
         Ok(Self {

@@ -529,7 +529,7 @@ fn fallback_failure(error: HighlightError) -> QueryError {
         HighlightError::Analysis(
             AnalysisError::Unsupported(reason) | AnalysisError::Undecidable(_, reason),
         ) => QueryError::refused(unsupported_rule(&reason), reason),
-        HighlightError::Runtime(class) => QueryError::new(class, ""),
+        HighlightError::Runtime { class, message } => QueryError::new(class, message),
         HighlightError::InvalidTokenOffsets(message) => QueryError::new(
             "org.apache.lucene.search.highlight.InvalidTokenOffsetsException",
             message,

@@ -1,0 +1,19 @@
+N	
+P		jcr:primaryType	7	0	nt:unstructured
+N	f
+P	f	jcr:primaryType	7	0	nt:unstructured
+N	f/n2
+P	f/n2	jcr:primaryType	7	0	nt:unstructured
+P	f/n2	text	1	0	the quick brown fox
+N	f/n3
+P	f/n3	jcr:primaryType	7	0	nt:unstructured
+P	f/n3	text	1	0	help with the helmet
+N	f/file1
+P	f/file1	jcr:primaryType	7	0	nt:file
+N	f/file1/jcr:content
+P	f/file1/jcr:content	jcr:primaryType	7	0	nt:unstructured
+P	f/file1/jcr:content	jcr:encoding	1	0	UTF-8
+P	f/file1/jcr:content	jcr:mimeType	1	0	text/plain
+N	f/n1
+P	f/n1	jcr:primaryType	7	0	nt:unstructured
+P	f/n1	text	1	0	hello

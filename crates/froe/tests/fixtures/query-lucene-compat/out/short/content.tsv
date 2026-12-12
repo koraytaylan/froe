@@ -1,0 +1,10 @@
+N	
+P		jcr:primaryType	7	0	nt:unstructured
+N	f
+P	f	jcr:primaryType	7	0	nt:unstructured
+N	f/n2
+P	f/n2	jcr:primaryType	7	0	nt:unstructured
+P	f/n2	text	1	0	hello
+N	f/n1
+P	f/n1	jcr:primaryType	7	0	nt:unstructured
+P	f/n1	text	1	0	cat

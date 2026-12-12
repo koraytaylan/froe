@@ -24,16 +24,19 @@ use crate::index::lucene::search::reader::view::IndexReaderView;
 use crate::index::lucene::search::scoring::searcher::{IndexSearcher, ScoreDoc};
 use crate::index::lucene::writer::StoredValue;
 use crate::query::QueryError;
+use crate::query::engine::evaluate::StoreBinaries;
 use crate::query::indexes::property::{
-    ILLEGAL_ARGUMENT_EXCEPTION, check_memory_limit, check_read_limit, parent_path, unreadable,
+    ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, check_memory_limit, check_read_limit,
+    parent_path, unreadable,
 };
 use crate::query::model::index_api::{Cursor, IndexRow, QueryContext};
+use crate::query::model::values::conversion::BinaryContent;
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 use super::super::{ancestor_path, search_exception};
 use super::features;
+use super::name_of;
 use super::request::LuceneRequest;
-use super::{NOT_BUILT, name_of};
 
 /// `QueryConstants.JCR_SCORE`.
 const SCORE_COLUMN: &str = "jcr:score";
@@ -508,7 +511,10 @@ impl Cursor for Aggregation<'_> {
 /// `SimpleNodeAggregator.getParents(root, path)` for Sling's rule: while
 /// the path is named `jcr:content` and its parent is an `nt:file`, that
 /// parent (`levelsUp` is 1, so only the parent is tested).
-fn aggregated_parents(root: &NodeState<'_>, path: &str) -> Result<Vec<String>, QueryError> {
+pub(super) fn aggregated_parents(
+    root: &NodeState<'_>,
+    path: &str,
+) -> Result<Vec<String>, QueryError> {
     let mut parents = Vec::new();
     let mut path = path.to_owned();
     while name_of(&path) == AGGREGATED_CHILD && depth(&path) >= 1 {
@@ -531,6 +537,13 @@ fn depth(path: &str) -> usize {
 
 /// `isNodeType(root, path, {nt:file})`: the node exists and its
 /// `jcr:primaryType`, read as a STRING, is `nt:file`.
+///
+/// `ps.getValue(STRING)` of a `SegmentPropertyState`: a multi-valued
+/// property fails `Validate.checkState(type.isArray())` with a bare
+/// `IllegalStateException`, which nothing on the cursor's path catches; a
+/// single BINARY is its record read by `SegmentReader.readString`, an
+/// inline blob's content as UTF-8 text (an external one is
+/// [`StoreBinaries`]' refusal).
 fn is_node_type(root: &NodeState<'_>, path: &str) -> Result<bool, QueryError> {
     let mut node = *root;
     for element in path.split('/').filter(|element| !element.is_empty()) {
@@ -550,16 +563,18 @@ fn is_node_type(root: &NodeState<'_>, path: &str) -> Result<bool, QueryError> {
     };
     match &property.values {
         crate::content::node::PropertyValues::Single(value) => match value {
-            crate::content::property::PropertyValue::Binary(_) => Err(QueryError::refused(
-                NOT_BUILT,
-                format!("a binary jcr:primaryType at {path}"),
-            )),
+            crate::content::property::PropertyValue::Binary(binary) => {
+                let text = StoreBinaries {
+                    provider: root.provider(),
+                }
+                .text(binary)?;
+                Ok(text == AGGREGATING_TYPE)
+            }
             value => Ok(value.as_text().as_deref() == Some(AGGREGATING_TYPE)),
         },
-        crate::content::node::PropertyValues::Multiple(_) => Err(QueryError::refused(
-            NOT_BUILT,
-            format!("a multi-valued jcr:primaryType at {path}"),
-        )),
+        crate::content::node::PropertyValues::Multiple(_) => {
+            Err(QueryError::java(ILLEGAL_STATE_EXCEPTION, None))
+        }
     }
 }
 
