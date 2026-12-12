@@ -12,7 +12,7 @@ use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{
     Cursor, IndexPlan, IndexRow, OrderEntry, QueryContext, QueryIndex,
 };
-use crate::query::model::values::conversion::NULL_POINTER;
+use crate::query::model::values::conversion::{NO_STORE, NULL_POINTER};
 use crate::query::{ErrorPhase, QueryError};
 
 use super::{request, run_offering, s1};
@@ -28,6 +28,8 @@ struct OfferedIndex {
     full_text: bool,
     /// `instanceof NativeQueryIndex`.
     native: bool,
+    /// The text of every filter queried (`FilterImpl.toString`).
+    filters: std::sync::Mutex<Vec<String>>,
 }
 
 impl OfferedIndex {
@@ -38,6 +40,7 @@ impl OfferedIndex {
             rows,
             full_text: false,
             native: false,
+            filters: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -102,9 +105,14 @@ impl QueryIndex for OfferedIndex {
 
     fn query<'a>(
         &self,
-        _: &IndexPlan,
+        plan: &IndexPlan,
         _: &QueryContext<'a>,
     ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
+        let text = plan.filter.java_text(NO_STORE)?;
+        self.filters
+            .lock()
+            .expect("not poisoned")
+            .push(String::from_utf16_lossy(&text));
         Ok(Box::new(OfferedRows {
             rows: self.rows.clone().into_iter(),
             read: 0,
@@ -480,4 +488,46 @@ fn a_native_condition_needs_a_native_index() {
     let aggregate = kinded(true, false);
     let run = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&aggregate]);
     assert_eq!(run.ok(), 0);
+}
+
+// Review finding E3 (task 1375): `OrImpl.restrictPushDownInList` gathers
+// the values in a `LinkedHashSet<StaticOperandImpl>`, whose `equals` is
+// the literal's `PropertyStateValue.equals` (`compareTo`): `-0.0` and
+// `0.0` are two values, two `NaN`s one.
+#[test]
+fn a_pushed_down_in_list_keeps_values_by_oak_s_equality() {
+    for (first, second, expected) in [
+        ("-0.0", "0.0", "in(-0.0, 0.0)]"),
+        ("NaN", "NaN", "in(NaN)]"),
+    ] {
+        let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+        let statement = format!(
+            "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+             WHERE s.[d] = CAST('{first}' AS DOUBLE) \
+             OR (s.[d] = CAST('{second}' AS DOUBLE) AND s.[n] = 1)"
+        );
+        let _ = run_offering(s1(), &request(&statement), &Settings::IMAGE, &[&index]);
+        let filters = index.filters.lock().expect("not poisoned");
+        assert!(
+            filters.iter().any(|text| text.contains(expected)),
+            "{expected}: {filters:?}"
+        );
+    }
+}
+
+// Review finding E4 (task 1375): `PropertyValueImpl.getPropertyExistence`
+// builds a `PropertyExistenceImpl` no query binds, so the condition an
+// `OR` pushes down restricts the filter with the name as written.
+#[test]
+fn a_pushed_down_derived_existence_keeps_its_name_as_written() {
+    let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+    let statement = "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+                     WHERE s.[./x] = 1 OR s.[./x] > 5";
+    let _ = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&index]);
+    let filters = index.filters.lock().expect("not poisoned");
+    assert!(!filters.is_empty());
+    for text in filters.iter() {
+        assert!(text.contains("./x=[is not null]"), "{text}");
+        assert!(!text.contains(" x=[is not null]"), "{text}");
+    }
 }

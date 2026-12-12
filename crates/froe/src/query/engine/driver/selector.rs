@@ -33,7 +33,7 @@ use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, OakPathMapper};
 use crate::query::model::values::{PropertyValue, Value};
 
-use super::restrict::Restrictor;
+use super::restrict::{Pushed, Restrictor};
 
 /// What every selector of a statement reads: the store, the offered
 /// indexes, the binaries and the session's name mapper.
@@ -70,7 +70,7 @@ struct SelectorState<'a> {
     /// `plan`.
     plan: Option<Rc<SelectorExecutionPlan>>,
     /// `selectorConstraints`: what was pushed down.
-    pushed: Vec<Constraint>,
+    pushed: Vec<Pushed>,
     /// `isParent`.
     is_parent: bool,
     /// `joinCondition`: the condition of the join this selector is the
@@ -293,8 +293,8 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             let full_text = restrictor.full_text_constraint(constraint, name)?;
             filter.set_full_text_constraint(full_text);
         }
-        for constraint in &state.pushed {
-            restrictor.restrict(constraint, &mut filter)?;
+        for pushed in &state.pushed {
+            restrictor.restrict_pushed(pushed, &mut filter)?;
         }
         filter.restrict_options()?;
         Ok(filter)
@@ -325,7 +325,7 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
         }
         for at in 0..self.states[selector].pushed.len() {
             let (passes, stop) = self.with_row(|evaluator, row| {
-                let constraint = &self.states[selector].pushed[at];
+                let constraint = &self.states[selector].pushed[at].constraint;
                 if evaluator.evaluate(constraint, row)? {
                     Ok::<_, QueryError>((true, false))
                 } else {
