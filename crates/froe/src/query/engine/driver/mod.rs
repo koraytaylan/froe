@@ -80,6 +80,9 @@ use validator::QueryValidator;
 /// `java.io.IOException`: the sink could not take a row. The caller's
 /// own failure, which it reports in place of this error.
 const IO_EXCEPTION: &str = "java.io.IOException";
+/// `QueryConstants.REP_FACET + "("`, the start of a facet column's name
+/// (`FacetMerger.hasFacets`).
+const FACET_COLUMN_PREFIX: &str = "rep:facet(";
 
 /// Answers `request` over the store of `cx` with the offered `indexes`
 /// (in the index provider's order), as `QueryManager.createQuery(…)
@@ -835,8 +838,19 @@ fn rows<'e, 'a>(
                 .iter()
                 .map(|column| column.column_name.clone())
                 .collect();
-            let (left_rows, left_measured) = rows(env, union.left, false)?;
-            let (right_rows, right_measured) = rows(env, union.right, false)?;
+            // `setMeasure` reaches both sides, so `left.getRows()` and
+            // `right.getRows()` are measuring iterators. Without facet
+            // columns the union reads their delegates, the plain rows;
+            // with them `FacetMerger` reads the measuring iterators' own
+            // rows, which have only MEASURE's columns, and fails on
+            // `rep:facet(…)` (`Column not found`, wrapped by
+            // `FacetResult`).
+            let measured_sides = union.measure
+                && left_names
+                    .iter()
+                    .any(|name| name.starts_with(FACET_COLUMN_PREFIX));
+            let (left_rows, left_measured) = rows(env, union.left, measured_sides)?;
+            let (right_rows, right_measured) = rows(env, union.right, measured_sides)?;
             let order_by = (!union.orderings.is_empty())
                 .then(|| RowOrder::new(descending(&union.orderings), env.binaries));
             let merged = union_rows(

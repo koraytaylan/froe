@@ -293,6 +293,45 @@ fn a_failing_facet_count_throws_when_a_facet_column_is_read() {
     assert_eq!(unread.ok(), 1);
 }
 
+// Review finding F4 (task 1375): `UnionQueryImpl.setMeasure` reaches both
+// sides, and with a `rep:facet(…)` column `FacetMerger` reads the first row
+// of each side's measuring iterator, whose rows have only MEASURE's
+// columns: `ResultRowImpl.getValue`'s `Column not found`, rethrown by
+// `FacetResult` as `new RuntimeException(e)` while iterating. Without a
+// facet column the measured union answers its counts.
+#[test]
+fn a_measured_union_with_a_facet_column_fails_in_the_facet_merger() {
+    let index = OfferedIndex::new(
+        "/oak:index/offered",
+        vec![row("/content/t/a"), row("/content/t/b")],
+    );
+    let union = |columns: &str| {
+        format!(
+            "MEASURE SELECT {columns} FROM [nt:unstructured] WHERE [a] = 1 \
+             UNION SELECT {columns} FROM [nt:unstructured] WHERE [b] = 1"
+        )
+    };
+    let faceted = run_offering(
+        s1(),
+        &request(&union("[rep:facet(title)]")),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert_eq!(
+        faceted.error().to_string(),
+        "java.lang.RuntimeException: java.lang.IllegalArgumentException: \
+         Column not found: rep:facet(title)"
+    );
+    assert_eq!(faceted.error().phase, ErrorPhase::WhileIterating);
+    let plain = run_offering(
+        s1(),
+        &request(&union("[jcr:path]")),
+        &Settings::IMAGE,
+        &[&index],
+    );
+    assert!(plain.ok() > 0);
+}
+
 /// Two offered advanced indexes of equal cost, named `first` then
 /// `second` (`""` is Java's `null`), and what the statement gives.
 fn tie(first: &'static str, second: &'static str, statement: &str) -> super::Run {
