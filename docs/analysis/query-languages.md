@@ -1298,8 +1298,12 @@ unions, and `SelectorImpl.getPlan`'s prefix. The forms, all from the
 
 `ConstraintImpl.simplify()` returns the node itself; overrides:
 
-* **`AndImpl`**: flatten nested ANDs, simplify children, drop duplicates
+* **`AndImpl`**: simplify children, flatten nested ANDs, drop duplicates
   (`LinkedHashSet` on `equals` = `toString` equality); one child → that child.
+  Flattening tests each child's **simplified** form (`simple instanceof
+  AndImpl`), so an `OR` that collapses into one `AND` (`(b and c) or (b and
+  c)`) is unwound too, and so is an `AND` collapsing into an `OR` under an
+  `OR` (task 1375, image vectors in `sql2-normalise-vectors.txt`).
 * **`OrImpl`**: flatten and de-duplicate likewise; then **every** `x = v`
   and `x in(…)` leaves the set, their values gathering per dynamic operand
   `x` (by `equals`) in a `LinkedHashMap` of `LinkedHashSet`s, and each

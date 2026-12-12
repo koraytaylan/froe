@@ -640,9 +640,22 @@ fn simplify_inner(constraint: Constraint) -> Simple {
                             set.insert(item);
                         }
                     }
-                    other => {
-                        set.insert(other.into_hashed());
-                    }
+                    // A child that collapsed into an `AND` (an `OR` of
+                    // equal `AND`s) is unwound too: Oak tests the
+                    // simplified constraint, `simple instanceof AndImpl`.
+                    other => match other.into_hashed() {
+                        Hashed {
+                            constraint: Constraint::And(items),
+                            ..
+                        } => {
+                            for item in items {
+                                set.insert(Hashed::new(item));
+                            }
+                        }
+                        simple => {
+                            set.insert(simple);
+                        }
+                    },
                 }
             }
             Simple::And(set)
@@ -653,7 +666,20 @@ fn simplify_inner(constraint: Constraint) -> Simple {
                 match simplify_inner(child) {
                     Simple::Or(nested) if state.is_empty() => state = nested,
                     Simple::Or(nested) => state.absorb(nested),
-                    other => state.add(other.into_hashed()),
+                    // A child that collapsed into an `OR` (an `AND` of
+                    // equal `OR`s) is unwound too (`simple instanceof
+                    // OrImpl`); its members are merged again.
+                    other => match other.into_hashed() {
+                        Hashed {
+                            constraint: Constraint::Or(items),
+                            ..
+                        } => {
+                            for item in items {
+                                state.add(Hashed::new(item));
+                            }
+                        }
+                        simple => state.add(simple),
+                    },
                 }
             }
             Simple::Or(state)

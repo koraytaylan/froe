@@ -673,3 +673,29 @@ fn property_names_normalise_element_by_element() {
     assert_eq!(normal("*/*").unwrap(), "*/*");
     assert_eq!(normal("a/").unwrap(), "a");
 }
+
+/// Review finding F1 (task 1375): a child whose simplified form collapsed
+/// into the opposite connective is unwound, as `OrImpl.simplify` and
+/// `AndImpl.simplify` test the simplified constraint (`simple instanceof
+/// OrImpl`/`AndImpl`). Oak's texts are the image's
+/// (`sql2-normalise-vectors.txt`, "review findings").
+#[test]
+fn a_child_collapsed_into_the_opposite_connective_is_unwound() {
+    for (statement, expected) in [
+        (
+            "SELECT * FROM [nt:base] WHERE [a]=1 OR (([a]=2 OR [c]=3) AND ([a]=2 OR [c]=3))",
+            "([nt:base].[a] in(1, 2)) or ([nt:base].[c] = 3)",
+        ),
+        (
+            "SELECT * FROM [nt:base] WHERE [x]=1 AND (([b]=1 AND [c]=1) OR ([b]=1 AND [c]=1))",
+            "([nt:base].[x] = 1) and ([nt:base].[b] = 1) and ([nt:base].[c] = 1)",
+        ),
+    ] {
+        let lines = lines_for(statement);
+        let init = lines
+            .iter()
+            .find_map(|line| line.strip_prefix("init "))
+            .unwrap_or_else(|| panic!("{lines:?}"));
+        assert!(init.ends_with(&format!(" where {expected}")), "{init}");
+    }
+}
