@@ -107,7 +107,7 @@ struct Row {
 /// One fake selector: what `SelectorImpl` keeps.
 struct Fake {
     name: String,
-    node_type_name: String,
+    node_type_name: Option<String>,
     plan: Option<Rc<SelectorExecutionPlan>>,
     /// The path the fake `createFilter(true)` gives.
     filter_path: String,
@@ -278,8 +278,8 @@ impl PlannedSelectors for Fakes {
         &self.selectors[selector].name
     }
 
-    fn node_type_name(&self, selector: usize) -> &str {
-        &self.selectors[selector].node_type_name
+    fn node_type_name(&self, selector: usize) -> Option<&str> {
+        self.selectors[selector].node_type_name.as_deref()
     }
 
     fn execution_plan(&self, selector: usize) -> Option<Rc<SelectorExecutionPlan>> {

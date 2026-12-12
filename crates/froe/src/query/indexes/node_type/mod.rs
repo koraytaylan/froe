@@ -52,8 +52,9 @@ use super::property::stored::{lookup_names, stored_text};
 use super::property::unique::{self, UniqueQuery};
 use super::property::{
     ChainedPaths, ILLEGAL_ARGUMENT_EXCEPTION, ILLEGAL_STATE_EXCEPTION, INDEX_CONTENT_NODE_NAME,
-    PathCursor, PathIterable, unreadable,
+    NULL_POINTER_EXCEPTION, PathCursor, PathIterable, unreadable,
 };
+use super::type_registry::{TypeSet, with_null};
 use reference::string_value;
 
 /// `NodeTypeIndex.getIndexName()` — with a capital `T`, unlike the
@@ -162,8 +163,8 @@ pub(crate) fn cost(filter: &Filter, root: &NodeState<'_>) -> Result<f64, QueryEr
     if !is_indexed(root, &filter.path, filter)? {
         return Ok(f64::INFINITY);
     }
-    let primary = lookup_cost(root, filter, JCR_PRIMARY_TYPE, &filter.primary_types)?;
-    let mixin = lookup_cost(root, filter, JCR_MIXIN_TYPES, &filter.mixin_types)?;
+    let primary = lookup_cost(root, filter, JCR_PRIMARY_TYPE, TypeSet::PrimaryTypes)?;
+    let mixin = lookup_cost(root, filter, JCR_MIXIN_TYPES, TypeSet::MixinTypes)?;
     Ok(primary + mixin)
 }
 
@@ -201,10 +202,10 @@ fn query<'a>(
         root,
         filter,
         JCR_PRIMARY_TYPE,
-        &filter.primary_types,
+        TypeSet::PrimaryTypes,
         settings,
     )?;
-    let mixin = lookup_query(root, filter, JCR_MIXIN_TYPES, &filter.mixin_types, settings)?;
+    let mixin = lookup_query(root, filter, JCR_MIXIN_TYPES, TypeSet::MixinTypes, settings)?;
     let paths = ChainedPaths::new(vec![primary, mixin]);
     Ok(Box::new(PathCursor::new(Box::new(paths), settings)))
 }
@@ -431,14 +432,14 @@ fn lookup_cost(
     root: &NodeState<'_>,
     filter: &Filter,
     property_name: &str,
-    types: &GenericJavaHashSet<String>,
+    types: TypeSet,
 ) -> Result<f64, QueryError> {
     let Some(definition) = index_node(root, "/", property_name, filter)? else {
         return Ok(f64::INFINITY);
     };
     let unique = is_unique(&definition.node)?;
     let pattern = PlannerPattern::read(&definition.node)?;
-    let values = encode(types, &pattern)?;
+    let values = encode(filter, types, &pattern)?;
     let count = if unique {
         unique::count(
             &definition.node,
@@ -470,7 +471,7 @@ fn lookup_query<'a>(
     root: &NodeState<'a>,
     filter: &Filter,
     property_name: &str,
-    types: &GenericJavaHashSet<String>,
+    types: TypeSet,
     settings: &'a Settings,
 ) -> Result<Box<dyn PathIterable<'a> + 'a>, QueryError> {
     let Some(definition) = index_node(root, "/", property_name, filter)? else {
@@ -481,7 +482,7 @@ fn lookup_query<'a>(
     };
     let pattern = PlannerPattern::read(&definition.node)?;
     let unique = is_unique(&definition.node)?;
-    let values = encode(types, &pattern)?;
+    let values = encode(filter, types, &pattern)?;
     Ok(if unique {
         Box::new(UniqueQuery::new(
             &definition.node,
@@ -518,16 +519,40 @@ fn is_unique(definition: &NodeState<'_>) -> Result<bool, QueryError> {
 /// the `StringIndexOutOfBoundsException` of a `\b{g}` read past the end,
 /// or the `NullPointerException` of a single non-`STRING` prefix (the
 /// image's `pattern/nodetype/*` cases).
+///
+/// **A `null` type** (a selector type without a single-`NAME`
+/// `jcr:nodeTypeName`, task 1375's F7b). `ValuePattern.matches(null)` is
+/// true, so the read keeps it, in the order Oak's set holds it
+/// ([`with_null`]), after every other name has been tested; then
+/// `encode`'s `v.isEmpty()` on it is the `NullPointerException` the image
+/// shows (`tests/fixtures/query-review-1375-f7b/out/indexed.tsv`). Nothing
+/// before it in that loop throws, so a query whose selector the node-type
+/// index serves fails while it is costed.
 fn encode(
-    types: &GenericJavaHashSet<String>,
+    filter: &Filter,
+    types: TypeSet,
     pattern: &PlannerPattern,
 ) -> Result<Vec<String>, QueryError> {
+    let names = match types {
+        TypeSet::PrimaryTypes => &filter.primary_types,
+        TypeSet::MixinTypes => &filter.mixin_types,
+        TypeSet::Supertypes => &filter.supertypes,
+    };
     let mut read = GenericJavaHashSet::new();
-    for name in types.iter() {
-        let units: Vec<u16> = name.encode_utf16().collect();
-        if pattern.matches(&units)? {
-            read.insert(name.clone());
+    let mut null = false;
+    for name in with_null(names, filter.null_in(types)) {
+        match name {
+            Some(name) => {
+                let units: Vec<u16> = name.encode_utf16().collect();
+                if pattern.matches(&units)? {
+                    read.insert(name);
+                }
+            }
+            None => null = true,
         }
+    }
+    if null {
+        return Err(QueryError::new(NULL_POINTER_EXCEPTION, ENCODE_NULL_MESSAGE));
     }
     let mut encoded = GenericJavaHashSet::new();
     for name in read.iter() {
@@ -535,6 +560,12 @@ fn encode(
     }
     Ok(encoded.iter().cloned().collect())
 }
+
+/// The image's helpful message for `PropertyIndexUtil.encode` over a set
+/// holding `null`: its loop calls `v.isEmpty()` (probed,
+/// `tests/fixtures/query-review-1375-f7b/out/indexed.tsv`).
+pub(crate) const ENCODE_NULL_MESSAGE: &str =
+    "Cannot invoke \"String.isEmpty()\" because \"v\" is null";
 
 #[cfg(test)]
 mod tests;

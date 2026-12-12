@@ -210,6 +210,25 @@ fn node_type_clauses_come_in_the_type_sets_hash_order() {
     assert_eq!(query_to_string(&query), "*:*");
 }
 
+/// Task 1375 review finding F7b: a selector type whose
+/// `jcr:nodeTypeName` is not a NAME puts `null` into its primary types,
+/// and `new Term(JCR_PRIMARYTYPE, null)` throws (which `loadDocs` catches:
+/// no rows, `tests/fixtures/query-review-1375-f7b/out/indexed.tsv`). A rule
+/// that does not index `jcr:primaryType` never reaches it.
+#[test]
+fn a_null_type_name_fails_the_node_type_clause() {
+    let mut filter = unstructured(PathRestriction::NoRestriction, "/");
+    filter.node_type_name = None;
+    filter.primary_types.insert("my:sub".to_owned());
+    let plan = IndexPlan::new("/oak:index/qtest".to_owned(), filter);
+    let mut result = Plan::fixture();
+    result.primary_type_indexed = true;
+    let error = planned(&plan, &result, &Function(None)).expect_err("the term's NPE");
+    assert_eq!(error.java_class, "java.lang.NullPointerException");
+    let query = planned(&plan, &Plan::fixture(), &Function(None)).expect("a query");
+    assert_eq!(query_to_string(&query), "*:*");
+}
+
 #[test]
 fn direct_children_are_an_ancestor_and_a_depth() {
     // QI §8.2 #6.

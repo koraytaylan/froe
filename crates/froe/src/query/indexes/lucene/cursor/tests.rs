@@ -207,7 +207,8 @@ fn filter(node_type: &str, supertypes: &[&str]) -> Filter {
     }
     let selector = Selector {
         node_type: node_type.to_owned(),
-        node_type_name: node_type.to_owned(),
+        node_type_name: Some(node_type.to_owned()),
+        is_mixin: false,
         selector_name: "a".to_owned(),
         matches_all_types: node_type == "nt:base",
         supertypes: set,

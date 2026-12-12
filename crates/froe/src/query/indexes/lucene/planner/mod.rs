@@ -643,7 +643,7 @@ fn native_function_plan(
     ] {
         if query.starts_with(prefix) {
             if enabled {
-                can_handle = base_type == filter.node_type_name;
+                can_handle = filter.node_type_name.as_ref() == Some(&base_type);
                 result.unique_paths_required = false;
             } else {
                 can_handle = false;
@@ -768,7 +768,7 @@ fn applicable_rule(rules: &IndexingRules, filter: &Filter) -> Option<(usize, Str
                 .rules
                 .iter()
                 .any(|candidate| candidate.registers_under(&rule.node_type_name))
-                || rule.node_type_name == filter.node_type_name;
+                || filter.node_type_name.as_ref() == Some(&rule.node_type_name);
             if matching {
                 return Some((index, rule.node_type_name.clone()));
             }
