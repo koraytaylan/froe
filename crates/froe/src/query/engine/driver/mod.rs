@@ -67,12 +67,10 @@ use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
 use crate::query::model::values::{JavaText, PropertyValue};
-use crate::query::{
-    QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
-};
+use crate::query::{QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink};
 
-use parse::parse_query;
 use columns::{DeliveredRow, RowOrigin, current_row, query_columns, row_columns, row_path};
+use parse::parse_query;
 use selector::{Env, QueryParts, QuerySelectors};
 use shape::contains_unfiltered_full_text;
 
