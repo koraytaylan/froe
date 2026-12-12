@@ -572,6 +572,11 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
       - add `useInSuggest` to `auxSpell` (1316's `qi_auxiliary`) for a positive spellcheck result;
       - add an unprefixed excerpt property holding `/` and the other entity characters for E2's `&#x2F;`;
       - correct the `qi_auxiliary` docs ("none plans another's case").
+  - **From 1371 (`d6d2bd6c`, merged in `beac08d6`; the task stays open):** the scoring phase compares all of QI §8.4 #1–15 across two stores. 46 of 48 comparisons agree, covering scores, cross-segment tie order, idf counting deleted documents, NaN when sorting by a property, sort-type mismatch, the 1025-value IN and the score explanation.
+    - **Fails:** #12 with limit 70 / offset 45. Oak plans `/oak:index/scoring` (cost 130); froe caps entry counts at offset+limit (QE §5.2), the costs tie, and froe picks `/oak:index/lucene`.
+      - Oak's debug log shows uncapped costs even with `setLimit(115)`, although the 1.90 bytecode reads `limit` in the plan loop.
+      - Root cause open. Owner: the limit-planning follow-up (launched now). 1371 is recorded done when the phase passes.
+    - **QI §8.4 #8 corrected:** reaching the Boolean rewrite needs a summed docFreq below `(int)(0.001*maxDoc)`; the phase uses 4000+ documents.
   - **From 1304 (`ecdc2c1b`):**
     - `OakDirectory::open_with_data_store` is the opener the query uses.
     - With `--data-store` given and an index record missing from it, froe currently refuses with `R-query-external-blob`. Oak would raise a read error, so 1318 must settle Oak's exact failure text and 1365 must reproduce it. An external id with no `--data-store` stays refused.
