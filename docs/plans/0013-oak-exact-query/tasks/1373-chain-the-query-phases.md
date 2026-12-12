@@ -12,8 +12,8 @@ touches:
 checks:
   - name: task
     command: 'bash -n scripts/interop-fixture.sh'
-status: planned
-merged_as: ""
+status: done
+merged_as: "07c13324"
 ---
 # Chain The Query Phases
 
