@@ -581,7 +581,12 @@ The roll-up row in [../STATUS.md](../STATUS.md) must stay in sync with this file
     - **Fails:** the 4 rows cases of §8.2 #4 (V1 `AggregateIndex`). The EXPLAINs match, but froe yields no rows.
       - Likely cause: `driver/selector.rs:448` treats only `"lucene"` as a full-text index, so froe re-evaluates `CONTAINS` on the node. Oak skips that for any `FulltextQueryIndex`, including `aggregate lucene`.
       - Also unexplained: iteration stops after the first aggregated row.
-      - Owner: the V1-aggregate follow-up (launched now). 1370 is recorded done when the phase passes.
+      - **Fixed** by the V1-aggregate follow-up (`09dab1e1`):
+        - Oak tests `instanceof FulltextQueryIndex` / `NativeQueryIndex`, and `AggregateIndex` is full-text but not native.
+        - The early stop was Oak's own `evaluateStop`.
+        - The phase passes all 138 cases, so 1370 is done.
+        - `QueryIndex` gains `is_full_text_query_index` and `is_native_query_index`; `RowView` gains `uses_native_query_index`.
+        - **1375:** move the native flag into `SelectorRow` and drop `driver/kinds.rs`.
     - **For 1375:**
       - 1316's `qrel`, `qsync` and `ftTest` undercut `qtest` in the image, so cases name their index. Fix the preambles or add `queryPaths`.
       - `issamenode` always plans traversal `oneNode` (§8.2 #7).
