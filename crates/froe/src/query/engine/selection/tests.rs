@@ -342,6 +342,50 @@ fn the_limit_caps_the_entries_read() {
     assert_eq!(max_entry_count(None, Some(5)), 5);
 }
 
+// QE §5.2, observed in the pinned image on QI §8.4 #12's store: a plan of
+// 129 entries and one of 8409 cost 130 and 8410 unlimited, but 116 each
+// under `setLimit(70)`/`setOffset(45)` or `setLimit(115)`, so the name
+// tie-break picks `/oak:index/lucene`; `setLimit(1)` costs 2 each.
+#[test]
+fn a_window_ties_the_scoring_plans_and_the_name_decides() {
+    let fakes = [(
+        "lucene-property",
+        2.1,
+        Fake::Advanced(vec![
+            plan("/oak:index/scoring", 1.0, 129),
+            plan("/oak:index/lucene", 1.0, 8409),
+        ]),
+    )];
+    let pick = |max_entries: i64| {
+        let outcome = select_in(&Node::default(), &fakes, &everything(), None, max_entries);
+        (outcome.plan, outcome.cost.to_bits())
+    };
+    assert_eq!(
+        pick(max_entry_count(None, None)),
+        ("/oak:index/scoring".to_owned(), 130.0_f64.to_bits())
+    );
+    for window in [(Some(45), Some(70)), (None, Some(115))] {
+        assert_eq!(
+            pick(max_entry_count(window.0, window.1)),
+            ("/oak:index/lucene".to_owned(), 116.0_f64.to_bits())
+        );
+    }
+    assert_eq!(
+        pick(max_entry_count(None, Some(1))),
+        ("/oak:index/lucene".to_owned(), 2.0_f64.to_bits())
+    );
+    // At 129 both cost 130 and the name decides; from 130 on the capped
+    // lucene plan costs 131 and scoring wins.
+    assert_eq!(
+        pick(max_entry_count(None, Some(129))).0,
+        "/oak:index/lucene"
+    );
+    assert_eq!(
+        pick(max_entry_count(None, Some(130))).0,
+        "/oak:index/scoring"
+    );
+}
+
 /// `/content/qe/t` with a counter that sampled it (`:cnt` 1000: 1100
 /// under the maximum bound), nothing for `/` (the fallback 2000).
 fn counted() -> Node {
@@ -630,7 +674,7 @@ fn traversal_fails_only_when_asked_to() {
     assert_eq!(error.java_class, ILLEGAL_ARGUMENT);
     assert_eq!(
         error.message,
-        "Traversal query (query without index): SELECT * FROM [nt:base]; called by froe query; \
+        "Traversal query (query without index): SELECT * FROM [nt:base]; called by (<function not configured>); \
          consider creating an index"
     );
     let failing = Settings {

@@ -1685,8 +1685,8 @@ Both escape the JCR API unwrapped from `RowIterator.next()`/`hasNext()` (§1.3).
 (`isPotentiallySlow`) and not explicitly allowed — `OPTION(TRAVERSAL OK)`
 allows; `TRAVERSAL FAIL` or `DEFAULT` with `failTraversal` fails;
 `WARN`/`DEFAULT` warns — the text
-`"Traversal query (query without index): " + statement + "; called by " + caller + "; consider creating an index"`
-is thrown as `IllegalArgumentException` (FAIL) or logged (WARN). In the
+`"Traversal query (query without index): " + statement + "; called by " + caller + "; consider creating an index"`,
+with `caller` `(<function not configured>)` in the image (§16), is thrown as `IllegalArgumentException` (FAIL) or logged (WARN). In the
 image `failTraversal` is false, so `DEFAULT` only logs. Internal queries
 (`isInternal`) are exempt. Traversal of hidden nodes (`:`-prefixed) never
 returns them (`TraversingCursor` skips `NodeStateUtils.isHidden`, and
@@ -1818,7 +1818,7 @@ stated): `/content/t` with children `a{p='a', n=1, d=DATE 2020-01-01T00:00:00.00
 20. `SELECT * FROM [nt:unstructured] AS s WHERE CONTAINS(s.*, 'hello')` — without a full-text index: no rows; with the default Lucene index: rows and `[jcr:score]` **(C)**.
 21. `SELECT [rep:excerpt] FROM [nt:unstructured] WHERE CONTAINS(*, 'hello')` **(C)**.
 22. `SELECT * FROM [nt:unstructured] WHERE ISDESCENDANTNODE('/content') OPTION(LIMIT 2, OFFSET 1)`.
-23. `SELECT * FROM [nt:unstructured] OPTION(TRAVERSAL FAIL)` **(E)** — `java.lang.IllegalArgumentException: Traversal query (query without index): …` text up to `; called by` (caller is environment-specific, §16). In the pinned image the `nodetype` index serves `[nt:unstructured]`, so this statement answers rows; the traversal text needs a selector no index serves, such as `SELECT * FROM [nt:base] WHERE [x] = 1 OPTION(TRAVERSAL FAIL)` (task 1368).
+23. `SELECT * FROM [nt:unstructured] OPTION(TRAVERSAL FAIL)` **(E)** — `java.lang.IllegalArgumentException: Traversal query (query without index): …` text in full; the caller is `(<function not configured>)` (§16). In the pinned image the `nodetype` index serves `[nt:unstructured]`, so this statement answers rows; the traversal text needs a selector no index serves, such as `SELECT * FROM [nt:base] WHERE [x] = 1 OPTION(TRAVERSAL FAIL)` (task 1368).
 24. Error texts **(E)**: `SELECT * FROM [nt:base] WHERE name =>'Hello'`, `select * fro`, `SELECT * FROM [nt:nope]`, `SELECT * FROM [nt:base] WHERE [x] = +'a'`, `SELECT * FROM [nt:base] OPTION(INDEX TAG [a-b])`, `SELECT * FROM [nt:base] OPTION(TRAVERSAL MAYBE)`, `SELECT * FROM [nt:base] WHERE CONTAINS(., 'x')`, an unterminated `'abc` and `[abc`.
 25. `SELECT * FROM [nt:base] AS a UNION SELECT * FROM [nt:base] AS b` **(E)** — the shared selector map.
 26. `SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, 'a OR')` **(E)** and `CONTAINS(*, '"abc')` — full-text syntax errors at execution.
@@ -1883,12 +1883,16 @@ the `EXPLAIN` vectors of `sql2_explain.txt`; then execution.
 * **Session state** — session-local namespace remappings and non-admin access
   control filtering of rows; froe answers for an admin session without
   remappings.
-* **Caller names** — the `; called by <caller>` part of the traversal message
-  is the Java stack frame of the caller (`IndexUtils.getCaller`). In the
-  pinned image the text read
-  `; called by (<function not configured>); consider creating an index`
-  for a statement run through the query probe (task 1368), so the caller
-  there is not a stack frame.
+* **Caller names (settled, not environment-specific in the image)** — the
+  `; called by <caller>` part of the traversal message is
+  `IndexUtils.getCaller(settings.getIgnoredClassNamesInCallTrace())`. It
+  names a stack frame only when that list is non-empty; the list defaults
+  to empty (`QueryEngineSettings.classNamesIgnoredInCallTrace`) and is set
+  only by `QueryEngineSettingsService` (inactive in the image, QE §1.2) or
+  the `QueryEngineSettings` MBean. An empty list answers
+  `(<function not configured>)`, observed in the pinned image (task 1368),
+  so froe prints `; called by (<function not configured>); consider
+  creating an index` exactly.
 * **Live index state** — asynchronous Lucene indexes lag the content; results
   of queries answered by an async index depend on the last indexing cycle.
 * **JDK texts** — messages of `NumberFormatException`, `BigDecimal` and enum

@@ -372,6 +372,22 @@ fn bind_parameter(bindings: &[(&str, &str, &str)]) -> String {
         .join("\n")
 }
 
+/// One `--data-urlencode` argument for the probe. A value comes from a
+/// file in `directory`, so no character of a statement is read by curl or
+/// a shell; an empty value is sent inline as `name=`. From an empty file
+/// curl sends nothing at all, not even `name=`, so the body holds `&&`,
+/// and Sling then drops the parameter after it: with `bind` empty, Oak
+/// never saw `limit` (observed in the pinned image by the limit-planning
+/// follow-up to task 1371 of plan 0013).
+fn probe_parameter(directory: &Path, name: &str, value: &str) -> String {
+    if value.is_empty() {
+        return format!("{name}=");
+    }
+    let file = directory.join(name);
+    std::fs::write(&file, value).expect("write a probe parameter");
+    format!("{name}@{}", file.display())
+}
+
 /// Runs one statement through the probe and parses Oak's answer.
 pub(crate) fn oak_query(port: u16, query: &ProbeQuery<'_>) -> OakAnswer {
     let directory = work_root().join(format!("query-probe-{}", std::process::id()));
@@ -401,14 +417,10 @@ pub(crate) fn oak_query(port: u16, query: &ProbeQuery<'_>) -> OakAnswer {
     command.args(["-w", "\nHTTP %{http_code}"]);
     // Sling decodes parameters as ISO-8859-1 unless told.
     command.args(["--data-urlencode", "_charset_=UTF-8"]);
-    // Each value from a file, so no character of a statement is read by
-    // curl or a shell.
     for (name, value) in &parameters {
-        let file = directory.join(name);
-        std::fs::write(&file, value).expect("write a probe parameter");
         command
             .arg("--data-urlencode")
-            .arg(format!("{name}@{}", file.display()));
+            .arg(probe_parameter(&directory, name, value));
     }
     command.arg(format!("http://localhost:{port}{QUERY_RESOURCE}.html"));
     let output = command.output().expect("run the query probe");
@@ -525,6 +537,12 @@ fn smoke(port: u16) {
     )
     .expect_success(&window);
     assert_eq!(answer.column("p"), [Some("b".to_owned())], "{answer:?}");
+    // The same window without a bind value: the probe's empty `bind`
+    // must not swallow `limit` (`probe_parameter`).
+    let literal = window.replace("$v", "'a'");
+    let answer = oak_query(port, &ProbeQuery::sql2(&literal).window(Some(1), Some(1)))
+        .expect_success(&literal);
+    assert_eq!(answer.column("p"), [Some("b".to_owned())], "{answer:?}");
 
     // (E): QL §1.3 and §5.1's text for `select * fro`.
     let answer = oak_query(port, &ProbeQuery::sql2("select * fro"));
@@ -590,4 +608,30 @@ fn query_probe_smoke() {
     drop(sling);
     drop(volume);
     let _ = std::fs::remove_file(&feature);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // An empty value goes inline: from an empty file curl sends nothing,
+    // and Sling then drops the next parameter (`probe_parameter`).
+    #[test]
+    fn an_empty_probe_parameter_is_sent_inline() {
+        let directory =
+            std::env::temp_dir().join(format!("froe-probe-parameter-test-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).expect("create the directory");
+        assert_eq!(probe_parameter(&directory, "bind", ""), "bind=");
+        assert!(!directory.join("bind").exists());
+        let limit = probe_parameter(&directory, "limit", "70");
+        assert_eq!(
+            limit,
+            format!("limit@{}", directory.join("limit").display())
+        );
+        assert_eq!(
+            std::fs::read_to_string(directory.join("limit")).expect("read the value"),
+            "70"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

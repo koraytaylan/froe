@@ -54,8 +54,11 @@ const SPECIAL_PATH_PREFIX: &str = "//";
 /// (QE §5.1).
 const SAME_MINIMUM_COST: f64 = 0.00001;
 
-/// The caller the traversal failure names (SCOPE § Decisions).
-const CALLER: &str = "froe query";
+/// `IndexUtils.getCaller(settings.getIgnoredClassNamesInCallTrace())` in
+/// the image: the ignored-class list is empty unless the inactive
+/// `QueryEngineSettingsService` or JMX sets it (QE §1.2), and an empty list
+/// answers this text, not a stack frame (QE §5.5).
+const CALLER: &str = "(<function not configured>)";
 
 /// The index a selector's plan runs on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

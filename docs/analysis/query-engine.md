@@ -578,16 +578,20 @@ best if  c < bestCost
      or (c == bestCost && bestPlan != null && p.getPlanName().compareTo(bestPlan.getPlanName()) < 0)
 ```
 
-**Contradicted in the pinned image (task 1371 of plan 0013, open):** a JCR
-`Query.setLimit`/`setOffset` does not reach this cap. With `QueryImpl` at
-debug level, `… ISDESCENDANTNODE(s, '/content/sc') AND CONTAINS(s.*,
-'banana')` on QI §8.4's store logs `cost for [/oak:index/scoring] … is
-130.00` and `cost for [/oak:index/lucene] … is 8410.00`. It logs the same
-for no limit, for `setLimit(115)` and for `setLimit(1)`, so Oak plans
-`scoring` every time. With the cap as written above, both plans would cost
-the same, and the name tie-break would pick `/oak:index/lucene`. The image's
-bytecode matches the source quoted here, so why `limit` is still empty when
-the query is planned has not been found.
+**Confirmed in the pinned image** (the limit-planning follow-up to task 1371
+of plan 0013): the cap applies to a JCR `Query.setLimit`/`setOffset` and to
+`OPTION(LIMIT …)` alike, in `EXPLAIN` too. On QI §8.4's store, `…
+ISDESCENDANTNODE(s, '/content/sc') AND CONTAINS(s.*, 'banana')` plans
+`/oak:index/scoring` (129 entries, cost 130; `/oak:index/lucene`, 8409
+entries, costs 8410) with no limit; with `setLimit(70)`/`setOffset(45)` or
+`setLimit(115)` both cost 116 and the name tie-break picks
+`/oak:index/lucene`; with `setLimit(1)` both cost 2 (the executed
+`QueryImpl`'s `getLimit`, `getOffset` and `getEstimatedCost`, read by
+reflection). With an `ORDER BY [jcr:score] DESC` both plans sort, so the cap
+still applies (65.5 unlimited, 1.5 at `setLimit(1)`). An earlier reading of
+uncapped costs under `setLimit` came from the interop probe losing `limit`
+before Oak saw it (an empty `bind` parameter, sent by curl as nothing, made
+Sling drop the parameter after it), not from Oak.
 
 The tie-break compares plan names (`String.compareTo`, UTF-16) and needs a
 previous **advanced** best plan: a plan costing exactly what a non-advanced
@@ -634,7 +638,10 @@ query option `traversal` (`OPTION(TRAVERSAL OK|WARN|FAIL|DEFAULT)`), `DEFAULT` �
 `FAIL` if `failTraversal` else `WARN`. `FAIL` throws
 `IllegalArgumentException("Traversal query (query without index): <statement>;
 called by <caller>; consider creating an index")` (JCR:
-`InvalidQueryException`); `WARN` logs; `OK` nothing. In the image only
+`InvalidQueryException`), where `<caller>` is `IndexUtils.getCaller` over
+`QueryEngineSettings.getIgnoredClassNamesInCallTrace()`: empty in the image
+(§1.2: only the inactive `QueryEngineSettingsService` or JMX sets it), so
+always `(<function not configured>)`; `WARN` logs; `OK` nothing. In the image only
 `OPTION(TRAVERSAL FAIL)` fails a query.
 
 `potentiallySlowTraversalQuery` is one field of the query, overwritten by every

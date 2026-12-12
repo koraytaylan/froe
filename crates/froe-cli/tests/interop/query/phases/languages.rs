@@ -39,12 +39,10 @@
 //! traversal text, the traversal plan (which prints no `in(…)` either), and
 //! the OR with no index on either side, which Oak runs as one traversal.
 //!
-//! **#23's caller.** QL §14 #23 compares the traversal text up to
-//! `; called by`, and SCOPE decides that froe names `froe query` there
-//! (QL §16). The case compares the whole text with the caller between
-//! `; called by ` and `; consider creating an index` replaced by froe's; a
-//! text without that shape is compared unchanged. In the image Oak's
-//! caller read `(<function not configured>)`.
+//! **#23's caller.** The traversal text is compared whole. In the image
+//! Oak's caller reads `(<function not configured>)`
+//! (`IndexUtils.getCaller` with no ignored classes configured, QE §5.5),
+//! and froe prints the same.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -58,9 +56,6 @@ const PORT: u16 = 8168;
 
 /// The phase's container, reused by name for each boot.
 const CONTAINER: &str = "froe-query-languages";
-
-/// The caller `froe query` names in the traversal text (QL §13.2).
-const FROE_CALLER: &str = "froe query";
 
 /// QL §14 #37's validator pattern node.
 const VALIDATOR: &str = "/oak:index/queryValidator/v";
@@ -538,29 +533,6 @@ fn boot(volume: &PodmanVolume, feature: &Path) -> PodmanContainer {
     sling
 }
 
-/// #23's answer with Oak's caller replaced by froe's (module docs).
-fn with_froe_caller(case: &QueryCase<'_>, mut answer: OakAnswer) -> OakAnswer {
-    if !case.name.starts_with("QL §14 #23") {
-        return answer;
-    }
-    let Some(message) = answer
-        .failure
-        .as_mut()
-        .and_then(|failure| failure.thrown.message.as_mut())
-    else {
-        return answer;
-    };
-    let shaped = message.split_once("; called by ").and_then(|(head, rest)| {
-        rest.rsplit_once("; consider creating an index")
-            .map(|(caller, tail)| (head.to_owned(), caller.to_owned(), tail.to_owned()))
-    });
-    if let Some((head, caller, tail)) = shaped {
-        eprintln!("  {}: Oak's caller is {caller:?}", case.name);
-        *message = format!("{head}; called by {FROE_CALLER}; consider creating an index{tail}");
-    }
-    answer
-}
-
 /// The JCR type of every value of one `froe query --format json` row line,
 /// `None` for a null; `None` overall when the line is not a row.
 fn json_row_types(line: &str) -> Option<Vec<Option<String>>> {
@@ -690,11 +662,7 @@ fn languages() {
     let sling = boot(&volume, &feature);
     settle_and_pause_lanes(PORT);
     let cases = cases();
-    let answers: Vec<OakAnswer> = oak_answers(PORT, &cases)
-        .into_iter()
-        .zip(&cases)
-        .map(|(answer, case)| with_froe_caller(case, answer))
-        .collect();
+    let answers = oak_answers(PORT, &cases);
     drop(sling);
     let store = query_store_from_volume(&volume.name, "languages");
 
@@ -738,28 +706,5 @@ mod tests {
         );
         assert_eq!(json_row_types(r#"{"values":[]}"#), Some(Vec::new()));
         assert_eq!(json_row_types(r#"{"columns":["a"]}"#), None);
-    }
-
-    #[test]
-    fn only_the_traversal_caller_is_replaced() {
-        let answer = |message: &str| OakAnswer {
-            failure: Some(Failure {
-                stage: Stage::Execute,
-                thrown: Thrown {
-                    class: "java.lang.IllegalArgumentException".to_owned(),
-                    message: Some(message.to_owned()),
-                },
-                causes: Vec::new(),
-            }),
-            ..OakAnswer::default()
-        };
-        let oak = "Traversal query (query without index): S; called by org.a.B.c; \
-                   consider creating an index";
-        let froe = "Traversal query (query without index): S; called by froe query; \
-                    consider creating an index";
-        let case = sql2("QL §14 #23", "S");
-        assert_eq!(with_froe_caller(&case, answer(oak)), answer(froe));
-        let other = sql2("QL §14 #24 (1)", "S");
-        assert_eq!(with_froe_caller(&other, answer(oak)), answer(oak));
     }
 }
