@@ -531,3 +531,30 @@ fn a_pushed_down_derived_existence_keeps_its_name_as_written() {
         assert!(!text.contains(" x=[is not null]"), "{text}");
     }
 }
+
+// Plan 0013 STATUS (owner 1375): an `OR`'s existence conditions are a
+// `HashSet` intersection, and `retainAll` probes with each kept element,
+// whose `equals` reads both names through its own query: a bound
+// `[./x] IS NOT NULL` finds the derived `x`, the derived `x` does not
+// find the bound `./x`. So the order of the `OR`'s children decides (a
+// range, since `OrImpl.simplify` moves an equality after the others).
+#[test]
+fn an_or_s_existence_intersection_probes_with_the_kept_element() {
+    let filter_of = |statement: &str| {
+        let index = OfferedIndex::new("/oak:index/offered", Vec::new());
+        let _ = run_offering(s1(), &request(statement), &Settings::IMAGE, &[&index]);
+        let filters = index.filters.lock().expect("not poisoned");
+        assert_eq!(filters.len(), 1, "{filters:?}");
+        filters[0].clone()
+    };
+    let bound_first = filter_of(
+        "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+         WHERE s.[./x] IS NOT NULL OR s.[x] > 1",
+    );
+    assert!(bound_first.contains("x=[is not null]"), "{bound_first}");
+    let derived_first = filter_of(
+        "SELECT [jcr:path] FROM [nt:unstructured] AS s \
+         WHERE s.[x] > 1 OR s.[./x] IS NOT NULL",
+    );
+    assert!(!derived_first.contains("is not null"), "{derived_first}");
+}
