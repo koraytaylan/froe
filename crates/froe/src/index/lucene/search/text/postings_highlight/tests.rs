@@ -435,7 +435,7 @@ fn index(fields: &[CaseField]) -> MemoryDirectory {
 
 fn term(field: &str, text: &str) -> Term {
     Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: String::from_utf16(&unescape(text))
             .expect("whole code points")
             .into_bytes(),

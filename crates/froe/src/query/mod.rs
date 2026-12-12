@@ -30,6 +30,7 @@ use std::fmt;
 use std::path::PathBuf;
 
 use crate::content::{NodeState, SegmentProvider};
+use crate::java_text::JavaText;
 
 pub mod blob_store;
 pub(crate) mod engine;
@@ -312,10 +313,11 @@ fn is_illegal_argument(java_class: &str) -> bool {
 pub struct QueryError {
     /// The fully qualified Java class of the exception Oak throws.
     pub java_class: String,
-    /// Its message (`getMessage()`); empty when [`null_message`] is set.
+    /// Its message (`getMessage()`), a Java string that may hold an
+    /// unpaired surrogate; empty when [`null_message`] is set.
     ///
     /// [`null_message`]: QueryError::null_message
-    pub message: String,
+    pub message: JavaText,
     /// `getMessage()` is Java's `null`: `toString()` is then the class
     /// name alone.
     pub null_message: bool,
@@ -335,7 +337,7 @@ impl QueryError {
         dead_code,
         reason = "the constructor the parsers and the engine raise Oak's exceptions with"
     )]
-    pub(crate) fn new(java_class: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(java_class: impl Into<String>, message: impl Into<JavaText>) -> Self {
         Self {
             java_class: java_class.into(),
             message: message.into(),
@@ -349,7 +351,7 @@ impl QueryError {
     /// The exception `java_class` with `message`, where `None` is Java's
     /// `null` message, thrown before any row.
     #[must_use]
-    pub(crate) fn java(java_class: impl Into<String>, message: Option<String>) -> Self {
+    pub(crate) fn java(java_class: impl Into<String>, message: Option<JavaText>) -> Self {
         let null_message = message.is_none();
         let mut error = Self::new(java_class, message.unwrap_or_default());
         error.null_message = null_message;
@@ -362,7 +364,7 @@ impl QueryError {
         dead_code,
         reason = "raised by the parsers' nesting bound and the data-store reader"
     )]
-    pub(crate) fn refused(rule: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn refused(rule: &'static str, message: impl Into<JavaText>) -> Self {
         Self {
             java_class: String::new(),
             message: message.into(),
@@ -381,7 +383,8 @@ impl QueryError {
             java_class: String::new(),
             message: format!(
                 "froe query cannot answer yet: task {task} of plan 0013 has not landed"
-            ),
+            )
+            .into(),
             phase: ErrorPhase::BeforeRows,
             cause: None,
             refusal: Some(NOT_BUILT),
@@ -451,7 +454,7 @@ impl QueryError {
     /// (`<class>: <message>`, or the class alone for a `null` message);
     /// otherwise Oak's own message, `None` for Java's `null`.
     #[must_use]
-    pub fn jcr_message(&self) -> Option<String> {
+    pub fn jcr_message(&self) -> Option<JavaText> {
         if self.is_mapped_to_invalid_query() {
             Some(self.java_text())
         } else if self.null_message {
@@ -463,11 +466,13 @@ impl QueryError {
 
     /// `Throwable.toString()` of Oak's exception: `<class>: <message>`,
     /// or the class alone when the message is `null`.
-    fn java_text(&self) -> String {
+    fn java_text(&self) -> JavaText {
         if self.null_message {
-            self.java_class.clone()
+            JavaText::from(&self.java_class)
         } else {
-            format!("{}: {}", self.java_class, self.message)
+            let mut units: Vec<u16> = format!("{}: ", self.java_class).encode_utf16().collect();
+            units.extend_from_slice(&self.message.units());
+            JavaText::from_units(&units)
         }
     }
 
@@ -483,12 +488,19 @@ impl QueryError {
 impl fmt::Display for QueryError {
     /// The JCR caller's text, `Throwable.toString()` of what it catches:
     /// `<class>: <message>` (QL §1.3), the class alone for a `null`
-    /// message; or `<refusal>: <message>` for a refusal.
+    /// message; or `<refusal>: <message>` for a refusal. It is the text a
+    /// Java caller prints: each unpaired surrogate as `?`
+    /// ([`JavaText::printed`]).
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match (self.refusal, self.jcr_class(), self.jcr_message()) {
-            (Some(rule), _, _) => write!(formatter, "{rule}: {}", self.message),
+            (Some(rule), _, _) => write!(formatter, "{rule}: {}", self.message.printed()),
             (None, class, Some(message)) => {
-                write!(formatter, "{}: {message}", class.unwrap_or_default())
+                write!(
+                    formatter,
+                    "{}: {}",
+                    class.unwrap_or_default(),
+                    message.printed()
+                )
             }
             (None, class, None) => formatter.write_str(class.unwrap_or_default()),
         }
@@ -569,7 +581,13 @@ mod tests {
             let error = QueryError::new(class, message);
             assert_eq!(error.to_string(), format!("{class}: {message}"));
             assert_eq!(error.jcr_class(), Some(class));
-            assert_eq!(error.jcr_message().as_deref(), Some(message));
+            assert_eq!(
+                error
+                    .jcr_message()
+                    .as_ref()
+                    .map(crate::java_text::JavaText::lossy),
+                Some(message)
+            );
         }
     }
 
@@ -643,7 +661,7 @@ mod tests {
             "javax.jcr.query.InvalidQueryException: java.text.ParseException: q: inner"
         );
         assert_eq!(
-            error.cause.as_deref().map(|cause| cause.message.as_str()),
+            error.cause.as_deref().map(|cause| cause.message.lossy()),
             Some("inner")
         );
         assert!(std::error::Error::source(&error).is_some());

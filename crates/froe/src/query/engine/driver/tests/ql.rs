@@ -133,7 +133,7 @@ fn full_text_syntax_errors_surface_at_execution() {
          Invalid expression: '\"abc'"
     );
     assert_eq!(
-        error.cause.as_ref().map(|cause| cause.message.as_str()),
+        error.cause.as_ref().map(|cause| cause.message.lossy()),
         Some("FullText expression: \"ab(*)c; expected: double quote")
     );
     let words = run("SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, 'a OR')");

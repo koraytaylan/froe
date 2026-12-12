@@ -21,10 +21,19 @@ use std::fmt::Write as _;
 
 use crate::index::lucene::search::api::{ConstantScoreInner, NumericBounds, Occur, Query, Term};
 use crate::java_number::{double_to_string, float_to_string};
+use crate::java_text::JavaText;
 
-/// `Query.toString()`: [`to_string`] with the field `""`.
+/// `Query.toString()`, each unpaired surrogate of a field name as U+FFFD:
+/// [`query_to_text`] as Rust text.
 pub(crate) fn query_to_string(query: &Query) -> String {
-    to_string(query, "")
+    query_to_text(query).into_lossy()
+}
+
+/// `Query.toString()` exactly: [`to_text`] with the field `""`. A field
+/// name may hold an unpaired surrogate (the classic parser's
+/// `x\ud800:a`); a term's text cannot, its bytes being UTF-8.
+pub(crate) fn query_to_text(query: &Query) -> JavaText {
+    to_text(query, "")
 }
 
 /// `Query.toString(field)`.
@@ -34,7 +43,12 @@ pub(crate) fn query_to_string(query: &Query) -> String {
 /// no reader Oak builds nothing for it (QI §4.7). Rendered on its own it
 /// prints nothing.
 pub(crate) fn to_string(query: &Query, field: &str) -> String {
-    let mut out = String::new();
+    to_text(query, field).into_lossy()
+}
+
+/// `Query.toString(field)` exactly, as [`to_string`].
+pub(crate) fn to_text(query: &Query, field: &str) -> JavaText {
+    let mut out = JavaText::new();
     write_query(&mut out, query, field);
     out
 }
@@ -79,15 +93,15 @@ pub(crate) fn term_text(bytes: &[u8]) -> String {
 
 /// The `field:` prefix every single-field class prints when its field is
 /// not the argument.
-fn write_field(out: &mut String, own: &str, field: &str) {
-    if own != field {
-        out.push_str(own);
+fn write_field(out: &mut JavaText, own: &JavaText, field: &str) {
+    if *own != *field {
+        out.push_text(own);
         out.push(':');
     }
 }
 
 /// `RegexpQuery.toString(field)`: the expression between slashes.
-fn write_regexp(out: &mut String, term: &Term, boost: f32, field: &str) {
+fn write_regexp(out: &mut JavaText, term: &Term, boost: f32, field: &str) {
     write_field(out, &term.field, field);
     out.push('/');
     out.push_str(&term_text(&term.bytes));
@@ -95,7 +109,7 @@ fn write_regexp(out: &mut String, term: &Term, boost: f32, field: &str) {
     out.push_str(&boost_suffix(boost));
 }
 
-fn write_query(out: &mut String, query: &Query, field: &str) {
+fn write_query(out: &mut JavaText, query: &Query, field: &str) {
     match query {
         // `BooleanQuery.toString`'s `buffer.append("null")`.
         Query::Null => out.push_str("null"),
@@ -125,7 +139,7 @@ fn write_query(out: &mut String, query: &Query, field: &str) {
             boost,
         } => write_multi_phrase(
             out,
-            own.as_deref(),
+            own.as_ref(),
             term_arrays,
             positions,
             *slop,
@@ -158,7 +172,7 @@ fn write_query(out: &mut String, query: &Query, field: &str) {
             boost,
             ..
         } => {
-            write_field(out, own, field);
+            write_field(out, &JavaText::from(own), field);
             write_range(
                 out,
                 numeric_bounds(bounds),
@@ -202,7 +216,7 @@ fn write_query(out: &mut String, query: &Query, field: &str) {
 /// The bracketed bounds and boost both range classes print after the
 /// field.
 fn write_range(
-    out: &mut String,
+    out: &mut JavaText,
     (lower, upper): (String, String),
     include_lower: bool,
     include_upper: bool,
@@ -222,7 +236,7 @@ fn write_range(
     reason = "Lucene compares the boost with 1.0 exactly"
 )]
 fn write_boolean(
-    out: &mut String,
+    out: &mut JavaText,
     clauses: &[(Query, Occur)],
     minimum_should_match: i32,
     boost: f32,
@@ -262,7 +276,7 @@ fn write_boolean(
 /// unprinted, with no terms); one piece per position `0..=maxPosition`,
 /// several terms at one position joined by `|`, `?` for an empty position.
 fn write_phrase(
-    out: &mut String,
+    out: &mut JavaText,
     terms: &[Term],
     positions: &[i32],
     slop: i32,
@@ -301,8 +315,8 @@ fn write_phrase(
 /// entry per array, `(t1 t2)` for several terms, and `? ` for each position
 /// skipped since the previous array.
 fn write_multi_phrase(
-    out: &mut String,
-    own: Option<&str>,
+    out: &mut JavaText,
+    own: Option<&JavaText>,
     term_arrays: &[Vec<Term>],
     positions: &[i32],
     slop: i32,
@@ -382,7 +396,7 @@ mod tests {
 
     fn term(field: &str, text: &str) -> Term {
         Term {
-            field: field.to_owned(),
+            field: field.into(),
             bytes: text.as_bytes().to_vec(),
         }
     }
@@ -430,6 +444,43 @@ mod tests {
             slop,
             boost: 1.0,
         }
+    }
+
+    /// A field name with an unpaired surrogate prints exactly in
+    /// `query_to_text` (the classic parser's vector `x\ud800:a`), and as
+    /// U+FFFD only in the Rust-text `query_to_string`.
+    #[test]
+    fn a_lone_surrogate_field_prints_exactly() {
+        let field = JavaText::from_units(&[u16::from(b'x'), 0xD800]);
+        let query = bool_of(vec![
+            (
+                Query::Term {
+                    term: Term {
+                        field: field.clone(),
+                        bytes: b"a".to_vec(),
+                    },
+                    boost: 1.0,
+                },
+                Occur::Must,
+            ),
+            (
+                Query::TermRange {
+                    field,
+                    lower: Some(b"a".to_vec()),
+                    upper: None,
+                    include_lower: true,
+                    include_upper: false,
+                    boost: 1.0,
+                },
+                Occur::Should,
+            ),
+        ]);
+        let units: Vec<u16> = "+x\u{D7FF}:a x\u{D7FF}:[a TO *}"
+            .encode_utf16()
+            .map(|unit| if unit == 0xD7FF { 0xD800 } else { unit })
+            .collect();
+        assert_eq!(&*query_to_text(&query).units(), &units[..]);
+        assert_eq!(query_to_string(&query), "+x\u{FFFD}:a x\u{FFFD}:[a TO *}");
     }
 
     #[test]
@@ -603,7 +654,7 @@ mod tests {
     #[test]
     fn multi_phrase_query_prints_arrays_and_skipped_positions() {
         let query = Query::MultiPhrase {
-            field: Some("f".to_owned()),
+            field: Some("f".into()),
             term_arrays: vec![
                 vec![term("f", "a"), term("f", "b")],
                 vec![term("f", "c")],
@@ -668,7 +719,7 @@ mod tests {
     fn term_range_query_prints_bounds_and_stars() {
         let range = |lower: Option<&str>, upper: Option<&str>, include_lower, include_upper| {
             Query::TermRange {
-                field: "x".to_owned(),
+                field: "x".into(),
                 lower: lower.map(|text| text.as_bytes().to_vec()),
                 upper: upper.map(|text| text.as_bytes().to_vec()),
                 include_lower,

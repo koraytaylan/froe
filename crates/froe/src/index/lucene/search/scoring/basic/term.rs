@@ -33,7 +33,7 @@ impl TermWeight {
         boost: f32,
         text: String,
     ) -> Result<Self, SearchError> {
-        let (idf, stats) = compute_weight(reader, &term.field, &[&term.bytes], boost)?;
+        let (idf, stats) = compute_weight(reader, term.field.lossy(), &[&term.bytes], boost)?;
         Ok(Self {
             term: term.clone(),
             text,
@@ -49,7 +49,7 @@ impl TermWeight {
     ) -> Result<Option<TermScorer<'a>>, SearchError> {
         // `getTermsEnum`: a term absent from the leaf has no `TermState`.
         let Some(found) = leaf.term_postings(
-            &self.term.field,
+            self.term.field.lossy(),
             &self.term.bytes,
             PostingsFlags::Frequencies,
         )?
@@ -58,7 +58,7 @@ impl TermWeight {
         };
         Ok(Some(TermScorer {
             postings: found.postings,
-            sim: SimScorer::new(&self.stats, leaf.norms(&self.term.field)?),
+            sim: SimScorer::new(&self.stats, leaf.norms(self.term.field.lossy())?),
         }))
     }
 }

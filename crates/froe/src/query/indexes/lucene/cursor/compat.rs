@@ -71,7 +71,7 @@ use crate::index::IndexError;
 use crate::index::lucene::directory::OakDirectory;
 use crate::index::lucene::documents::rules::format_version;
 use crate::index::lucene::search::reader::view::IndexReaderView;
-use crate::index::lucene::search::text::query_text::query_to_string;
+use crate::index::lucene::search::text::query_text::query_to_text;
 use crate::index::lucene::{INDEX_DATA_CHILD_NAME, SUGGEST_DATA_CHILD_NAME};
 use crate::java_hash::{JavaHashMap, JavaHashSet};
 use crate::query::QueryError;
@@ -86,6 +86,7 @@ use crate::query::indexes::property::{
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
+use crate::query::model::values::JavaText;
 use crate::query::model::values::conversion::BinaryContent;
 
 use request::{Reader, Request, lucene_request};
@@ -223,15 +224,15 @@ impl QueryIndex for AggregateLuceneIndex<'_> {
         &self,
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
-        let mut text = "aggregate ".to_owned();
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
+        let mut text = JavaText::from("aggregate ");
         match private(plan)? {
             CompatPlan::Lucene { index_path } => {
-                text.push_str(&self.lucene_description(&plan.filter, index_path, cx)?);
+                text.push_text(&self.lucene_description(&plan.filter, index_path, cx)?);
             }
             CompatPlan::Aggregate { plans } => {
                 for base in plans.values() {
-                    text.push_str(&self.lucene_description(&base.filter, &base.index_path, cx)?);
+                    text.push_text(&self.lucene_description(&base.filter, &base.index_path, cx)?);
                     text.push(' ');
                 }
             }
@@ -284,7 +285,7 @@ impl AggregateLuceneIndex<'_> {
         filter: &Filter,
         index_path: &str,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
+    ) -> Result<JavaText, QueryError> {
         let node = index_node_of_any_version(cx, index_path)?.ok_or_else(|| {
             QueryError::new(ILLEGAL_STATE_EXCEPTION, "The Lucene index is not available")
         })?;
@@ -304,7 +305,8 @@ impl AggregateLuceneIndex<'_> {
         })?
         .into_query()?;
         let condition = expression.map_or_else(|| "null".to_owned(), FullTextExpression::text_form);
-        let mut text = format!("{} ft:({condition})", query_to_string(&query));
+        let mut text = query_to_text(&query);
+        text.push_str(&format!(" ft:({condition})"));
         if !parent.is_empty() {
             text.push_str(" parent:");
             text.push_str(&parent);

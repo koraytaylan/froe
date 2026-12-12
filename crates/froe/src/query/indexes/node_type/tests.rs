@@ -224,7 +224,7 @@ fn infinite(filter: &Filter, root: &NodeState<'_>) -> bool {
 }
 
 fn option(filter: &mut Filter, name: &str, value: &str) {
-    let value = PropertyValue::single(PropertyType::String, Value::String(value.to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String(value.into()));
     filter
         .restrict_property(name, Operator::Equal, Some(value), None, NO_STORE)
         .expect("restricted");
@@ -474,9 +474,9 @@ fn the_value_pattern_filters_the_type_names() {
         let error = cost(&folder(), root).expect_err("does not compile");
         assert_eq!(error.java_class, "java.util.regex.PatternSyntaxException");
         assert!(
-            error.message.starts_with("Unclosed group"),
+            error.message.lossy().starts_with("Unclosed group"),
             "{}",
-            error.message
+            error.message.lossy()
         );
     });
 }
@@ -512,7 +512,7 @@ fn froe_plans(root: &NodeState<'_>) -> Result<(), (String, String)> {
         }
         Err(error) => {
             assert!(error.refusal.is_none(), "refused: {error}");
-            Err((error.java_class, error.message))
+            Err((error.java_class, error.message.into_lossy()))
         }
     }
 }
@@ -628,9 +628,9 @@ fn a_deeper_is_indexed_level_reads_what_the_root_level_skipped() {
         let error = super::is_indexed(root, "/a/b/c", &folder()).expect_err("throws");
         assert_eq!(error.java_class, "java.lang.IllegalStateException");
         assert!(
-            error.message.starts_with("String is too long: "),
+            error.message.lossy().starts_with("String is too long: "),
             "{}",
-            error.message
+            error.message.lossy()
         );
         // `/a` is the path's own node at the first level when the path
         // has one element, so it is never asked.

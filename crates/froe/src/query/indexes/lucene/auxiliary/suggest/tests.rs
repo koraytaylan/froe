@@ -258,7 +258,7 @@ impl NodeTypeInfo for NoTypes {
 /// The filter `suggest(…)` or `native('lucene', …)` produces, with the
 /// descendant restriction `under`.
 fn filter(request: &str, under: Option<&str>) -> Filter {
-    let value = PropertyValue::single(PropertyType::String, Value::String(request.to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String(request.into()));
     let mut restriction = PropertyRestriction::new(FUNCTION.to_owned());
     restriction.first = Some(value.clone());
     restriction.last = Some(value);
@@ -308,6 +308,7 @@ fn row_pairs(rows: &[IndexRow]) -> Vec<(String, i64)> {
                 panic!("no rep:suggest() in {row:?}");
             };
             assert_eq!(column("rep:spellcheck()"), Some(Value::String(key.clone())));
+            let key = key.into_lossy();
             let Some(Value::Double(score)) = column("jcr:score") else {
                 panic!("no jcr:score in {row:?}");
             };

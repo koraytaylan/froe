@@ -232,7 +232,7 @@ fn scoring_boolean_query(
 /// A `SHOULD` clause of `new TermQuery(term)` with `setBoost(boost)`.
 fn term_clause(field: &str, bytes: Vec<u8>, boost: f32) -> (Query, Occur) {
     let term = Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes,
     };
     (Query::Term { term, boost }, Occur::Should)
@@ -442,7 +442,7 @@ mod tests {
         let boost = f32::from_bits(u32::from_str_radix(fields[0], 16).expect("boost"));
         let field = fields[2].to_owned();
         let term = |bytes: &str| Term {
-            field: field.clone(),
+            field: field.clone().into(),
             bytes: hex(bytes),
         };
         match fields[1] {
@@ -459,7 +459,7 @@ mod tests {
                 boost,
             },
             "range" => Query::TermRange {
-                field,
+                field: field.into(),
                 lower: bound(fields[3]),
                 upper: bound(fields[4]),
                 include_lower: flag(fields[5]),
@@ -618,7 +618,7 @@ mod tests {
 
     fn prefix(bytes: &[u8], boost: f32) -> Query {
         let prefix = Term {
-            field: "f".to_owned(),
+            field: "f".into(),
             bytes: bytes.to_vec(),
         };
         Query::Prefix { prefix, boost }

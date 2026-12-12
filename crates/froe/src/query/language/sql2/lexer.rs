@@ -14,7 +14,7 @@ use crate::java::equals_ignore_case_utf16;
 use crate::java::unicode::character::is_java_identifier_part;
 use crate::java_number::BigDecimal;
 use crate::query::QueryError;
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// `java.text.ParseException`.
 pub(crate) const PARSE_EXCEPTION: &str = "java.text.ParseException";
@@ -433,7 +433,7 @@ impl Lexer {
         }
         self.value = Some(PropertyValue::single(
             PropertyType::String,
-            Value::String(text(&result)),
+            Value::String(JavaText::from_units(&result)),
         ));
         self.parse_index = i;
         self.token_type = TokenType::Value;
@@ -499,7 +499,7 @@ impl Lexer {
             message.extend(units("; expected: "));
             message.extend(units(expected));
         }
-        QueryError::new(PARSE_EXCEPTION, text(&message))
+        QueryError::new(PARSE_EXCEPTION, JavaText::from_units(&message))
     }
 
     /// A `ParseException` with `message` and no `Query:` prefix.

@@ -517,7 +517,7 @@ mod tests {
 
     fn term(field: &str, text: &str) -> Term {
         Term {
-            field: field.to_owned(),
+            field: field.into(),
             bytes: text.as_bytes().to_vec(),
         }
     }
@@ -549,7 +549,7 @@ mod tests {
 
     fn multi_phrase(arrays: &[&[&str]], positions: &[i32]) -> Query {
         Query::MultiPhrase {
-            field: Some(FULLTEXT.to_owned()),
+            field: Some(FULLTEXT.into()),
             term_arrays: arrays
                 .iter()
                 .map(|words| words.iter().map(|word| term(FULLTEXT, word)).collect())
@@ -567,7 +567,7 @@ mod tests {
             return Err(SearchError::NotBuilt("test hook: prefixes only"));
         };
         let mut clauses = Vec::new();
-        if let Some(mut terms) = leaf.terms(&prefix.field)? {
+        if let Some(mut terms) = leaf.terms(prefix.field.lossy())? {
             while let Some(bytes) = terms.next()? {
                 if bytes.starts_with(&prefix.bytes) {
                     let term = Term {

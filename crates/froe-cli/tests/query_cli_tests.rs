@@ -138,7 +138,7 @@ fn every_shape() -> (QueryColumns, QueryRow) {
     let row = QueryRow {
         path: Some("/a".to_owned()),
         values: vec![
-            single(PropertyType::String, Value::String("/a".to_owned())),
+            single(PropertyType::String, Value::String("/a".into())),
             None,
             single(PropertyType::Long, Value::Long(-42)),
             single(PropertyType::Double, Value::Double(1.0E-4)),
@@ -152,7 +152,7 @@ fn every_shape() -> (QueryColumns, QueryRow) {
                 PropertyType::Date,
                 Value::Date("2024-01-02T03:04:05.006Z".to_owned()),
             ),
-            single(PropertyType::Name, Value::String("nt:base".to_owned())),
+            single(PropertyType::Name, Value::String("nt:base".into())),
             single(
                 PropertyType::Binary,
                 Value::Binary(BinaryReference::Bytes(b"bin\xff".to_vec())),
@@ -220,9 +220,9 @@ fn text_fields_are_escaped_and_sanitized() {
         values: vec![
             single(
                 PropertyType::String,
-                Value::String("a\tb\nc\\d\re\u{1b}[31m\u{202e}f".to_owned()),
+                Value::String("a\tb\nc\\d\re\u{1b}[31m\u{202e}f".into()),
             ),
-            single(PropertyType::String, Value::String("\\N".to_owned())),
+            single(PropertyType::String, Value::String("\\N".into())),
         ],
     };
     assert_eq!(
@@ -239,6 +239,38 @@ fn text_fields_are_escaped_and_sanitized() {
     );
 }
 
+// Plan 0013, the UTF-16 follow-up: a value holding an unpaired surrogate
+// prints as the image's UTF-8 encoder writes it, `?` for each lone half and
+// a pair as its code point (`q13-utf8-lone-surrogates/utf8-encode.tsv`,
+// case `line/22`: `<strong>ab\uD835</strong>\uDC00 cd`), in both formats.
+#[test]
+fn unpaired_surrogates_print_as_the_image_prints_them() {
+    let mut units: Vec<u16> = "<strong>ab".encode_utf16().collect();
+    units.push(0xD835);
+    units.extend("</strong>".encode_utf16());
+    units.push(0xDC00);
+    units.extend(" cd \u{1F600}".encode_utf16());
+    let row = QueryRow {
+        path: None,
+        values: vec![single(
+            PropertyType::String,
+            Value::String(froe::java_text::JavaText::from_units(&units)),
+        )],
+    };
+    assert_eq!(
+        rendered(
+            OutputFormat::Text,
+            &columns(&["x"]),
+            std::slice::from_ref(&row)
+        ),
+        "x\n<strong>ab?</strong>? cd \u{1F600}\n"
+    );
+    assert_eq!(
+        render_row(OutputFormat::Json, &row, None).expect("row"),
+        r#"{"values":[{"type":"String","value":"<strong>ab?</strong>? cd 😀"}]}"#
+    );
+}
+
 // Plan 0013 task 1315: for `EXPLAIN`, JCR's `getColumnNames()` names the
 // explained query's columns while the row's values are the plan and the
 // statement. The sink prints what it is given and never pairs them up.
@@ -250,12 +282,12 @@ fn explain_prints_the_columns_and_values_it_is_given() {
             single(
                 PropertyType::String,
                 Value::String(
-                    "[nt:base] as [a] /* traverse\n    allNodes (warning: slow)\n */".to_owned(),
+                    "[nt:base] as [a] /* traverse\n    allNodes (warning: slow)\n */".into(),
                 ),
             ),
             single(
                 PropertyType::String,
-                Value::String("select [jcr:path] from [nt:base] as [a]".to_owned()),
+                Value::String("select [jcr:path] from [nt:base] as [a]".into()),
             ),
         ],
     };
@@ -365,7 +397,7 @@ fn an_external_binary_value_reads_as_the_image_reads_it() {
 fn exceptions_print_as_the_jcr_caller_sees_them() {
     let parse = QueryError {
         java_class: "java.text.ParseException".to_owned(),
-        message: "Query:\nselect * fro(*)\u{1b}; expected: FROM".to_owned(),
+        message: "Query:\nselect * fro(*)\u{1b}; expected: FROM".into(),
         phase: ErrorPhase::BeforeRows,
         cause: None,
         refusal: None,

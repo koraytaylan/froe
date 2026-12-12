@@ -66,8 +66,8 @@ use crate::query::language::sql2::{self, Dialect, PARSE_EXCEPTION, ParseOptions}
 use crate::query::language::xpath;
 use crate::query::model::ast::{Ordering, Query, Selector, Source, Statement};
 use crate::query::model::index_api::{QueryContext, QueryIndex};
-use crate::query::model::values::PropertyValue;
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, Origin};
+use crate::query::model::values::{JavaText, PropertyValue};
 use crate::query::{
     Language, QueryColumns, QueryError, QueryOutcome, QueryRequest, QueryRow, RowSink,
 };
@@ -248,11 +248,9 @@ fn parse_query(
             Ok(initialised) => out.push((query, initialised)),
             Err(error) if error.refusal.is_some() => return Err(error),
             Err(error) => {
-                let text = statement_text(&query);
-                return Err(
-                    QueryError::new(PARSE_EXCEPTION, format!("{text}: {}", error.message))
-                        .caused_by(error),
-                );
+                let mut message = JavaText::from(format!("{}: ", statement_text(&query)));
+                message.push_text(&error.message);
+                return Err(QueryError::new(PARSE_EXCEPTION, message).caused_by(error));
             }
         }
     }
@@ -468,7 +466,7 @@ impl<'e, 'a> Plan<'e, 'a> {
     }
 
     /// `getPlan()`.
-    fn plan_text(&self, env: &Env<'_, '_>) -> Result<String, QueryError> {
+    fn plan_text(&self, env: &Env<'_, '_>) -> Result<JavaText, QueryError> {
         match self {
             Self::Query(run) => run.plan_text(env),
             Self::Union(union) => Ok(union_plan(
@@ -573,7 +571,7 @@ impl<'e, 'a> QueryRun<'e, 'a> {
     }
 
     /// `QueryImpl.getPlan()`.
-    fn plan_text(&self, env: &Env<'_, '_>) -> Result<String, QueryError> {
+    fn plan_text(&self, env: &Env<'_, '_>) -> Result<JavaText, QueryError> {
         let indexes = PlanIndexes {
             offered: env.indexes,
             cx: env.cx,

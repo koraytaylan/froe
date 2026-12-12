@@ -305,7 +305,7 @@ fn escape(text: &str) -> String {
 }
 
 fn string(value: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(value.into()))
 }
 
 /// The probe's filter: the full-text constraint, then one `rep:excerpt`
@@ -340,7 +340,7 @@ fn query_filter(query: &Expected) -> Filter {
 fn column_text(row: &IndexRow, column: &str) -> String {
     match row.columns.iter().find(|(name, _)| name == column) {
         Some((_, Some(value))) => match &value.values[..] {
-            [Value::String(text)] => format!("V{}", escape(text)),
+            [Value::String(text)] => format!("V{}", escape(text.lossy())),
             other => panic!("not a string: {other:?}"),
         },
         _ => "N".to_owned(),
@@ -391,7 +391,7 @@ fn answer_case(case: &str) {
                         .filter(|_| query.columns.iter().any(|column| column == REP_EXCERPT))
                         .map(
                             |value| match &index_excerpt(value).expect("a string").values[..] {
-                                [Value::String(text)] => escape(text),
+                                [Value::String(text)] => escape(text.lossy()),
                                 other => panic!("not a string: {other:?}"),
                             },
                         );
@@ -403,7 +403,7 @@ fn answer_case(case: &str) {
                     message,
                     refusal: None,
                     ..
-                }) => break format!("error\t{}\t{java_class}\t{message}", rows.len()),
+                }) => break format!("error\t{}\t{java_class}\t{}", rows.len(), message.lossy()),
                 Err(error) => panic!("{label}: refused: {error:?}"),
             }
         };

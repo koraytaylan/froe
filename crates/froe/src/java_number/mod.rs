@@ -32,5 +32,5 @@ pub use big_decimal::BigDecimal;
 pub use digits::decimal_digit;
 pub use error::NumberFormatError;
 pub use integer::{parse_int, parse_int_str, parse_long, parse_long_str};
-pub use parse::{parse_double, parse_float};
+pub use parse::{parse_double, parse_double_utf16, parse_float};
 pub use to_string::{double_to_string, float_to_string};

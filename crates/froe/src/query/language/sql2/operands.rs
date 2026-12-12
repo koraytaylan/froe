@@ -70,7 +70,7 @@ impl Parser<'_> {
             }
         } else if is_function(name, "NATIVE") {
             let selector_name = self.function_selector()?;
-            let language = value_text(&self.read_string()?)?;
+            let language = value_text(&self.read_string()?)?.into_lossy();
             self.read_expected(",")?;
             Constraint::Native {
                 selector_name,
@@ -202,7 +202,7 @@ impl Parser<'_> {
                 unreachable!("parsePropertyValue builds a property value");
             };
             self.read_expected(",")?;
-            let type_name = value_text(&self.read_string()?)?;
+            let type_name = value_text(&self.read_string()?)?.into_lossy();
             DynamicOperand::PropertyValue {
                 selector_name,
                 property_name,
@@ -261,7 +261,7 @@ impl Parser<'_> {
                     let operator = if sign == TokenType::Plus { "+ " } else { "-" };
                     return Err(self.syntax_error(&format!(
                         "Illegal operation: {operator}{}",
-                        value_text(&value)?
+                        value_text(&value)?.lossy()
                     )));
                 }
             };

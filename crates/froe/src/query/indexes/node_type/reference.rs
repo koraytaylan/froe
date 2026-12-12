@@ -15,7 +15,7 @@ use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{NO_STORE, ValueError, text};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use super::super::property::mirror::MirrorQuery;
 use super::super::property::{
@@ -75,7 +75,7 @@ impl QueryIndex for ReferenceIndex {
         &self,
         plan: &IndexPlan,
         _cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
         plan_text(&plan.filter)
     }
 
@@ -166,7 +166,14 @@ fn query<'a>(
             continue;
         };
         let first = restriction.first.as_ref().expect("an equality has a value");
-        let uuid = string_value(restriction, first)?;
+        // A stored reference never holds an unpaired surrogate (Oak
+        // writes `?` in its place), so such a value finds nothing.
+        let Some(uuid) = string_value(restriction, first)?
+            .as_str()
+            .map(str::to_owned)
+        else {
+            return Ok(empty_cursor(settings));
+        };
         return lookup(
             root,
             &uuid,
@@ -310,8 +317,8 @@ fn last_element(path: &str) -> &str {
 /// operator — as `    on: property([<name>], '<type>') = <first>`, then
 /// `\n`. A typed restriction without `first` is Oak's
 /// `NullPointerException`.
-pub(crate) fn plan_text(filter: &Filter) -> Result<String, QueryError> {
-    let mut plan = String::from("reference\n");
+pub(crate) fn plan_text(filter: &Filter) -> Result<JavaText, QueryError> {
+    let mut plan = JavaText::from("reference\n");
     for restriction in filter.property_restrictions.values() {
         let Some(kind) = Kind::of(restriction) else {
             continue;
@@ -325,30 +332,39 @@ pub(crate) fn plan_text(filter: &Filter) -> Result<String, QueryError> {
         plan.push_str("], '");
         plan.push_str(kind.type_name());
         plan.push_str("') = ");
-        plan.push_str(&escape_string_literal(&value));
+        plan.push_text(&escape_string_literal(&value));
         break;
     }
-    plan.push('\n');
+    plan.push_str("\n");
     Ok(plan)
 }
 
 /// `SQL2Parser.escapeStringLiteral`: quoted, each `'` doubled.
-fn escape_string_literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+fn escape_string_literal(value: &JavaText) -> JavaText {
+    let quote = u16::from(b'\'');
+    let mut units = vec![quote];
+    for &unit in value.units().iter() {
+        units.push(unit);
+        if unit == quote {
+            units.push(quote);
+        }
+    }
+    units.push(quote);
+    JavaText::from_units(&units)
 }
 
 /// `value.getValue(Type.STRING)` of a restriction's `first`: the exact
-/// units where the restriction keeps them (lone surrogates as U+FFFD),
-/// else the value read as a STRING, an array being Oak's
+/// units where the restriction keeps them, else the value read as a
+/// STRING, an array being Oak's
 /// `IllegalStateException`. Restriction values are in-memory states (a
 /// literal, a bind, a conversion); a join's stored binary is read through
 /// no store and refused.
 pub(crate) fn string_value(
     restriction: &PropertyRestriction,
     value: &PropertyValue,
-) -> Result<String, QueryError> {
+) -> Result<JavaText, QueryError> {
     if let Some(units) = &restriction.value_units {
-        return Ok(String::from_utf16_lossy(units));
+        return Ok(JavaText::from_units(units));
     }
     match value
         .value_as(PropertyType::String, restriction.origin, NO_STORE)
@@ -418,7 +434,7 @@ mod tests {
         kind: PropertyType,
         value: &str,
     ) {
-        let value = PropertyValue::single(kind, Value::String(value.to_owned()));
+        let value = PropertyValue::single(kind, Value::String(value.into()));
         filter
             .restrict_property(name, operator, Some(value), Some(kind), NO_STORE)
             .expect("restricted");

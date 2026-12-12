@@ -89,7 +89,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::LuceneFeature;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, IndexRow, QueryContext};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// `QueryConstants.REP_FACET`: the restriction a facet column adds, and
 /// every facet column's prefix.
@@ -271,7 +271,8 @@ fn facet_restriction_columns(filter: &Filter) -> Vec<String> {
         .iter()
         .filter_map(
             |restriction| match restriction.first.as_ref()?.values.first()? {
-                Value::String(text) => Some(text.clone()),
+                // A column name of the statement, as above.
+                Value::String(text) => Some(text.clone().into_lossy()),
                 _ => None,
             },
         )
@@ -466,11 +467,9 @@ pub(crate) fn facet_columns(
         } else {
             // `getFacetsUncached(numberOfFacets, column)`.
             let field = parse_facet_field(column).map_err(|error| {
-                QueryError::new(
-                    RUNTIME_EXCEPTION,
-                    format!("{}: {}", error.java_class, error.message),
-                )
-                .caused_by(error)
+                let mut message = JavaText::from(format!("{}: ", error.java_class));
+                message.push_text(&error.message);
+                QueryError::new(RUNTIME_EXCEPTION, message).caused_by(error)
             })?;
             let labels = match &facets {
                 Some(facets) => facets
@@ -480,8 +479,8 @@ pub(crate) fn facet_columns(
             };
             labels.as_deref().map(facet_json)
         };
-        let value =
-            json.map(|json| PropertyValue::single(PropertyType::String, Value::String(json)));
+        let value = json
+            .map(|json| PropertyValue::single(PropertyType::String, Value::String(json.into())));
         values.push((column.clone(), value));
     }
     Ok(values)

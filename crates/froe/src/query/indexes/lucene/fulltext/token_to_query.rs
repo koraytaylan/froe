@@ -142,7 +142,12 @@ pub(super) fn parse_error(error: StandardParseError) -> QueryError {
 /// A Java exception and its causes as a [`QueryError`] chain, a `null`
 /// message kept as [`QueryError::null_message`].
 fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
+    let error = QueryError::java(
+        exception.class_name.clone(),
+        exception
+            .message_units()
+            .map(|units| crate::query::model::values::JavaText::from_units(&units)),
+    );
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,

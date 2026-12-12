@@ -18,6 +18,7 @@ use crate::index::lucene::search::api::{Occur, Query, Term};
 use crate::index::lucene::search::scoring::multi_term::regexp::{self, RegexpError};
 use crate::java::to_lower_case;
 use crate::java_number::parse_float;
+use crate::java_text::JavaText;
 
 /// `QueryParserBase.CONJ_*`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +68,7 @@ fn parse_exception(message: &str) -> Failure {
 /// written as U+FFFD.
 fn term(field: &[u16], text: &[u16]) -> Term {
     Term {
-        field: String::from_utf16_lossy(field),
+        field: JavaText::from_units(field),
         bytes: String::from_utf16_lossy(text).into_bytes(),
     }
 }
@@ -323,7 +324,7 @@ impl Builder<'_> {
             part.map(|units| String::from_utf16_lossy(&to_lower_case(units)).into_bytes())
         };
         Query::TermRange {
-            field: String::from_utf16_lossy(field),
+            field: JavaText::from_units(field),
             lower: bytes(lower),
             upper: bytes(upper),
             include_lower,
@@ -342,6 +343,7 @@ impl Builder<'_> {
     ) -> Result<Option<Query>, Failure> {
         let field_name = String::from_utf16_lossy(field);
         let stream = self.analyzer.tokens_units(&field_name, text);
+        let field_text = JavaText::from_units(field);
         // An `IOException` filling the `CachingTokenFilter` leaves no token
         // and a `null` query; one from `tokenStream` or `reset` is rethrown
         // wrapped; `close` is swallowed (`TokenStreamResult::query_tokens`).
@@ -352,7 +354,7 @@ impl Builder<'_> {
             })
         })?;
         let term_of = |index: usize| Term {
-            field: field_name.clone(),
+            field: field_text.clone(),
             bytes: tokens[index].term.as_bytes().to_vec(),
         };
         let term_query = |index: usize| Query::Term {
@@ -386,7 +388,7 @@ impl Builder<'_> {
             if !quoted {
                 return self.several_positions(&increments, term_query).map(Some);
             }
-            return Ok(Some(multi_phrase(&field_name, &increments, term_of)));
+            return Ok(Some(multi_phrase(&field_text, &increments, term_of)));
         }
         let mut terms = Vec::with_capacity(tokens.len());
         let mut positions = Vec::with_capacity(tokens.len());
@@ -446,7 +448,7 @@ impl Builder<'_> {
 
 /// A quoted text with several terms at one of several positions: a
 /// `MultiPhraseQuery`, position increments on.
-fn multi_phrase(field: &str, increments: &[i32], term_of: impl Fn(usize) -> Term) -> Query {
+fn multi_phrase(field: &JavaText, increments: &[i32], term_of: impl Fn(usize) -> Term) -> Query {
     let mut term_arrays = Vec::new();
     let mut positions = Vec::new();
     let mut pending: Vec<Term> = Vec::new();
@@ -462,7 +464,7 @@ fn multi_phrase(field: &str, increments: &[i32], term_of: impl Fn(usize) -> Term
     term_arrays.push(pending);
     positions.push(position);
     Query::MultiPhrase {
-        field: Some(field.to_owned()),
+        field: Some(field.clone()),
         term_arrays,
         positions,
         slop: 0,

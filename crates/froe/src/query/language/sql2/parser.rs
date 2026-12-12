@@ -261,7 +261,9 @@ impl<'a> Parser<'a> {
                 let mut list = Vec::new();
                 loop {
                     let value = self.read_string()?;
-                    list.push(value_text(&value)?);
+                    // `PREFETCH` paths are only kept, never printed or
+                    // looked up by froe.
+                    list.push(value_text(&value)?.into_lossy());
                     if !self.read_if(",")? {
                         break;
                     }
@@ -370,7 +372,7 @@ impl<'a> Parser<'a> {
         let name = match self.lexer.token_type {
             TokenType::End => return Err(self.syntax_error("a token")),
             TokenType::Value => match &self.lexer.value {
-                Some(value) => units(&value_text(value)?),
+                Some(value) => value_text(value)?.units().into_owned(),
                 None => Vec::new(),
             },
             _ => self.lexer.token.clone(),
@@ -939,10 +941,10 @@ fn jcr_name(name: String) -> Result<String, QueryError> {
 /// `getValue(Type.STRING)` of a literal.
 pub(super) fn value_text(
     value: &crate::query::model::values::PropertyValue,
-) -> Result<String, QueryError> {
+) -> Result<crate::query::model::values::JavaText, QueryError> {
     use crate::query::model::values::conversion::{NO_STORE, text};
     let Some(first) = value.values.first() else {
-        return Ok(String::new());
+        return Ok(crate::query::model::values::JavaText::new());
     };
     text(first, NO_STORE)
         .map_err(crate::query::model::values::conversion::ValueError::into_query_error)

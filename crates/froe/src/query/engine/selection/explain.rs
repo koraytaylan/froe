@@ -32,10 +32,12 @@
 //!
 //! **Text.** Every part is a Java `String` concatenation; no step splits
 //! a surrogate pair, so a lone surrogate appears only where a name, a
-//! condition or an index's description holds one. The frozen interfaces
-//! carry those as `String`s (`QueryIndex::plan_description`,
-//! `Value::String`); an index whose text needs exact UTF-16 (the filter's
-//! `java_text`) keeps it exact up to that interface (STATUS, 1321's note).
+//! condition or an index's description holds one. The plan is built as a
+//! [`JavaText`], `QueryIndex::plan_description` answers one, and the row
+//! carries it in `Value::String`, so a lone surrogate in the filter's
+//! `java_text` or a Lucene query's field name reaches the output exactly.
+//! Names and conditions the model holds as Rust text (the AST, the
+//! filter's path and property names) still show one as U+FFFD.
 
 use std::rc::Rc;
 
@@ -45,7 +47,7 @@ use crate::query::QueryError;
 use crate::query::indexes::traversal::TraversingIndex;
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{QueryContext, QueryIndex};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 use crate::regex::{Pattern, RegexError};
 
 use super::join::{JoinTree, Source};
@@ -119,9 +121,9 @@ impl PlanIndexes<'_, '_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ExplainRow {
     /// `plan`.
-    pub(crate) plan: String,
+    pub(crate) plan: JavaText,
     /// `statement`.
-    pub(crate) statement: String,
+    pub(crate) statement: JavaText,
 }
 
 impl ExplainRow {
@@ -129,8 +131,8 @@ impl ExplainRow {
     /// (`PropertyValues.newString`).
     pub(crate) fn values(&self) -> Vec<Option<PropertyValue>> {
         vec![
-            Some(string_value(&self.plan)),
-            Some(string_value(&self.statement)),
+            Some(text_value(self.plan.clone())),
+            Some(text_value(self.statement.clone())),
         ]
     }
 }
@@ -159,21 +161,25 @@ impl MeasureRow {
 }
 
 fn string_value(text: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+    text_value(text.into())
+}
+
+fn text_value(text: JavaText) -> PropertyValue {
+    PropertyValue::single(PropertyType::String, Value::String(text))
 }
 
 /// `AstElement.quote`: `[name]`, every `]` doubled.
-fn quote(out: &mut String, name: &str) {
-    out.push('[');
+fn quote(out: &mut JavaText, name: &str) {
+    out.push_str("[");
     out.push_str(&name.replace(']', "]]"));
-    out.push(']');
+    out.push_str("]");
 }
 
 /// `AstElement.quoteJson`: `"name"`, every `"` doubled.
-fn quote_json(out: &mut String, name: &str) {
-    out.push('"');
+fn quote_json(out: &mut JavaText, name: &str) {
+    out.push_str("\"");
     out.push_str(&name.replace('"', "\"\""));
-    out.push('"');
+    out.push_str("\"");
 }
 
 /// `SourceImpl.toString()`: a selector's `[nodeType] as [name]`, a join's
@@ -182,14 +188,14 @@ pub(crate) fn source_text(
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
-) -> String {
-    let mut out = String::new();
+) -> JavaText {
+    let mut out = JavaText::new();
     write_source_text(&mut out, tree, source, selectors);
     out
 }
 
 fn write_source_text(
-    out: &mut String,
+    out: &mut JavaText,
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
@@ -199,9 +205,9 @@ fn write_source_text(
         Source::Join(join) => {
             let node = &tree.joins[join];
             write_source_text(out, tree, node.left, selectors);
-            out.push(' ');
+            out.push_str(" ");
             out.push_str(&node.join_type.to_string());
-            out.push(' ');
+            out.push_str(" ");
             write_source_text(out, tree, node.right, selectors);
             out.push_str(" on ");
             out.push_str(&node.condition.to_string());
@@ -211,7 +217,7 @@ fn write_source_text(
 
 /// `SelectorImpl.toString()`: `quote(nodeTypeName) + " as " +
 /// quote(selectorName)`.
-fn write_selector_text(out: &mut String, selector: usize, selectors: &dyn PlannedSelectors) {
+fn write_selector_text(out: &mut JavaText, selector: usize, selectors: &dyn PlannedSelectors) {
     quote(out, selectors.node_type_name(selector));
     out.push_str(" as ");
     quote(out, selectors.selector_name(selector));
@@ -243,14 +249,14 @@ pub(crate) fn source_plan(
     source: Source,
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
-) -> Result<String, QueryError> {
-    let mut out = String::new();
+) -> Result<JavaText, QueryError> {
+    let mut out = JavaText::new();
     write_source_plan(&mut out, tree, source, selectors, indexes)?;
     Ok(out)
 }
 
 fn write_source_plan(
-    out: &mut String,
+    out: &mut JavaText,
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
@@ -261,9 +267,9 @@ fn write_source_plan(
         Source::Join(join) => {
             let node = &tree.joins[join];
             write_source_plan(out, tree, node.left, selectors, indexes)?;
-            out.push(' ');
+            out.push_str(" ");
             out.push_str(&node.join_type.to_string());
-            out.push(' ');
+            out.push_str(" ");
             write_source_plan(out, tree, node.right, selectors, indexes)?;
             out.push_str(" on ");
             out.push_str(&node.condition.to_string());
@@ -277,7 +283,7 @@ fn write_source_plan(
 /// `createFilter(true)`, or `no-index\n` before a plan; the selector
 /// constraints are not printed (Oak keeps that code commented out).
 fn write_selector_plan(
-    out: &mut String,
+    out: &mut JavaText,
     selector: usize,
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
@@ -289,11 +295,11 @@ fn write_selector_plan(
         Some(plan) => {
             let index = indexes.index(plan.index);
             if plan.is_advanced() {
-                out.push_str(&index.plan_description(&plan.plan, indexes.cx)?);
+                out.push_text(&index.plan_description(&plan.plan, indexes.cx)?);
             } else {
                 let fresh = fresh_simple_plan(index, selector, selectors, indexes)?;
                 let fresh = fresh.as_ref().unwrap_or(&plan.plan);
-                out.push_str(&index.plan_description(fresh, indexes.cx)?);
+                out.push_text(&index.plan_description(fresh, indexes.cx)?);
             }
         }
     }
@@ -315,14 +321,14 @@ pub(crate) fn index_cost_info(
     source: Source,
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
-) -> Result<String, QueryError> {
-    let mut out = String::new();
+) -> Result<JavaText, QueryError> {
+    let mut out = JavaText::new();
     write_index_cost_info(&mut out, tree, source, selectors, indexes)?;
     Ok(out)
 }
 
 fn write_index_cost_info(
-    out: &mut String,
+    out: &mut JavaText,
     tree: &JoinTree,
     source: Source,
     selectors: &dyn PlannedSelectors,
@@ -373,20 +379,19 @@ pub(crate) fn query_plan(
     tree: &JoinTree,
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
-) -> Result<String, QueryError> {
+) -> Result<JavaText, QueryError> {
     source_plan(tree, tree.root, selectors, indexes)
 }
 
 /// `UnionQueryImpl.getPlan()`: `<left plan> union [all ]<right plan>`,
 /// each side a query's [`query_plan`] or a union's own (QE §10.2).
-pub(crate) fn union_plan(left: &str, all: bool, right: &str) -> String {
-    let mut out = String::with_capacity(left.len() + right.len() + 11);
-    out.push_str(left);
+pub(crate) fn union_plan(left: &JavaText, all: bool, right: &JavaText) -> JavaText {
+    let mut out = left.clone();
     out.push_str(" union ");
     if all {
         out.push_str("all ");
     }
-    out.push_str(right);
+    out.push_text(right);
     out
 }
 
@@ -398,15 +403,14 @@ pub(crate) fn union_plan(left: &str, all: bool, right: &str) -> String {
 ///
 /// A refusal where froe's regular expressions refuse a match whose
 /// outcome in Java depends on its stack; none is known for this pattern.
-pub(crate) fn explained_statement(statement: &str) -> Result<String, QueryError> {
+pub(crate) fn explained_statement(statement: &str) -> Result<JavaText, QueryError> {
     let pattern = Pattern::compile(EXPLAIN_KEYWORD).map_err(|error| regex_failure(&error))?;
     let units: Vec<u16> = statement.encode_utf16().collect();
     let replaced = pattern
         .matcher(&units)
         .replace_first(&[])
         .map_err(|error| regex_failure(&error))?;
-    // The match is ASCII between two code points, so the rest is whole.
-    Ok(String::from_utf16_lossy(&replaced))
+    Ok(JavaText::from_units(&replaced))
 }
 
 fn regex_failure(error: &RegexError) -> QueryError {
@@ -430,7 +434,7 @@ pub(crate) fn explain_query(
     let mut plan = query_plan(tree, selectors, indexes)?;
     if measure {
         plan.push_str(" cost: { ");
-        plan.push_str(&index_cost_info(tree, tree.root, selectors, indexes)?);
+        plan.push_text(&index_cost_info(tree, tree.root, selectors, indexes)?);
         plan.push_str(" }");
     }
     Ok(ExplainRow {
@@ -447,7 +451,7 @@ pub(crate) fn explain_query(
 ///
 /// As [`explained_statement`].
 pub(crate) fn explain_union(
-    union_plan_text: String,
+    union_plan_text: JavaText,
     left_statement: &str,
 ) -> Result<ExplainRow, QueryError> {
     Ok(ExplainRow {

@@ -184,7 +184,7 @@ fn boost_of(boost: f32) -> String {
 fn term(term: &Term) -> String {
     format!(
         "{}|{}",
-        esc(&term.field),
+        esc(term.field.lossy()),
         esc(&String::from_utf8_lossy(&term.bytes))
     )
 }

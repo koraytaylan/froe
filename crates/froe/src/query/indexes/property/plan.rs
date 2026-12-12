@@ -48,7 +48,7 @@ use crate::query::model::filter::{Filter, PropertyRestriction};
 use crate::query::model::index_api::{Cursor, IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError, text};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 use self::value_pattern::PlannerPattern;
 use super::mirror::MirrorQuery;
@@ -220,12 +220,12 @@ impl QueryIndex for PropertyIndex<'_> {
         &self,
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
         let fresh = PlanCache::default();
         let cache = cache_of(plan).unwrap_or(&fresh);
         Ok(match self.plan_for(&plan.filter, &cx.root, cache)? {
-            Some(plan) => text::plan_text(&plan),
-            None => text::NOT_APPLICABLE.to_owned(),
+            Some(plan) => text::plan_text(&plan).into(),
+            None => text::NOT_APPLICABLE.into(),
         })
     }
 
@@ -329,8 +329,11 @@ fn wrong_index(
             return Ok(true);
         };
         let tags = stored::stored_strings(definition, &tags)?;
+        // Stored tags hold no unpaired surrogate.
         let tag = string_of(first, binaries)?;
-        return Ok(!tags.contains(&tag));
+        return Ok(!tag
+            .as_str()
+            .is_some_and(|tag| tags.iter().any(|stored| stored == tag)));
     }
     let policy = definition
         .property("selectionPolicy")
@@ -412,7 +415,7 @@ fn ancestor_path(path: &str, nth: i32) -> &str {
 
 /// `PropertyValue.getValue(Type.STRING)` of a filter value: its single
 /// value as text (an array throws, as Oak's does).
-fn string_of(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<String, QueryError> {
+fn string_of(value: &PropertyValue, binaries: &dyn BinaryContent) -> Result<JavaText, QueryError> {
     let read = value
         .value_as(PropertyType::String, Origin::Memory, binaries)
         .and_then(|value| match value {
@@ -621,7 +624,7 @@ fn read_set(
                     Value::String(text) => text,
                     other => text(&other, binaries).map_err(ValueError::into_query_error)?,
                 };
-                set.insert(text.encode_utf16().collect());
+                set.insert(text.units().into_owned());
             }
         }
     }
@@ -656,7 +659,7 @@ fn bound_units(
     if let Some(units) = &restriction.value_units {
         return Ok(units.clone());
     }
-    Ok(string_of(value, binaries)?.encode_utf16().collect())
+    Ok(string_of(value, binaries)?.units().into_owned())
 }
 
 /// `ValuePatternUtil.getLongestPrefix(filter, property)` over UTF-16

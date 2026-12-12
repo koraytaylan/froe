@@ -80,13 +80,13 @@ fn answer(root: &NodeState<'_>, filter: &Filter) -> Result<Answer, QueryError> {
     });
     Ok(Answer {
         cost,
-        plan: description,
+        plan: description.into_lossy(),
         rows,
     })
 }
 
 fn string(value: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(value.into()))
 }
 
 /// A `[nt:base]` filter with `restrictions` added in order.
@@ -237,7 +237,7 @@ fn is_null_is_not_served_and_ranges_and_like_read_every_value() {
         assert_eq!(null.plan, text::NOT_APPLICABLE);
         let error = null.rows.expect_err("no plan");
         assert_eq!(error.java_class, "java.lang.IllegalStateException");
-        assert!(error.message.starts_with(
+        assert!(error.message.lossy().starts_with(
             "Property index is used even when no index is available for filter Filter(query="
         ));
         for operator in [Operator::Like, Operator::GreaterThan] {
@@ -511,13 +511,18 @@ fn definitions_oak_cannot_plan_raise_its_exceptions() {
     with_root(&repository(vec![("foo", broken)]), |root| {
         let error = answer(root, &equal("foo", "x")).expect_err("no plan");
         assert_eq!(error.java_class, "java.util.regex.PatternSyntaxException");
-        assert!(error.message.starts_with("Unclosed group near index 1"));
+        assert!(
+            error
+                .message
+                .lossy()
+                .starts_with("Unclosed group near index 1")
+        );
     });
     let null = foo_index().prop("valueIncludedPrefixes", StoredType::Long, "1");
     with_root(&repository(vec![("foo", null)]), |root| {
         let error = answer(root, &equal("foo", "x")).expect_err("no plan");
         assert_eq!(
-            (error.java_class.as_str(), error.message.as_str()),
+            (error.java_class.as_str(), error.message.lossy()),
             (
                 "java.lang.NullPointerException",
                 "Cannot invoke \"String.length()\" because \"prefix\" is null"

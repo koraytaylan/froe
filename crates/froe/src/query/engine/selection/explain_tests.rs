@@ -338,15 +338,15 @@ impl QueryIndex for FakeIndex {
         &self,
         plan: &IndexPlan,
         _cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
         let name = plan.filter.selector_name.as_str();
         Ok(self
             .descriptions
             .iter()
             .find(|(selector, _)| *selector == name)
             .map_or_else(
-                || format!("path {}\n", plan.filter.path),
-                |(_, text)| (*text).to_owned(),
+                || format!("path {}\n", plan.filter.path).into(),
+                |(_, text)| (*text).into(),
             ))
     }
 
@@ -565,6 +565,7 @@ fn advanced_cost_info() {
     );
     assert!(
         row.plan
+            .lossy()
             .ends_with("cost: { \"s\": { perEntry: 0.5, perExecution: 100000.0, count: -1 } }")
     );
 }
@@ -634,7 +635,11 @@ fn unprepared_selector_and_quoting() {
 /// QE §10.2: `union [all ]`, no cost, the left statement.
 #[test]
 fn union_plan_and_statement() {
-    let plan = union_plan(&union_plan("A", false, "B"), true, "C");
+    let plan = union_plan(
+        &union_plan(&"A".into(), false, &"B".into()),
+        true,
+        &"C".into(),
+    );
     assert_eq!(plan, "A union B union all C");
     let row = explain_union(plan, "explain measure select a from [x]").unwrap();
     assert_eq!(row.plan, "A union B union all C");
@@ -816,7 +821,7 @@ fn sql2_measure_cases() {
             };
             let error = parse(&units, options, &root, &Settings::IMAGE).unwrap_err();
             assert_eq!(
-                [format!("{}: {}", error.java_class, error.message)],
+                [format!("{}: {}", error.java_class, error.message.lossy())],
                 expected.as_slice()
             );
             continue;

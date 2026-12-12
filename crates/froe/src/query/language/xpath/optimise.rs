@@ -606,9 +606,9 @@ mod tests {
         match convert(xpath, &Settings::IMAGE) {
             Ok(converted) => String::from_utf16(&converted).expect("vectors are text"),
             Err(error) if error.refusal.is_none() && error.java_class == PARSE_EXCEPTION => {
-                format!("invalid: {}", error.message.replace('\n', " "))
+                format!("invalid: {}", error.message.lossy().replace('\n', " "))
             }
-            Err(error) => format!("error: {}: {}", error.java_class, error.message),
+            Err(error) => format!("error: {}: {}", error.java_class, error.message.lossy()),
         }
     }
 

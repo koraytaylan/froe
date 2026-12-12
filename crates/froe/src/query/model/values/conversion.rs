@@ -32,11 +32,13 @@
 
 use std::fmt;
 
-use super::{BinaryReference, JavaBigDecimal, PropertyType, PropertyValue, Value, decimal};
+use super::{
+    BinaryReference, JavaBigDecimal, JavaText, PropertyType, PropertyValue, Value, decimal,
+};
 use crate::content::value::BinaryValue;
 use crate::java::{format_iso8601, parse_with_offset};
 use crate::java_charset::Charset;
-use crate::java_number::{NumberFormatError, double_to_string, parse_double, parse_long_str};
+use crate::java_number::{NumberFormatError, double_to_string, parse_double_utf16, parse_long};
 use crate::query::QueryError;
 
 /// `java.lang.IllegalArgumentException`.
@@ -67,7 +69,7 @@ pub(crate) struct JavaException {
     /// The fully qualified class name.
     pub(crate) java_class: &'static str,
     /// `getMessage()`; `None` for `null`.
-    pub(crate) message: Option<String>,
+    pub(crate) message: Option<JavaText>,
 }
 
 /// Why a value operation failed.
@@ -81,7 +83,7 @@ pub(crate) enum ValueError {
 
 impl ValueError {
     /// `java_class` with `message`.
-    pub(crate) fn java(java_class: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn java(java_class: &'static str, message: impl Into<JavaText>) -> Self {
         Self::Java(JavaException {
             java_class,
             message: Some(message.into()),
@@ -121,7 +123,7 @@ impl From<NumberFormatError> for ValueError {
     fn from(error: NumberFormatError) -> Self {
         Self::Java(JavaException {
             java_class: NUMBER_FORMAT,
-            message: error.message(),
+            message: error.message_units().map(JavaText::from_units),
         })
     }
 }
@@ -133,7 +135,7 @@ impl fmt::Display for ValueError {
             Self::Java(JavaException {
                 java_class,
                 message: Some(message),
-            }) => write!(formatter, "{java_class}: {message}"),
+            }) => write!(formatter, "{java_class}: {}", message.printed()),
             Self::Java(JavaException { java_class, .. }) => formatter.write_str(java_class),
             Self::Read(error) => write!(formatter, "{error}"),
         }
@@ -292,7 +294,9 @@ impl PropertyValue {
         origin: Origin,
         binaries: &dyn BinaryContent,
     ) -> Result<Value, ValueError> {
-        if target == self.property_type {
+        // A stored DECIMAL kept as text is parsed by a DECIMAL read too
+        // (`Conversions.convert(text, DECIMAL)`, `new BigDecimal`).
+        if target == self.property_type && !matches!(value, Value::StoredDecimal(_)) {
             return Ok(value.clone());
         }
         Ok(match target {
@@ -300,16 +304,20 @@ impl PropertyValue {
                 // `SegmentPropertyState` returns the record's text for a
                 // DATE read; `MultiPropertyState.getValue(DATE, i)` returns
                 // `toString()`; every other read formats `toCalendar()`.
+                // A DATE value holds Rust text: a string with an unpaired
+                // surrogate read raw as DATE keeps it as U+FFFD, which no
+                // later read can tell apart (a DATE read parses it, and
+                // neither parses).
                 let raw = origin == Origin::Segment || (read == Read::Indexed && self.is_array);
                 Value::Date(if raw {
-                    text(value, binaries)?
+                    text(value, binaries)?.lossy().to_owned()
                 } else {
                     to_date(value, binaries)?
                 })
             }
             PropertyType::Binary => Value::Binary(match value {
                 Value::Binary(reference) => reference.clone(),
-                other => BinaryReference::Bytes(text(other, binaries)?.into_bytes()),
+                other => BinaryReference::Bytes(string_bytes(&text(other, binaries)?)),
             }),
             PropertyType::Long => Value::Long(to_long(value, binaries)?),
             PropertyType::Double => Value::Double(to_double(value, binaries)?),
@@ -335,21 +343,36 @@ fn missing_value(index: usize, length: usize) -> ValueError {
 
 /// `Converter.toString()`: `String.valueOf` of a LONG, `Double.toString`,
 /// `BigDecimal.toString`, `Boolean.toString`, a binary's text, the
-/// string itself otherwise.
-pub(crate) fn text(value: &Value, binaries: &dyn BinaryContent) -> Result<String, ValueError> {
+/// string itself otherwise; a stored DECIMAL's text unparsed
+/// (`SegmentPropertyState` returns the record's text to a string read).
+pub(crate) fn text(value: &Value, binaries: &dyn BinaryContent) -> Result<JavaText, ValueError> {
     Ok(match value {
-        Value::String(text) | Value::Date(text) => text.clone(),
-        Value::Long(number) => number.to_string(),
-        Value::Double(number) => double_to_string(*number),
-        Value::Decimal(number) => number.to_string(),
-        Value::Boolean(flag) => flag.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Date(text) | Value::StoredDecimal(text) => JavaText::from(text),
+        Value::Long(number) => number.to_string().into(),
+        Value::Double(number) => double_to_string(*number).into(),
+        Value::Decimal(number) => number.to_string().into(),
+        Value::Boolean(flag) => flag.to_string().into(),
         Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
-            java_utf8(bytes)
+            java_utf8(bytes).into()
         }
         Value::Binary(BinaryReference::Stored(stored)) => {
-            binaries.text(stored).map_err(ValueError::Read)?
+            binaries.text(stored).map_err(ValueError::Read)?.into()
         }
     })
+}
+
+/// `String.getBytes(UTF_8)`: each unpaired surrogate as `?`
+/// ([`JavaText::printed`]), as a `StringBasedBlob` streams its string.
+pub(crate) fn string_bytes(text: &JavaText) -> Vec<u8> {
+    text.printed().into_owned().into_bytes()
+}
+
+/// A stored DECIMAL's text read as a number: `Conversions.convert(value,
+/// DECIMAL)` parses it with `new BigDecimal` first, so a text that does
+/// not parse throws its `NumberFormatException` here, at the read.
+pub(crate) fn stored_decimal(text: &str) -> Result<JavaBigDecimal, ValueError> {
+    Ok(JavaBigDecimal::parse(text)?)
 }
 
 /// The bytes of a value read as BINARY: a binary's content, the UTF-8 of
@@ -362,7 +385,7 @@ pub(crate) fn bytes(value: &Value, binaries: &dyn BinaryContent) -> Result<Vec<u
         Value::Binary(BinaryReference::Stored(stored)) => {
             binaries.bytes(stored).map_err(ValueError::Read)
         }
-        other => Ok(text(other, binaries)?.into_bytes()),
+        other => Ok(string_bytes(&text(other, binaries)?)),
     }
 }
 
@@ -373,8 +396,9 @@ fn to_long(value: &Value, binaries: &dyn BinaryContent) -> Result<i64, ValueErro
         // `(long) value`: NaN is 0, the infinities saturate.
         Value::Double(number) => Ok(*number as i64),
         Value::Decimal(number) => Ok(number.long_value()),
+        Value::StoredDecimal(text) => Ok(stored_decimal(text)?.long_value()),
         Value::Date(text) => date_millis(text),
-        other => Ok(parse_long_str(&text(other, binaries)?, 10)?),
+        other => Ok(parse_long(&text(other, binaries)?.units(), 10)?),
     }
 }
 
@@ -388,8 +412,9 @@ fn to_double(value: &Value, binaries: &dyn BinaryContent) -> Result<f64, ValueEr
         Value::Long(number) => Ok(*number as f64),
         Value::Double(number) => Ok(*number),
         Value::Decimal(number) => Ok(decimal::double_value(number)),
+        Value::StoredDecimal(text) => Ok(decimal::double_value(&stored_decimal(text)?)),
         Value::Date(text) => Ok(date_millis(text)? as f64),
-        other => Ok(parse_double(&text(other, binaries)?)?),
+        other => Ok(parse_double_utf16(&text(other, binaries)?.units())?),
     }
 }
 
@@ -399,8 +424,11 @@ fn to_decimal(value: &Value, binaries: &dyn BinaryContent) -> Result<JavaBigDeci
         Value::Long(number) => Ok(decimal::from_long(*number)),
         Value::Double(number) => Ok(JavaBigDecimal::value_of_double(*number)?),
         Value::Decimal(number) => Ok(number.clone()),
+        Value::StoredDecimal(text) => stored_decimal(text),
         Value::Date(text) => Ok(decimal::from_long(date_millis(text)?)),
-        other => Ok(JavaBigDecimal::parse(&text(other, binaries)?)?),
+        other => Ok(JavaBigDecimal::parse_utf16(
+            &text(other, binaries)?.units(),
+        )?),
     }
 }
 
@@ -411,7 +439,9 @@ fn to_boolean(value: &Value, binaries: &dyn BinaryContent) -> Result<bool, Value
         Value::Boolean(flag) => Ok(*flag),
         // `equalsIgnoreCase("true")`: no non-ASCII character case-maps to
         // one of these four letters.
-        other => Ok(text(other, binaries)?.eq_ignore_ascii_case("true")),
+        other => Ok(text(other, binaries)?
+            .as_str()
+            .is_some_and(|text| text.eq_ignore_ascii_case("true"))),
     }
 }
 
@@ -421,14 +451,16 @@ fn to_date(value: &Value, binaries: &dyn BinaryContent) -> Result<String, ValueE
         Value::Long(number) => (*number, 0),
         Value::Double(number) => (*number as i64, 0),
         Value::Decimal(number) => (number.long_value(), 0),
+        Value::StoredDecimal(text) => (stored_decimal(text)?.long_value(), 0),
         // The DATE converter's `toCalendar()` may be `null`; formatting it
         // throws. Unreachable: a DATE read of a DATE is not converted.
         Value::Date(text) => parse_with_offset(text)
             .ok_or_else(|| ValueError::java(ILLEGAL_ARGUMENT, "argument can not be null"))?,
         other => {
             let text = text(other, binaries)?;
-            parse_with_offset(&text).ok_or_else(|| {
-                ValueError::java(ILLEGAL_ARGUMENT, format!("Not a date string: {text}"))
+            // A string with an unpaired surrogate is never a date.
+            text.as_str().and_then(parse_with_offset).ok_or_else(|| {
+                ValueError::java(ILLEGAL_ARGUMENT, concat("Not a date string: ", &text, ""))
             })?
         }
     };
@@ -552,7 +584,7 @@ pub(crate) fn convert(
         (Some(WeakReference), Binary | String | Reference) => single(WeakReference, text),
         (Some(Uri), Binary | String) => single(Uri, text),
         // JCR 2.0 §3.6.4.8–9: a name or path becomes a relative URI.
-        (Some(Uri), Name | Path) => single(Uri, format!("./{text}")),
+        (Some(Uri), Name | Path) => single(Uri, concat("./", &text, "")),
         _ => Err(ValueError::java(
             ILLEGAL_ARGUMENT,
             format!(
@@ -576,33 +608,50 @@ pub(crate) fn cast(
 /// `URI.create(v)` must parse (an `IllegalArgumentException` with the
 /// `URISyntaxException`'s message otherwise) and must not be absolute
 /// (`"Failed to convert URI " + v + " to PATH"`, for NAME targets too).
-fn relative_uri(text: &str) -> Result<(), ValueError> {
+fn relative_uri(text: &JavaText) -> Result<(), ValueError> {
     use crate::java::net::Uri;
-    let uri = Uri::parse_str(text).map_err(|error| {
+    let uri = Uri::parse(&text.units()).map_err(|error| {
         let at = error
             .index
             .map(|index| format!(" at index {index}"))
             .unwrap_or_default();
-        let input = std::string::String::from_utf16_lossy(&error.input);
-        ValueError::java(ILLEGAL_ARGUMENT, format!("{}{at}: {input}", error.reason))
+        let mut message: Vec<u16> = format!("{}{at}: ", error.reason).encode_utf16().collect();
+        message.extend_from_slice(&error.input);
+        ValueError::java(ILLEGAL_ARGUMENT, JavaText::from_units(&message))
     })?;
     if uri.is_absolute() {
         return Err(ValueError::java(
             ILLEGAL_ARGUMENT,
-            format!("Failed to convert URI {text} to PATH"),
+            concat("Failed to convert URI ", text, " to PATH"),
         ));
     }
     Ok(())
 }
 
+/// `before + text + after`, as Java concatenates strings.
+pub(crate) fn concat(before: &str, text: &JavaText, after: &str) -> JavaText {
+    if let Some(text) = text.as_str() {
+        return JavaText::from(format!("{before}{text}{after}"));
+    }
+    let mut units: Vec<u16> = before.encode_utf16().collect();
+    units.extend_from_slice(&text.units());
+    units.extend(after.encode_utf16());
+    JavaText::from_units(&units)
+}
+
 /// `ValueConverter.getOakPath`: unchanged without a mapper, else the
 /// mapped path or `IllegalArgumentException("Not a valid JCR path: " + v)`.
-fn oak_path(text: String, mapper: Option<&dyn OakPathMapper>) -> Result<String, ValueError> {
+fn oak_path(text: JavaText, mapper: Option<&dyn OakPathMapper>) -> Result<JavaText, ValueError> {
     match mapper {
         None => Ok(text),
-        Some(mapper) => mapper.oak_path(&text).ok_or_else(|| {
-            ValueError::java(ILLEGAL_ARGUMENT, format!("Not a valid JCR path: {text}"))
-        }),
+        Some(mapper) => text
+            .map_opaque(|path| mapper.oak_path(path))
+            .ok_or_else(|| {
+                ValueError::java(
+                    ILLEGAL_ARGUMENT,
+                    concat("Not a valid JCR path: ", &text, ""),
+                )
+            }),
     }
 }
 
@@ -619,7 +668,70 @@ mod tests {
     }
 
     fn uri(text: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::Uri, Value::String(text.to_owned()))
+        PropertyValue::single(PropertyType::Uri, Value::String(text.into()))
+    }
+
+    /// A conversion's outcome as the probe records it.
+    fn outcome<T>(
+        read: Result<T, ValueError>,
+        show: impl Fn(T) -> String,
+    ) -> crate::clean_room::Outcome {
+        use crate::clean_room::{Outcome, escape};
+        match read {
+            Ok(value) => Outcome::returned(&show(value)),
+            Err(ValueError::Java(exception)) => Outcome::Threw {
+                class: exception.java_class.to_owned(),
+                message: exception.message.map_or_else(
+                    || "\\N".to_owned(),
+                    |message| escape::escape_utf16(&message.units()),
+                ),
+            },
+            Err(ValueError::Read(error)) => panic!("read: {error}"),
+        }
+    }
+
+    /// The number reads of a string holding an unpaired surrogate quote it
+    /// exactly, as the image's `Double.parseDouble`, `Long.parseLong` and
+    /// `new BigDecimal` do (`q13-utf8-lone-surrogates/number-parse.tsv`);
+    /// a stored DECIMAL's text is parsed only by a number read.
+    #[test]
+    fn number_reads_of_lone_surrogate_text_match_the_image() {
+        let file = crate::clean_room::load("q13-utf8-lone-surrogates/number-parse.tsv");
+        let mut compared = 0;
+        file.compare(|case| {
+            compared += 1;
+            let units = case.input_utf16().expect("input");
+            let string = Value::String(JavaText::from_units(&units));
+            match case.identifier.split('/').next().unwrap_or_default() {
+                "parseDouble" => outcome(to_double(&string, NO_STORE), double_to_string),
+                "parseLong" => outcome(to_long(&string, NO_STORE), |number| number.to_string()),
+                "bigDecimal" => {
+                    let text = String::from_utf16(&units);
+                    let direct =
+                        outcome(to_decimal(&string, NO_STORE), |number| number.to_string());
+                    // The same text stored as a DECIMAL that is not
+                    // canonical: read as text, it is the stored text;
+                    // read as a number, it is parsed then.
+                    if let Ok(text) = text {
+                        let stored = Value::StoredDecimal(text.clone());
+                        assert_eq!(
+                            super::text(&stored, NO_STORE).expect("a string read"),
+                            text.as_str()
+                        );
+                        assert_eq!(
+                            outcome(to_decimal(&stored, NO_STORE), |number| number.to_string()),
+                            direct,
+                            "{}",
+                            case.identifier
+                        );
+                    }
+                    direct
+                }
+                other => panic!("an unknown channel {other}"),
+            }
+        })
+        .assert_conforms();
+        assert_eq!(compared, 36);
     }
 
     /// `ISO8601.format` refuses a year beyond four digits, naming the

@@ -13,9 +13,9 @@
 
 use std::cmp::Ordering;
 
-use super::conversion::{BinaryContent, NoStore, ValueError, bytes, cast, text};
-use super::{PropertyType, PropertyValue, Value};
-use crate::hashing::{compare_utf16_strings, utf16_string_hash};
+use super::conversion::{BinaryContent, NoStore, ValueError, bytes, cast, stored_decimal, text};
+use super::{JavaText, PropertyType, PropertyValue, Value};
+use crate::hashing::utf16_string_hash;
 use crate::java_hash::JavaHashed;
 use crate::query::model::ast::StaticOperand;
 
@@ -63,6 +63,14 @@ fn compare_values(
     Ok(match (first, second) {
         (Value::Boolean(a), Value::Boolean(b)) => a.cmp(b),
         (Value::Decimal(a), Value::Decimal(b)) => a.compare_to(b),
+        // `getValue(DECIMALS)` parses a stored DECIMAL's text, throwing
+        // for one that does not parse.
+        (Value::StoredDecimal(a), Value::Decimal(b)) => stored_decimal(a)?.compare_to(b),
+        (Value::Decimal(a), Value::StoredDecimal(b)) => a.compare_to(&stored_decimal(b)?),
+        (Value::StoredDecimal(a), Value::StoredDecimal(b)) => {
+            let a = stored_decimal(a)?;
+            a.compare_to(&stored_decimal(b)?)
+        }
         (Value::Double(a), Value::Double(b)) => java_double_compare(*a, *b),
         (Value::Long(a), Value::Long(b)) => a.cmp(b),
         // `compareBinaries`: unsigned bytes, a stream that ends first
@@ -70,7 +78,7 @@ fn compare_values(
         _ if property_type == PropertyType::Binary => {
             bytes(first, binaries)?.cmp(&bytes(second, binaries)?)
         }
-        _ => compare_utf16_strings(&text(first, binaries)?, &text(second, binaries)?),
+        _ => text(first, binaries)?.cmp(&text(second, binaries)?),
     })
 }
 
@@ -111,8 +119,7 @@ fn compare_as_date(
             (Some(_), None) => return Ok(Ordering::Less),
             (Some(a), Some(b)) => (text(a, binaries)?, text(b, binaries)?),
         };
-        let (units_a, units_b): (Vec<u16>, Vec<u16>) =
-            (a.encode_utf16().collect(), b.encode_utf16().collect());
+        let (units_a, units_b) = (a.units(), b.units());
         let signed = |units: &[u16]| {
             units
                 .first()
@@ -126,14 +133,16 @@ fn compare_as_date(
         };
         let (signed_a, signed_b) = (signed(&units_a)?, signed(&units_b)?);
         if !signed_a && !signed_b && zone(&units_a)? == zone(&units_b)? {
-            return Ok(compare_utf16_strings(&a, &b));
+            return Ok(a.cmp(&b));
         }
-        let order = match (
-            crate::java::parse_epoch_milliseconds(&a),
-            crate::java::parse_epoch_milliseconds(&b),
-        ) {
+        // A text with an unpaired surrogate never parses as a date.
+        let parse = |text: &JavaText| {
+            text.as_str()
+                .and_then(crate::java::parse_epoch_milliseconds)
+        };
+        let order = match (parse(&a), parse(&b)) {
             (Some(x), Some(y)) => x.cmp(&y),
-            _ => compare_utf16_strings(&a, &b),
+            _ => a.cmp(&b),
         };
         if order != Ordering::Equal {
             return Ok(order);
@@ -169,13 +178,15 @@ pub(crate) fn equal(
 pub(crate) fn internal_string(
     value: &PropertyValue,
     binaries: &dyn BinaryContent,
-) -> Result<String, ValueError> {
-    let texts = value
-        .values
-        .iter()
-        .map(|value| text(value, binaries))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(texts.join(","))
+) -> Result<JavaText, ValueError> {
+    let mut units: Vec<u16> = Vec::new();
+    for (position, value) in value.values.iter().enumerate() {
+        if position > 0 {
+            units.push(u16::from(b','));
+        }
+        units.extend_from_slice(&text(value, binaries)?.units());
+    }
+    Ok(JavaText::from_units(&units))
 }
 
 /// `hashCode()`: `tag ^ getInternalString().hashCode()`. Values equal by
@@ -185,10 +196,7 @@ pub(crate) fn hash_code(
     value: &PropertyValue,
     binaries: &dyn BinaryContent,
 ) -> Result<i32, ValueError> {
-    Ok(
-        i32::from(value.property_type as u8)
-            ^ utf16_string_hash(&internal_string(value, binaries)?),
-    )
+    Ok(i32::from(value.property_type as u8) ^ internal_string(value, binaries)?.hash_code())
 }
 
 /// `PropertyValues.match(p1, p2)`: false for different types; an array
@@ -267,11 +275,21 @@ fn contains(
 /// output). Should one fail all the same — froe's error, not an Oak
 /// outcome — the hash covers the type alone and the keys are unequal.
 ///
-/// `compareTo` is offered for tree slots. Whether the image's `HashMap`
-/// uses it for a class that is `Comparable` only through its interface is
-/// not settled, but where it does not, the order is the JVM's identity
-/// hashes' (plan 0013 STATUS, the thread-race policy), and any order,
-/// this one included, is a real Oak outcome.
+/// `compareTo` is offered for tree slots, though the image's `HashMap`
+/// never calls it for `PropertyStateValue`, which is `Comparable` only
+/// through its interface: the probe
+/// `tests/fixtures/clean-room/q13-tree-bin-equals/` (case
+/// `tree-bin/interface`, `compare-to=false`, `sequences=many`) shows the
+/// image orders keys of equal hash by the JVM's identity hashes, which
+/// change from run to run (`java_hash/tree_bin_equals_tests.rs`, point 4).
+///
+/// froe's `java_compare_to` order in a tree slot is still one valid Oak
+/// outcome where it is a strict total order over the slot's keys (no two
+/// keys order `Equal`, which the slot records as `tied`): identity hashes
+/// are arbitrary, so some run assigns them in exactly that order, and the
+/// tree, and so the slot's iteration order, is then the one froe builds.
+/// Where two keys tie, the slot is flagged as not the image's order (spec
+/// §4.6 of `docs/clean-room/spec-java-hash-collections.md`).
 impl JavaHashed for PropertyValue {
     fn java_hash_code(&self) -> i32 {
         hash_code(self, &NoStore).unwrap_or(i32::from(self.property_type as u8))
@@ -347,7 +365,7 @@ mod tests {
     }
 
     fn string(text: &str) -> PropertyValue {
-        single(PropertyType::String, Value::String(text.to_owned()))
+        single(PropertyType::String, Value::String(text.into()))
     }
 
     fn date(text: &str) -> PropertyValue {

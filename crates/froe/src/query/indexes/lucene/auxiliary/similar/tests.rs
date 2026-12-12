@@ -245,7 +245,7 @@ impl NodeTypeInfo for NoTypes {
 
 /// The filter `similar(…)` or `native('lucene', …)` produces.
 fn filter(request: &str) -> Filter {
-    let value = PropertyValue::single(PropertyType::String, Value::String(request.to_owned()));
+    let value = PropertyValue::single(PropertyType::String, Value::String(request.into()));
     let mut restriction = PropertyRestriction::new(FUNCTION.to_owned());
     restriction.first = Some(value.clone());
     restriction.last = Some(value);
@@ -362,7 +362,7 @@ fn answer_case(case: &str) {
             let error = built.expect_err(request);
             assert!(error.refusal.is_none(), "{request}");
             assert_eq!(
-                format!("{}: {}", error.java_class, escape(&error.message)),
+                format!("{}: {}", error.java_class, escape(error.message.lossy())),
                 thrown,
                 "{request}"
             );
@@ -531,7 +531,7 @@ fn analyzer_failures_keep_oaks_exception_class() {
     ] {
         let error = run(stage, java(class), "").expect_err("thrown");
         assert_eq!(
-            (error.java_class.as_str(), error.message.as_str()),
+            (error.java_class.as_str(), error.message.lossy()),
             ("java.lang.RuntimeException", message),
             "{stage:?}"
         );
@@ -544,7 +544,7 @@ fn analyzer_failures_keep_oaks_exception_class() {
     )
     .expect_err("an error");
     assert_eq!(
-        (error.java_class.as_str(), error.message.as_str()),
+        (error.java_class.as_str(), error.message.lossy()),
         ("java.lang.StackOverflowError", "boom")
     );
     assert!(error.refusal.is_none());

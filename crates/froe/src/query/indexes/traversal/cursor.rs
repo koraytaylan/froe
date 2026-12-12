@@ -512,7 +512,7 @@ mod tests {
     }
 
     fn text(value: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(value.into()))
     }
 
     #[test]

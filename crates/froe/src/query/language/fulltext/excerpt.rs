@@ -6,7 +6,8 @@
 //! Text is UTF-16 units, as Java's `String`s are: escaping, the search,
 //! the word-boundary tests and the `<strong>` marks all work per unit, so a
 //! mark can split a surrogate pair. Such a result has an unpaired
-//! surrogate, which the [`PropertyValue`] returned shows as U+FFFD.
+//! surrogate, which the [`PropertyValue`] returned keeps exactly
+//! ([`JavaText`]).
 //!
 //! Ported from Oak 1.90.0 `oak-core` `query/SimpleExcerptProvider.java`
 //! and `query/ResultRowImpl.java` (`getValue`, `getFallbackExcerpt`),
@@ -24,7 +25,7 @@ use crate::java::unicode::character::is_letter_or_digit;
 use crate::query::QueryError;
 use crate::query::model::ast::{Constraint, StaticOperand};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
 /// `QueryConstants.REP_EXCERPT`.
 pub(crate) const REP_EXCERPT: &str = "rep:excerpt";
@@ -91,12 +92,12 @@ pub(crate) fn unselected_excerpt<T: ExcerptTree>(
     if let Some(excerpt) = simple_excerpt(column, tree, constraint, settings)?
         && excerpt.len() > EMPTY_EXCERPT_LENGTH
     {
-        return Ok(string_value(String::from_utf16_lossy(&excerpt)));
+        return Ok(string_value(JavaText::from_units(&excerpt)));
     }
     if let Some(value) = selected_excerpt {
         return index_excerpt(value);
     }
-    Ok(string_value(path.to_owned()))
+    Ok(string_value(path.into()))
 }
 
 /// `SimpleExcerptProvider.getExcerpt(path, column, query, true)`: `None`
@@ -166,19 +167,20 @@ pub(crate) fn simple_excerpt<T: ExcerptTree>(
 ///
 /// A value froe cannot yet convert to a string (a stored binary).
 pub(crate) fn index_excerpt(value: &PropertyValue) -> Result<PropertyValue, QueryError> {
-    let mut joined = String::new();
+    let comma = u16::from(b',');
+    let mut joined: Vec<u16> = Vec::new();
     for (position, value) in value.values.iter().enumerate() {
         if position > 0 {
-            joined.push(',');
+            joined.push(comma);
         }
-        joined.push_str(&value_text(value)?);
+        joined.extend_from_slice(&value_text(value)?.units());
     }
-    let mut excerpt = String::from(EXCERPT_BEGIN);
-    for piece in joined.split(',') {
-        excerpt.push_str(piece.trim_matches(|unit: char| unit <= ' '));
+    let mut excerpt: Vec<u16> = EXCERPT_BEGIN.encode_utf16().collect();
+    for piece in joined.split(|&unit| unit == comma) {
+        excerpt.extend_from_slice(crate::query::language::fulltext::parser::java_trim(piece));
     }
-    excerpt.push_str(EXCERPT_END);
-    Ok(string_value(excerpt))
+    excerpt.extend(EXCERPT_END.encode_utf16());
+    Ok(string_value(JavaText::from_units(&excerpt)))
 }
 
 /// `extractExcerptProperty(column)`: `None` for `rep:excerpt(.)` in any
@@ -255,7 +257,8 @@ fn full_text_literals(constraint: Option<&Constraint>) -> Result<Vec<String>, Qu
             Constraint::FullTextSearch { expression, .. } => match expression {
                 StaticOperand::Literal(value) => {
                     if let Some(first) = value.values.first() {
-                        out.push(value_text(first)?);
+                        // A literal of the statement: Rust text.
+                        out.push(value_text(first)?.into_lossy());
                     }
                 }
                 StaticOperand::BindVariable(_) => {}
@@ -279,23 +282,24 @@ fn full_text_literals(constraint: Option<&Constraint>) -> Result<Vec<String>, Qu
 }
 
 /// One value's `getValue(Type.STRING)` form.
-fn value_text(value: &Value) -> Result<String, QueryError> {
+fn value_text(value: &Value) -> Result<JavaText, QueryError> {
     Ok(match value {
-        Value::String(text) | Value::Date(text) => text.clone(),
-        Value::Long(number) => number.to_string(),
-        Value::Double(number) => crate::java_number::double_to_string(*number),
-        Value::Decimal(number) => number.to_string(),
-        Value::Boolean(flag) => flag.to_string(),
+        Value::String(text) => text.clone(),
+        Value::Date(text) | Value::StoredDecimal(text) => JavaText::from(text),
+        Value::Long(number) => number.to_string().into(),
+        Value::Double(number) => crate::java_number::double_to_string(*number).into(),
+        Value::Decimal(number) => number.to_string().into(),
+        Value::Boolean(flag) => flag.to_string().into(),
         // A literal cast to BINARY holds its string's UTF-8 bytes.
         Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
-            String::from_utf8_lossy(bytes).into_owned()
+            String::from_utf8_lossy(bytes).into_owned().into()
         }
         Value::Binary(BinaryReference::Stored(_)) => return Err(QueryError::not_built("1319")),
     })
 }
 
 /// `PropertyValues.newString(text)`.
-fn string_value(text: String) -> PropertyValue {
+fn string_value(text: JavaText) -> PropertyValue {
     PropertyValue::single(PropertyType::String, Value::String(text))
 }
 
@@ -527,7 +531,7 @@ mod tests {
     }
 
     fn literal(text: &str) -> StaticOperand {
-        StaticOperand::Literal(string_value(text.to_owned()))
+        StaticOperand::Literal(string_value(text.into()))
     }
 
     fn contains(text: &str, negated: bool) -> Constraint {
@@ -549,7 +553,7 @@ mod tests {
 
     fn string_of(value: &PropertyValue) -> &str {
         match value.values.as_slice() {
-            [Value::String(text)] => text,
+            [Value::String(text)] => text.lossy(),
             other => panic!("not a single string: {other:?}"),
         }
     }
@@ -579,13 +583,17 @@ mod tests {
                 "prop" => match extract_excerpt_property(&fields[1]) {
                     Ok(Some(property)) => property.encode_utf16().collect(),
                     Ok(None) => "null".encode_utf16().collect(),
-                    Err(error) => format!("threw {}: {}", error.java_class, error.message)
+                    Err(error) => format!("threw {}: {}", error.java_class, error.message.lossy())
                         .encode_utf16()
                         .collect(),
                 },
                 "idx" => {
-                    let excerpt = index_excerpt(&string_value(fields[1].clone())).unwrap();
-                    string_of(&excerpt).encode_utf16().collect()
+                    let excerpt = index_excerpt(&string_value(fields[1].clone().into())).unwrap();
+                    // Exactly, an unpaired surrogate included.
+                    match excerpt.values.as_slice() {
+                        [Value::String(text)] => text.units().into_owned(),
+                        other => panic!("not a single string: {other:?}"),
+                    }
                 }
                 "eic" => equals_ignore_case(&fields[1], &fields[2])
                     .to_string()
@@ -600,6 +608,34 @@ mod tests {
             );
             assert_eq!(actual, expected, "{row}");
         }
+    }
+
+    /// A highlight that splits a pair (probe row `hl|ab𝐀 cd|a*`)
+    /// reaches the row's value with both halves unpaired, as Oak's
+    /// `PropertyValues.newString` holds them (plan 0013, the UTF-16
+    /// follow-up).
+    #[test]
+    fn a_split_pair_reaches_the_row_value_exactly() {
+        let node = Node::with(&[("text", &["ab\u{1D400} cd"])]);
+        let constraint = Constraint::And(vec![existence(), contains("a*", false)]);
+        let value = unselected_excerpt(
+            "rep:excerpt(text)",
+            "/x",
+            Some(&node),
+            None,
+            Some(&constraint),
+            &Settings::IMAGE,
+        )
+        .expect("an excerpt");
+        let mut expected: Vec<u16> = "<div><span><strong>ab".encode_utf16().collect();
+        expected.push(0xD835);
+        expected.extend("</strong>".encode_utf16());
+        expected.push(0xDC00);
+        expected.extend(" cd</span></div>".encode_utf16());
+        assert_eq!(
+            value.values,
+            [Value::String(JavaText::from_units(&expected))]
+        );
     }
 
     /// `query-excerpts.md` §7: the node of QL §12.8, through
@@ -664,7 +700,7 @@ mod tests {
             .children
             .push(("d".to_owned(), Node::with(&[("t", &["deep"])])));
         node.children.push(("c".to_owned(), child));
-        let selected = string_value(" a , b ".to_owned());
+        let selected = string_value(" a , b ".into());
         let answer = |column: &str, tree: Option<&Node>, selected: Option<&PropertyValue>| {
             unselected_excerpt(column, path, tree, selected, None, &settings)
                 .map(|value| string_of(&value).to_owned())

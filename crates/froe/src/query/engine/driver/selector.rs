@@ -356,14 +356,18 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
             if let Some(primary) = row.node_property(path, "jcr:primaryType")?
                 && !primary.is_array
                 && let Some(Value::String(name)) = primary.values.first()
-                && ast.primary_types.contains(name)
+                && name
+                    .as_str()
+                    .is_some_and(|name| ast.primary_types.contains(&name.to_owned()))
             {
                 return Ok(true);
             }
             if let Some(mixins) = row.node_property(path, "jcr:mixinTypes")? {
                 for mixin in &mixins.values {
                     if let Value::String(name) = mixin
-                        && ast.mixin_types.contains(name)
+                        && name
+                            .as_str()
+                            .is_some_and(|name| ast.mixin_types.contains(&name.to_owned()))
                     {
                         return Ok(true);
                     }

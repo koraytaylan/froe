@@ -133,11 +133,12 @@ impl AcceptedTerms {
     /// automaton state bound (`R-query-heap`).
     pub(crate) fn of(query: &Query) -> Result<Option<Self>, SearchError> {
         let (field, acceptance) = match query {
-            Query::Prefix { prefix, .. } => {
-                (&prefix.field, prefix_acceptance(prefix.bytes.clone()))
-            }
-            Query::Wildcard { term, .. } => (&term.field, wildcard_acceptance(&term.bytes)),
-            Query::Regexp { term, .. } => (&term.field, regexp_acceptance(&term.bytes)?),
+            Query::Prefix { prefix, .. } => (
+                prefix.field.lossy(),
+                prefix_acceptance(prefix.bytes.clone()),
+            ),
+            Query::Wildcard { term, .. } => (term.field.lossy(), wildcard_acceptance(&term.bytes)),
+            Query::Regexp { term, .. } => (term.field.lossy(), regexp_acceptance(&term.bytes)?),
             Query::TermRange {
                 field,
                 lower,
@@ -146,7 +147,7 @@ impl AcceptedTerms {
                 include_upper,
                 ..
             } => (
-                field,
+                field.lossy(),
                 range_acceptance(
                     lower.as_deref(),
                     upper.as_deref(),
@@ -162,7 +163,7 @@ impl AcceptedTerms {
                 max_inclusive,
                 ..
             } => (
-                field,
+                field.as_str(),
                 numeric_acceptance(*bounds, *precision_step, *min_inclusive, *max_inclusive)?,
             ),
             Query::Fuzzy {
@@ -173,7 +174,7 @@ impl AcceptedTerms {
                 transpositions,
                 ..
             } => (
-                &term.field,
+                term.field.lossy(),
                 fuzzy_acceptance(
                     &term.bytes,
                     *max_edits,
@@ -185,7 +186,7 @@ impl AcceptedTerms {
             _ => return Ok(None),
         };
         Ok(Some(Self {
-            field: field.clone(),
+            field: field.to_owned(),
             acceptance,
         }))
     }

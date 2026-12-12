@@ -1,0 +1,5 @@
+# How every vector file in this directory was produced; rerun with
+#   tests/fixtures/clean-room/run-probe.sh --manifest <this file>
+# PROBE                OUTPUT          ARGS
+Utf8EncodeProbe.java   utf8-encode.tsv
+NumberParseProbe.java  number-parse.tsv

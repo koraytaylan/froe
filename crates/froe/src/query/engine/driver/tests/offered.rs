@@ -92,8 +92,8 @@ impl QueryIndex for OfferedIndex {
         &self,
         plan: &IndexPlan,
         _: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
-        Ok(format!("offered {}", plan.plan_name))
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
+        Ok(format!("offered {}", plan.plan_name).into())
     }
 
     fn cost_info(&self, _: &IndexPlan) -> String {

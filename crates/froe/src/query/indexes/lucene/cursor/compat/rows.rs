@@ -112,7 +112,7 @@ impl ResultRow {
         let string = |text: String| {
             Some(PropertyValue::single(
                 PropertyType::String,
-                Value::String(text),
+                Value::String(text.into()),
             ))
         };
         let mut columns = vec![(

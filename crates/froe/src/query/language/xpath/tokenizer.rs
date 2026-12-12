@@ -470,7 +470,10 @@ impl Tokenizer {
             text.extend(units("; expected: "));
             text.extend(units(expected));
         }
-        QueryError::new(PARSE_EXCEPTION, message_text(&text))
+        QueryError::new(
+            PARSE_EXCEPTION,
+            crate::query::model::values::JavaText::from_units(&text),
+        )
     }
 }
 
@@ -597,9 +600,9 @@ mod tests {
         assert!(
             error
                 .message
-                .starts_with("Data conversion error converting 1.2.3 to BigDecimal: java.lang.NumberFormatException"),
+                .lossy().starts_with("Data conversion error converting 1.2.3 to BigDecimal: java.lang.NumberFormatException"),
             "{}",
-            error.message
+            error.message.lossy()
         );
     }
 
@@ -615,7 +618,7 @@ mod tests {
         let error = super::super::convert(xpath, &crate::query::model::settings::Settings::IMAGE)
             .expect_err(xpath);
         assert_eq!(error.java_class, PARSE_EXCEPTION, "{xpath}");
-        error.message
+        error.message.into_lossy()
     }
 
     // QL §7.10: the remaining error texts, through the whole converter.

@@ -647,7 +647,7 @@ pub(crate) mod test_support {
             Ok(value) => ImageOutcome::Rows(rows(value)),
             Err(error) => {
                 assert!(error.refusal.is_none(), "refused: {error}");
-                ImageOutcome::Thrown(error.java_class.clone(), error.message.clone())
+                ImageOutcome::Thrown(error.java_class.clone(), error.message.clone().into_lossy())
             }
         }
     }

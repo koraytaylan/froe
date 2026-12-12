@@ -93,12 +93,8 @@ impl Filter {
         property_type: Option<PropertyType>,
         binaries: &dyn BinaryContent,
     ) -> Result<(), QueryError> {
-        let (text, exact) = match String::from_utf16(units) {
-            Ok(text) => (text, None),
-            Err(_) => (String::from_utf16_lossy(units), Some(units.to_vec())),
-        };
-        let value = PropertyValue::single(PropertyType::String, Value::String(text));
-        let restriction = build(property_name, operator, Some(value), exact, property_type);
+        let value = PropertyValue::single(PropertyType::String, Value::String(units.into()));
+        let restriction = build(property_name, operator, Some(value), None, property_type);
         self.add_restriction(restriction, binaries)
     }
 
@@ -327,10 +323,20 @@ impl Filter {
 
 /// `PropertyValues.newString(text)`.
 fn string(text: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(text.to_owned()))
+    PropertyValue::single(PropertyType::String, Value::String(text.into()))
+}
+
+/// The units of a single STRING value that holds an unpaired surrogate,
+/// which the restriction keeps in its `value_units`.
+fn unpaired_units(value: Option<&PropertyValue>) -> Option<Vec<u16>> {
+    match value?.values.as_slice() {
+        [Value::String(text)] if text.has_unpaired_surrogate() => Some(text.units().into_owned()),
+        _ => None,
+    }
 }
 
 /// The restriction `restrictProperty` builds for `operator` (QE §4.3).
+/// A STRING value holding an unpaired surrogate also sets `value_units`.
 fn build(
     property_name: &str,
     operator: Operator,
@@ -338,6 +344,7 @@ fn build(
     value_units: Option<Vec<u16>>,
     property_type: Option<PropertyType>,
 ) -> PropertyRestriction {
+    let value_units = value_units.or_else(|| unpaired_units(value.as_ref()));
     let mut restriction = PropertyRestriction::new(property_name.to_owned());
     restriction.property_type = property_type;
     match operator {
@@ -462,7 +469,7 @@ fn string_units(value: &PropertyValue, units: Option<&[u16]>) -> Option<Vec<u16>
         return Some(units.to_vec());
     }
     match value.values.first() {
-        Some(Value::String(text)) => Some(text.encode_utf16().collect()),
+        Some(Value::String(text)) => Some(text.units().into_owned()),
         _ => None,
     }
 }
@@ -747,7 +754,14 @@ mod tests {
         let list = filter.property_restrictions_of("p");
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].value_units.as_deref(), Some(&lone[..]));
-        assert_eq!(list[0].last, Some(string("a\u{FFFD}")));
+        // The value itself is the exact Java string too (the UTF-16
+        // follow-up), not `a` + U+FFFD.
+        assert_eq!(
+            list[0].last.as_ref().map(|value| value.values.clone()),
+            Some(vec![crate::query::model::values::Value::String(
+                crate::java_text::JavaText::from_units(&lone)
+            )])
+        );
         assert_eq!(list[1].value_units, None);
         // Valid units carry no extension.
         filter

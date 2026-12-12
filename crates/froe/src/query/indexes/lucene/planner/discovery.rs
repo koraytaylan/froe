@@ -450,7 +450,7 @@ fn constructor_error(path: &str, error: QueryError) -> IndexError {
         Some(rule) => IndexError::Refused {
             path: path.to_owned(),
             rule,
-            reason: error.message,
+            reason: error.message.into_lossy(),
         },
         None => IndexError::DefinitionRejected {
             definition_path: path.to_owned(),
@@ -460,7 +460,7 @@ fn constructor_error(path: &str, error: QueryError) -> IndexError {
                 .next()
                 .unwrap_or(&error.java_class)
                 .to_owned(),
-            details: error.message,
+            details: error.message.into_lossy(),
         },
     }
 }

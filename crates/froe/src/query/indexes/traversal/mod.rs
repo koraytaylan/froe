@@ -176,8 +176,8 @@ impl QueryIndex for TraversingIndex {
         &self,
         plan: &IndexPlan,
         cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
-        Self::plan_text(&plan.filter, &cx.root)
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
+        Self::plan_text(&plan.filter, &cx.root).map(Into::into)
     }
 
     /// `getIndexCostInfo`'s cost of a simple index: `getCost` of the
@@ -387,7 +387,7 @@ mod tests {
     }
 
     fn text(value: &str) -> PropertyValue {
-        PropertyValue::single(PropertyType::String, Value::String(value.to_owned()))
+        PropertyValue::single(PropertyType::String, Value::String(value.into()))
     }
 
     #[test]

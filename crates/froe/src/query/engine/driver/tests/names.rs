@@ -82,7 +82,7 @@ fn an_invalid_name_in_a_restriction_or_an_ordering_throws_before_the_rows() {
         let error = run.error();
         assert_eq!(error.phase, ErrorPhase::BeforeRows, "{statement}");
         assert!(
-            error.message.starts_with("Invalid path"),
+            error.message.lossy().starts_with("Invalid path"),
             "{statement}: {error}"
         );
     }

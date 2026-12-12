@@ -26,7 +26,7 @@ use crate::query::model::index_api::RowView;
 use crate::query::model::values::conversion::{
     BinaryContent, ILLEGAL_ARGUMENT, NULL_POINTER, Origin, ValueError, bytes, cast, text,
 };
-use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
 use super::Evaluator;
 
@@ -273,7 +273,7 @@ impl Evaluator<'_> {
             walk.row.selector_path(selector).map(|path| {
                 Current::memory(PropertyValue::single(
                     PropertyType::String,
-                    Value::String(path.to_owned()),
+                    Value::String(path.into()),
                 ))
             })
         } else if index_column {
@@ -399,7 +399,7 @@ impl Evaluator<'_> {
         let string = |text: String| {
             Some(Current::memory(PropertyValue::single(
                 PropertyType::String,
-                Value::String(text),
+                Value::String(text.into()),
             )))
         };
         Ok(match operand {
@@ -431,7 +431,7 @@ impl Evaluator<'_> {
                 .map(|path| {
                     Current::memory(PropertyValue::single(
                         PropertyType::Name,
-                        Value::String(path_name(path).to_owned()),
+                        Value::String(path_name(path).into()),
                     ))
                 }),
             DynamicOperand::NodeLocalName(selector_name) => {
@@ -462,8 +462,10 @@ impl Evaluator<'_> {
                         }),
                 )
             }
-            DynamicOperand::LowerCase(inner) => self.map_case(inner, row, java_lower_case)?,
-            DynamicOperand::UpperCase(inner) => self.map_case(inner, row, java_upper_case)?,
+            DynamicOperand::LowerCase(inner) => {
+                self.map_case(inner, row, crate::java::to_lower_case)?
+            }
+            DynamicOperand::UpperCase(inner) => self.map_case(inner, row, java_upper_case_units)?,
             DynamicOperand::Coalesce(first, second) => match self.current_property(first, row)? {
                 Some(current) => Some(current),
                 None => self.current_property(second, row)?,
@@ -494,13 +496,13 @@ impl Evaluator<'_> {
         &self,
         inner: &DynamicOperand,
         row: &dyn RowNodes,
-        map: fn(&str) -> String,
+        map: fn(&[u16]) -> Vec<u16>,
     ) -> Result<Option<Current>, QueryError> {
         let Some(current) = self.current_property(inner, row)? else {
             return Ok(None);
         };
         let mapped = |value: Value| match value {
-            Value::String(text) => Value::String(map(&text)),
+            Value::String(text) => Value::String(JavaText::from_units(&map(&text.units()))),
             other => other,
         };
         let value = if current.value.is_array {
@@ -572,8 +574,10 @@ fn size(current: &Current, binaries: &dyn BinaryContent) -> Result<i64, ValueErr
     } else {
         let text = text(value, binaries)?;
         match current.origin {
-            Origin::Segment => text.len() as u64,
-            Origin::Memory => text.encode_utf16().count() as u64,
+            // A stored string's UTF-8 length: it holds no unpaired
+            // surrogate.
+            Origin::Segment => text.lossy().len() as u64,
+            Origin::Memory => text.len_utf16() as u64,
         }
     };
     Ok(i64::try_from(length).unwrap_or(i64::MAX))
@@ -588,12 +592,30 @@ pub(crate) fn java_lower_case(text: &str) -> String {
 
 /// `String.toUpperCase()` in `en-US` (QE §1.4): the full special mappings
 /// (`ß` to `SS`), else `Character.toUpperCase(int)`.
+#[cfg(test)]
 fn java_upper_case(text: &str) -> String {
-    let points: Vec<u32> = text.chars().map(u32::from).collect();
-    crate::regex::to_upper_case_full(&points)
-        .into_iter()
-        .filter_map(char::from_u32)
-        .collect()
+    let units: Vec<u16> = text.encode_utf16().collect();
+    String::from_utf16_lossy(&java_upper_case_units(&units))
+}
+
+/// [`java_upper_case`] over UTF-16 units: an unpaired surrogate is a code
+/// point of its own, which no case mapping changes (`String.toUpperCase`
+/// reads the string by code point).
+fn java_upper_case_units(units: &[u16]) -> Vec<u16> {
+    let points: Vec<u32> = char::decode_utf16(units.iter().copied())
+        .map(|decoded| {
+            decoded.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from)
+        })
+        .collect();
+    let mut out = Vec::with_capacity(units.len());
+    for point in crate::regex::to_upper_case_full(&points) {
+        match char::from_u32(point) {
+            Some(character) => out.extend_from_slice(character.encode_utf16(&mut [0; 2])),
+            // An unpaired surrogate, unchanged.
+            None => out.push(u16::try_from(point).unwrap_or(0xFFFD)),
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -618,7 +640,7 @@ mod tests {
             evaluator
                 .current_property(operand, row)
                 .map(|current| current.map(|current| current.value))
-                .map_err(|error| format!("{}: {}", error.java_class, error.message))
+                .map_err(|error| format!("{}: {}", error.java_class, error.message.lossy()))
         })
     }
 
@@ -812,7 +834,7 @@ mod tests {
             };
             let error = evaluator.static_value(&cast).expect_err("not a long");
             assert_eq!(
-                (error.java_class.as_str(), error.message.as_str()),
+                (error.java_class.as_str(), error.message.lossy()),
                 ("java.lang.NumberFormatException", "For input string: \"x\"")
             );
         });

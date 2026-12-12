@@ -130,11 +130,10 @@ pub(crate) fn converted_to_sql2(statement: &str, error: QueryError) -> QueryErro
     if error.refusal.is_some() || error.java_class != tokenizer::PARSE_EXCEPTION {
         return error;
     }
-    QueryError::new(
-        tokenizer::PARSE_EXCEPTION,
-        format!("{statement} converted to SQL-2 {}", error.message),
-    )
-    .caused_by(error)
+    let mut message =
+        crate::query::model::values::JavaText::from(format!("{statement} converted to SQL-2 "));
+    message.push_text(&error.message);
+    QueryError::new(tokenizer::PARSE_EXCEPTION, message).caused_by(error)
 }
 
 #[cfg(test)]
@@ -163,7 +162,7 @@ mod tests {
     fn parse_error(xpath: &str) -> String {
         let error = error(xpath);
         assert_eq!(error.java_class, tokenizer::PARSE_EXCEPTION, "{xpath}");
-        error.message
+        error.message.into_lossy()
     }
 
     /// The `IllegalArgumentException` text `convert` raises.
@@ -174,7 +173,7 @@ mod tests {
             render::ILLEGAL_ARGUMENT_EXCEPTION,
             "{xpath}"
         );
-        error.message
+        error.message.into_lossy()
     }
 
     /// `AbstractQueryTest.formatSQL`'s comment shortening; its line breaks

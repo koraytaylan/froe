@@ -34,7 +34,7 @@ use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{self, BinaryContent, Origin, ValueError};
-use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
 use super::name_of;
 
@@ -207,30 +207,32 @@ fn native_text(
                 restriction
                     .value_units
                     .clone()
-                    .unwrap_or_else(|| text.encode_utf16().collect()),
+                    .unwrap_or_else(|| text.units().into_owned()),
             ));
         }
     }
     // `getValue(Type.STRINGS…)` is the property's `List`, whose
     // `AbstractCollection.toString` is `[e1, e2]`, each element its own
     // `toString` (the converters' text, a blob's record id).
-    let mut text = String::from("[");
+    let mut text: Vec<u16> = vec![u16::from(b'[')];
     for (index, value) in first.values.iter().enumerate() {
         if index > 0 {
-            text.push_str(", ");
+            text.extend(", ".encode_utf16());
         }
         match value {
             Value::Binary(binary) => match blob_text(binary) {
-                NativeText::Known(units) => text.push_str(&String::from_utf16_lossy(&units)),
+                NativeText::Known(units) => text.extend_from_slice(&units),
                 NativeText::RecordId => return Ok(NativeText::RecordId),
             },
-            value => text.push_str(
-                &conversion::text(value, request.binaries).map_err(ValueError::into_query_error)?,
+            value => text.extend_from_slice(
+                &conversion::text(value, request.binaries)
+                    .map_err(ValueError::into_query_error)?
+                    .units(),
             ),
         }
     }
-    text.push(']');
-    Ok(NativeText::Known(text.encode_utf16().collect()))
+    text.push(u16::from(b']'));
+    Ok(NativeText::Known(text))
 }
 
 /// `Blob.toString()` of a binary value: a segment blob's record id
@@ -355,7 +357,12 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 
 /// A Java exception and its causes.
 pub(super) fn java_error(exception: &JavaException) -> QueryError {
-    let error = QueryError::java(exception.class_name.clone(), exception.message.clone());
+    let error = QueryError::java(
+        exception.class_name.clone(),
+        exception
+            .message_units()
+            .map(|units| crate::query::model::values::JavaText::from_units(&units)),
+    );
     match &exception.cause {
         Some(cause) => error.caused_by(java_error(cause)),
         None => error,
@@ -403,7 +410,7 @@ fn add_clause(
 /// `new Term(field, text)`: UTF-8, a lone surrogate as U+FFFD.
 fn term(field: &str, units: &[u16]) -> Term {
     Term {
-        field: field.to_owned(),
+        field: field.into(),
         bytes: String::from_utf16_lossy(units).into_bytes(),
     }
 }
@@ -475,7 +482,10 @@ fn full_text_query(
             let mut query = token_to_query(text, field, request)?;
             if let Some(boost) = boost {
                 let value = parse_float(boost).map_err(|error| {
-                    QueryError::java(NumberFormatError::CLASS_NAME, error.message())
+                    QueryError::java(
+                        NumberFormatError::CLASS_NAME,
+                        error.message_units().map(JavaText::from_units),
+                    )
                 })?;
                 set_boost(&mut query, value);
             }
@@ -697,7 +707,7 @@ fn string_units(
         .value_as(PropertyType::String, Origin::Memory, binaries)
         .map_err(ValueError::into_query_error)?
     {
-        Value::String(text) => Ok(text.encode_utf16().collect()),
+        Value::String(text) => Ok(text.units().into_owned()),
         // Never: a STRING conversion is a string.
         _ => Err(null_pointer()),
     }
@@ -838,7 +848,7 @@ fn property_constraint(
     let bytes =
         |units: Option<Vec<u16>>| units.map(|units| String::from_utf16_lossy(&units).into_bytes());
     qs.push(Query::TermRange {
-        field: name.to_owned(),
+        field: name.into(),
         lower: bytes(first),
         upper: bytes(last),
         include_lower: restriction.first_including,

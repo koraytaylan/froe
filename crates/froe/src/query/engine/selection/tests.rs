@@ -73,7 +73,7 @@ impl QueryIndex for FakeIndex<'_> {
         let wrong = filter
             .property_restriction(":indexName")
             .and_then(|restriction| restriction.first.as_ref())
-            .is_some_and(|value| value.values != [Value::String(self.name.to_owned())]);
+            .is_some_and(|value| value.values != [Value::String(self.name.into())]);
         Ok(match &self.answer {
             Fake::Simple(cost) => {
                 let mut plan = IndexPlan::new(self.name.to_owned(), filter.clone());
@@ -100,8 +100,8 @@ impl QueryIndex for FakeIndex<'_> {
         &self,
         _plan: &IndexPlan,
         _cx: &QueryContext<'_>,
-    ) -> Result<String, QueryError> {
-        Ok(String::new())
+    ) -> Result<crate::query::model::values::JavaText, QueryError> {
+        Ok(crate::query::model::values::JavaText::new())
     }
 
     fn cost_info(&self, _plan: &IndexPlan) -> String {

@@ -25,7 +25,7 @@ fn outcome(property_type: PropertyType, text: &str) -> String {
     {
         Ok(value) => match &value.values[..] {
             [Value::String(text)] if value.property_type == property_type => {
-                format!("ok {text}")
+                format!("ok {}", text.lossy())
             }
             other => panic!("one {property_type:?} string: {other:?}"),
         },
