@@ -218,9 +218,14 @@ fn rep_excerpt_reads_only_fulltext_and_analyzed_fields() {
         ]
         .map(|path| (path.to_owned(), Some("")))
     );
-    // Without the restriction, no excerpt is computed.
+    // Without the restriction, no excerpt is computed: reading it throws
+    // `PropertyValues.newString(null)`'s `NullPointerException`.
     let rows = cursor_rows(&cx, &filter(None, "hello")).expect("rows");
     assert!(rows.iter().all(|row| column(row, "rep:excerpt").is_none()));
+    assert!(rows.iter().all(|row| {
+        row.column("rep:excerpt")
+            .is_err_and(|error| error.java_class == "java.lang.NullPointerException")
+    }));
 }
 
 /// `filter(None, "hello")` with `native('lucene', text)`.

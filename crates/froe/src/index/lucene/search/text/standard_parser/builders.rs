@@ -3,6 +3,7 @@
 //! class or the nearest superclass.
 
 use super::{Kind, Modifier, NodeId, StandardParseError, Tree};
+use crate::index::lucene::analysis::custom::JavaException;
 use crate::index::lucene::search::api::{Occur, Query, Term};
 
 /// `QueryTreeBuilder.build(root)`: the root's query.
@@ -153,6 +154,7 @@ fn build_node(
                 QUERY_NODE_EXCEPTION,
                 "LUCENE_QUERY_CONVERSION_ERROR",
                 &message,
+                None,
             ));
         }
     };
@@ -226,7 +228,18 @@ fn too_many_clauses(tree: &Tree, node: NodeId, max_clause_count: usize) -> Stand
     .encode_utf16()
     .collect();
     message.extend(query_string);
-    super::query_node_exception_units(QUERY_NODE_EXCEPTION, "TOO_MANY_BOOLEAN_CLAUSES", &message)
+    // `new QueryNodeException(message, ex)`: the `TooManyClauses` that
+    // `BooleanQuery.add` threw is its cause.
+    let too_many = JavaException::new(
+        "org.apache.lucene.search.BooleanQuery$TooManyClauses",
+        format!("maxClauseCount is set to {max_clause_count}"),
+    );
+    super::query_node_exception_units(
+        QUERY_NODE_EXCEPTION,
+        "TOO_MANY_BOOLEAN_CLAUSES",
+        &message,
+        Some(too_many),
+    )
 }
 
 /// An integer as `MessageFormat` prints it under `en_US`: thousands

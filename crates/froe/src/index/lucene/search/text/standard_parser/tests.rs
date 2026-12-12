@@ -395,7 +395,26 @@ fn the_too_many_clauses_limit_is_the_one_given() {
         "java.lang.RuntimeException: TOO_MANY_BOOLEAN_CLAUSES: Too many boolean clauses, the \
          maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c | \
          org.apache.lucene.queryparser.flexible.core.QueryNodeException: Too many boolean \
-         clauses, the maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c"
+         clauses, the maximum supported is 2: +:fulltext:a +:fulltext:b +:fulltext:c | \
+         org.apache.lucene.search.BooleanQuery$TooManyClauses: maxClauseCount is set to 2"
+    );
+}
+
+// `StandardSyntaxParser.parse` wraps a `TokenMgrError` in
+// `new QueryNodeParseException(tme)`, which keeps it as the cause: the
+// chain's third link (task 1375 review, P1).
+#[test]
+fn a_lexical_error_keeps_the_token_manager_s_error() {
+    let analyzer = analyzer("default");
+    let error = parse("a]", ":fulltext", &analyzer, LIMITS).expect_err("a lexical error");
+    assert_eq!(
+        error.to_string(),
+        "java.lang.RuntimeException: INVALID_SYNTAX_CANNOT_PARSE: Syntax Error, cannot parse a]: \
+         Lexical error at line 1, column 3.  Encountered: <EOF> after : \"\"  | \
+         org.apache.lucene.queryparser.flexible.core.QueryNodeParseException: Syntax Error, \
+         cannot parse a]: Lexical error at line 1, column 3.  Encountered: <EOF> after : \"\"  \
+         | org.apache.lucene.queryparser.flexible.standard.parser.TokenMgrError: Lexical error \
+         at line 1, column 3.  Encountered: <EOF> after : \"\""
     );
 }
 

@@ -1,0 +1,7 @@
+v1/baseline	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') => /content/f/n2 | /content/f/file1/jcr:content | /content/f/file1
+v1/explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') => [nt:base] as [s] /* aggregate :fulltext:fox ft:("fox") */
+v1/column	iterate	SELECT [jcr:path], [rep:excerpt] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') => java.lang.NullPointerException: null
+v1/condition-not-null	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') AND s.[rep:excerpt] IS NOT NULL => /content/f/n2 | /content/f/file1/jcr:content | /content/f/file1
+v1/column-and-not-null	iterate	SELECT [jcr:path], [rep:excerpt] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') AND s.[rep:excerpt] IS NOT NULL => java.lang.NullPointerException: null
+v1/condition-like	iterate	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') AND s.[rep:excerpt] LIKE '%fox%' => java.lang.NullPointerException: null
+v1/spellcheck-columns	rows	SELECT [jcr:path], [rep:spellcheck()], [rep:suggest()] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'fox') => /content/f/n2 rep:spellcheck()=[] rep:suggest()=[] | /content/f/file1/jcr:content rep:spellcheck()=[] rep:suggest()=[] | /content/f/file1 rep:spellcheck()=[] rep:suggest()=[]

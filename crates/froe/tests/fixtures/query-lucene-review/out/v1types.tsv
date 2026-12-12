@@ -1,0 +1,12 @@
+v1types/baseline	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') => /content/v/z1
+v1types/explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') => [nt:base] as [s] /* aggregate :fulltext:hello ft:("hello") */
+c3/upper	iterate	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] < 'z' => java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyValue.getValue(org.apache.jackrabbit.oak.api.Type)" because "pr.first" is null
+c3/upper-explain	iterate	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] < 'z' => java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyValue.getValue(org.apache.jackrabbit.oak.api.Type)" because "pr.first" is null
+c3/upper-including	iterate	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] <= 'z' => java.lang.NullPointerException: Cannot invoke "org.apache.jackrabbit.oak.api.PropertyValue.getValue(org.apache.jackrabbit.oak.api.Type)" because "pr.first" is null
+c3/lower	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] > 'a' =>
+c3/lower-explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:uuid] > 'a' => [nt:base] as [s] /* aggregate +:fulltext:hello +jcr:uuid:a ft:("hello") */
+c3/upper-without-full-text	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE s.[jcr:uuid] < 'z' => /rep:security/rep:authorizables/rep:users/a/an/anonymous | /rep:security/rep:authorizables/rep:users/a/ad/admin
+c3/upper-path	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:path] < 'z' => /content/v/z1
+c3/upper-name	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[jcr:primaryType] < 'z' => /content/v/z1
+c3/upper-other	rows	SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[text] < 'z' =>
+c3/upper-other-explain	rows	EXPLAIN SELECT [jcr:path] FROM [nt:base] AS s WHERE CONTAINS(s.*, 'hello') AND s.[text] < 'z' => [nt:base] as [s] /* aggregate +:fulltext:hello +text:{* TO z} ft:("hello") */

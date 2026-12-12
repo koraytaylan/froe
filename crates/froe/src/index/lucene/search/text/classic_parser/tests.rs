@@ -333,6 +333,13 @@ fn regular_expressions_are_checked_as_they_are_built() {
         printed("/(a/"),
         "error: java.lang.IllegalArgumentException: expected ')' at position 2"
     );
+    // `{3,2}` builds its operand before it answers the empty automaton,
+    // so the unknown named automaton throws (task 1375 review, R1).
+    assert_eq!(
+        printed("f:/<x>{3,2}/"),
+        "error: java.lang.IllegalArgumentException: 'x' not found"
+    );
+    assert_eq!(printed("f:/a{3,2}/"), "f:/a{3,2}/");
     let deep = format!("/{}a{}/", "(".repeat(300), ")".repeat(300));
     assert!(
         printed(&deep).starts_with("error: R-query-stack-depth: "),
