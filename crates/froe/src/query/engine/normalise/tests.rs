@@ -111,7 +111,16 @@ fn query(statement: &str) -> Query {
 struct Names;
 
 impl OakNames for Names {
-    fn oak_path(&self, path: &str) -> Result<String, QueryError> {
+    fn oak_path(&self, path: &JavaText) -> Result<JavaText, QueryError> {
+        match path.as_str() {
+            Some(text) => Names::oak_path_str(text).map(JavaText::from),
+            None => Ok(path.clone()),
+        }
+    }
+}
+
+impl Names {
+    fn oak_path_str(path: &str) -> Result<String, QueryError> {
         let invalid =
             |message: &str| QueryError::new(ILLEGAL_ARGUMENT, format!("{message}: {path}"));
         let Some(rest) = path.strip_prefix('{') else {
@@ -216,13 +225,13 @@ fn lines_for(statement: &str) -> Vec<String> {
                 if members.len() > 32 {
                     let statements: Vec<&str> = members
                         .iter()
-                        .map(|member| member.statement.as_str())
+                        .map(|member| member.statement.as_str().expect("no lone surrogate"))
                         .collect();
                     let hash = utf16_string_hash(&statements.join("\n"));
                     lines.push(format!("members {} {hash}", members.len()));
                 } else {
                     for member in members {
-                        lines.push(format!("member {}", summary(member.statement.clone())));
+                        lines.push(format!("member {}", summary(member.statement.lossy().to_owned())));
                     }
                 }
                 alternative_statement = Some(union);
@@ -442,7 +451,7 @@ fn sql2_explain_statement_columns() {
             alternative(parsed, &Settings::IMAGE).unwrap().is_none(),
             "{line}"
         );
-        assert_eq!(explained(&parsed.statement), &line["explain ".len()..]);
+        assert_eq!(explained(parsed.statement.lossy()), &line["explain ".len()..]);
         init(&mut statement).expect(line);
     }
     assert_eq!(explains, 13);
@@ -481,7 +490,7 @@ fn the_longest_or_chain_converts_and_simplifies() {
     assert_eq!(members.len(), MEMBER_LIMIT);
     let mut statements: Vec<&str> = members
         .iter()
-        .map(|member| member.statement.as_str())
+        .map(|member| member.statement.as_str().expect("no lone surrogate"))
         .collect();
     statements.sort_unstable();
     statements.dedup();
@@ -654,11 +663,11 @@ fn init_rejects_two_selectors_of_one_name() {
             .starts_with("([a].[{urn:t}title] = $t)")
     );
     assert_eq!(
-        normalize_property_name("{urn:t}title", &Names).unwrap(),
+        normalize_property_name(&crate::java_text::JavaText::from("{urn:t}title"), &Names).unwrap(),
         "t:title"
     );
     assert_eq!(
-        normalize_property_name("{urn:u}x", &Names)
+        normalize_property_name(&crate::java_text::JavaText::from("{urn:u}x"), &Names)
             .unwrap_err()
             .message,
         "Invalid path or namespace prefix: {urn:u}x"
@@ -668,7 +677,7 @@ fn init_rejects_two_selectors_of_one_name() {
 /// `normalizePropertyName` over relative paths and `*`.
 #[test]
 fn property_names_normalise_element_by_element() {
-    let normal = |name: &str| normalize_property_name(name, &Names);
+    let normal = |name: &str| normalize_property_name(&crate::java_text::JavaText::from(name), &Names);
     assert_eq!(normal("*").unwrap(), "*");
     assert_eq!(normal("a/b").unwrap(), "a/b");
     assert_eq!(normal("{urn:t}c/*/{urn:t}x").unwrap(), "t:c/*/t:x");

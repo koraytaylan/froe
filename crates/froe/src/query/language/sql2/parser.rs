@@ -14,6 +14,7 @@
 
 use crate::java_hash::JavaHashMap;
 use crate::query::QueryError;
+use crate::query::model::values::JavaText;
 use crate::query::model::ast::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
     QueryOptions, Selector, Source, Statement, Traversal, Union,
@@ -68,8 +69,8 @@ impl Node {
 struct ColumnOrWildcard {
     selector_name: Option<String>,
     /// `None` for a wildcard.
-    property_name: Option<String>,
-    column_name: Option<String>,
+    property_name: Option<JavaText>,
+    column_name: Option<JavaText>,
 }
 
 /// The parser's state (`SQL2Parser`).
@@ -305,7 +306,7 @@ impl<'a> Parser<'a> {
             measure: false,
             internal: false,
             options: QueryOptions::default(),
-            statement: text(self.lexer.statement()),
+            statement: JavaText::from_units(self.lexer.statement()),
             limit: None,
             offset: None,
         })
@@ -362,9 +363,19 @@ impl<'a> Parser<'a> {
         Ok(text(&label))
     }
 
-    /// `readName()` (QL §4.12).
+    /// `readName()` (QL §4.12), as Rust text: for the names only a
+    /// statement's own text holds (selectors, node types, bind variables,
+    /// join conditions, index names), never a lone surrogate (the `XPath`
+    /// converter names its selectors and copies types undecoded; see
+    /// [`crate::query::model::ast`]).
     pub(super) fn read_name(&mut self) -> Result<String, QueryError> {
         Ok(text(&self.read_name_units()?))
+    }
+
+    /// `readName()` as the Java string it is: a property, column or path
+    /// name, which an `XPath` name escape can give a lone surrogate.
+    pub(super) fn read_java_name(&mut self) -> Result<JavaText, QueryError> {
+        Ok(JavaText::from_units(&self.read_name_units()?))
     }
 
     /// `readName()` as Java text.
@@ -557,16 +568,17 @@ impl<'a> Parser<'a> {
             return Ok(inner);
         }
         if self.lexer.token_type == TokenType::Identifier {
-            let identifier = self.read_name()?;
+            let identifier = self.read_java_name()?;
             if self.read_if("(")? {
-                if let Some(constraint) = self.parse_condition_function_if(&identifier)? {
+                // A function name is ASCII: a lone surrogate matches none.
+                if let Some(constraint) = self.parse_condition_function_if(identifier.lossy())? {
                     return Ok(Node::leaf(constraint));
                 }
-                let operand = self.parse_expression_function(&identifier)?;
+                let operand = self.parse_expression_function(identifier.lossy())?;
                 return self.parse_predicate(operand);
             }
             let (selector_name, property_name) = if self.read_if(".")? {
-                (identifier, self.read_name()?)
+                (identifier.into_lossy(), self.read_java_name()?)
             } else {
                 (self.only_selector_name()?, identifier)
             };
@@ -743,7 +755,7 @@ impl<'a> Parser<'a> {
             if self.read_if("*")? {
                 column.property_name = None;
             } else if self.read_if("EXCERPT")? {
-                column.property_name = Some("rep:excerpt".to_owned());
+                column.property_name = Some("rep:excerpt".into());
                 self.read_expected("(")?;
                 if !self.read_if(")")? {
                     if !self.read_if(".")? {
@@ -753,21 +765,23 @@ impl<'a> Parser<'a> {
                 }
                 self.read_optional_alias(&mut column)?;
             } else {
-                let name = self.read_name()?;
+                let name = self.read_java_name()?;
                 if name == "rep:spellcheck" {
                     column.property_name = Some(name);
                     if self.read_if("(")? {
                         self.read_expected(")")?;
-                        column.property_name = Some(":spellcheck".to_owned());
+                        column.property_name = Some(":spellcheck".into());
                     }
                     self.read_optional_alias(&mut column)?;
                 } else if self.read_if(".")? {
                     if self.read_if("*")? {
-                        column.selector_name = Some(name);
+                        column.selector_name = Some(name.into_lossy());
                     } else {
-                        let property = self.read_name()?;
-                        let default_name = format!("{name}.{property}");
-                        column.selector_name = Some(name);
+                        let property = self.read_java_name()?;
+                        let mut default_name = name.clone();
+                        default_name.push('.');
+                        default_name.push_text(&property);
+                        column.selector_name = Some(name.into_lossy());
                         column.property_name = Some(property);
                         if !self.read_optional_alias(&mut column)? {
                             column.column_name = Some(default_name);
@@ -788,7 +802,7 @@ impl<'a> Parser<'a> {
     /// `readOptionalAlias(column)`.
     fn read_optional_alias(&mut self, column: &mut ColumnOrWildcard) -> Result<bool, QueryError> {
         if self.read_if("AS")? {
-            column.column_name = Some(self.read_name()?);
+            column.column_name = Some(self.read_java_name()?);
             return Ok(true);
         }
         Ok(false)
@@ -851,15 +865,15 @@ impl<'a> Parser<'a> {
             };
             columns.push(make_column(
                 selector_name.to_owned(),
-                property_name,
-                column_name,
+                property_name.into(),
+                column_name.into(),
             ));
         }
         if columns.is_empty() {
             columns.push(make_column(
                 selector_name.to_owned(),
-                selector_name.to_owned(),
-                selector_name.to_owned(),
+                selector_name.into(),
+                selector_name.into(),
             ));
         }
         Ok(())
@@ -897,9 +911,9 @@ fn comparison(
 
 /// `AstElementFactory.column`: a `FacetColumnImpl` for a `rep:facet…`
 /// property.
-fn make_column(selector_name: String, property_name: String, column_name: String) -> Column {
+fn make_column(selector_name: String, property_name: JavaText, column_name: JavaText) -> Column {
     Column {
-        facet: property_name.starts_with("rep:facet"),
+        facet: property_name.lossy().starts_with("rep:facet"),
         selector_name,
         property_name,
         column_name,
@@ -910,14 +924,14 @@ fn make_column(selector_name: String, property_name: String, column_name: String
 fn add_column_if_necessary(list: &mut Vec<ColumnOrWildcard>, name: &str) {
     if list
         .iter()
-        .any(|column| column.column_name.as_deref() == Some(name))
+        .any(|column| column.column_name.as_ref().is_some_and(|column| column == name))
     {
         return;
     }
     list.push(ColumnOrWildcard {
         selector_name: None,
-        property_name: Some(name.to_owned()),
-        column_name: Some(name.to_owned()),
+        property_name: Some(name.into()),
+        column_name: Some(name.into()),
     });
 }
 

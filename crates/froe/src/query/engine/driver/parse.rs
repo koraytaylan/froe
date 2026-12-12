@@ -5,7 +5,7 @@
 use crate::query::engine::normalise::{self, Initialised};
 use crate::query::language::sql2::{self, Dialect, PARSE_EXCEPTION, ParseOptions};
 use crate::query::language::xpath;
-use crate::query::model::ast::{JoinCondition, Source, Statement};
+use crate::query::model::ast::{JavaString, JoinCondition, Source, Statement};
 use crate::query::model::values::JavaText;
 use crate::query::{Language, QueryError, QueryRequest};
 
@@ -74,7 +74,8 @@ pub(super) fn parse_query(
             Ok(initialised) => out.push((query, initialised)),
             Err(error) if error.refusal.is_some() => return Err(error),
             Err(error) => {
-                let mut message = JavaText::from(format!("{}: ", statement_text(&query)));
+                let mut message = statement_text(&query);
+                message.push_str(": ");
                 message.push_text(&error.message);
                 return Err(QueryError::new(PARSE_EXCEPTION, message).caused_by(error));
             }
@@ -117,9 +118,9 @@ fn mark_same_node_bound_elsewhere(out: &mut [(Statement, Vec<Initialised>)]) {
 }
 
 /// `Query.getStatement()`: a query's text as given, a union's `toString()`.
-fn statement_text(statement: &Statement) -> String {
+fn statement_text(statement: &Statement) -> JavaText {
     match statement {
         Statement::Query(query) => query.statement.clone(),
-        Statement::Union(union) => union.to_string(),
+        Statement::Union(union) => union.java_text(),
     }
 }

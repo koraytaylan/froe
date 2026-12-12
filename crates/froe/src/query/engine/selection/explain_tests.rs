@@ -326,10 +326,10 @@ impl QueryIndex for FakeIndex {
         _sort: &[OrderEntry],
         _cx: &QueryContext<'_>,
     ) -> Result<Vec<IndexPlan>, QueryError> {
-        self.planned.borrow_mut().push(filter.path.clone());
+        self.planned.borrow_mut().push(filter.path.lossy().to_owned());
         let mut plan = IndexPlan::new("fake".to_owned(), filter.clone());
         #[expect(clippy::cast_precision_loss, reason = "a short test path")]
-        let cost = 1.0e8 * filter.path.len() as f64;
+        let cost = 1.0e8 * filter.path.lossy().len() as f64;
         plan.simple_cost = Some(cost);
         Ok(vec![plan])
     }
@@ -345,7 +345,7 @@ impl QueryIndex for FakeIndex {
             .iter()
             .find(|(selector, _)| *selector == name)
             .map_or_else(
-                || format!("path {}\n", plan.filter.path).into(),
+                || format!("path {}\n", plan.filter.path.lossy()).into(),
                 |(_, text)| (*text).into(),
             ))
     }
@@ -641,7 +641,7 @@ fn union_plan_and_statement() {
         &"C".into(),
     );
     assert_eq!(plan, "A union B union all C");
-    let row = explain_union(plan, "explain measure select a from [x]").unwrap();
+    let row = explain_union(plan, &crate::java_text::JavaText::from("explain measure select a from [x]")).unwrap();
     assert_eq!(row.plan, "A union B union all C");
     assert_eq!(row.statement, "measure select a from [x]");
     assert_eq!(
@@ -678,7 +678,7 @@ fn explained_statements() {
     ];
     for (statement, expected) in cases {
         assert_eq!(
-            explained_statement(statement).unwrap(),
+            explained_statement(&crate::java_text::JavaText::from(statement)).unwrap(),
             expected,
             "{statement:?}"
         );

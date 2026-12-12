@@ -23,7 +23,7 @@ use crate::java_number::parse_int_str;
 use crate::query::QueryError;
 use crate::query::indexes::lucene::auxiliary::facets::{LabelCount, facet_json};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError, text};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
 /// `java.lang.RuntimeException`.
 const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
@@ -41,7 +41,7 @@ const REP_FACET: &str = "rep:facet";
 /// merged facets when there are facet columns and both sides have rows,
 /// otherwise as they came (module docs).
 pub(crate) fn merge_facets<'a>(
-    column_names: &[String],
+    column_names: &[JavaText],
     left: Rows<'a>,
     right: Rows<'a>,
     binaries: &dyn BinaryContent,
@@ -49,7 +49,7 @@ pub(crate) fn merge_facets<'a>(
     let facet_prefix = format!("{REP_FACET}(");
     if !column_names
         .iter()
-        .any(|name| name.starts_with(&facet_prefix))
+        .any(|name| name.lossy().starts_with(&facet_prefix))
     {
         return Ok((left, right));
     }
@@ -131,15 +131,15 @@ impl FacetResult {
     /// `parseJson(columnNames, row)`.
     fn parse_row(
         &mut self,
-        column_names: &[String],
+        column_names: &[JavaText],
         row: &ResultRow,
         binaries: &dyn BinaryContent,
     ) -> Result<(), Caught> {
         for column in column_names {
-            if !column.starts_with(REP_FACET) {
+            if !column.lossy().starts_with(REP_FACET) {
                 continue;
             }
-            let units: Vec<u16> = column.encode_utf16().collect();
+            let units = column.units();
             // `column.substring(REP_FACET.length() + 1, column.length() - 1)`.
             // The name starts with `rep:facet`, so it has at least 9 units.
             let (begin, end) = (REP_FACET.len() + 1, units.len() - 1);
@@ -217,13 +217,13 @@ impl FacetResult {
 /// `IllegalArgumentException("Column not found: …")`.
 fn row_value(
     row: &ResultRow,
-    column: &str,
+    column: &JavaText,
     binaries: &dyn BinaryContent,
 ) -> Result<Option<String>, Caught> {
-    let Some(index) = row.columns.index_of(column) else {
+    let Some(index) = row.columns.names.iter().position(|name| name == column) else {
         return Err(Caught::java(
             ILLEGAL_ARGUMENT,
-            format!("Column not found: {column}"),
+            format!("Column not found: {}", column.lossy()),
         ));
     };
     let Some(Some(value)) = row.values.get(index) else {
@@ -256,7 +256,7 @@ impl RowStream for MappingRows<'_> {
                 .columns
                 .names
                 .iter()
-                .position(|name| name.encode_utf16().eq(key.iter().copied()));
+                .position(|name| name.units().iter().eq(key.iter()));
             let Some(slot) = index.and_then(|index| row.values.get_mut(index)) else {
                 return Err(QueryError::new(
                     ARRAY_INDEX_OUT_OF_BOUNDS,

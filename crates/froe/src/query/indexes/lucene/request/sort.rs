@@ -80,7 +80,8 @@ pub(crate) fn sort(
     for (index, entry) in remove_native_sort(order).into_iter().enumerate() {
         let definition = ordered_property(plan_result, index)?;
         fields.push(SortField {
-            field: doc_values_field(&entry.property_name),
+            // An ordered definition's name: no unpaired surrogate.
+            field: doc_values_field(entry.property_name.lossy()),
             sort_type: sort_type(entry, definition),
             reverse: entry.descending,
         });

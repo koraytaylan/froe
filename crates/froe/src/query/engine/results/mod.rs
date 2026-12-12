@@ -40,7 +40,7 @@ use std::rc::Rc;
 
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
-use crate::query::model::values::PropertyValue;
+use crate::query::model::values::{JavaText, PropertyValue};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
 
 #[allow(
@@ -70,7 +70,7 @@ const UNSUPPORTED_OPERATION: &str = "java.lang.UnsupportedOperationException";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RowColumns {
     /// `ColumnImpl.getColumnName()`, in column order.
-    pub(crate) names: Vec<String>,
+    pub(crate) names: Vec<JavaText>,
 }
 
 impl RowColumns {
@@ -78,7 +78,7 @@ impl RowColumns {
     /// name.
     #[must_use]
     pub(crate) fn index_of(&self, name: &str) -> Option<usize> {
-        self.names.iter().position(|column| column == name)
+        self.names.iter().position(|column| *column == name)
     }
 }
 
@@ -353,7 +353,7 @@ pub(super) mod fixtures {
     /// Columns named `names`, every one read from memory.
     pub(crate) fn columns(names: &[&str]) -> Rc<RowColumns> {
         Rc::new(RowColumns {
-            names: names.iter().map(|&name| name.to_owned()).collect(),
+            names: names.iter().map(|&name| name.into()).collect(),
         })
     }
 

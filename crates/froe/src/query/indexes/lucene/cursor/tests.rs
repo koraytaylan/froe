@@ -24,7 +24,7 @@ use crate::java_hash::GenericJavaHashSet;
 use crate::query::QueryError;
 use crate::query::indexes::lucene::planner::plan_result;
 use crate::query::indexes::lucene::planner::text::description_head;
-use crate::query::language::fulltext::full_text_constraint;
+use crate::query::language::fulltext::full_text_constraint_str as full_text_constraint;
 use crate::query::model::ast::{Operator, QueryOptions, Selector};
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{
@@ -244,7 +244,7 @@ fn contains(filter: &mut Filter, text: &str) {
 /// An ascending or descending order entry.
 fn order(name: &str, property_type: Option<PropertyType>, descending: bool) -> OrderEntry {
     OrderEntry {
-        property_name: name.to_owned(),
+        property_name: name.into(),
         property_type,
         descending,
     }

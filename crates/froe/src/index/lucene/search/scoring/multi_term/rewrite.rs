@@ -34,6 +34,7 @@ use crate::index::lucene::search::api::{
 };
 
 use super::{AcceptedTerms, Visit};
+use crate::java_text::JavaText;
 
 /// `BooleanQuery.maxClauseCount`'s default, which Oak's
 /// `booleanClauseLimit` keeps unless configured.
@@ -218,7 +219,7 @@ pub(crate) fn scoring_rewrite(
 /// `new BooleanQuery(true)` of one `SHOULD` term query per term, in the
 /// order given, each boosted by `query_boost * boost`.
 fn scoring_boolean_query(
-    field: &str,
+    field: &JavaText,
     query_boost: f32,
     terms: impl IntoIterator<Item = (Vec<u8>, f32)>,
 ) -> Query {
@@ -230,9 +231,9 @@ fn scoring_boolean_query(
 }
 
 /// A `SHOULD` clause of `new TermQuery(term)` with `setBoost(boost)`.
-fn term_clause(field: &str, bytes: Vec<u8>, boost: f32) -> (Query, Occur) {
+fn term_clause(field: &JavaText, bytes: Vec<u8>, boost: f32) -> (Query, Occur) {
     let term = Term {
-        field: field.into(),
+        field: field.clone(),
         bytes,
     };
     (Query::Term { term, boost }, Occur::Should)

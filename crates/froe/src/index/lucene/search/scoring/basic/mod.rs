@@ -167,17 +167,35 @@ pub(crate) fn idf_explanation(terms: &[TermStatistics], max_doc: i64) -> Explana
 
 /// `similarity.computeWeight(boost, collectionStatistics(field),
 /// termStatistics…)`: the idf explanation and the `IDFStats` built on it.
+///
+/// `None` is a field holding an unpaired surrogate, which no index holds
+/// (every stored field name is valid text): its terms and the field are
+/// absent.
 pub(crate) fn compute_weight(
     reader: &IndexReaderView<'_>,
-    field: &str,
+    field: Option<&str>,
     terms: &[&[u8]],
     boost: f32,
 ) -> Result<(Explanation, IdfStats), SearchError> {
     let mut statistics = Vec::with_capacity(terms.len());
     for term in terms {
-        statistics.push(reader.term_statistics(field, term)?);
+        statistics.push(match field {
+            Some(field) => reader.term_statistics(field, term)?,
+            None => TermStatistics {
+                doc_freq: 0,
+                total_term_freq: 0,
+            },
+        });
     }
-    let collection: CollectionStatistics = reader.collection_statistics(field);
+    let collection: CollectionStatistics = match field {
+        Some(field) => reader.collection_statistics(field),
+        None => CollectionStatistics {
+            max_doc: i64::from(reader.max_doc()),
+            doc_count: 0,
+            sum_total_term_freq: 0,
+            sum_doc_freq: 0,
+        },
+    };
     let idf = idf_explanation(&statistics, collection.max_doc);
     let stats = IdfStats::new(idf.value, boost);
     Ok((idf, stats))

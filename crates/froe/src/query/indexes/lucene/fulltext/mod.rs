@@ -40,6 +40,7 @@ pub(crate) mod token_to_query;
 use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::search::api::{Occur, Query};
 use crate::java_number::{NumberFormatError, parse_float};
+use crate::java_text::JavaText;
 use crate::query::QueryError;
 use crate::query::language::fulltext::vector_query_text;
 use crate::query::model::ast::FullTextExpression;
@@ -125,7 +126,7 @@ pub(crate) fn full_text_query(
         FullTextExpression::Contains {
             property, raw_text, ..
         } => visit_term(
-            property.as_deref(),
+            property.as_ref(),
             raw_text,
             None,
             expression.is_not(),
@@ -140,7 +141,7 @@ pub(crate) fn full_text_query(
             boost,
             ..
         } => visit_term(
-            property.as_deref(),
+            property.as_ref(),
             text,
             boost.as_deref(),
             *not,
@@ -180,9 +181,12 @@ pub(crate) fn full_text_query(
 /// `tokenToQuery`; the boost, parsed as Java parses a float; and a
 /// negated term wrapped as the one `MUST_NOT` clause of a new
 /// `BooleanQuery`.
+///
+/// The property and the text are Java strings and reach the field and the
+/// parser exactly.
 fn visit_term(
-    property: Option<&str>,
-    text: &str,
+    property: Option<&JavaText>,
+    text: &JavaText,
     boost: Option<&str>,
     not: bool,
     plan: &dyn FullTextPlan,
@@ -193,12 +197,12 @@ fn visit_term(
     let stripped;
     let text = if property.is_none() {
         stripped = vector_query_text(text, settings)?;
-        stripped.as_str()
+        &stripped
     } else {
         text
     };
     let mut query =
-        token_to_query::token_to_query_for_plan(text, &field, plan, analyzer, settings)?;
+        token_to_query::token_to_query_for_plan(&text.units(), &field, plan, analyzer, settings)?;
     if let Some(boost) = boost {
         let boost = parse_float(boost).map_err(|error| number_format(&error))?;
         set_boost(&mut query, boost);
@@ -279,7 +283,7 @@ mod tests {
         FunctionQuery, RequestInput, RequestPlan, RequestProperty, lucene_request,
     };
     use crate::query::indexes::property::test_support::filter;
-    use crate::query::language::fulltext::full_text_constraint;
+    use crate::query::language::fulltext::full_text_constraint_str as full_text_constraint;
     use crate::query::model::ast::FullTextExpression;
     use crate::query::model::filter::PathRestriction;
     use crate::query::model::index_api::IndexPlan;
@@ -784,8 +788,8 @@ mod tests {
     #[test]
     fn a_boost_of_an_unreachable_term_parses_as_java_does() {
         let term = |boost: &str| FullTextExpression::Term {
-            property: Some("a".to_owned()),
-            text: "x".to_owned(),
+            property: Some("a".into()),
+            text: "x".into(),
             not: false,
             escaped: false,
             boost: Some(boost.to_owned()),

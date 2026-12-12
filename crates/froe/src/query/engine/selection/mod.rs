@@ -41,7 +41,7 @@ use crate::query::model::ast::{DynamicOperand, Ordering, Traversal};
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexPlan, OrderEntry, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
-use crate::query::model::values::PropertyType;
+use crate::query::model::values::{JavaText, PropertyType};
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, NULL_POINTER};
 
 /// `QueryConstants.FUNCTION_RESTRICTION_PREFIX`.
@@ -286,13 +286,17 @@ pub(crate) fn scale_entry_count(
     count: i64,
 ) -> Result<i64, QueryError> {
     if filter.path_restriction != PathRestriction::AllChildren
-        || filter.path.starts_with(SPECIAL_PATH_PREFIX)
+        || filter.path.lossy().starts_with(SPECIAL_PATH_PREFIX)
     {
         return Ok(count);
     }
     let estimate =
         |path: &str| crate::query::indexes::property::counting::estimated_node_count(root, path);
-    let filter_path_count = estimate(&filter.path)?;
+    // A path holding an unpaired surrogate names no node: `0`.
+    let filter_path_count = match filter.path.as_str() {
+        Some(path) => estimate(path)?,
+        None => 0,
+    };
     if filter_path_count < 0 {
         return Ok(count);
     }
@@ -327,10 +331,15 @@ pub(crate) fn operand_function(
     operand: &DynamicOperand,
     selector: &str,
     names: &dyn OakNames,
-) -> Result<Option<String>, QueryError> {
+) -> Result<Option<JavaText>, QueryError> {
     let on = |name: &str| name == selector;
     let wrap = |inner: &DynamicOperand, function: &str| {
-        Ok(operand_function(inner, selector, names)?.map(|f| format!("{function}*{f}")))
+        Ok(operand_function(inner, selector, names)?.map(|f| {
+            let mut text = JavaText::from(function);
+            text.push('*');
+            text.push_text(&f);
+            text
+        }))
     };
     Ok(match operand {
         DynamicOperand::PropertyValue {
@@ -341,14 +350,13 @@ pub(crate) fn operand_function(
             if !on(selector_name) {
                 return Ok(None);
             }
-            Some(format!(
-                "@{}",
-                normalize_property_name(property_name, names)?
-            ))
+            let mut text = JavaText::from("@");
+            text.push_text(&normalize_property_name(property_name, names)?);
+            Some(text)
         }
-        DynamicOperand::NodeName(name) => on(name).then(|| "@:name".to_owned()),
-        DynamicOperand::NodeLocalName(name) => on(name).then(|| "@:localname".to_owned()),
-        DynamicOperand::Path(name) => on(name).then(|| "@:path".to_owned()),
+        DynamicOperand::NodeName(name) => on(name).then(|| "@:name".into()),
+        DynamicOperand::NodeLocalName(name) => on(name).then(|| "@:localname".into()),
+        DynamicOperand::Path(name) => on(name).then(|| "@:path".into()),
         DynamicOperand::Score(_) => None,
         DynamicOperand::Length(inner) => return wrap(inner, "length"),
         DynamicOperand::LowerCase(inner) => return wrap(inner, "lower"),
@@ -361,7 +369,11 @@ pub(crate) fn operand_function(
             let Some(second) = operand_function(second, selector, names)? else {
                 return Ok(None);
             };
-            Some(format!("coalesce*{first}*{second}"))
+            let mut text = JavaText::from("coalesce*");
+            text.push_text(&first);
+            text.push('*');
+            text.push_text(&second);
+            Some(text)
         }
     })
 }
@@ -400,10 +412,7 @@ pub(crate) fn order_entry(
             } else {
                 PropertyType::String
             };
-            (
-                format!("{FUNCTION_RESTRICTION_PREFIX}{function}"),
-                Some(property_type),
-            )
+            (function_restriction(&function), Some(property_type))
         }
     };
     Ok(Some(OrderEntry {
@@ -441,7 +450,7 @@ pub(crate) fn order_entry_property_name(
     operand: &DynamicOperand,
     selector: &str,
     names: &dyn OakNames,
-) -> Result<Option<String>, QueryError> {
+) -> Result<Option<JavaText>, QueryError> {
     Ok(match operand {
         DynamicOperand::PropertyValue {
             selector_name,
@@ -455,8 +464,15 @@ pub(crate) fn order_entry_property_name(
         }
         DynamicOperand::Score(_) => None,
         operand => operand_function(operand, selector, names)?
-            .map(|function| format!("{FUNCTION_RESTRICTION_PREFIX}{function}")),
+            .map(|function| function_restriction(&function)),
     })
+}
+
+/// `FUNCTION_RESTRICTION_PREFIX + function`.
+pub(crate) fn function_restriction(function: &JavaText) -> JavaText {
+    let mut text = JavaText::from(FUNCTION_RESTRICTION_PREFIX);
+    text.push_text(function);
+    text
 }
 
 /// `QueryImpl.canSortByIndex()` (QE §3.4): orderings, exactly one
@@ -484,7 +500,7 @@ pub(crate) fn can_sort_by_index(
     }
     for (entry, ordering) in entries.iter().zip(orderings) {
         let name = order_entry_property_name(&ordering.operand, &selectors[0], names)?;
-        if name.as_deref() != Some(entry.property_name.as_str())
+        if name.as_ref() != Some(&entry.property_name)
             || ordering.descending != entry.descending
         {
             return Ok(false);
@@ -506,7 +522,7 @@ pub(crate) fn verify_not_potentially_slow(
     potentially_slow: bool,
     traversal: Traversal,
     settings: &Settings,
-    statement: &str,
+    statement: &JavaText,
 ) -> Result<(), QueryError> {
     if !potentially_slow {
         return Ok(());
@@ -517,13 +533,12 @@ pub(crate) fn verify_not_potentially_slow(
         explicit => explicit,
     };
     if traversal == Traversal::Fail {
-        return Err(QueryError::new(
-            ILLEGAL_ARGUMENT,
-            format!(
-                "Traversal query (query without index): {statement}; called by {CALLER}; \
-                 consider creating an index"
-            ),
+        let mut message = JavaText::from("Traversal query (query without index): ");
+        message.push_text(statement);
+        message.push_str(&format!(
+            "; called by {CALLER}; consider creating an index"
         ));
+        return Err(QueryError::new(ILLEGAL_ARGUMENT, message));
     }
     Ok(())
 }

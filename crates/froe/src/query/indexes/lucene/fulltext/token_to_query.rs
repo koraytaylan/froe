@@ -17,8 +17,9 @@ use crate::index::lucene::analysis::Analyzer;
 use crate::index::lucene::analysis::custom::{AnalysisError, JavaException, unsupported_rule};
 use crate::index::lucene::search::api::{Occur, Query};
 use crate::index::lucene::search::text::standard_parser::{
-    ParserLimits, StandardParseError, parse_units,
+    ParserLimits, StandardParseError, parse_units_in,
 };
+use crate::java_text::JavaText;
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
 
@@ -48,8 +49,8 @@ const QUERY_OPERATORS: [u16; 6] = [
 /// (`FulltextQueryTermsProvider.DEFAULT`, no provider being bound in
 /// stock Sling) adds nothing.
 pub(super) fn token_to_query_for_plan(
-    text: &str,
-    field: &str,
+    text: &[u16],
+    field: &JavaText,
     plan: &dyn FullTextPlan,
     analyzer: &Analyzer,
     settings: &Settings,
@@ -61,7 +62,7 @@ pub(super) fn token_to_query_for_plan(
         for property in properties {
             let mut query = token_to_query(
                 text,
-                &analyzed_field_name(&property.name),
+                &analyzed_field_name(&property.name).into(),
                 analyzer,
                 settings,
             )?;
@@ -75,7 +76,7 @@ pub(super) fn token_to_query_for_plan(
         token_to_query(text, field, analyzer, settings)?
     };
     if full_text && plan.dynamic_boost_lite() {
-        let mut tags = token_to_query(text, SIMILARITY_TAGS, analyzer, settings)?;
+        let mut tags = token_to_query(text, &SIMILARITY_TAGS.into(), analyzer, settings)?;
         set_boost(&mut tags, DYNAMIC_BOOST_WEIGHT);
         return Ok(boolean(vec![(query, Occur::Should), (tags, Occur::Should)]));
     }
@@ -106,18 +107,17 @@ pub(super) fn add_clause(
 ///
 /// [`parse_error`]'s.
 pub(super) fn token_to_query(
-    text: &str,
-    field: &str,
+    text: &[u16],
+    field: &JavaText,
     analyzer: &Analyzer,
     settings: &Settings,
 ) -> Result<Query, QueryError> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let rewritten = rewrite_query_text(&units);
+    let rewritten = rewrite_query_text(text);
     let limits = ParserLimits {
         nesting_depth: settings.nesting_depth_limit,
         max_clause_count: settings.boolean_clause_limit,
     };
-    parse_units(&rewritten, field, analyzer, limits).map_err(parse_error)
+    parse_units_in(&rewritten, &field.units(), analyzer, limits).map_err(parse_error)
 }
 
 /// What Oak's caller sees of a parser failure: the exception

@@ -144,7 +144,7 @@ impl<W: Write> RowSink for OutputSink<'_, W> {
             OutputFormat::Text => columns
                 .column_names
                 .iter()
-                .map(|name| escape_text(name))
+                .map(|name| escape_text(&name.printed()))
                 .collect::<Vec<_>>()
                 .join("\t"),
             OutputFormat::Json => {
@@ -153,7 +153,7 @@ impl<W: Write> RowSink for OutputSink<'_, W> {
                     if position > 0 {
                         line.push(',');
                     }
-                    push_json_string(&mut line, name);
+                    push_json_string(&mut line, &name.printed());
                 }
                 line.push_str("]}");
                 line

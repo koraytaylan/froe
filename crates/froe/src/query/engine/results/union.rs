@@ -37,7 +37,7 @@ use crate::query::model::values::conversion::BinaryContent;
 /// (`getColumns()`; for a union, its left side's).
 pub(crate) struct UnionSide<'a> {
     /// `ColumnImpl.getColumnName()` of the side's columns, in order.
-    pub(crate) column_names: Vec<String>,
+    pub(crate) column_names: Vec<crate::query::model::values::JavaText>,
     /// The side's rows (`getRows()`).
     pub(crate) rows: Rows<'a>,
 }

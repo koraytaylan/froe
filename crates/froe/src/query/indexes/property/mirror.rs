@@ -91,7 +91,8 @@ impl<'a> MirrorQuery<'a> {
 /// and for every other restriction.
 fn filter_path(filter: &Filter) -> String {
     if filter.path_restriction == PathRestriction::AllChildren && filter.path != "/" {
-        filter.path.clone()
+        // Pruning compares paths; a lone surrogate reads as U+FFFD here.
+        filter.path.lossy().to_owned()
     } else {
         String::new()
     }
@@ -453,14 +454,18 @@ fn visited_key_counts(
 )]
 fn scale_by_path(
     root: &NodeState<'_>,
-    filter_root_path: &str,
+    filter_root_path: &crate::query::model::values::JavaText,
     count: i64,
 ) -> Result<i64, QueryError> {
     let total = estimated_node_count(root, "/")?;
     if total == -1 {
         return Ok(count);
     }
-    let filter_path_count = estimated_node_count(root, filter_root_path)?;
+    // A path holding an unpaired surrogate names no node: `0`.
+    let filter_path_count = match filter_root_path.as_str() {
+        Some(path) => estimated_node_count(root, path)?,
+        None => 0,
+    };
     if filter_path_count == -1 {
         return Ok(count);
     }

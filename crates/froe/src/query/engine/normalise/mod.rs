@@ -42,6 +42,7 @@ use crate::query::QueryError;
 use crate::query::model::ast::{
     Constraint, DynamicOperand, JoinCondition, Operator, Query, Source, Statement, StaticOperand,
 };
+use crate::query::model::values::JavaText;
 use crate::query::model::values::conversion::{ILLEGAL_ARGUMENT, OakPathMapper};
 use crate::writer::content_edit::SessionNamespaces;
 
@@ -96,9 +97,23 @@ fn on_sized_thread<T: Send>(
 /// (`"Invalid path: " + path` where `JcrPathParser.validate` fails,
 /// `"Invalid path or namespace prefix: " + path` where the mapper returns
 /// `null`).
+///
+/// The path is a Java string: an `XPath` name escape can leave a lone
+/// surrogate in it. Neither `JcrPathParser` nor the mapper looks at such a
+/// unit (only `XMLChar.isValidNCName` of a prefix does, and neither a
+/// surrogate nor a private-use character is a name character), so each
+/// stands in as a character the path does not hold
+/// ([`JavaText::map_opaque`]) and the message keeps it.
 pub(crate) trait OakNames {
     /// `QueryImpl.getOakPath(path)`.
-    fn oak_path(&self, path: &str) -> Result<String, QueryError>;
+    fn oak_path(&self, path: &JavaText) -> Result<JavaText, QueryError>;
+}
+
+/// `prefix + text`, a Java message.
+fn message(prefix: &str, text: &JavaText) -> JavaText {
+    let mut message = JavaText::from(prefix);
+    message.push_text(text);
+    message
 }
 
 /// The session's [`OakNames`]: `NamePathMapperImpl.getOakPath`, which
@@ -108,17 +123,20 @@ pub(crate) trait OakNames {
 pub(crate) struct MapperNames<'m>(pub(crate) &'m dyn OakPathMapper);
 
 impl OakNames for MapperNames<'_> {
-    fn oak_path(&self, path: &str) -> Result<String, QueryError> {
-        if !SessionNamespaces::validate_path(path) {
+    fn oak_path(&self, path: &JavaText) -> Result<JavaText, QueryError> {
+        let valid = path
+            .map_opaque(|path| SessionNamespaces::validate_path(path).then(String::new))
+            .is_some();
+        if !valid {
             return Err(QueryError::new(
                 ILLEGAL_ARGUMENT,
-                format!("Invalid path: {path}"),
+                message("Invalid path: ", path),
             ));
         }
-        self.0.oak_path(path).ok_or_else(|| {
+        path.map_opaque(|path| self.0.oak_path(path)).ok_or_else(|| {
             QueryError::new(
                 ILLEGAL_ARGUMENT,
-                format!("Invalid path or namespace prefix: {path}"),
+                message("Invalid path or namespace prefix: ", path),
             )
         })
     }
@@ -208,7 +226,8 @@ fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
         .columns
         .iter()
         .map(|column| {
-            column.property_name != "jcr:score" && !column.property_name.starts_with("rep:facet(")
+            column.property_name != "jcr:score"
+                && !column.property_name.lossy().starts_with("rep:facet(")
         })
         .collect();
     let Binder {
@@ -390,79 +409,97 @@ impl Binder<'_> {
 /// parent path mapped element by element when it holds a `*`, as a whole
 /// otherwise; its last element mapped on its own (`oak-commons`
 /// `PathUtils.getParentPath`, `getName`, `elements`, `concat`).
+///
+/// The name is a Java string and the work is unit by unit, as Oak's is.
 pub(crate) fn normalize_property_name(
-    name: &str,
+    name: &JavaText,
     names: &dyn OakNames,
-) -> Result<String, QueryError> {
-    let non_relative = |name: &str| {
+) -> Result<JavaText, QueryError> {
+    let non_relative = |name: &[u16]| {
+        let name = JavaText::from_units(name);
         if name == "*" {
-            Ok(name.to_owned())
+            Ok(name)
         } else {
-            names.oak_path(name)
+            names.oak_path(&name)
         }
     };
-    if !name.contains('/') {
-        return non_relative(name);
+    let units = name.units();
+    if !units.contains(&SLASH) {
+        return non_relative(&units);
     }
-    let parent = parent_path(name);
-    let relative = if parent.contains('*') {
-        let mut buffer = String::new();
-        let elements = parent.strip_prefix('/').unwrap_or(parent);
-        for element in elements.split('/').filter(|element| !element.is_empty()) {
-            let element = if element == "*" {
-                element.to_owned()
+    let parent = parent_path(&units);
+    let relative = if parent.contains(&u16::from(b'*')) {
+        let mut buffer: Vec<u16> = Vec::new();
+        let elements = parent.strip_prefix(&[SLASH]).unwrap_or(parent);
+        for element in elements
+            .split(|&unit| unit == SLASH)
+            .filter(|element| !element.is_empty())
+        {
+            let element = if element == [u16::from(b'*')] {
+                JavaText::from_units(element)
             } else {
-                names.oak_path(element)?
+                names.oak_path(&JavaText::from_units(element))?
             };
             if !element.is_empty() {
                 if !buffer.is_empty() {
-                    buffer.push('/');
+                    buffer.push(SLASH);
                 }
-                buffer.push_str(&element);
+                buffer.extend_from_slice(&element.units());
             }
         }
-        buffer
+        JavaText::from_units(&buffer)
     } else {
-        names.oak_path(parent)?
+        names.oak_path(&JavaText::from_units(parent))?
     };
     // `getName`: after the last `/` (a path ending in `/` names "").
-    let last = name.rsplit('/').next().unwrap_or(name);
+    let last = units
+        .rsplit(|&unit| unit == SLASH)
+        .next()
+        .unwrap_or(&units);
     let last = non_relative(last)?;
     concat(&relative, &last)
 }
 
+/// `/`.
+const SLASH: u16 = b'/' as u16;
+
 /// `PathUtils.getParentPath` of a path holding a `/`: before its last
 /// `/`, or `/` when that is the first character.
-fn parent_path(path: &str) -> &str {
-    if path == "/" {
+fn parent_path(path: &[u16]) -> &[u16] {
+    if path == [SLASH] {
         return path;
     }
-    match path.rfind('/') {
-        Some(0) => "/",
+    match path.iter().rposition(|&unit| unit == SLASH) {
+        Some(0) => &path[..1],
         Some(position) => &path[..position],
-        None => "",
+        None => &[],
     }
 }
 
-/// `PathUtils.concat(parent, sub)`.
-fn concat(parent: &str, sub: &str) -> Result<String, QueryError> {
+/// `PathUtils.concat(parent, sub)` of two Java strings.
+///
+/// # Errors
+///
+/// `IllegalArgumentException("Cannot append absolute path " + sub)`.
+pub(crate) fn concat(parent: &JavaText, sub: &JavaText) -> Result<JavaText, QueryError> {
     if parent.is_empty() {
-        return Ok(sub.to_owned());
+        return Ok(sub.clone());
     }
     if sub.is_empty() {
-        return Ok(parent.to_owned());
+        return Ok(parent.clone());
     }
-    if sub.starts_with('/') {
+    if sub.lossy().starts_with('/') {
         return Err(QueryError::new(
             ILLEGAL_ARGUMENT,
-            format!("Cannot append absolute path {sub}"),
+            message("Cannot append absolute path ", sub),
         ));
     }
-    Ok(if parent == "/" {
-        format!("{parent}{sub}")
-    } else {
-        format!("{parent}/{sub}")
-    })
+    let mut path = parent.clone();
+    if *parent != "/" {
+        path.push('/');
+    }
+    path.push_text(sub);
+    Ok(path)
 }
 
 /// `ConstraintImpl.simplify()` (QL §10.2), with every override:

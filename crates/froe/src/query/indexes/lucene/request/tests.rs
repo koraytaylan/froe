@@ -359,7 +359,7 @@ fn is_null_is_a_null_props_term() {
 fn an_order_by_without_restrictions_queries_existence_and_sorts() {
     // QI §8.2 #13.
     let order = |name: &str, descending: bool| OrderEntry {
-        property_name: name.to_owned(),
+        property_name: name.into(),
         property_type: None,
         descending,
     };
@@ -527,7 +527,7 @@ fn an_earlier_clause_limit_wins_over_a_later_conversion_failure() {
         .values()
         .next()
         .map(|restriction| restriction.property_name.clone());
-    assert_eq!(first.as_deref(), Some("price"), "the names' hash order");
+    assert_eq!(first.as_ref().and_then(|text| text.as_str()), Some("price"), "the names' hash order");
     let plan = IndexPlan::new("/oak:index/qtest".to_owned(), filter);
     let error = planned_within(&plan, 1024).expect_err("a failure");
     assert_eq!(thrown(&error), TOO_MANY);

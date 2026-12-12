@@ -182,7 +182,7 @@ fn create_weight<'r>(reader: &'r IndexReaderView<'_>, query: &Query) -> Box<dyn 
         } => Box::new(
             PhraseWeight::multi_phrase(
                 reader,
-                field.as_ref().expect("a field").lossy(),
+                field.as_ref().expect("a field"),
                 term_arrays,
                 positions,
                 *slop,
@@ -597,7 +597,7 @@ fn fake_phrase_at(
         .collect();
     let mut weight = PhraseWeight::multi_phrase(
         reader,
-        "f",
+        &crate::java_text::JavaText::from("f"),
         &term_arrays,
         positions,
         slop,

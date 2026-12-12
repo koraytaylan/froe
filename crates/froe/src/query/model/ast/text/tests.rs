@@ -3,6 +3,7 @@
 
 use super::super::{QueryOptions, Traversal};
 use super::*;
+use crate::hashing::utf16_string_hash;
 use crate::java_number::BigDecimal;
 use crate::query::model::values::{BinaryReference, Value};
 
@@ -85,7 +86,7 @@ fn query(source: Source, constraint: Option<Constraint>, orderings: Vec<Ordering
             traversal: Traversal::Default,
             ..QueryOptions::default()
         },
-        statement: String::new(),
+        statement: crate::java_text::JavaText::from(String::new()),
         limit: None,
         offset: None,
     }

@@ -51,6 +51,7 @@ use crate::index::lucene::search::api::{
     LeafReaderView, NumericBounds, Query, SearchError, SeekStatus, TermsEnum,
 };
 use crate::index::lucene::search::text::query_text::term_text;
+use crate::java_text::JavaText;
 
 use automaton::{
     Dfa, PrefixForm, code_points_of_units, decode_code_points, encode_code_points, java_utf8,
@@ -76,7 +77,10 @@ pub(crate) type TermVisitor<'v> = dyn FnMut(&[u8], i32, f32) -> Result<Visit, Se
 /// `getTermsEnum`, compiled once and run against each leaf.
 #[derive(Clone, Debug)]
 pub(crate) struct AcceptedTerms {
-    field: String,
+    /// The field, exactly: one holding an unpaired surrogate names no
+    /// field of the index (every field name is valid text), so it has no
+    /// terms; the rewritten query's terms keep it.
+    field: JavaText,
     acceptance: Acceptance,
 }
 
@@ -134,11 +138,11 @@ impl AcceptedTerms {
     pub(crate) fn of(query: &Query) -> Result<Option<Self>, SearchError> {
         let (field, acceptance) = match query {
             Query::Prefix { prefix, .. } => (
-                prefix.field.lossy(),
+                prefix.field.clone(),
                 prefix_acceptance(prefix.bytes.clone()),
             ),
-            Query::Wildcard { term, .. } => (term.field.lossy(), wildcard_acceptance(&term.bytes)),
-            Query::Regexp { term, .. } => (term.field.lossy(), regexp_acceptance(&term.bytes)?),
+            Query::Wildcard { term, .. } => (term.field.clone(), wildcard_acceptance(&term.bytes)),
+            Query::Regexp { term, .. } => (term.field.clone(), regexp_acceptance(&term.bytes)?),
             Query::TermRange {
                 field,
                 lower,
@@ -147,7 +151,7 @@ impl AcceptedTerms {
                 include_upper,
                 ..
             } => (
-                field.lossy(),
+                field.clone(),
                 range_acceptance(
                     lower.as_deref(),
                     upper.as_deref(),
@@ -163,7 +167,7 @@ impl AcceptedTerms {
                 max_inclusive,
                 ..
             } => (
-                field.as_str(),
+                JavaText::from(field),
                 numeric_acceptance(*bounds, *precision_step, *min_inclusive, *max_inclusive)?,
             ),
             Query::Fuzzy {
@@ -174,7 +178,7 @@ impl AcceptedTerms {
                 transpositions,
                 ..
             } => (
-                term.field.lossy(),
+                term.field.clone(),
                 fuzzy_acceptance(
                     &term.bytes,
                     *max_edits,
@@ -185,10 +189,7 @@ impl AcceptedTerms {
             ),
             _ => return Ok(None),
         };
-        Ok(Some(Self {
-            field: field.to_owned(),
-            acceptance,
-        }))
+        Ok(Some(Self { field, acceptance }))
     }
 
     /// `TermCollectingRewrite.collectTerms` over one leaf: calls `visitor`
@@ -208,7 +209,10 @@ impl AcceptedTerms {
             Start::Nothing => return Ok(Visit::Continue),
             start => start,
         };
-        let Some(mut terms) = leaf.terms(&self.field)? else {
+        let Some(field) = self.field.as_str() else {
+            return Ok(Visit::Continue);
+        };
+        let Some(mut terms) = leaf.terms(field)? else {
             return Ok(Visit::Continue);
         };
         let mut current = match start {

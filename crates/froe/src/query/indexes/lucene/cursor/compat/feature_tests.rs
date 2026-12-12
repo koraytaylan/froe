@@ -301,7 +301,7 @@ fn a_live_more_like_this_request_is_the_helper_s_query() {
     let similar = more_like_this_query(
         &views,
         &analyzer,
-        parameters,
+        &crate::java_text::JavaText::from(parameters),
         cx.settings.boolean_clause_limit,
     )
     .expect("the helper's query")

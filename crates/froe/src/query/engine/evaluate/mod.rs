@@ -38,7 +38,9 @@ pub(crate) use store::{StoreBinaries, StoreMapper};
 use std::cmp::Ordering;
 
 use crate::query::QueryError;
-use crate::query::engine::normalise::{MapperNames, OakNames, normalize_property_name};
+use crate::query::engine::normalise::{
+    MapperNames, OakNames, concat as concat_text, normalize_property_name,
+};
 use crate::query::language::fulltext::full_text_constraint;
 use crate::query::language::fulltext::like::LikePattern;
 use crate::query::model::ast::{Constraint, Operator, StaticOperand};
@@ -95,8 +97,18 @@ impl Evaluator<'_> {
     /// # Errors
     ///
     /// `getOakPath`'s `IllegalArgumentException` for a name that is none.
-    pub(crate) fn oak_property_name(&self, name: &str) -> Result<String, QueryError> {
+    pub(crate) fn oak_property_name(&self, name: &JavaText) -> Result<JavaText, QueryError> {
         normalize_property_name(name, &MapperNames(self.mapper))
+    }
+
+    /// [`Self::oak_property_name`] of a name held as Rust text (a join
+    /// condition's), which normalises to Rust text.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::oak_property_name`].
+    pub(crate) fn oak_property_name_str(&self, name: &str) -> Result<String, QueryError> {
+        Ok(self.oak_property_name(&name.into())?.into_lossy())
     }
 
     /// The session's name mapping, which `normalizePropertyName` and
@@ -110,8 +122,18 @@ impl Evaluator<'_> {
     /// # Errors
     ///
     /// `getOakPath`'s `IllegalArgumentException` for a path that is none.
-    pub(crate) fn oak_path(&self, path: &str) -> Result<String, QueryError> {
+    pub(crate) fn oak_path(&self, path: &JavaText) -> Result<JavaText, QueryError> {
         MapperNames(self.mapper).oak_path(path)
+    }
+
+    /// [`Self::oak_path`] of a path held as Rust text (a join
+    /// condition's), which normalises to Rust text.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::oak_path`].
+    pub(crate) fn oak_path_str(&self, path: &str) -> Result<String, QueryError> {
+        Ok(self.oak_path(&path.into())?.into_lossy())
     }
 
     /// `SelectorImpl.currentProperty(propertyName, propertyType)`: the
@@ -124,11 +146,11 @@ impl Evaluator<'_> {
         &self,
         row: &dyn RowNodes,
         selector: usize,
-        name: &str,
+        name: &JavaText,
         property_type: Option<PropertyType>,
     ) -> Result<Option<Current>, QueryError> {
         let name = self.oak_property_name(name)?;
-        self.current_oak_property(row, selector, &name, property_type)
+        self.current_oak_property(row, selector, &lookup_name(&name), property_type)
     }
 
     /// `ConstraintImpl.evaluate()` for the current row (QE §3.3).
@@ -214,8 +236,8 @@ impl Evaluator<'_> {
             } => self.full_text(
                 row,
                 selector_name,
-                relative_path.as_deref(),
-                property_name.as_deref(),
+                relative_path.as_ref(),
+                property_name.as_ref(),
                 expression,
                 *negated,
             ),
@@ -237,7 +259,7 @@ impl Evaluator<'_> {
             } => self.similar(
                 row,
                 selector_name,
-                property_name.as_deref(),
+                property_name.as_ref(),
                 path_expression,
             ),
         }
@@ -257,7 +279,7 @@ impl Evaluator<'_> {
                 let selector = self.selector(selector_name)?;
                 let path = self.oak_path(path)?;
                 match row.selector_path(selector) {
-                    Some(current) => Ok(current == path),
+                    Some(current) => Ok(path == current),
                     None => Err(QueryError::new(NULL_POINTER, SAME_NODE_NULL_PATH)),
                 }
             }
@@ -268,7 +290,7 @@ impl Evaluator<'_> {
                 // The root's parent is the root, so the root is no child.
                 match row.selector_path(self.selector(selector_name)?) {
                     Some(current) if current != "/" => {
-                        operands::parent_path(current) == self.oak_path(path)?
+                        self.oak_path(path)? == operands::parent_path(current)
                     }
                     _ => false,
                 },
@@ -282,7 +304,11 @@ impl Evaluator<'_> {
                     return Ok(true);
                 }
                 match row.selector_path(selector) {
-                    Some(current) => Ok(is_ancestor(&self.oak_path(path)?, current)),
+                    // A stored path holds no unpaired surrogate.
+                    Some(current) => Ok(self
+                        .oak_path(path)?
+                        .as_str()
+                        .is_some_and(|path| is_ancestor(path, current))),
                     None => Ok(false),
                 }
             }
@@ -437,10 +463,10 @@ impl Evaluator<'_> {
         &self,
         row: &dyn RowNodes,
         selector_name: &str,
-        property_name: &str,
+        property_name: &JavaText,
     ) -> Result<bool, QueryError> {
         let selector = self.selector(selector_name)?;
-        if !property_name.contains('/') {
+        if !property_name.lossy().contains('/') {
             return Ok(self
                 .current_named_property(row, selector, property_name, None)?
                 .is_none());
@@ -449,7 +475,8 @@ impl Evaluator<'_> {
         let Some(start) = walk.current_tree(selector) else {
             return Ok(true);
         };
-        let property_name = &self.oak_property_name(property_name)?;
+        let property_name = self.oak_property_name(property_name)?;
+        let property_name = &lookup_name(&property_name);
         let old = self.settings.use_old_inexistence_check;
         let mut tree = Some(start);
         for element in path_elements(operands::parent_path(property_name)) {
@@ -478,8 +505,8 @@ impl Evaluator<'_> {
         &self,
         row: &dyn RowNodes,
         selector_name: &str,
-        relative_path: Option<&str>,
-        property_name: Option<&str>,
+        relative_path: Option<&JavaText>,
+        property_name: Option<&JavaText>,
         expression: &StaticOperand,
         negated: bool,
     ) -> Result<bool, QueryError> {
@@ -514,8 +541,8 @@ impl Evaluator<'_> {
         &self,
         row: &dyn RowNodes,
         selector: usize,
-        relative_path: Option<&str>,
-        property_name: Option<&str>,
+        relative_path: Option<&JavaText>,
+        property_name: Option<&JavaText>,
     ) -> Result<Option<String>, QueryError> {
         let mut buffer = String::new();
         if let (None, Some(property_name)) = (relative_path, property_name) {
@@ -537,7 +564,11 @@ impl Evaluator<'_> {
         }
         let mut path = path.unwrap_or("/").to_owned();
         if let Some(relative_path) = relative_path {
-            path = concat(&path, &self.oak_path(relative_path)?)?;
+            // A path holding an unpaired surrogate names no stored node.
+            match concat_text(&path.into(), &self.oak_path(relative_path)?)?.into_string() {
+                Ok(joined) => path = joined,
+                Err(_) => return Ok(None),
+            }
         }
         // `selector.getTree(path)`: null for a hidden path; `Root.getTree`
         // reads `.` and `..` as child names, which name no node.
@@ -551,7 +582,11 @@ impl Evaluator<'_> {
         };
         if let Some(property_name) = property_name {
             let property_name = self.oak_property_name(property_name)?;
-            let Some(value) = row.node_property(&path, &property_name)? else {
+            // A stored name holds no unpaired surrogate.
+            let Some(property_name) = property_name.as_str() else {
+                return Ok(None);
+            };
+            let Some(value) = row.node_property(&path, property_name)? else {
                 return Ok(None);
             };
             self.append_string(&mut buffer, &Current::segment(value))?;
@@ -594,30 +629,32 @@ impl Evaluator<'_> {
     /// `relativePath/propertyName`.
     pub(crate) fn full_text_constraint(
         &self,
-        relative_path: Option<&str>,
-        property_name: Option<&str>,
+        relative_path: Option<&JavaText>,
+        property_name: Option<&JavaText>,
         expression: &StaticOperand,
         negated: bool,
     ) -> Result<crate::query::model::ast::FullTextExpression, QueryError> {
         let value = self.static_value(expression)?;
         let property = match relative_path {
-            Some(relative_path) => Some(concat(relative_path, property_name.unwrap_or("*"))?),
-            None => property_name.map(str::to_owned),
+            Some(relative_path) => Some(concat_text(
+                relative_path,
+                property_name.unwrap_or(&JavaText::from("*")),
+            )?),
+            None => property_name.cloned(),
         };
         let property = property
             .map(|property| self.oak_property_name(&property))
             .transpose()?;
-        // A static operand: a literal or bind value the caller gave as
-        // Rust text.
+        // A static operand: a literal, or a bind value, which may hold an
+        // unpaired surrogate.
         let raw = string_value(
             value
                 .value_as(PropertyType::String, Origin::Memory, self.binaries)
                 .map_err(ValueError::into_query_error)?,
-        )
-        .into_lossy();
+        );
         let raw = if negated { negated_raw_text(&raw) } else { raw };
         full_text_constraint(
-            property.as_deref(),
+            property.as_ref(),
             &raw,
             &operand_text(expression, &value, self.binaries),
             self.settings,
@@ -631,7 +668,7 @@ impl Evaluator<'_> {
         &self,
         row: &dyn RowNodes,
         selector_name: &str,
-        property_name: Option<&str>,
+        property_name: Option<&JavaText>,
         path_expression: &StaticOperand,
     ) -> Result<bool, QueryError> {
         let selector = self.selector(selector_name)?;
@@ -683,6 +720,24 @@ pub(crate) fn is_ancestor(ancestor: &str, path: &str) -> bool {
         && path.as_bytes()[ancestor.len()] == b'/'
 }
 
+/// The name [`Evaluator::current_oak_property`] reads for an Oak name:
+/// the name itself, or, for one holding an unpaired surrogate, each
+/// element that holds one made empty. No stored node or property name
+/// holds an unpaired surrogate, and an empty element names none either
+/// (`getChild("")`), while `..` still walks back from it as from Oak's
+/// non-existent `Tree`; an index column is named by no such name.
+pub(crate) fn lookup_name(name: &JavaText) -> std::borrow::Cow<'_, str> {
+    if let Some(name) = name.as_str() {
+        return std::borrow::Cow::Borrowed(name);
+    }
+    let units = name.units();
+    let elements: Vec<String> = units
+        .split(|&unit| unit == u16::from(b'/'))
+        .map(|element| String::from_utf16(element).unwrap_or_default())
+        .collect();
+    std::borrow::Cow::Owned(elements.join("/"))
+}
+
 /// `PathUtils.concat(parentPath, subPath)` of two non-null paths.
 ///
 /// # Errors
@@ -711,25 +766,23 @@ pub(crate) fn concat(parent: &str, sub: &str) -> Result<String, QueryError> {
 /// `NotFullTextSearchImpl.getRawText`: each space-separated word
 /// (`split(" ")`, trimmed, empty ones dropped) prefixed with `-` unless it
 /// lower-cases to `or`, joined by spaces.
-fn negated_raw_text(raw: &str) -> String {
-    let mut out = String::new();
-    for term in raw.split(' ') {
-        let units: Vec<u16> = term.encode_utf16().collect();
-        let term =
-            String::from_utf16_lossy(crate::query::language::fulltext::parser::java_trim(&units));
+fn negated_raw_text(raw: &JavaText) -> JavaText {
+    use crate::query::language::fulltext::parser::java_trim;
+    let or: Vec<u16> = "or".encode_utf16().collect();
+    let units = raw.units();
+    let mut out: Vec<u16> = Vec::new();
+    for term in units.split(|&unit| unit == u16::from(b' ')) {
+        let term = java_trim(term);
         if term.is_empty() {
             continue;
         }
-        if operands::java_lower_case(&term) == "or" {
-            out.push_str(&term);
-        } else {
-            out.push('-');
-            out.push_str(&term);
+        if crate::java::to_lower_case(term) != or {
+            out.push(u16::from(b'-'));
         }
-        out.push(' ');
+        out.extend_from_slice(term);
+        out.push(u16::from(b' '));
     }
-    let units: Vec<u16> = out.encode_utf16().collect();
-    String::from_utf16_lossy(crate::query::language::fulltext::parser::java_trim(&units))
+    JavaText::from_units(java_trim(&out))
 }
 
 /// `StaticOperandImpl.toString()`, which `Invalid expression: …` names:
@@ -739,22 +792,33 @@ fn operand_text(
     operand: &StaticOperand,
     value: &PropertyValue,
     binaries: &dyn BinaryContent,
-) -> String {
+) -> JavaText {
     if let StaticOperand::BindVariable(name) = operand {
-        return format!("${name}");
+        return format!("${name}").into();
     }
     let text = value
         .value_as(PropertyType::String, Origin::Memory, binaries)
-        .map(|value| string_value(value).into_lossy())
+        .map(string_value)
         .unwrap_or_default();
-    let quoted = format!("'{}'", text.replace('\'', "''"));
+    let mut quoted = JavaText::from("'");
+    for part in text.units().split(|&unit| unit == u16::from(b'\'')).enumerate() {
+        if part.0 > 0 {
+            quoted.push_str("''");
+        }
+        quoted.push_text(&JavaText::from_units(part.1));
+    }
+    quoted.push('\'');
     match (value.property_type, value.values.first()) {
         (PropertyType::String, _) => quoted,
-        (PropertyType::Long, Some(Value::Long(long))) => long.to_string(),
-        (other, _) => format!(
-            "cast({quoted} as {})",
-            other.jcr_name().to_ascii_lowercase()
-        ),
+        (PropertyType::Long, Some(Value::Long(long))) => long.to_string().into(),
+        (other, _) => {
+            let mut cast = JavaText::from("cast(");
+            cast.push_text(&quoted);
+            cast.push_str(" as ");
+            cast.push_str(&other.jcr_name().to_ascii_lowercase());
+            cast.push(')');
+            cast
+        }
     }
 }
 
@@ -925,7 +989,7 @@ pub(super) mod tests {
         let contains = |property: Option<&str>, text: &str, negated| Constraint::FullTextSearch {
             selector_name: "s".into(),
             relative_path: None,
-            property_name: property.map(str::to_owned),
+            property_name: (property.map(str::to_owned)).map(crate::java_text::JavaText::from),
             expression: StaticOperand::Literal(string(text)),
             negated,
         };
@@ -973,7 +1037,7 @@ pub(super) mod tests {
         assert_eq!(text(&contains(None, "hello", true)), (false, false));
         assert_eq!(text(&contains(Some("p"), "c", false)), (true, false));
         assert_eq!(text(&contains(None, "wor*", false)), (true, false));
-        assert_eq!(negated_raw_text("  a or  b "), "-a or -b");
+        assert_eq!(negated_raw_text(&"  a or  b ".into()), "-a or -b");
         // AND stops when one child does, OR only when all do.
         let and = Constraint::And(vec![
             contains(None, "x", false),

@@ -12,7 +12,9 @@ use crate::query::indexes::property::parent_path;
 use crate::query::model::ast::FullTextExpression;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
-use crate::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{
+    BinaryReference, JavaText, PropertyType, PropertyValue, Value,
+};
 
 use crate::regex::{Limit, RegexError};
 
@@ -158,12 +160,12 @@ fn string_of(value: Value) -> String {
 /// `ValuePatternUtil.getLongestPrefix(filter, name)`, in UTF-16 units.
 fn longest_prefix(
     filter: &Filter,
-    name: &str,
+    name: &JavaText,
     binaries: &dyn BinaryContent,
 ) -> Result<Option<Vec<u16>>, QueryError> {
     use crate::index::value_pattern::{PrefixRestriction, longest_prefix};
     let mut collected: Vec<(bool, Option<Bound>, Option<Bound>)> = Vec::new();
-    for restriction in filter.property_restrictions_of(name) {
+    for restriction in filter.property_restrictions.get(name) {
         let units = restriction.value_units.as_deref();
         let first = bound(restriction.first.as_ref(), units, binaries)?;
         if restriction.is_like {
@@ -266,7 +268,11 @@ pub(super) fn can_eval_all_full_text(
     };
     // The property names the visitor meets: every term's and every
     // `CONTAINS`'s own, without entering a `CONTAINS`'s base.
-    let mut names: Vec<Option<&str>> = Vec::new();
+    //
+    // A name holding an unpaired surrogate is read as U+FFFD for its shape
+    // (relative or not, its parent) and matches no definition: no stored
+    // name holds one.
+    let mut names: Vec<(Option<&str>, bool, bool)> = Vec::new();
     let mut pending = vec![ft];
     while let Some(expression) = pending.pop() {
         match expression {
@@ -274,13 +280,23 @@ pub(super) fn can_eval_all_full_text(
                 pending.extend(children.iter().rev());
             }
             FullTextExpression::Term { property, .. }
-            | FullTextExpression::Contains { property, .. } => names.push(property.as_deref()),
+            | FullTextExpression::Contains { property, .. } => names.push((
+                property.as_ref().map(JavaText::lossy),
+                property
+                    .as_ref()
+                    .is_none_or(|property| !property.has_unpaired_surrogate()),
+                property.as_ref().is_none_or(|property| {
+                    let units = property.units();
+                    let last = units.rsplit(|&unit| unit == u16::from(b'/')).next();
+                    String::from_utf16(last.unwrap_or_default()).is_ok()
+                }),
+            )),
         }
     }
     let (rel_paths, non_indexed, relative_parents, node_scoped) = {
         let rule = result.indexing_rule();
         let mut rel_paths: Vec<String> = Vec::new();
-        let mut non_indexed: Vec<&str> = Vec::new();
+        let mut non_indexed: Vec<(&str, bool)> = Vec::new();
         let mut relative_parents = false;
         let mut node_scoped = false;
         let add = |paths: &mut Vec<String>, path: &str| {
@@ -288,7 +304,7 @@ pub(super) fn can_eval_all_full_text(
                 paths.push(path.to_owned());
             }
         };
-        for name in names {
+        for (name, exact, last_exact) in names {
             let mut property_path = None;
             let mut node_path = None;
             match name {
@@ -312,15 +328,16 @@ pub(super) fn can_eval_all_full_text(
                 }
             }
             if let Some(node_path) = node_path {
-                if !is_aggregated(&rule, node_path) {
-                    non_indexed.push(name.unwrap_or(""));
+                if !(exact && is_aggregated(&rule, node_path)) {
+                    non_indexed.push((name.unwrap_or(""), last_exact));
                 }
             } else if let Some(property_path) = property_path
-                && !rule
-                    .config_of(property_path)?
-                    .is_some_and(|definition| definition.analyzed)
+                && !(exact
+                    && rule
+                        .config_of(property_path)?
+                        .is_some_and(|definition| definition.analyzed))
             {
-                non_indexed.push(property_path);
+                non_indexed.push((property_path, last_exact));
             }
             if matches!(name, None | Some("." | "*")) {
                 node_scoped = true;
@@ -347,16 +364,17 @@ pub(super) fn can_eval_all_full_text(
         return Ok(false);
     };
     let rule = AppliedRule::new(&rules.rules[index], &rules.aggregates, NT_BASE);
-    for path in non_indexed {
+    for (path, last_exact) in non_indexed {
         if path.ends_with("/*") {
             if !rule.node_fulltext_indexed {
                 return Ok(false);
             }
         } else {
             let name = path.rsplit('/').next().unwrap_or(path);
-            if !rule
-                .config_of(name)?
-                .is_some_and(|definition| definition.analyzed)
+            if !last_exact
+                || !rule
+                    .config_of(name)?
+                    .is_some_and(|definition| definition.analyzed)
             {
                 return Ok(false);
             }

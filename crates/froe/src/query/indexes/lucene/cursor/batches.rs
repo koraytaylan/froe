@@ -832,12 +832,13 @@ fn should_include(doc_path: &str, plan: &IndexPlan) -> Result<bool, QueryError> 
 
 /// `getPathRestriction(plan)`: the filter's path, relative to a non-empty
 /// path prefix.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
+    let path = plan.filter.path.lossy();
     if plan.path_prefix.is_empty() {
-        return Ok(plan.filter.path.clone());
+        return Ok(path.to_owned());
     }
-    Ok(format!(
-        "/{}",
-        relativize(&plan.path_prefix, &plan.filter.path)?
-    ))
+    Ok(format!("/{}", relativize(&plan.path_prefix, path)?))
 }

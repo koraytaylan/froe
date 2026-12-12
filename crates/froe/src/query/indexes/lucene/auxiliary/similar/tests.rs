@@ -29,6 +29,7 @@ use crate::index::lucene::search::scoring::searcher::IndexSearcher;
 use crate::index::lucene::search::text::query_text::query_to_string;
 use crate::index::lucene::writer::StoredValue;
 use crate::java_hash::{GenericJavaHashSet, JavaListValuedHashMap};
+use crate::java_text::JavaText;
 use crate::query::indexes::lucene::{LuceneFeature, LuceneHit};
 use crate::query::model::ast::QueryOptions;
 use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
@@ -252,7 +253,7 @@ fn filter(request: &str) -> Filter {
     restriction.first_including = true;
     restriction.last_including = true;
     let mut restrictions = JavaListValuedHashMap::new();
-    restrictions.put(FUNCTION.to_owned(), restriction);
+    restrictions.put(FUNCTION.into(), restriction);
     Filter {
         selector_name: "a".to_owned(),
         node_type_name: "nt:base".to_owned(),
@@ -260,14 +261,14 @@ fn filter(request: &str) -> Filter {
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),
         mixin_types: GenericJavaHashSet::new(),
-        path: "/".to_owned(),
+        path: "/".into(),
         path_restriction: PathRestriction::NoRestriction,
         path_plan: None,
         property_restrictions: restrictions,
         fulltext_conditions: Vec::new(),
         full_text_constraint: None,
         always_false: false,
-        query_statement: String::new(),
+        query_statement: crate::java_text::JavaText::default(),
         query_options: QueryOptions::default(),
         distinct: false,
         preparing: false,
@@ -482,13 +483,13 @@ fn the_queue_pops_ties_in_heap_order() {
 /// The parameter map keeps the last value of a key, in `HashMap` order.
 #[test]
 fn parameters_parse_as_oak_parses_them() {
-    let map = parameter_map("mlt.maxdfp=1&mlt.maxdf=2&mlt.fl=:path&mlt.fl=x").expect("parsed");
-    let entries: Vec<(&str, &String)> = map.iter().collect();
+    let map = parameter_map(&crate::java_text::JavaText::from("mlt.maxdfp=1&mlt.maxdf=2&mlt.fl=:path&mlt.fl=x")).expect("parsed");
+    let entries: Vec<(&str, &JavaText)> = map.iter().collect();
     assert_eq!(entries.len(), 3);
-    assert!(entries.contains(&("mlt.fl", &"x".to_owned())));
-    assert!(parameter_map("").is_err());
-    assert!(parameter_map("&&").is_err());
-    assert!(parameter_map("a=b=c").is_err());
+    assert!(entries.contains(&("mlt.fl", &"x".into())));
+    assert!(parameter_map(&crate::java_text::JavaText::from("")).is_err());
+    assert!(parameter_map(&crate::java_text::JavaText::from("&&")).is_err());
+    assert!(parameter_map(&crate::java_text::JavaText::from("a=b=c")).is_err());
     assert_eq!(java_split(",", ','), Vec::<&str>::new());
 }
 
@@ -512,7 +513,7 @@ fn analyzer_failures_keep_oaks_exception_class() {
                 .with_custom_default(scripted_failure(Some(stage), failure, vec![1; 2]));
             let leaves: [&dyn LeafReaderView; 0] = [];
             let parameters = format!("mlt.fl=text&mlt.mintf=1&mlt.mindf=0{parsed}&stream.body=x");
-            super::more_like_this(&leaves, &analyzer, &parameters, 1024)
+            super::more_like_this(&leaves, &analyzer, &JavaText::from(&parameters), 1024)
                 .map(|_| ())
                 .map_err(|thrown| {
                     thrown.into_query_error(format!("could not handle MLT query {parameters}"))

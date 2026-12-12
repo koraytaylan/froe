@@ -180,7 +180,7 @@ fn a_folder_selector_reads_its_type_keys_in_reverse_set_order() {
             .filter(|path| path.starts_with("/content/qe/"))
             .collect();
         assert_eq!(rows(root, &below).expect("rows"), expected);
-        assert!(plan_text(&below).contains("    path: /content/qe\n"));
+        assert!(plan_text(&below).lossy().contains("    path: /content/qe\n"));
     });
 }
 
@@ -238,7 +238,7 @@ fn the_cost_gates_follow_node_type_index_get_cost() {
         assert!(infinite(&selector("nt:base", &[], &[], &[]), root));
         let mut native = folder();
         native.property_restrictions.put(
-            "native*lucene".to_owned(),
+            "native*lucene".into(),
             PropertyRestriction::new("native*lucene".to_owned()),
         );
         assert!(infinite(&native, root));
@@ -411,9 +411,9 @@ fn the_is_indexed_recursion_is_bounded() {
         let path = |elements: usize| "/a".repeat(elements);
         let filter = folder();
         let shallow = path(IS_INDEXED_DEPTH_LIMIT + 1);
-        assert!(!super::is_indexed(root, &shallow, &filter).expect("answered"));
+        assert!(!super::is_indexed(root, &shallow.into(), &filter).expect("answered"));
         let deep = path(IS_INDEXED_DEPTH_LIMIT + 2);
-        let error = super::is_indexed(root, &deep, &filter).expect_err("refused");
+        let error = super::is_indexed(root, &deep.into(), &filter).expect_err("refused");
         assert_eq!(error.refusal, Some("R-query-stack-depth"));
     });
 }
@@ -625,7 +625,7 @@ fn a_deeper_is_indexed_level_reads_what_the_root_level_skipped() {
         Node::default().child("oak:index", Node::default().child("bad", unreadable)),
     );
     with_root(&root, |root| {
-        let error = super::is_indexed(root, "/a/b/c", &folder()).expect_err("throws");
+        let error = super::is_indexed(root, &"/a/b/c".into(), &folder()).expect_err("throws");
         assert_eq!(error.java_class, "java.lang.IllegalStateException");
         assert!(
             error.message.lossy().starts_with("String is too long: "),
@@ -634,6 +634,6 @@ fn a_deeper_is_indexed_level_reads_what_the_root_level_skipped() {
         );
         // `/a` is the path's own node at the first level when the path
         // has one element, so it is never asked.
-        assert!(!super::is_indexed(root, "/a", &folder()).expect("answered"));
+        assert!(!super::is_indexed(root, &"/a".into(), &folder()).expect("answered"));
     });
 }

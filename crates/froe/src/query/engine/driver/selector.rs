@@ -30,7 +30,7 @@ use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{Cursor, QueryContext, QueryIndex};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, OakPathMapper};
-use crate::query::model::values::{PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyValue, Value};
 
 use super::restrict::{Pushed, Restrictor};
 
@@ -92,7 +92,7 @@ pub(super) struct QueryParts {
     /// [`Initialised::same_node_bound_elsewhere`](crate::query::engine::normalise::Initialised).
     pub(super) same_node_bound_elsewhere: bool,
     /// `getStatement()`.
-    pub(super) statement: String,
+    pub(super) statement: JavaText,
     /// `queryOptions`.
     pub(super) options: QueryOptions,
     /// `columns`.

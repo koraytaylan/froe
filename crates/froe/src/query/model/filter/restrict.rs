@@ -10,13 +10,12 @@
 //! `spi/query/Filter.java` (Apache-2.0).
 
 use crate::query::QueryError;
-use crate::query::indexes::property::{is_ancestor, parent_path};
 use crate::query::model::ast::{Column, FullTextExpression, Operator};
 use crate::query::model::values::compare::equal;
 use crate::query::model::values::conversion::{BinaryContent, NO_STORE, ValueError};
-use crate::query::model::values::{PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 
-use super::{Filter, PathRestriction, PropertyRestriction};
+use super::{Filter, PathRestriction, PropertyRestriction, is_ancestor, parent_path};
 
 /// `JoinConditionImpl.SPECIAL_PATH_PREFIX`: a join's placeholder path,
 /// known only at run time (QE §8.2).
@@ -48,7 +47,7 @@ impl Filter {
     /// A failed read of a stored binary `equals` compares.
     pub(crate) fn restrict_property(
         &mut self,
-        property_name: &str,
+        property_name: impl Into<JavaText>,
         operator: Operator,
         value: Option<PropertyValue>,
         property_type: Option<PropertyType>,
@@ -66,7 +65,7 @@ impl Filter {
     /// As [`restrict_property`](Self::restrict_property).
     pub(crate) fn restrict_property_from(
         &mut self,
-        property_name: &str,
+        property_name: impl Into<JavaText>,
         operator: Operator,
         value: Option<PropertyValue>,
         origin: crate::query::model::values::conversion::Origin,
@@ -87,7 +86,7 @@ impl Filter {
     /// As [`restrict_property`](Self::restrict_property).
     pub(crate) fn restrict_property_units(
         &mut self,
-        property_name: &str,
+        property_name: impl Into<JavaText>,
         operator: Operator,
         units: &[u16],
         property_type: Option<PropertyType>,
@@ -106,11 +105,11 @@ impl Filter {
     /// As [`restrict_property`](Self::restrict_property).
     pub(crate) fn restrict_property_as_list(
         &mut self,
-        property_name: &str,
+        property_name: impl Into<JavaText>,
         list: Vec<PropertyValue>,
         binaries: &dyn BinaryContent,
     ) -> Result<(), QueryError> {
-        let mut restriction = PropertyRestriction::new(property_name.to_owned());
+        let mut restriction = PropertyRestriction::new(property_name.into());
         restriction.list = Some(list);
         self.add_restriction(restriction, binaries)
     }
@@ -123,7 +122,7 @@ impl Filter {
         restriction: PropertyRestriction,
         binaries: &dyn BinaryContent,
     ) -> Result<(), QueryError> {
-        for old in self.property_restrictions_of(&restriction.property_name) {
+        for old in self.property_restrictions.get(&restriction.property_name) {
             if old.java_equals(&restriction, binaries)? {
                 return Ok(());
             }
@@ -142,20 +141,25 @@ impl Filter {
     /// [`set_always_false`](Self::set_always_false), and Oak's assignments
     /// after that call still run: a `PARENT` or `EXACT` path then replaces
     /// the root `EXACT` it left.
-    pub(crate) fn restrict_path(&mut self, added_path: Option<&str>, added: PathRestriction) {
-        let added_path = added_path.unwrap_or("/");
-        if added_path.starts_with(SPECIAL_PATH_PREFIX) {
+    pub(crate) fn restrict_path(
+        &mut self,
+        added_path: Option<impl Into<JavaText>>,
+        added: PathRestriction,
+    ) {
+        let added_path = &added_path.map_or_else(|| JavaText::from("/"), Into::into);
+        if added_path.lossy().starts_with(SPECIAL_PATH_PREFIX) {
+            // A join's placeholder, which froe writes as Rust text.
             let mut plan = match self.path_plan.take() {
                 None => String::new(),
                 Some(plan) => plan + " && ",
             };
-            plan.push_str(added_path);
+            plan.push_str(added_path.lossy());
             plan.push_str(added.java_text());
             self.path_plan = Some(plan);
             return;
         }
         let current = self.path_restriction;
-        let path = self.path.as_str();
+        let path = &self.path.clone();
         match added {
             PathRestriction::NoRestriction => {}
             PathRestriction::Parent => {
@@ -170,7 +174,7 @@ impl Filter {
                     self.set_always_false();
                 }
                 self.path_restriction = PathRestriction::Parent;
-                added_path.clone_into(&mut self.path);
+                self.path = added_path.clone();
             }
             PathRestriction::Exact => {
                 let empty = match current {
@@ -178,17 +182,17 @@ impl Filter {
                     PathRestriction::Parent => !is_ancestor(added_path, path),
                     PathRestriction::Exact => added_path != path,
                     PathRestriction::AllChildren => !is_ancestor(path, added_path),
-                    PathRestriction::DirectChildren => parent_path(added_path) != path,
+                    PathRestriction::DirectChildren => parent_path(added_path) != *path,
                 };
                 if empty {
                     self.set_always_false();
                 }
-                added_path.clone_into(&mut self.path);
+                self.path = added_path.clone();
                 self.path_restriction = PathRestriction::Exact;
             }
             PathRestriction::AllChildren => match current {
                 PathRestriction::NoRestriction => {
-                    added_path.clone_into(&mut self.path);
+                    self.path = added_path.clone();
                     self.path_restriction = PathRestriction::AllChildren;
                 }
                 PathRestriction::Parent | PathRestriction::Exact => {
@@ -198,7 +202,7 @@ impl Filter {
                 }
                 PathRestriction::AllChildren => {
                     if is_ancestor(path, added_path) {
-                        added_path.clone_into(&mut self.path);
+                        self.path = added_path.clone();
                     } else if path != added_path && !is_ancestor(added_path, path) {
                         self.set_always_false();
                     }
@@ -211,7 +215,7 @@ impl Filter {
             },
             PathRestriction::DirectChildren => match current {
                 PathRestriction::NoRestriction => {
-                    added_path.clone_into(&mut self.path);
+                    self.path = added_path.clone();
                     self.path_restriction = PathRestriction::DirectChildren;
                 }
                 PathRestriction::Parent => {
@@ -220,7 +224,7 @@ impl Filter {
                     }
                 }
                 PathRestriction::Exact => {
-                    if parent_path(path) != added_path {
+                    if parent_path(path) != *added_path {
                         self.set_always_false();
                     }
                 }
@@ -228,7 +232,7 @@ impl Filter {
                     if path != added_path && !is_ancestor(path, added_path) {
                         self.set_always_false();
                     } else {
-                        added_path.clone_into(&mut self.path);
+                        self.path = added_path.clone();
                         self.path_restriction = PathRestriction::DirectChildren;
                     }
                 }
@@ -267,22 +271,22 @@ impl Filter {
             if column.selector_name != self.selector_name {
                 continue;
             }
-            let name = column.column_name.as_str();
-            if name == OAK_SCORE_EXPLANATION {
+            let name = &column.column_name;
+            if *name == OAK_SCORE_EXPLANATION {
                 self.restrict_property(name, Operator::NotEqual, None, None, NO_STORE)?;
-            } else if name.starts_with(REP_EXCERPT) {
+            } else if name.lossy().starts_with(REP_EXCERPT) {
                 self.restrict_property(
                     REP_EXCERPT,
                     Operator::Equal,
-                    Some(string(name)),
+                    Some(string(name.clone())),
                     None,
                     NO_STORE,
                 )?;
-            } else if name.starts_with(REP_FACET) {
+            } else if name.lossy().starts_with(REP_FACET) {
                 self.restrict_property(
                     REP_FACET,
                     Operator::Equal,
-                    Some(string(name)),
+                    Some(string(name.clone())),
                     None,
                     NO_STORE,
                 )?;
@@ -303,7 +307,7 @@ impl Filter {
             self.restrict_property(
                 INDEX_NAME_OPTION,
                 Operator::Equal,
-                Some(string(&name)),
+                Some(string(name.into())),
                 None,
                 NO_STORE,
             )?;
@@ -312,7 +316,7 @@ impl Filter {
             self.restrict_property(
                 INDEX_TAG_OPTION,
                 Operator::Equal,
-                Some(string(&tag)),
+                Some(string(tag.into())),
                 None,
                 NO_STORE,
             )?;
@@ -322,8 +326,8 @@ impl Filter {
 }
 
 /// `PropertyValues.newString(text)`.
-fn string(text: &str) -> PropertyValue {
-    PropertyValue::single(PropertyType::String, Value::String(text.into()))
+fn string(text: JavaText) -> PropertyValue {
+    PropertyValue::single(PropertyType::String, Value::String(text))
 }
 
 /// The units of a single STRING value that holds an unpaired surrogate,
@@ -338,14 +342,14 @@ fn unpaired_units(value: Option<&PropertyValue>) -> Option<Vec<u16>> {
 /// The restriction `restrictProperty` builds for `operator` (QE §4.3).
 /// A STRING value holding an unpaired surrogate also sets `value_units`.
 fn build(
-    property_name: &str,
+    property_name: impl Into<JavaText>,
     operator: Operator,
     value: Option<PropertyValue>,
     value_units: Option<Vec<u16>>,
     property_type: Option<PropertyType>,
 ) -> PropertyRestriction {
     let value_units = value_units.or_else(|| unpaired_units(value.as_ref()));
-    let mut restriction = PropertyRestriction::new(property_name.to_owned());
+    let mut restriction = PropertyRestriction::new(property_name.into());
     restriction.property_type = property_type;
     match operator {
         Operator::Equal => {
@@ -522,7 +526,7 @@ mod tests {
 
     fn at(restriction: PathRestriction, path: &str) -> Filter {
         let mut filter = filter();
-        path.clone_into(&mut filter.path);
+        filter.path = path.into();
         filter.path_restriction = restriction;
         filter
     }
@@ -621,14 +625,14 @@ mod tests {
         // `/b//*` over `EXACT /b`: `/b` is not below itself, so false again.
         assert_eq!(
             (filter.path_restriction, filter.path.as_str()),
-            (Exact, "/")
+            (Exact, Some("/"))
         );
     }
 
     #[test]
     fn an_unknown_path_is_the_root_and_a_join_placeholder_only_extends_the_plan() {
         let mut filter = at(AllChildren, "/a");
-        filter.restrict_path(None, DirectChildren);
+        filter.restrict_path(None::<&str>, DirectChildren);
         assert!(filter.always_false, "/ is not /a nor below it");
         let mut filter = at(AllChildren, "/a");
         filter.restrict_path(Some("//s1"), DirectChildren);
@@ -636,13 +640,13 @@ mod tests {
         assert_eq!(filter.path_plan.as_deref(), Some("//s1/* && //s2//*"));
         assert_eq!(
             (filter.path_restriction, filter.path.as_str()),
-            (AllChildren, "/a")
+            (AllChildren, Some("/a"))
         );
         assert!(!filter.always_false);
     }
 
     fn string(text: &str) -> PropertyValue {
-        super::string(text)
+        super::string(crate::java_text::JavaText::from(text))
     }
 
     fn restricted(operator: Operator, value: Option<PropertyValue>) -> PropertyRestriction {
@@ -773,8 +777,8 @@ mod tests {
     fn column(selector: &str, name: &str) -> Column {
         Column {
             selector_name: selector.to_owned(),
-            property_name: name.to_owned(),
-            column_name: name.to_owned(),
+            property_name: name.into(),
+            column_name: name.into(),
             facet: name.starts_with(REP_FACET),
         }
     }
@@ -834,7 +838,7 @@ mod tests {
         assert_eq!(filter.fulltext_conditions, ["a", "a"]);
         let term = FullTextExpression::Term {
             property: None,
-            text: "t".to_owned(),
+            text: "t".into(),
             not: false,
             escaped: false,
             boost: None,

@@ -260,6 +260,12 @@ impl From<&str> for JavaText {
     }
 }
 
+impl From<&Self> for JavaText {
+    fn from(text: &Self) -> Self {
+        text.clone()
+    }
+}
+
 impl From<&String> for JavaText {
     fn from(text: &String) -> Self {
         Self::from(text.clone())

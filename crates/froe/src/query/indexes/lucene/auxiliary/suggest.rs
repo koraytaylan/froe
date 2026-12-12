@@ -125,7 +125,7 @@ const SUGGEST_COLUMN: &str = "rep:suggest()";
 
 /// The Java class of the exceptions `loadDocs` catches and logs; only a
 /// refusal or the rows queued before them ever reach the caller.
-const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
+pub(super) const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
 
 /// The suggest feature of one Lucene definition: its function name, its
 /// analyzer and its `:suggest-data`.
@@ -167,13 +167,13 @@ impl<'definition> Suggest<'definition> {
     }
 
     /// The function restriction's value when it asks for suggestions.
-    fn suggest_request(&self, filter: &Filter) -> Option<String> {
+    ///
+    /// The request is a Java string, analysed exactly: an unpaired
+    /// surrogate reaches the analyzer as Oak's does.
+    fn suggest_request(&self, filter: &Filter) -> Option<JavaText> {
         let name = self.function_name.as_ref()?;
-        // The request is analysed as Rust text: an unpaired surrogate is
-        // U+FFFD here, as in the UTF-8 term bytes Lucene ends with
-        // (`UnicodeUtil.UTF16toUTF8`).
-        let value = native_value(filter, name)?.into_lossy();
-        value.starts_with(SUGGEST_PREFIX).then_some(value)
+        let value = native_value(filter, name)?;
+        value.lossy().starts_with(SUGGEST_PREFIX).then_some(value)
     }
 
     /// The `:ancestors` path `addDescendantClauseIfRequired` adds, if any.
@@ -250,7 +250,7 @@ impl LuceneFeature for Suggest<'_> {
             }
             None => None,
         };
-        let text = suggest_query(&request.replace(SUGGEST_PREFIX, ""))?;
+        let text = suggest_query_units(&replace_all_units(&request.units(), SUGGEST_PREFIX))?;
         let results = match (&reader, text) {
             (Some(reader), Some(text)) if reader.num_docs() > 0 => {
                 lookup(reader, &self.analyzer, &text)?
@@ -354,24 +354,76 @@ pub(super) fn java_split(text: &str, delimiter: char) -> Vec<&str> {
 ///
 /// A part that does not split into a key and a value.
 pub(crate) fn suggest_query(query: &str) -> Result<Option<Vec<u16>>, QueryError> {
+    suggest_query_units(&query.encode_utf16().collect::<Vec<_>>())
+}
+
+/// [`suggest_query`] of the query as Java's UTF-16 units.
+///
+/// # Errors
+///
+/// As [`suggest_query`].
+pub(crate) fn suggest_query_units(query: &[u16]) -> Result<Option<Vec<u16>>, QueryError> {
     let mut text = None;
-    for part in java_split(query, '&') {
-        match java_split(part, '=').as_slice() {
+    for part in java_split_units(query, u16::from(b'&')) {
+        match java_split_units(part, u16::from(b'=')).as_slice() {
             [key, value] => {
-                if *key == "term" {
-                    text = Some(value.encode_utf16().collect());
+                if *key == TERM {
+                    text = Some(value.to_vec());
                 }
             }
             _ => {
-                return Err(
-                    runtime(format!("could not build SuggestQuery {query}")).caused_by(runtime(
-                        format!("Unparsable native Lucene Suggest query: {query}"),
-                    )),
-                );
+                return Err(QueryError::new(
+                    RUNTIME_EXCEPTION,
+                    message("could not build SuggestQuery ", query),
+                )
+                .caused_by(QueryError::new(
+                    RUNTIME_EXCEPTION,
+                    message("Unparsable native Lucene Suggest query: ", query),
+                )));
             }
         }
     }
     Ok(text)
+}
+
+/// `term`, the key of the request's text.
+const TERM: [u16; 4] = [b't' as u16, b'e' as u16, b'r' as u16, b'm' as u16];
+
+/// `prefix + text`, a Java message.
+pub(super) fn message(prefix: &str, text: &[u16]) -> JavaText {
+    let mut message = JavaText::from(prefix);
+    message.push_text(&JavaText::from_units(text));
+    message
+}
+
+/// `String.split(String.valueOf(delimiter))` of UTF-16 units, as
+/// [`java_split`].
+pub(super) fn java_split_units(text: &[u16], delimiter: u16) -> Vec<&[u16]> {
+    if !text.contains(&delimiter) {
+        return vec![text];
+    }
+    let mut parts: Vec<&[u16]> = text.split(|&unit| unit == delimiter).collect();
+    while parts.last().is_some_and(|part| part.is_empty()) {
+        parts.pop();
+    }
+    parts
+}
+
+/// `String.replace(target, "")` of UTF-16 units: every occurrence of the
+/// ASCII `target`, left to right, removed.
+pub(crate) fn replace_all_units(text: &[u16], target: &str) -> Vec<u16> {
+    let target: Vec<u16> = target.encode_utf16().collect();
+    let mut out = Vec::with_capacity(text.len());
+    let mut at = 0;
+    while at < text.len() {
+        if text[at..].starts_with(&target) {
+            at += target.len();
+        } else {
+            out.push(text[at]);
+            at += 1;
+        }
+    }
+    out
 }
 
 /// One clause of the lookup's conjunction.
@@ -886,8 +938,11 @@ fn term_positions(
 /// `FulltextIndex.getPathRestriction(plan)`: the filter's path, relative to
 /// a non-empty `pathPrefix` (`PathUtils.relativize`) and made absolute
 /// again.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 pub(super) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
-    let path = &plan.filter.path;
+    let path = &plan.filter.path.lossy().to_owned();
     let prefix = &plan.path_prefix;
     if prefix.is_empty() {
         return Ok(path.clone());

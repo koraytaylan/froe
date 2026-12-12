@@ -9,15 +9,30 @@
 //! engine normalises and evaluates it. Names are as the parser read them
 //! (QL §4.12) until `init` maps them to their Oak form (QL §10.1, §11.1).
 //!
+//! **UTF-16.** A statement given to froe is Rust text, so it holds no
+//! unpaired surrogate; one reaches the tree only through an `XPath` name
+//! escape (`_xD800_`, which `ISO9075.decode` turns into a lone half and the
+//! converted SQL-2 text carries), a bound value, or `FullTextParser`'s
+//! boost eating the high half of a pair. So the names, paths and texts
+//! those can feed are [`JavaText`]: property and column names, the
+//! full-text property and path, the path constraints' paths, the full-text
+//! terms and the statement text. Selector names, node-type names, bind
+//! variable names, the native language and the options are read only from
+//! the statement's own text (the converter names its selectors `a`, `b`, …
+//! and copies node types and options undecoded), so they stay `String`
+//! (UTF-16 follow-up 2, `tests/fixtures/query-utf16-names/`).
+//!
 //! The derived `PartialEq` is structural, for tests. Oak's equality is
 //! textual for most nodes (below) and is what `JavaHashed` implements; the
 //! simplifications and unions use that one.
 
 use crate::java_hash::GenericJavaHashSet;
 
-use super::values::{PropertyType, PropertyValue};
+use super::values::{JavaText, PropertyType, PropertyValue};
 
 mod text;
+
+pub(crate) use text::JavaString;
 
 #[cfg(test)]
 pub(crate) use text::work;
@@ -64,8 +79,9 @@ pub(crate) struct Query {
     /// `OPTION(…)` over the automatic defaults (QL §4.10).
     pub(crate) options: QueryOptions,
     /// `getStatement()`: the text as given, or the text a conversion
-    /// composed (`recomposeStatement`, QE §2.2).
-    pub(crate) statement: String,
+    /// composed (`recomposeStatement`, QE §2.2). Java text: the SQL-2
+    /// text an `XPath` conversion composed can hold a lone surrogate.
+    pub(crate) statement: JavaText,
     /// `setLimit`: `OPTION(LIMIT n)` or the caller's (QL §1.2 step 6).
     pub(crate) limit: Option<i64>,
     /// `setOffset`: `OPTION(OFFSET n)` or the caller's.
@@ -147,9 +163,9 @@ pub(crate) struct Column {
     pub(crate) selector_name: String,
     /// The property (or pseudo-property such as `jcr:path`, `rep:excerpt`)
     /// it reads.
-    pub(crate) property_name: String,
+    pub(crate) property_name: JavaText,
     /// `getColumnName()`.
-    pub(crate) column_name: String,
+    pub(crate) column_name: JavaText,
     /// A `FacetColumnImpl`: the property name starts with `rep:facet`.
     pub(crate) facet: bool,
 }
@@ -320,14 +336,14 @@ pub(crate) enum Constraint {
         /// The selector.
         selector_name: String,
         /// The property.
-        property_name: String,
+        property_name: JavaText,
     },
     /// `PropertyInexistenceImpl`: `[s].[p] IS NULL`.
     PropertyInexistence {
         /// The selector.
         selector_name: String,
         /// The property.
-        property_name: String,
+        property_name: JavaText,
     },
     /// `FullTextSearchImpl`, or `NotFullTextSearchImpl` when `negated`
     /// (QL §4.7, §10.2).
@@ -335,10 +351,10 @@ pub(crate) enum Constraint {
         /// The selector.
         selector_name: String,
         /// The part of the property argument before its last `/`.
-        relative_path: Option<String>,
+        relative_path: Option<JavaText>,
         /// The property after the last `/`; `None` for `*` (every
         /// property).
-        property_name: Option<String>,
+        property_name: Option<JavaText>,
         /// The full-text expression, parsed from its string value when the
         /// filter is built (QL §8.1).
         expression: StaticOperand,
@@ -350,21 +366,21 @@ pub(crate) enum Constraint {
         /// The selector.
         selector_name: String,
         /// The path as written.
-        path: String,
+        path: JavaText,
     },
     /// `ChildNodeImpl`: `ISCHILDNODE([s,] path)`.
     ChildNode {
         /// The selector.
         selector_name: String,
         /// The parent path as written.
-        path: String,
+        path: JavaText,
     },
     /// `DescendantNodeImpl`: `ISDESCENDANTNODE([s,] path)`.
     DescendantNode {
         /// The selector.
         selector_name: String,
         /// The ancestor path as written.
-        path: String,
+        path: JavaText,
     },
     /// `SpellcheckImpl`: `SPELLCHECK([s,] x)`.
     Spellcheck {
@@ -385,7 +401,7 @@ pub(crate) enum Constraint {
         /// The selector.
         selector_name: String,
         /// The property; `None` for `.` and `*`.
-        property_name: Option<String>,
+        property_name: Option<JavaText>,
         /// The path of the node to find similar nodes of.
         path_expression: StaticOperand,
     },
@@ -435,7 +451,7 @@ pub(crate) enum DynamicOperand {
         /// The selector.
         selector_name: String,
         /// The property name, possibly a relative path (QL §11.4).
-        property_name: String,
+        property_name: JavaText,
         /// The type of `PROPERTY(p, 'type')`; `None` for a plain property
         /// and for an unknown type name (`UNDEFINED`).
         property_type: Option<PropertyType>,
@@ -501,9 +517,10 @@ pub(crate) enum FullTextExpression {
     /// `FullTextTerm`.
     Term {
         /// The property the term is restricted to (`relativePath/name`).
-        property: Option<String>,
-        /// The text, escapes removed.
-        text: String,
+        property: Option<JavaText>,
+        /// The text, escapes removed: Java text, since a boost can eat the
+        /// high half of a pair and a bound text can hold a lone half.
+        text: JavaText,
         /// A `-` prefix: the term must not match.
         not: bool,
         /// A `\` escape occurred: `filteredText` keeps `*`, `?` and `_`
@@ -516,9 +533,9 @@ pub(crate) enum FullTextExpression {
     /// as `FullTextSearchImpl.getFullTextConstraint` wraps it.
     Contains {
         /// The property (`relativePath/name`), or `None` for every property.
-        property: Option<String>,
+        property: Option<JavaText>,
         /// `rawText`: the expression's text before parsing.
-        raw_text: String,
+        raw_text: JavaText,
         /// The parsed expression.
         base: Box<FullTextExpression>,
     },

@@ -567,7 +567,9 @@ mod tests {
             return Err(SearchError::NotBuilt("test hook: prefixes only"));
         };
         let mut clauses = Vec::new();
-        if let Some(mut terms) = leaf.terms(prefix.field.lossy())? {
+        if let Some(field) = prefix.field.as_str()
+            && let Some(mut terms) = leaf.terms(field)?
+        {
             while let Some(bytes) = terms.next()? {
                 if bytes.starts_with(&prefix.bytes) {
                     let term = Term {

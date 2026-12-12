@@ -1,0 +1,510 @@
+x01	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x01	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] */
+x01	explain	done 1
+x01	rows	columns jcr:path,jcr:score,jcr:primaryType
+x01	rows	done 0
+x02	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x02	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ufffd] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xFFFD_ = 'x'] */
+x02	explain	done 1
+x02	rows	columns jcr:path,jcr:score,jcr:primaryType
+x02	rows	row /t/a\ufffd | /t/a\ufffd | null | nt:unstructured
+x02	rows	done 1
+x03	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x03	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] is not null and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_] */
+x03	explain	done 1
+x03	rows	columns jcr:path,jcr:score,jcr:primaryType
+x03	rows	done 0
+x04	explain	plan [nt:base] as [a] /* traverse\u000a    oneNode: /t/a\ud800\u000a    estimatedEntries: 1.0\u000a */
+x04	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where issamenode(a, '/t/a\ud800') /* xpath: /jcr:root/t/a_xD800_ */
+x04	explain	done 1
+x04	rows	columns jcr:path,jcr:score,jcr:primaryType
+x04	rows	done 0
+x05	explain	plan [nt:base] as [a] /* traverse\u000a    onlyDirectChildren: /t/a\ud800\u000a    estimatedEntries: 0.0\u000a */
+x05	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where ischildnode(a, '/t/a\ud800') /* xpath: /jcr:root/t/a_xD800_/* */
+x05	explain	done 1
+x05	rows	columns jcr:path,jcr:score,jcr:primaryType
+x05	rows	done 0
+x06	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\ud800\u000a    estimatedEntries: 0.0\u000a */
+x06	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t\ud800') /* xpath: /jcr:root/t_xD800_//* */
+x06	explain	done 1
+x06	rows	columns jcr:path,jcr:score,jcr:primaryType
+x06	rows	done 0
+x07	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x07	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where name(a) = 'a\ud800' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:name() = 'a_xD800_'] */
+x07	explain	done 1
+x07	rows	columns jcr:path,jcr:score,jcr:primaryType
+x07	rows	done 0
+x08	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x08	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where localname(a) = 'a_xD800_' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:local-name() = 'a_xD800_'] */
+x08	explain	done 1
+x08	rows	columns jcr:path,jcr:score,jcr:primaryType
+x08	rows	done 0
+x09	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x09	explain	statement select [jcr:path], [jcr:score], [q\ud800], [p] from [nt:base] as a where isdescendantnode(a, '/t') /* xpath: /jcr:root/t//* /(@q_xD800_ | @p) */
+x09	explain	done 1
+x09	rows	columns jcr:path,jcr:score,q\ud800,p
+x09	rows	row /t/a\ufffd | /t/a\ufffd | null | null | null
+x09	rows	row /t/a | /t/a | null | null | x
+x09	rows	row /t/a/c | /t/a/c | null | null | null
+x09	rows	row /t/b | /t/b | null | null | y
+x09	rows	done 4
+x10	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x10	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t') order by [q\ud800] /* xpath: /jcr:root/t//* order by @q_xD800_ */
+x10	explain	done 1
+x10	rows	columns jcr:path,jcr:score,jcr:primaryType
+x10	rows	row /t/a\ufffd | /t/a\ufffd | null | nt:unstructured
+x10	rows	row /t/a | /t/a | null | nt:unstructured
+x10	rows	row /t/a/c | /t/a/c | null | nt:unstructured
+x10	rows	row /t/b | /t/b | null | nt:unstructured
+x10	rows	done 4
+x11	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x11	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where contains([q\ud800], 'x') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[jcr:contains(@q_xD800_, 'x')] */
+x11	explain	done 1
+x11	rows	columns jcr:path,jcr:score,jcr:primaryType
+x11	rows	done 0
+x12	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x12	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where contains([c\ud800/q], 'x') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[jcr:contains(c_xD800_/@q, 'x')] */
+x12	explain	done 1
+x12	rows	columns jcr:path,jcr:score,jcr:primaryType
+x12	rows	done 0
+x13	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x13	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [c\ud800/q] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[c_xD800_/@q = 'x'] */
+x13	explain	done 1
+x13	rows	columns jcr:path,jcr:score,jcr:primaryType
+x13	rows	done 0
+x14	explain	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Invalid path: x\ud800:y <- java.lang.IllegalArgumentException: Invalid path: x\ud800:y
+x14	rows	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Invalid path: x\ud800:y <- java.lang.IllegalArgumentException: Invalid path: x\ud800:y
+x15	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x15	explain	statement select [jcr:path], [jcr:score], [rep:excerpt(q\ud800)] from [nt:base] as a where contains(*, 'hello') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[jcr:contains(., 'hello')]/rep:excerpt(@q_xD800_) */
+x15	explain	done 1
+x15	rows	columns jcr:path,jcr:score,rep:excerpt(q\ud800)
+x15	rows	done 0
+x16	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x16	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] like 'x%' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[jcr:like(@q_xD800_, 'x%')] */
+x16	explain	done 1
+x16	rows	columns jcr:path,jcr:score,jcr:primaryType
+x16	rows	done 0
+x17	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */ union [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x17	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t') and [q\ud800] = 'x' union select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t') and [p] = 'y' /* xpath: /jcr:root/t//*[@q_xD800_ = 'x' or @p = 'y'] */
+x17	explain	done 1
+x17	rows	columns jcr:path,jcr:score,jcr:primaryType
+x17	rows	row /t/b | /t/b | null | nt:unstructured
+x17	rows	done 1
+x18	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x18	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where name(a) = 'a\ud800' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(a_xD800_, nt:base) */
+x18	explain	done 1
+x18	rows	columns jcr:path,jcr:score,jcr:primaryType
+x18	rows	done 0
+x19	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x19	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where lower([q\ud800]) = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:lower-case(@q_xD800_) = 'x'] */
+x19	explain	done 1
+x19	rows	columns jcr:path,jcr:score,jcr:primaryType
+x19	rows	done 0
+x20	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x20	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud83d\ude00] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD83D__xDE00_ = 'x'] */
+x20	explain	done 1
+x20	rows	columns jcr:path,jcr:score,jcr:primaryType
+x20	rows	done 0
+x21	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x21	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\udc00] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xDC00_ = 'x'] */
+x21	explain	done 1
+x21	rows	columns jcr:path,jcr:score,jcr:primaryType
+x21	rows	done 0
+x22	explain	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Invalid path: \ud800:y <- java.lang.IllegalArgumentException: Invalid path: \ud800:y
+x22	rows	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Invalid path: \ud800:y <- java.lang.IllegalArgumentException: Invalid path: \ud800:y
+x23	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x23	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where name(a) = 'x\ud800:y' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:name() = 'x_xD800_:y'] */
+x23	explain	done 1
+x23	rows	columns jcr:path,jcr:score,jcr:primaryType
+x23	rows	done 0
+x24	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x24	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') order by [q\ud800] desc /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] order by @q_xD800_ descending */
+x24	explain	done 1
+x24	rows	columns jcr:path,jcr:score,jcr:primaryType
+x24	rows	done 0
+x25	explain	plan [nt:base] as [a] /* traverse\u000a    onlyDirectChildren: /t\u000a    estimatedEntries: 100000.0\u000a */ inner join [nt:base] as [b] /* traverse\u000a    allNodes (warning: slow)\u000a    estimatedEntries: 1.0E8\u000a */ on ischildnode([b], [a])
+x25	explain	statement select b.[jcr:path] as [jcr:path], b.[jcr:score] as [jcr:score], b.* from [nt:base] as a inner join [nt:base] as b on ischildnode(b, a) where ischildnode(a, '/t') and name(b) = 'c\ud800' /* xpath: /jcr:root/t/* /c_xD800_ */
+x25	explain	done 1
+x25	rows	columns jcr:path,jcr:score,jcr:primaryType
+x25	rows	done 0
+x26	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x26	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] > 'a' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ > 'a'] */
+x26	explain	done 1
+x26	rows	columns jcr:path,jcr:score,jcr:primaryType
+x26	rows	done 0
+x27	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x27	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] is null and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[not(@q_xD800_)] */
+x27	explain	done 1
+x27	rows	columns jcr:path,jcr:score,jcr:primaryType
+x27	rows	row /t/a\ufffd | /t/a\ufffd | null | nt:unstructured
+x27	rows	row /t/a | /t/a | null | nt:unstructured
+x27	rows	row /t/a/c | /t/a/c | null | nt:unstructured
+x27	rows	row /t/b | /t/b | null | nt:unstructured
+x27	rows	done 4
+x28	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */ inner join [nt:base] as [b] /* traverse\u000a    allNodes (warning: slow)\u000a    estimatedEntries: 1.0E8\u000a */ on ischildnode([a], [b])
+x28	explain	statement select b.[jcr:path] as [jcr:path], b.[jcr:score] as [jcr:score], b.* from [nt:base] as a inner join [nt:base] as b on ischildnode(a, b) where a.[q\ud800] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ = 'x']/.. */
+x28	explain	done 1
+x28	rows	columns jcr:path,jcr:score,jcr:primaryType
+x28	rows	done 0
+x29	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x29	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where coalesce([q\ud800], [p]) = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:coalesce(@q_xD800_, @p) = 'x'] */
+x29	explain	done 1
+x29	rows	columns jcr:path,jcr:score,jcr:primaryType
+x29	rows	row /t/a | /t/a | null | nt:unstructured
+x29	rows	done 1
+x30	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x30	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where length([q\ud800]) = 1 and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:string-length(@q_xD800_) = 1] */
+x30	explain	done 1
+x30	rows	columns jcr:path,jcr:score,jcr:primaryType
+x30	rows	done 0
+x31	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x31	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where name(a) in('a_xD800_', 'b') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:name() = 'a_xD800_' or fn:name() = 'b'] */
+x31	explain	done 1
+x31	rows	columns jcr:path,jcr:score,jcr:primaryType
+x31	rows	row /t/b | /t/b | null | nt:unstructured
+x31	rows	done 1
+x32	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x32	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where contains(*, 'a_xD800_') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[jcr:contains(., 'a_xD800_')] */
+x32	explain	done 1
+x32	rows	columns jcr:path,jcr:score,jcr:primaryType
+x32	rows	done 0
+x33	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x33	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') option(index tag [a_xD800_]) /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] option(index tag a_xD800_) */
+x33	explain	done 1
+x33	rows	columns jcr:path,jcr:score,jcr:primaryType
+x33	rows	done 0
+x34	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x34	explain	statement select [jcr:path], [jcr:score], [q\ud800] from [nt:base] as a where isdescendantnode(a, '/t') /* xpath: /jcr:root/t//* /@q_xD800_ */
+x34	explain	done 1
+x34	rows	columns jcr:path,jcr:score,q\ud800
+x34	rows	row /t/a\ufffd | /t/a\ufffd | null | null
+x34	rows	row /t/a | /t/a | null | null
+x34	rows	row /t/a/c | /t/a/c | null | null
+x34	rows	row /t/b | /t/b | null | null
+x34	rows	done 4
+x35	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x35	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [c\ud800/q] is not null and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[c_xD800_/@q] */
+x35	explain	done 1
+x35	rows	columns jcr:path,jcr:score,jcr:primaryType
+x35	rows	done 0
+x36	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x36	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where similar([c\ud800], '/t/a') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[rep:similar(c_xD800_, '/t/a')] */
+x36	explain	done 1
+x36	rows	columns jcr:path,jcr:score,jcr:primaryType
+x36	rows	done 0
+x37	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */ inner join [nt:base] as [b] /* traverse\u000a    allNodes (warning: slow)\u000a    estimatedEntries: 1.0E8\u000a */ on ischildnode([b], [a])
+x37	explain	statement select b.[jcr:path] as [jcr:path], b.[jcr:score] as [jcr:score], b.* from [nt:base] as a inner join [nt:base] as b on ischildnode(b, a) where a.[p] = 'x' and isdescendantnode(a, '/t') and name(b) = 'c\ud800' /* xpath: /jcr:root/t//*[@p = 'x']/c_xD800_ */
+x37	explain	done 1
+x37	rows	columns jcr:path,jcr:score,jcr:primaryType
+x37	rows	done 0
+x38	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x38	explain	statement select [jcr:path], [jcr:score], [q\ud800] from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ = 'x']/(@q_xD800_) */
+x38	explain	done 1
+x38	rows	columns jcr:path,jcr:score,q\ud800
+x38	rows	done 0
+x39	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x39	explain	statement select [jcr:path], [jcr:score], [rep:excerpt] from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ = 'x']/(rep:excerpt(.)) */
+x39	explain	done 1
+x39	rows	columns jcr:path,jcr:score,rep:excerpt
+x39	rows	done 0
+x40	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t/a\ud800/c\u000a    estimatedEntries: 0.0\u000a */
+x40	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t/a\ud800/c') /* xpath: /jcr:root/t/a_xD800_/c//* */
+x40	explain	done 1
+x40	rows	columns jcr:path,jcr:score,jcr:primaryType
+x40	rows	done 0
+x41	explain	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Traversal query (query without index): explain select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') option(traversal FAIL) /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] option(traversal fail) */; called by (<function not configured>); consider creating an index <- java.lang.IllegalArgumentException: Traversal query (query without index): explain select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') option(traversal FAIL) /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] option(traversal fail) */; called by (<function not configured>); consider creating an index
+x41	rows	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Traversal query (query without index): select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') option(traversal FAIL) /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] option(traversal fail) */; called by (<function not configured>); consider creating an index <- java.lang.IllegalArgumentException: Traversal query (query without index): select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') option(traversal FAIL) /* xpath: /jcr:root/t//*[@q_xD800_ = 'x'] option(traversal fail) */; called by (<function not configured>); consider creating an index
+x42	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x42	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where contains(*, 'hello') and isdescendantnode(a, '/t') order by [q\ud800], score(a) /* xpath: /jcr:root/t//*[jcr:contains(., 'hello')] order by @q_xD800_, jcr:score() */
+x42	explain	done 1
+x42	rows	columns jcr:path,jcr:score,jcr:primaryType
+x42	rows	done 0
+x43	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x43	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] in('x', 'y') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[(@q_xD800_ = 'x' or @q_xD800_ = 'y')] */
+x43	explain	done 1
+x43	rows	columns jcr:path,jcr:score,jcr:primaryType
+x43	rows	done 0
+x44	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x44	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where [q\ud800] = 'x' and [q\ud800] = 'y' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[@q_xD800_ = 'x' and @q_xD800_ = 'y'] */
+x44	explain	done 1
+x44	rows	columns jcr:path,jcr:score,jcr:primaryType
+x44	rows	done 0
+x45	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x45	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where upper(name(a)) = 'A' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//*[fn:upper-case(fn:name()) = 'A'] */
+x45	explain	done 1
+x45	rows	columns jcr:path,jcr:score,jcr:primaryType
+x45	rows	row /t/a | /t/a | null | nt:unstructured
+x45	rows	done 1
+x46	explain	exception execute javax.jcr.query.InvalidQueryException: java.text.ParseException: Query:\u000a/jcr:root/t//*[@q_xD800_ = 'x'] |(*)/jcr:root/t//*[@p = 'y']; expected: <end> <- java.text.ParseException: Query:\u000a/jcr:root/t//*[@q_xD800_ = 'x'] |(*)/jcr:root/t//*[@p = 'y']; expected: <end>
+x46	rows	exception execute javax.jcr.query.InvalidQueryException: java.text.ParseException: Query:\u000a/jcr:root/t//*[@q_xD800_ = 'x'] |(*)/jcr:root/t//*[@p = 'y']; expected: <end> <- java.text.ParseException: Query:\u000a/jcr:root/t//*[@q_xD800_ = 'x'] |(*)/jcr:root/t//*[@p = 'y']; expected: <end>
+x47	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */ inner join [nt:base] as [b] /* traverse\u000a    allNodes (warning: slow)\u000a    estimatedEntries: 1.0E8\u000a */ on ischildnode([b], [a])
+x47	explain	statement select b.[jcr:path] as [jcr:path], b.[jcr:score] as [jcr:score], b.[q] as [q] from [nt:base] as a inner join [nt:base] as b on ischildnode(b, a) where a.[q\ud800] = 'x' and isdescendantnode(a, '/t') and name(b) = 'b\ud800' /* xpath: /jcr:root/t//*[@q_xD800_ = 'x']/b_xD800_/@q */
+x47	explain	done 1
+x47	rows	columns jcr:path,jcr:score,q
+x47	rows	done 0
+x48	explain	plan [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */ union [nt:base] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: 1.0E7\u000a */
+x48	explain	statement select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t') and contains([q\ud800], 'x') union select [jcr:path], [jcr:score], * from [nt:base] as a where isdescendantnode(a, '/t') and [p] = 'y' /* xpath: /jcr:root/t//*[jcr:contains(@q_xD800_, 'x') or @p = 'y'] */
+x48	explain	done 1
+x48	rows	columns jcr:path,jcr:score,jcr:primaryType
+x48	rows	row /t/b | /t/b | null | nt:unstructured
+x48	rows	done 1
+x49	explain	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Can only compare a name against a string literal, not [q\ud800] <- java.lang.IllegalArgumentException: Can only compare a name against a string literal, not [q\ud800]
+x49	rows	exception execute javax.jcr.query.InvalidQueryException: java.lang.IllegalArgumentException: Can only compare a name against a string literal, not [q\ud800] <- java.lang.IllegalArgumentException: Can only compare a name against a string literal, not [q\ud800]
+x50	explain	plan [nt:unstructured] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x50	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains([q\ud800], 'x') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(@q_xD800_, 'x')] */
+x50	explain	done 1
+x50	rows	columns jcr:path,jcr:score,jcr:primaryType
+x50	rows	done 0
+x51	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hello :fulltext:hello\u000a    fulltextCondition: "hello"\u000a */
+x51	explain	statement select [jcr:path], [jcr:score], [rep:excerpt(q\ud800)] from [nt:unstructured] as a where contains(*, 'hello') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(., 'hello')]/rep:excerpt(@q_xD800_) */
+x51	explain	done 1
+x51	rows	columns jcr:path,jcr:score,rep:excerpt(q\ud800)
+x51	rows	row /t/a\ufffd | /t/a\ufffd | 2.615945339202881 | null
+x51	rows	row /t/a | /t/a | 2.615945339202881 | null
+x51	rows	done 2
+x52	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: *:*\u000a */
+x52	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where [q\ud800] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[@q_xD800_ = 'x'] */
+x52	explain	done 1
+x52	rows	columns jcr:path,jcr:score,jcr:primaryType
+x52	rows	done 0
+x53	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hello :fulltext:hello\u000a    fulltextCondition: "hello"\u000a */
+x53	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains(*, 'hello') and isdescendantnode(a, '/t') order by [q\ud800] /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(., 'hello')] order by @q_xD800_ */
+x53	explain	done 1
+x53	rows	columns jcr:path,jcr:score,jcr:primaryType
+x53	rows	row /t/a\ufffd | /t/a\ufffd | 2.615945339202881 | nt:unstructured
+x53	rows	row /t/a | /t/a | 2.615945339202881 | nt:unstructured
+x53	rows	done 2
+x54	explain	plan [nt:unstructured] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x54	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains([c\ud800/q], 'x') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(c_xD800_/@q, 'x')] */
+x54	explain	done 1
+x54	rows	columns jcr:path,jcr:score,jcr:primaryType
+x54	rows	done 0
+x55	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: *:*\u000a */
+x55	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where [q\ud800] is not null and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[@q_xD800_] */
+x55	explain	done 1
+x55	rows	columns jcr:path,jcr:score,jcr:primaryType
+x55	rows	done 0
+x56	explain	plan [nt:unstructured] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x56	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains([q\ufffd], 'x') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(@q_xFFFD_, 'x')] */
+x56	explain	done 1
+x56	rows	columns jcr:path,jcr:score,jcr:primaryType
+x56	rows	done 0
+x57	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hello :fulltext:hello\u000a    fulltextCondition: "hello"\u000a */
+x57	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains(*, 'hello') and isdescendantnode(a, '/t\ud800') /* xpath: /jcr:root/t_xD800_//element(*, nt:unstructured)[jcr:contains(., 'hello')] */
+x57	explain	done 1
+x57	rows	columns jcr:path,jcr:score,jcr:primaryType
+x57	rows	done 0
+x58	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hello :fulltext:hello\u000a    fulltextCondition: "hello"\u000a */
+x58	explain	statement select [jcr:path], [jcr:score], [rep:excerpt(q\ud800)], [q\ud800] from [nt:unstructured] as a where contains(*, 'hello') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(., 'hello')]/(rep:excerpt(@q_xD800_) | @q_xD800_) */
+x58	explain	done 1
+x58	rows	columns jcr:path,jcr:score,rep:excerpt(q\ud800),q\ud800
+x58	rows	row /t/a\ufffd | /t/a\ufffd | 2.615945339202881 | null | null
+x58	rows	row /t/a | /t/a | 2.615945339202881 | null | null
+x58	rows	done 2
+x59	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: q\ufffd:x\u000a */
+x59	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where [q\ufffd] = 'x' and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[@q_xFFFD_ = 'x'] */
+x59	explain	done 1
+x59	rows	columns jcr:path,jcr:score,jcr:primaryType
+x59	rows	row /t/a\ufffd | /t/a\ufffd | 2.8718020915985107 | nt:unstructured
+x59	rows	done 1
+x60	explain	plan [nt:unstructured] as [a] /* traverse\u000a    allDescendents: /t\u000a    estimatedEntries: Infinity\u000a */
+x60	explain	statement select [jcr:path], [jcr:score], * from [nt:unstructured] as a where contains([text\ud800], 'hello') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(@text_xD800_, 'hello')] */
+x60	explain	done 1
+x60	rows	columns jcr:path,jcr:score,jcr:primaryType
+x60	rows	done 0
+x61	explain	plan [nt:unstructured] as [a] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hello :fulltext:hello\u000a    fulltextCondition: "hello"\u000a */
+x61	explain	statement select [jcr:path], [jcr:score], [rep:excerpt] from [nt:unstructured] as a where contains(*, 'hello') and isdescendantnode(a, '/t') /* xpath: /jcr:root/t//element(*, nt:unstructured)[jcr:contains(., 'hello')]/rep:excerpt(.) */
+x61	explain	done 1
+x61	rows	columns jcr:path,jcr:score,rep:excerpt
+x61	rows	row /t/a\ufffd | /t/a\ufffd | 2.615945339202881 | 
+x61	rows	row /t/a | /t/a | 2.615945339202881 | 
+x61	rows	done 2
+s01	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: (+full:text:hello +full:text:a) (+:fulltext:hello +:fulltext:a)\u000a    fulltextCondition: "hello" "a\ud800"\u000a */
+s01	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s01	explain	done 1
+s01	rows	columns jcr:path
+s01	rows	row /t/a\ufffd | /t/a\ufffd
+s01	rows	row /t/a | /t/a
+s01	rows	done 2
+s02	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: (+full:text:hello +full:text:a) (+:fulltext:hello +:fulltext:a)\u000a    fulltextCondition: "hello" "a\ufffd"\u000a */
+s02	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s02	explain	done 1
+s02	rows	columns jcr:path
+s02	rows	row /t/a\ufffd | /t/a\ufffd
+s02	rows	row /t/a | /t/a
+s02	rows	done 2
+s03	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: () ()\u000a    fulltextCondition: "\ud800"\u000a */
+s03	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s03	explain	done 1
+s03	rows	columns jcr:path
+s03	rows	done 0
+s04	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: +full:text:help +(+full:text:a +full:text:b)\u000a    fulltextCondition: text:"help" text:"a\ud800b"\u000a */
+s04	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS([text], $x)
+s04	explain	done 1
+s04	rows	columns jcr:path
+s04	rows	row /t/b | /t/b
+s04	rows	done 1
+s05	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: (+full:text:hello +full:text:b) (+:fulltext:hello +:fulltext:b)\u000a    fulltextCondition: "hello"^1 "\ude00b"\u000a */
+s05	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, 'hello^1\ud83d\ude00b')
+s05	explain	done 1
+s05	rows	columns jcr:path
+s05	rows	done 0
+s06	explain	exception rows java.lang.RuntimeException: INVALID_SYNTAX_CANNOT_PARSE: Syntax Error, cannot parse hello^\ud83d\ude00b: Lexical error at line 1, column 7.  Encountered: "\u005cud83d" (55357), after : ""  <- org.apache.lucene.queryparser.flexible.core.QueryNodeParseException: Syntax Error, cannot parse hello^\ud83d\ude00b: Lexical error at line 1, column 7.  Encountered: "\u005cud83d" (55357), after : ""  <- org.apache.lucene.queryparser.flexible.standard.parser.TokenMgrError: Lexical error at line 1, column 7.  Encountered: "\u005cud83d" (55357), after : ""
+s06	rows	columns jcr:path
+s06	rows	done 0
+s07	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: +full:text:a^2.0 +full:text:hello\u000a    fulltextCondition: text:"a"^2. text:"\ude00" text:"hello"\u000a */
+s07	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS([text], 'a^2.\ud83d\ude00 hello')
+s07	explain	done 1
+s07	rows	columns jcr:path
+s07	rows	done 0
+s08	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s08	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s08	explain	done 1
+s08	rows	columns jcr:path
+s08	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/p | /oak:index/luc/indexRules/nt:unstructured/properties/p
+s08	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/qf | /oak:index/luc/indexRules/nt:unstructured/properties/qf
+s08	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/text | /oak:index/luc/indexRules/nt:unstructured/properties/text
+s08	rows	row /oak:index/luc/indexRules/nt:unstructured/properties | /oak:index/luc/indexRules/nt:unstructured/properties
+s08	rows	row /oak:index/luc/indexRules/nt:unstructured | /oak:index/luc/indexRules/nt:unstructured
+s08	rows	row /oak:index/luc/indexRules | /oak:index/luc/indexRules
+s08	rows	row /oak:index | /oak:index
+s08	rows	row /t/a\ufffd | /t/a\ufffd
+s08	rows	row /t/a/c | /t/a/c
+s08	rows	row /t/a | /t/a
+s08	rows	row /t/b | /t/b
+s08	rows	row /t | /t
+s08	rows	row / | /
+s08	rows	done 13
+s09	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s09	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s09	explain	done 1
+s09	rows	columns jcr:path
+s09	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/p | /oak:index/luc/indexRules/nt:unstructured/properties/p
+s09	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/qf | /oak:index/luc/indexRules/nt:unstructured/properties/qf
+s09	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/text | /oak:index/luc/indexRules/nt:unstructured/properties/text
+s09	rows	row /oak:index/luc/indexRules/nt:unstructured/properties | /oak:index/luc/indexRules/nt:unstructured/properties
+s09	rows	row /oak:index/luc/indexRules/nt:unstructured | /oak:index/luc/indexRules/nt:unstructured
+s09	rows	row /oak:index/luc/indexRules | /oak:index/luc/indexRules
+s09	rows	row /oak:index | /oak:index
+s09	rows	row /t/a\ufffd | /t/a\ufffd
+s09	rows	row /t/a/c | /t/a/c
+s09	rows	row /t/a | /t/a
+s09	rows	row /t/b | /t/b
+s09	rows	row /t | /t
+s09	rows	row / | /
+s09	rows	done 13
+s10	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s10	explain	statement SELECT [rep:spellcheck()] FROM [nt:unstructured] WHERE SPELLCHECK($x)
+s10	explain	done 1
+s10	rows	columns rep:spellcheck()
+s10	rows	row / | hello
+s10	rows	row / | help
+s10	rows	done 2
+s11	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s11	explain	statement SELECT [rep:spellcheck()] FROM [nt:unstructured] WHERE SPELLCHECK($x)
+s11	explain	done 1
+s11	rows	columns rep:spellcheck()
+s11	rows	row / | hello
+s11	rows	row / | help
+s11	rows	done 2
+s12	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s12	explain	statement SELECT [rep:spellcheck()] FROM [nt:unstructured] WHERE SPELLCHECK($x)
+s12	explain	done 1
+s12	rows	columns rep:spellcheck()
+s12	rows	done 0
+s13	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s13	explain	statement SELECT [rep:suggest()] FROM [nt:unstructured] WHERE SUGGEST($x)
+s13	explain	done 1
+s13	rows	columns rep:suggest()
+s13	rows	done 0
+s14	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s14	explain	statement SELECT [rep:suggest()] FROM [nt:unstructured] WHERE SUGGEST($x)
+s14	explain	done 1
+s14	rows	columns rep:suggest()
+s14	rows	row / | hello there
+s14	rows	row / | hello world
+s14	rows	row / | help a\ufffdb
+s14	rows	done 3
+s15	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s15	explain	statement SELECT [rep:suggest()] FROM [nt:unstructured] WHERE SUGGEST($x)
+s15	explain	done 1
+s15	rows	columns rep:suggest()
+s15	rows	row / | help a\ufffdb
+s15	rows	done 1
+s16	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s16	explain	statement SELECT [rep:suggest()] FROM [nt:unstructured] WHERE SUGGEST($x)
+s16	explain	done 1
+s16	rows	columns rep:suggest()
+s16	rows	row / | help a\ufffdb
+s16	rows	done 1
+s17	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: q\ud800:x\u000a */
+s17	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s17	explain	done 1
+s17	rows	columns jcr:path
+s17	rows	done 0
+s18	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: text:a\ufffd*\u000a */
+s18	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s18	explain	done 1
+s18	rows	columns jcr:path
+s18	rows	done 0
+s19	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: text:[a\ufffd TO b]\u000a */
+s19	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s19	explain	done 1
+s19	rows	columns jcr:path
+s19	rows	done 0
+s20	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: text:a\ufffdb~2\u000a */
+s20	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s20	explain	done 1
+s20	rows	columns jcr:path
+s20	rows	done 0
+s21	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: p:x\ufffd\u000a */
+s21	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE [p] = $x
+s21	explain	done 1
+s21	rows	columns jcr:path
+s21	rows	done 0
+s22	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: (+full:text:hello -full:text:a) (+:fulltext:hello -:fulltext:a)\u000a    fulltextCondition: "hello" -"a\ud800"\u000a */
+s22	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s22	explain	done 1
+s22	rows	columns jcr:path
+s22	rows	row /t/a\ufffd | /t/a\ufffd
+s22	rows	row /t/a | /t/a
+s22	rows	done 2
+s23	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:"hello a" :fulltext:"hello a"\u000a    fulltextCondition: "hello a\ud800"\u000a */
+s23	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s23	explain	done 1
+s23	rows	columns jcr:path
+s23	rows	done 0
+s24	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 13\u000a    luceneQuery: full:text:hel\ufffd* :fulltext:hel\ufffd*\u000a    fulltextCondition: "hel\ud800*"\u000a */
+s24	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE CONTAINS(*, $x)
+s24	explain	done 1
+s24	rows	columns jcr:path
+s24	rows	done 0
+s25	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s25	explain	statement SELECT [jcr:path] FROM [nt:unstructured] WHERE NATIVE('lucene', $x)
+s25	explain	done 1
+s25	rows	columns jcr:path
+s25	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/p | /oak:index/luc/indexRules/nt:unstructured/properties/p
+s25	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/qf | /oak:index/luc/indexRules/nt:unstructured/properties/qf
+s25	rows	row /oak:index/luc/indexRules/nt:unstructured/properties/text | /oak:index/luc/indexRules/nt:unstructured/properties/text
+s25	rows	row /oak:index/luc/indexRules/nt:unstructured/properties | /oak:index/luc/indexRules/nt:unstructured/properties
+s25	rows	row /oak:index/luc/indexRules/nt:unstructured | /oak:index/luc/indexRules/nt:unstructured
+s25	rows	row /oak:index/luc/indexRules | /oak:index/luc/indexRules
+s25	rows	row /oak:index | /oak:index
+s25	rows	row /t/a\ufffd | /t/a\ufffd
+s25	rows	row /t/a/c | /t/a/c
+s25	rows	row /t/a | /t/a
+s25	rows	row /t/b | /t/b
+s25	rows	row /t | /t
+s25	rows	row / | /
+s25	rows	done 13
+s26	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s26	explain	statement SELECT [rep:spellcheck()] FROM [nt:unstructured] WHERE SPELLCHECK($x)
+s26	explain	done 1
+s26	rows	columns rep:spellcheck()
+s26	rows	done 0
+s27	explain	plan [nt:unstructured] as [nt:unstructured] /* lucene:luc\u000a    indexDefinition: /oak:index/luc\u000a    estimatedEntries: 1\u000a    luceneQuery: *:*\u000a */
+s27	explain	statement SELECT [rep:suggest()] FROM [nt:unstructured] WHERE SUGGEST($x)
+s27	explain	done 1
+s27	rows	columns rep:suggest()
+s27	rows	row / | help a\ufffdb
+s27	rows	done 1

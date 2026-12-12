@@ -88,6 +88,8 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::{LuceneFeature, LuceneHit};
 use crate::query::model::filter::Filter;
 use crate::query::model::index_api::{IndexPlan, QueryContext};
+use crate::query::model::values::JavaText;
+use super::suggest::{java_split_units, replace_all_units};
 
 /// The prefix of a more-like-this native query (`getLuceneRequest`).
 const MLT_PREFIX: &str = "mlt?";
@@ -136,7 +138,8 @@ impl Thrown {
     /// (Exception e)` unchanged (and `loadDocs`' after it); anything else
     /// is the helper's wrapper `RuntimeException(message)`, without its
     /// cause, which `loadDocs` catches.
-    fn into_query_error(self, message: String) -> QueryError {
+    fn into_query_error(self, message: impl Into<JavaText>) -> QueryError {
+        let message = message.into();
         match &self {
             Self::Search(error) => {
                 refusal(error).unwrap_or_else(|| QueryError::new(RUNTIME_EXCEPTION, message))
@@ -208,13 +211,13 @@ impl Similar {
     }
 
     /// The function restriction's value when it asks for similar nodes.
-    fn request(&self, filter: &Filter) -> Option<String> {
+    ///
+    /// The request is a Java string: its `stream.body` is analysed
+    /// exactly, an unpaired surrogate reaching the analyzer as Oak's does.
+    fn request(&self, filter: &Filter) -> Option<JavaText> {
         let name = self.function_name.as_ref()?;
         let value = filter.native_value(name)?;
-        // The `mlt?` request text is parsed as Rust text; a lone surrogate
-        // in it can only be part of a field or value no index holds.
-        let value = value.into_lossy();
-        value.starts_with(MLT_PREFIX).then_some(value)
+        value.lossy().starts_with(MLT_PREFIX).then_some(value)
     }
 
     /// `loadDocs`' rerank step (QI §6.6.2) for a batch of `hits`, best
@@ -268,13 +271,14 @@ impl LuceneFeature for Similar {
         let Some(leaves) = leaves else {
             return Ok(None);
         };
-        let parameters = request.replace(MLT_PREFIX, "");
+        let parameters = JavaText::from_units(&replace_all_units(&request.units(), MLT_PREFIX));
         let limit = cx.settings.boolean_clause_limit;
         if self.similarity_properties.is_empty() {
-            more_like_this(leaves, &self.analyzer, &parameters, limit).map_err(|thrown| {
-                thrown.into_query_error(format!("could not handle MLT query {parameters}"))
-            })
+            more_like_this_query(leaves, &self.analyzer, &parameters, limit)
         } else {
+            // Feature vectors and field names: no unpaired surrogate
+            // changes what they read.
+            let parameters = parameters.into_lossy();
             vectors::similarity_query(&self.similarity_properties, leaves, &parameters, limit)
                 .map_err(|thrown| {
                     thrown
@@ -427,31 +431,39 @@ fn boolean(clauses: Vec<(Query, Occur)>, disable_coord: bool) -> Query {
 pub(crate) fn more_like_this_query(
     leaves: &[&dyn LeafReaderView],
     analyzer: &Analyzer,
-    parameters: &str,
+    parameters: &JavaText,
     limit: usize,
 ) -> Result<Option<Query>, QueryError> {
     more_like_this(leaves, analyzer, parameters, limit).map_err(|thrown| {
-        thrown.into_query_error(format!("could not handle MLT query {parameters}"))
+        let mut message = JavaText::from("could not handle MLT query ");
+        message.push_text(parameters);
+        thrown.into_query_error(message)
     })
 }
 
 /// `MoreLikeThisHelper.getMoreLikeThis(reader, analyzer, parameters)`.
+///
+/// The parameters are a Java string. The `stream.body` text is analysed
+/// exactly; the other values are numbers, flags and field names, read
+/// as Rust text (an unpaired surrogate as U+FFFD).
 fn more_like_this(
     leaves: &[&dyn LeafReaderView],
     analyzer: &Analyzer,
-    parameters: &str,
+    parameters: &JavaText,
     limit: usize,
 ) -> Result<Option<Query>, Thrown> {
     let mut mlt = MoreLikeThis::new(leaves, analyzer, limit);
-    let mut text = None;
+    let mut text: Option<JavaText> = None;
     let mut fields: Vec<String> = Vec::new();
     for (key, value) in parameter_map(parameters)?.iter() {
+        let java_value = value;
+        let value = &java_value.lossy().to_owned();
         let int = |value: &str| {
             parse_int_str(value, 10)
                 .map_err(|error| Thrown::Java("java.lang.NumberFormatException", error.to_string()))
         };
         match key {
-            STREAM_BODY => text = Some(value.clone()),
+            STREAM_BODY => text = Some(java_value.clone()),
             "mlt.fl" => {
                 fields = java_split(value, ',')
                     .into_iter()
@@ -482,12 +494,14 @@ fn more_like_this(
     let Some(first) = fields.first().cloned() else {
         return Err(Thrown::out_of_bounds(0, 0));
     };
-    let units: Vec<u16> = text.encode_utf16().collect();
+    let units = text.units().into_owned();
+    // The `:path` term's UTF-8 bytes read an unpaired surrogate as U+FFFD.
+    let text = text.lossy();
     if first != PATH_FIELD {
         mlt.field_names = fields;
         return mlt.like_text(&units, &first).map(Some);
     }
-    match source_document(leaves, &text)? {
+    match source_document(leaves, text)? {
         None => {
             mlt.field_names = fields;
             mlt.like_text(&units, &first).map(Some)
@@ -505,17 +519,24 @@ fn more_like_this(
 }
 
 /// `MoreLikeThisHelperUtil.getParamMapFromMltQuery`.
-fn parameter_map(parameters: &str) -> Result<JavaHashMap<String>, Thrown> {
+///
+/// The values stay Java strings; a key is read as Rust text (no key the
+/// helper reads holds an unpaired surrogate).
+fn parameter_map(parameters: &JavaText) -> Result<JavaHashMap<JavaText>, Thrown> {
     let mut map = JavaHashMap::new();
-    for part in java_split(parameters, '&') {
-        match java_split(part, '=').as_slice() {
+    let units = parameters.units();
+    for part in java_split_units(&units, u16::from(b'&')) {
+        match java_split_units(part, u16::from(b'=')).as_slice() {
             [key, value] => {
-                map.insert((*key).to_owned(), (*value).to_owned());
+                map.insert(String::from_utf16_lossy(key), JavaText::from_units(value));
             }
             _ => {
                 return Err(Thrown::Java(
                     RUNTIME_EXCEPTION,
-                    format!("Error while parsing native MLT query: {parameters}"),
+                    format!(
+                        "Error while parsing native MLT query: {}",
+                        parameters.lossy()
+                    ),
                 ));
             }
         }
@@ -523,7 +544,10 @@ fn parameter_map(parameters: &str) -> Result<JavaHashMap<String>, Thrown> {
     if map.is_empty() {
         return Err(Thrown::Java(
             RUNTIME_EXCEPTION,
-            format!("No params found while parsing the MLT query : {parameters}"),
+            format!(
+                "No params found while parsing the MLT query : {}",
+                parameters.lossy()
+            ),
         ));
     }
     Ok(map)

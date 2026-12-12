@@ -232,11 +232,19 @@ impl QueryIndex for LucenePropertyIndex<'_> {
         text.push_text(&query_to_text(&request));
         text.push('\n');
         if let Some(order) = plan.sort_order.as_deref().filter(|order| !order.is_empty()) {
-            let entries: Vec<String> = order.iter().map(order_entry_text).collect();
-            let _ = writeln!(text, "    sortOrder: [{}]", entries.join(", "));
+            text.push_str("    sortOrder: [");
+            for (index, entry) in order.iter().enumerate() {
+                if index > 0 {
+                    text.push_str(", ");
+                }
+                text.push_text(&order_entry_text(entry));
+            }
+            text.push_str("]\n");
         }
         if let Some(full_text) = &plan.filter.full_text_constraint {
-            let _ = writeln!(text, "    fulltextCondition: {}", full_text.text_form());
+            text.push_str("    fulltextCondition: ");
+            text.push_text(&full_text.text_form());
+            text.push('\n');
         }
         add_sync_index_plan(&mut text, plan, result, self.binaries)?;
         Ok(text)
@@ -291,7 +299,7 @@ fn result_of(plan: &IndexPlan) -> Result<&PlanResult, QueryError> {
 
 /// `OrderEntry.toString()`: `{ propertyName : <name>, propertyType :
 /// <Type>, order : ASCENDING|DESCENDING }`, the type as `Type.toString()`.
-fn order_entry_text(entry: &OrderEntry) -> String {
+fn order_entry_text(entry: &OrderEntry) -> JavaText {
     let property_type = match entry.property_type {
         None => "UNDEFINED",
         Some(PropertyType::String) => "STRING",
@@ -312,10 +320,12 @@ fn order_entry_text(entry: &OrderEntry) -> String {
     } else {
         "ASCENDING"
     };
-    format!(
-        "{{ propertyName : {}, propertyType : {property_type}, order : {order} }}",
-        entry.property_name
-    )
+    let mut text = JavaText::from("{ propertyName : ");
+    text.push_text(&entry.property_name);
+    text.push_str(&format!(
+        ", propertyType : {property_type}, order : {order} }}"
+    ));
+    text
 }
 
 /// `addSyncIndexPlan(plan, sb)`: the `propertyCondition` and
@@ -330,8 +340,10 @@ fn add_sync_index_plan(
         let restriction = &index_result.restriction;
         text.push_str("    propertyCondition: ");
         text.push_str(&index_result.property_name);
-        if index_result.property_name != restriction.property_name {
-            let _ = write!(text, "[{}]", restriction.property_name);
+        if restriction.property_name != index_result.property_name.as_str() {
+            text.push('[');
+            text.push_text(&restriction.property_name);
+            text.push(']');
         }
         text.push(' ');
         text.push_text(&JavaText::from_units(&restriction.java_text(binaries)?));
@@ -627,7 +639,7 @@ impl<'a> Definition<'a> {
             // engine restricted (QI §6.3).
             facets: (!filter
                 .property_restrictions
-                .get(&REP_FACET.to_owned())
+                .get(&REP_FACET.into())
                 .is_empty())
             .then(|| FacetSettings::read(&self.state, &lucene.path))
             .transpose()?,

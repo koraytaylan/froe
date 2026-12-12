@@ -36,8 +36,8 @@
 //! [`JavaText`], `QueryIndex::plan_description` answers one, and the row
 //! carries it in `Value::String`, so a lone surrogate in the filter's
 //! `java_text` or a Lucene query's field name reaches the output exactly.
-//! Names and conditions the model holds as Rust text (the AST, the
-//! filter's path and property names) still show one as U+FFFD.
+//! The statement is a Java string too ([`JavaText`]), as are the AST's
+//! names, paths and literals.
 
 use std::rc::Rc;
 
@@ -51,6 +51,7 @@ use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
 use crate::regex::{Pattern, RegexError};
 
 use super::join::{JoinTree, Source};
+use crate::query::model::ast::JavaString;
 use super::{ChosenIndex, SelectorExecutionPlan};
 
 /// The selector name of the `EXPLAIN` columns (`new ColumnImpl("explain",
@@ -210,7 +211,7 @@ fn write_source_text(
             out.push_str(" ");
             write_source_text(out, tree, node.right, selectors);
             out.push_str(" on ");
-            out.push_str(&node.condition.to_string());
+            node.condition.write_java(out);
         }
     }
 }
@@ -272,7 +273,7 @@ fn write_source_plan(
             out.push_str(" ");
             write_source_plan(out, tree, node.right, selectors, indexes)?;
             out.push_str(" on ");
-            out.push_str(&node.condition.to_string());
+            node.condition.write_java(out);
             Ok(())
         }
     }
@@ -403,9 +404,9 @@ pub(crate) fn union_plan(left: &JavaText, all: bool, right: &JavaText) -> JavaTe
 ///
 /// A refusal where froe's regular expressions refuse a match whose
 /// outcome in Java depends on its stack; none is known for this pattern.
-pub(crate) fn explained_statement(statement: &str) -> Result<JavaText, QueryError> {
+pub(crate) fn explained_statement(statement: &JavaText) -> Result<JavaText, QueryError> {
     let pattern = Pattern::compile(EXPLAIN_KEYWORD).map_err(|error| regex_failure(&error))?;
-    let units: Vec<u16> = statement.encode_utf16().collect();
+    let units = statement.units();
     let replaced = pattern
         .matcher(&units)
         .replace_first(&[])
@@ -429,7 +430,7 @@ pub(crate) fn explain_query(
     selectors: &dyn PlannedSelectors,
     indexes: &PlanIndexes<'_, '_>,
     measure: bool,
-    statement: &str,
+    statement: &JavaText,
 ) -> Result<ExplainRow, QueryError> {
     let mut plan = query_plan(tree, selectors, indexes)?;
     if measure {
@@ -452,7 +453,7 @@ pub(crate) fn explain_query(
 /// As [`explained_statement`].
 pub(crate) fn explain_union(
     union_plan_text: JavaText,
-    left_statement: &str,
+    left_statement: &JavaText,
 ) -> Result<ExplainRow, QueryError> {
     Ok(ExplainRow {
         plan: union_plan_text,

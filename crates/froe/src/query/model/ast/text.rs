@@ -11,77 +11,155 @@
 //! `replaceAll("]", "]]")` and `escapeStringLiteral`'s
 //! `replace("'", "''")`; none of them splits a surrogate pair, so a text
 //! holds a lone surrogate only where a name or value it is built from
-//! does. The model holds those as `String`s, and the hashes below run over
-//! the rendered text's UTF-16 units (`String.hashCode`), as Java's do.
+//! does. So the texts are built as [`JavaText`] ([`JavaString`]), from the
+//! model's Java-text names, paths and values, and the hashes below run over
+//! their UTF-16 units (`String.hashCode`), as Java's do. `Display` is the
+//! text with each lone surrogate as U+FFFD, for tests only.
 //!
-//! A [`FullTextExpression`](super::FullTextExpression) has no `Display`:
+//! A [`FullTextExpression`](super::FullTextExpression) has no text here:
 //! `FullTextSearchImpl` prints its static operand, not the parsed
 //! expression, and the expression's own text is `text_form`
 //! (`crate::query::language::fulltext`).
 
-use std::fmt::{self, Display, Formatter, Write as _};
+use std::fmt::{self, Display, Formatter};
 
-use crate::hashing::utf16_string_hash;
 use crate::java_hash::{GenericJavaHashSet, JavaHashed};
-use crate::query::model::values::PropertyType;
-use crate::query::model::values::PropertyValue;
 use crate::query::model::values::compare::internal_string;
 use crate::query::model::values::conversion::{NO_STORE, Origin, cast, text};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue};
 
 use super::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
     Selector, Source, Statement, StaticOperand, Union,
 };
 
+/// A tree node and its Oak `toString()`, as the Java string it is.
+pub(crate) trait JavaString {
+    /// Appends the text to `out`.
+    fn write_java(&self, out: &mut JavaText);
+
+    /// The text.
+    fn java_text(&self) -> JavaText {
+        let mut out = JavaText::new();
+        self.write_java(&mut out);
+        out
+    }
+}
+
+/// `Display` for tests: the Java text, each lone surrogate as U+FFFD.
+macro_rules! test_display {
+    ($($node:ty),* $(,)?) => {
+        $(
+            #[cfg(test)]
+            impl Display for $node {
+                fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+                    formatter.write_str(self.java_text().lossy())
+                }
+            }
+        )*
+    };
+}
+
+test_display!(
+    Query,
+    Union,
+    Statement,
+    Column,
+    Ordering,
+    Source,
+    Selector,
+    Join,
+    JoinCondition,
+    Constraint,
+    DynamicOperand,
+    StaticOperand,
+);
+
+/// `text` with every `from` replaced by `to`, appended to `out`: Java's
+/// `replace`/`replaceAll` of an ASCII character, unit by unit.
+fn push_replacing(out: &mut JavaText, text: &JavaText, from: char, to: &str) {
+    match text.as_str() {
+        Some(text) => {
+            for (index, part) in text.split(from).enumerate() {
+                if index > 0 {
+                    out.push_str(to);
+                }
+                out.push_str(part);
+            }
+        }
+        None => {
+            let from = u16::try_from(u32::from(from)).expect("an ASCII character");
+            let mut units = Vec::with_capacity(text.len_utf16());
+            for &unit in text.units().iter() {
+                if unit == from {
+                    units.extend(to.encode_utf16());
+                } else {
+                    units.push(unit);
+                }
+            }
+            out.push_text(&JavaText::from_units(&units));
+        }
+    }
+}
+
 /// `AstElement.quote`: `[name]`, every `]` doubled.
-fn quote(formatter: &mut Formatter<'_>, name: &str) -> fmt::Result {
-    formatter.write_char('[')?;
+fn quote(out: &mut JavaText, name: &JavaText) {
+    out.push('[');
+    push_replacing(out, name, ']', "]]");
+    out.push(']');
+}
+
+/// [`quote`] of a name the model holds as Rust text (a selector or a
+/// node type).
+fn quote_str(out: &mut JavaText, name: &str) {
+    out.push('[');
     for (index, part) in name.split(']').enumerate() {
         if index > 0 {
-            formatter.write_str("]]")?;
+            out.push_str("]]");
         }
-        formatter.write_str(part)?;
+        out.push_str(part);
     }
-    formatter.write_char(']')
+    out.push(']');
 }
 
 /// `[selector].[property]`.
-fn quote_property(formatter: &mut Formatter<'_>, selector: &str, property: &str) -> fmt::Result {
-    quote(formatter, selector)?;
-    formatter.write_char('.')?;
-    quote(formatter, property)
+fn quote_property(out: &mut JavaText, selector: &str, property: &JavaText) {
+    quote_str(out, selector);
+    out.push('.');
+    quote(out, property);
 }
 
 /// `AstElement.protect`: the text, in parentheses if it holds a space.
-fn protect(formatter: &mut Formatter<'_>, constraint: &Constraint) -> fmt::Result {
-    let text = constraint.to_string();
-    if text.contains(' ') {
-        write!(formatter, "({text})")
+fn protect(out: &mut JavaText, constraint: &Constraint) {
+    let text = constraint.java_text();
+    if text.lossy().contains(' ') {
+        out.push('(');
+        out.push_text(&text);
+        out.push(')');
     } else {
-        formatter.write_str(&text)
+        out.push_text(&text);
     }
 }
 
 /// `items` joined by `separator`.
-fn join<T: Display>(formatter: &mut Formatter<'_>, items: &[T], separator: &str) -> fmt::Result {
+fn join<T: JavaString>(out: &mut JavaText, items: &[T], separator: &str) {
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
-            formatter.write_str(separator)?;
+            out.push_str(separator);
         }
-        write!(formatter, "{item}")?;
+        item.write_java(out);
     }
-    Ok(())
 }
 
 /// The ` order by …` tail of `QueryImpl`/`UnionQueryImpl`; Oak's
 /// `orderings` is `null` without `ORDER BY` (the parser reads at least
 /// one), which the model writes as an empty list.
-fn order_by(formatter: &mut Formatter<'_>, orderings: &[Ordering]) -> fmt::Result {
+fn order_by(out: &mut JavaText, orderings: &[Ordering]) {
     if orderings.is_empty() {
-        return Ok(());
+        return;
     }
-    formatter.write_str(" order by ")?;
-    join(formatter, orderings, ", ")
+    out.push_str(" order by ");
+    join(out, orderings, ", ");
 }
 
 /// `PropertyType.nameFromValue(t).toLowerCase(Locale.ENGLISH)`.
@@ -90,70 +168,73 @@ fn lower_type_name(property_type: PropertyType) -> String {
 }
 
 /// `QueryImpl.toString()`.
-impl Display for Query {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.write_str("select ")?;
-        join(formatter, &self.columns, ", ")?;
-        write!(formatter, " from {}", self.source)?;
+impl JavaString for Query {
+    fn write_java(&self, out: &mut JavaText) {
+        out.push_str("select ");
+        join(out, &self.columns, ", ");
+        out.push_str(" from ");
+        self.source.write_java(out);
         if let Some(constraint) = &self.constraint {
-            write!(formatter, " where {constraint}")?;
+            out.push_str(" where ");
+            constraint.write_java(out);
         }
-        order_by(formatter, &self.orderings)
+        order_by(out, &self.orderings);
     }
 }
 
 /// `UnionQueryImpl.toString()`: `<left> union [all ]<right>[ order by …]`.
 /// Each side prints the copy of the orderings it was given as well.
-impl Display for Union {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{} union ", self.left)?;
+impl JavaString for Union {
+    fn write_java(&self, out: &mut JavaText) {
+        self.left.write_java(out);
+        out.push_str(" union ");
         if self.all {
-            formatter.write_str("all ")?;
+            out.push_str("all ");
         }
-        write!(formatter, "{}", self.right)?;
-        order_by(formatter, &self.orderings)
+        self.right.write_java(out);
+        order_by(out, &self.orderings);
     }
 }
 
 /// The query's or the union's text.
-impl Display for Statement {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+impl JavaString for Statement {
+    fn write_java(&self, out: &mut JavaText) {
         match self {
-            Self::Query(query) => query.fmt(formatter),
-            Self::Union(union) => union.fmt(formatter),
+            Self::Query(query) => query.write_java(out),
+            Self::Union(union) => union.write_java(out),
         }
     }
 }
 
 /// `ColumnImpl.toString()` (`FacetColumnImpl` inherits it):
 /// `[sel].[prop] as [col]`.
-impl Display for Column {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        quote_property(formatter, &self.selector_name, &self.property_name)?;
-        formatter.write_str(" as ")?;
-        quote(formatter, &self.column_name)
+impl JavaString for Column {
+    fn write_java(&self, out: &mut JavaText) {
+        quote_property(out, &self.selector_name, &self.property_name);
+        out.push_str(" as ");
+        quote(out, &self.column_name);
     }
 }
 
 /// `OrderingImpl.toString()`: `operand + " " + order.name()`, the enum
 /// constant's name (`ASCENDING`, `DESCENDING`), not its `asc`/`desc`.
-impl Display for Ordering {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let order = if self.descending {
-            "DESCENDING"
+impl JavaString for Ordering {
+    fn write_java(&self, out: &mut JavaText) {
+        self.operand.write_java(out);
+        out.push_str(if self.descending {
+            " DESCENDING"
         } else {
-            "ASCENDING"
-        };
-        write!(formatter, "{} {order}", self.operand)
+            " ASCENDING"
+        });
     }
 }
 
 /// `SelectorImpl`'s or `JoinImpl`'s text.
-impl Display for Source {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+impl JavaString for Source {
+    fn write_java(&self, out: &mut JavaText) {
         match self {
-            Self::Selector(selector) => selector.fmt(formatter),
-            Self::Join(join) => join.fmt(formatter),
+            Self::Selector(selector) => selector.write_java(out),
+            Self::Join(join) => join.write_java(out),
         }
     }
 }
@@ -161,22 +242,24 @@ impl Display for Source {
 /// `SelectorImpl.toString()`: `[nodeTypeName] as [sel]`, the type node's
 /// `jcr:nodeTypeName` (`NodeTypeInfo.getNodeTypeName()`), not the name as
 /// written.
-impl Display for Selector {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        quote(formatter, &self.node_type_name)?;
-        formatter.write_str(" as ")?;
-        quote(formatter, &self.selector_name)
+impl JavaString for Selector {
+    fn write_java(&self, out: &mut JavaText) {
+        quote_str(out, &self.node_type_name);
+        out.push_str(" as ");
+        quote_str(out, &self.selector_name);
     }
 }
 
 /// `JoinImpl.toString()`: `<left> <joinType> <right> on <condition>`.
-impl Display for Join {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} {} {} on {}",
-            self.left, self.join_type, self.right, self.condition
-        )
+impl JavaString for Join {
+    fn write_java(&self, out: &mut JavaText) {
+        self.left.write_java(out);
+        out.push(' ');
+        out.push_str(&self.join_type.to_string());
+        out.push(' ');
+        self.right.write_java(out);
+        out.push_str(" on ");
+        self.condition.write_java(out);
     }
 }
 
@@ -192,8 +275,8 @@ impl Display for JoinType {
 }
 
 /// The `toString()` of the `*JoinConditionImpl` classes.
-impl Display for JoinCondition {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+impl JavaString for JoinCondition {
+    fn write_java(&self, out: &mut JavaText) {
         match self {
             Self::Equi {
                 selector1,
@@ -201,9 +284,13 @@ impl Display for JoinCondition {
                 selector2,
                 property2,
             } => {
-                quote_property(formatter, selector1, property1)?;
-                formatter.write_str(" = ")?;
-                quote_property(formatter, selector2, property2)
+                quote_str(out, selector1);
+                out.push('.');
+                quote_str(out, property1);
+                out.push_str(" = ");
+                quote_str(out, selector2);
+                out.push('.');
+                quote_str(out, property2);
             }
             // `selector2Path` is printed when non-null; the parser always
             // supplies one (`.` by default).
@@ -212,40 +299,43 @@ impl Display for JoinCondition {
                 selector2,
                 selector2_path,
             } => {
-                formatter.write_str("issamenode(")?;
-                quote(formatter, selector1)?;
-                formatter.write_str(", ")?;
-                quote(formatter, selector2)?;
-                formatter.write_str(", ")?;
-                quote(formatter, selector2_path)?;
-                formatter.write_char(')')
+                out.push_str("issamenode(");
+                quote_str(out, selector1);
+                out.push_str(", ");
+                quote_str(out, selector2);
+                out.push_str(", ");
+                quote_str(out, selector2_path);
+                out.push(')');
             }
             Self::ChildNode { child, parent } => {
-                selector_pair(formatter, "ischildnode(", child, parent)
+                selector_pair(out, "ischildnode(", child, parent);
             }
             Self::DescendantNode {
                 descendant,
                 ancestor,
-            } => selector_pair(formatter, "isdescendantnode(", descendant, ancestor),
+            } => selector_pair(out, "isdescendantnode(", descendant, ancestor),
         }
     }
 }
 
 /// `<function>([first], [second])`.
-fn selector_pair(
-    formatter: &mut Formatter<'_>,
-    function: &str,
-    first: &str,
-    second: &str,
-) -> fmt::Result {
-    formatter.write_str(function)?;
-    quote(formatter, first)?;
-    formatter.write_str(", ")?;
-    quote(formatter, second)?;
-    formatter.write_char(')')
+fn selector_pair(out: &mut JavaText, function: &str, first: &str, second: &str) {
+    out.push_str(function);
+    quote_str(out, first);
+    out.push_str(", ");
+    quote_str(out, second);
+    out.push(')');
 }
 
-/// The `toString()` of the `ConstraintImpl` subclasses.
+/// `<function>([selector], [path])`.
+fn selector_and_path(out: &mut JavaText, function: &str, selector: &str, path: &JavaText) {
+    out.push_str(function);
+    quote_str(out, selector);
+    out.push_str(", ");
+    quote(out, path);
+    out.push(')');
+}
+
 /// A test-only, deterministic measure of the normaliser's work: one tick
 /// per constraint printed, hashed or compared, so a test can bound the
 /// work a statement takes instead of the time (which load changes).
@@ -273,43 +363,51 @@ pub(crate) mod work {
     }
 }
 
-impl Display for Constraint {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+/// The `toString()` of the `ConstraintImpl` subclasses.
+impl JavaString for Constraint {
+    fn write_java(&self, out: &mut JavaText) {
         #[cfg(test)]
         work::tick();
         match self {
             // `AndImpl` prints a lone child unprotected; `OrImpl` has no
             // such case.
-            Self::And(children) if children.len() == 1 => children[0].fmt(formatter),
-            Self::And(children) => protected_list(formatter, children, " and "),
-            Self::Or(children) => protected_list(formatter, children, " or "),
+            Self::And(children) if children.len() == 1 => children[0].write_java(out),
+            Self::And(children) => protected_list(out, children, " and "),
+            Self::Or(children) => protected_list(out, children, " or "),
             Self::Not(child) => {
-                formatter.write_str("not ")?;
-                protect(formatter, child)
+                out.push_str("not ");
+                protect(out, child);
             }
             Self::Comparison {
                 operand1,
                 operator,
                 operand2,
-            } => write!(formatter, "{operand1} {operator} {operand2}"),
+            } => {
+                operand1.write_java(out);
+                out.push(' ');
+                out.push_str(&operator.to_string());
+                out.push(' ');
+                operand2.write_java(out);
+            }
             Self::In { operand1, operand2 } => {
-                write!(formatter, "{operand1} in(")?;
-                join(formatter, operand2, ", ")?;
-                formatter.write_char(')')
+                operand1.write_java(out);
+                out.push_str(" in(");
+                join(out, operand2, ", ");
+                out.push(')');
             }
             Self::PropertyExistence {
                 selector_name,
                 property_name,
             } => {
-                quote_property(formatter, selector_name, property_name)?;
-                formatter.write_str(" is not null")
+                quote_property(out, selector_name, property_name);
+                out.push_str(" is not null");
             }
             Self::PropertyInexistence {
                 selector_name,
                 property_name,
             } => {
-                quote_property(formatter, selector_name, property_name)?;
-                formatter.write_str(" is null")
+                quote_property(out, selector_name, property_name);
+                out.push_str(" is null");
             }
             Self::FullTextSearch {
                 selector_name,
@@ -320,91 +418,101 @@ impl Display for Constraint {
             } => {
                 // `NotFullTextSearchImpl`: `"not " + super.toString()`.
                 if *negated {
-                    formatter.write_str("not ")?;
+                    out.push_str("not ");
                 }
-                formatter.write_str("contains(")?;
-                quote(formatter, selector_name)?;
-                formatter.write_char('.')?;
-                let name = property_name.as_deref().unwrap_or("*");
+                out.push_str("contains(");
+                quote_str(out, selector_name);
+                out.push('.');
+                let star = JavaText::from("*");
+                let name = property_name.as_ref().unwrap_or(&star);
                 match relative_path {
-                    Some(path) => quote(formatter, &format!("{path}/{name}"))?,
-                    None => quote(formatter, name)?,
+                    Some(path) => {
+                        let mut full = path.clone();
+                        full.push('/');
+                        full.push_text(name);
+                        quote(out, &full);
+                    }
+                    None => quote(out, name),
                 }
-                write!(formatter, ", {expression})")
+                out.push_str(", ");
+                expression.write_java(out);
+                out.push(')');
             }
             Self::SameNode {
                 selector_name,
                 path,
-            } => selector_pair(formatter, "issamenode(", selector_name, path),
+            } => selector_and_path(out, "issamenode(", selector_name, path),
             Self::ChildNode {
                 selector_name,
                 path,
-            } => selector_pair(formatter, "ischildnode(", selector_name, path),
+            } => selector_and_path(out, "ischildnode(", selector_name, path),
             Self::DescendantNode {
                 selector_name,
                 path,
-            } => selector_pair(formatter, "isdescendantnode(", selector_name, path),
+            } => selector_and_path(out, "isdescendantnode(", selector_name, path),
             Self::Spellcheck {
                 selector_name,
                 expression,
-            } => selector_and_operand(formatter, "spellcheck(", selector_name, expression),
+            } => selector_and_operand(out, "spellcheck(", selector_name, expression),
             Self::Suggest {
                 selector_name,
                 expression,
-            } => selector_and_operand(formatter, "suggest(", selector_name, expression),
+            } => selector_and_operand(out, "suggest(", selector_name, expression),
             // The property name follows the quoted selector unquoted.
             Self::Similar {
                 selector_name,
                 property_name,
                 path_expression,
             } => {
-                formatter.write_str("similar(")?;
-                quote(formatter, selector_name)?;
+                out.push_str("similar(");
+                quote_str(out, selector_name);
                 if let Some(property) = property_name {
-                    write!(formatter, ".{property}")?;
+                    out.push('.');
+                    out.push_text(property);
                 }
-                write!(formatter, ", {path_expression})")
+                out.push_str(", ");
+                path_expression.write_java(out);
+                out.push(')');
             }
             Self::Native {
                 selector_name,
                 language,
                 expression,
             } => {
-                formatter.write_str("native(")?;
-                quote(formatter, selector_name)?;
-                formatter.write_str(", ")?;
-                quote(formatter, language)?;
-                write!(formatter, ", {expression})")
+                out.push_str("native(");
+                quote_str(out, selector_name);
+                out.push_str(", ");
+                quote_str(out, language);
+                out.push_str(", ");
+                expression.write_java(out);
+                out.push(')');
             }
         }
     }
 }
 
 /// The children, each `protect`ed, joined by `separator`.
-fn protected_list(
-    formatter: &mut Formatter<'_>,
-    children: &[Constraint],
-    separator: &str,
-) -> fmt::Result {
+fn protected_list(out: &mut JavaText, children: &[Constraint], separator: &str) {
     for (index, child) in children.iter().enumerate() {
         if index > 0 {
-            formatter.write_str(separator)?;
+            out.push_str(separator);
         }
-        protect(formatter, child)?;
+        protect(out, child);
     }
-    Ok(())
 }
 
 /// `<function>([sel], <operand>)`.
 fn selector_and_operand(
-    formatter: &mut Formatter<'_>,
+    out: &mut JavaText,
     function: &str,
     selector: &str,
     operand: &StaticOperand,
-) -> fmt::Result {
-    formatter.write_str(function)?;
-    quote(formatter, selector)?;
-    write!(formatter, ", {operand})")
+) {
+    out.push_str(function);
+    quote_str(out, selector);
+    out.push_str(", ");
+    operand.write_java(out);
+    out.push(')');
 }
 
 /// `Operator.toString()`: its `name`.
@@ -423,8 +531,13 @@ impl Display for Operator {
 }
 
 /// The `toString()` of the `DynamicOperandImpl` subclasses.
-impl Display for DynamicOperand {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+impl JavaString for DynamicOperand {
+    fn write_java(&self, out: &mut JavaText) {
+        let wrapped = |out: &mut JavaText, function: &str, operand: &Self| {
+            out.push_str(function);
+            operand.write_java(out);
+            out.push(')');
+        };
         match self {
             Self::PropertyValue {
                 selector_name,
@@ -432,31 +545,39 @@ impl Display for DynamicOperand {
                 property_type,
             } => match property_type {
                 // `UNDEFINED` prints the plain property.
-                None => quote_property(formatter, selector_name, property_name),
+                None => quote_property(out, selector_name, property_name),
                 Some(property_type) => {
-                    formatter.write_str("property(")?;
-                    quote_property(formatter, selector_name, property_name)?;
-                    write!(formatter, ", '{}')", lower_type_name(*property_type))
+                    out.push_str("property(");
+                    quote_property(out, selector_name, property_name);
+                    out.push_str(", '");
+                    out.push_str(&lower_type_name(*property_type));
+                    out.push_str("')");
                 }
             },
-            Self::Length(operand) => write!(formatter, "length({operand})"),
-            Self::NodeName(selector) => selector_function(formatter, "name(", selector),
-            Self::NodeLocalName(selector) => selector_function(formatter, "localname(", selector),
-            Self::Path(selector) => selector_function(formatter, "path(", selector),
-            Self::Score(selector) => selector_function(formatter, "score(", selector),
-            Self::LowerCase(operand) => write!(formatter, "lower({operand})"),
-            Self::UpperCase(operand) => write!(formatter, "upper({operand})"),
-            Self::Coalesce(first, second) => write!(formatter, "coalesce({first}, {second})"),
-            Self::First(operand) => write!(formatter, "first({operand})"),
+            Self::Length(operand) => wrapped(out, "length(", operand),
+            Self::NodeName(selector) => selector_function(out, "name(", selector),
+            Self::NodeLocalName(selector) => selector_function(out, "localname(", selector),
+            Self::Path(selector) => selector_function(out, "path(", selector),
+            Self::Score(selector) => selector_function(out, "score(", selector),
+            Self::LowerCase(operand) => wrapped(out, "lower(", operand),
+            Self::UpperCase(operand) => wrapped(out, "upper(", operand),
+            Self::Coalesce(first, second) => {
+                out.push_str("coalesce(");
+                first.write_java(out);
+                out.push_str(", ");
+                second.write_java(out);
+                out.push(')');
+            }
+            Self::First(operand) => wrapped(out, "first(", operand),
         }
     }
 }
 
 /// `<function>([sel])`.
-fn selector_function(formatter: &mut Formatter<'_>, function: &str, selector: &str) -> fmt::Result {
-    formatter.write_str(function)?;
-    quote(formatter, selector)?;
-    formatter.write_char(')')
+fn selector_function(out: &mut JavaText, function: &str, selector: &str) {
+    out.push_str(function);
+    quote_str(out, selector);
+    out.push(')');
 }
 
 /// The `toString()` of the `StaticOperandImpl` subclasses.
@@ -465,14 +586,17 @@ fn selector_function(formatter: &mut Formatter<'_>, function: &str, selector: &s
 /// gives, which is what Oak's parser holds (it converts at once). One that
 /// cannot convert never reaches a text in Oak (the parser throws); froe
 /// prints its operand, as its hash does ([`StaticOperand`]'s `JavaHashed`).
-impl Display for StaticOperand {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+impl JavaString for StaticOperand {
+    fn write_java(&self, out: &mut JavaText) {
         match self {
-            Self::Literal(value) => write_literal(formatter, value),
-            Self::BindVariable(name) => write!(formatter, "${name}"),
+            Self::Literal(value) => write_literal(out, value),
+            Self::BindVariable(name) => {
+                out.push('$');
+                out.push_str(name);
+            }
             Self::Cast { value, target } => match cast(value, *target) {
-                Ok(converted) => write_literal(formatter, &converted),
-                Err(_) => write_literal(formatter, value),
+                Ok(converted) => write_literal(out, &converted),
+                Err(_) => write_literal(out, value),
             },
         }
     }
@@ -485,36 +609,32 @@ impl Display for StaticOperand {
 /// A literal is an in-memory single value without a stored binary, so its
 /// STRING read cannot fail; should it all the same (froe's error, an array
 /// literal Oak never builds), the joined value strings stand in.
-fn write_literal(formatter: &mut Formatter<'_>, value: &PropertyValue) -> fmt::Result {
+fn write_literal(out: &mut JavaText, value: &PropertyValue) {
     let string = value
         .value_as(PropertyType::String, Origin::Memory, NO_STORE)
         .ok()
         .and_then(|read| text(&read, NO_STORE).ok())
         .or_else(|| internal_string(value, NO_STORE).ok())
         .unwrap_or_default();
-    let string = string.lossy();
     match value.property_type {
-        PropertyType::String => escape_string_literal(formatter, string),
+        PropertyType::String => escape_string_literal(out, &string),
         // `Long.toString(getValue(LONG))`: the STRING read of a LONG.
-        PropertyType::Long => formatter.write_str(string),
+        PropertyType::Long => out.push_text(&string),
         other => {
-            formatter.write_str("cast(")?;
-            escape_string_literal(formatter, string)?;
-            write!(formatter, " as {})", lower_type_name(other))
+            out.push_str("cast(");
+            escape_string_literal(out, &string);
+            out.push_str(" as ");
+            out.push_str(&lower_type_name(other));
+            out.push(')');
         }
     }
 }
 
 /// `SQL2Parser.escapeStringLiteral`: `'…'`, every `'` doubled.
-fn escape_string_literal(formatter: &mut Formatter<'_>, value: &str) -> fmt::Result {
-    formatter.write_char('\'')?;
-    for (index, part) in value.split('\'').enumerate() {
-        if index > 0 {
-            formatter.write_str("''")?;
-        }
-        formatter.write_str(part)?;
-    }
-    formatter.write_char('\'')
+fn escape_string_literal(out: &mut JavaText, value: &JavaText) {
+    out.push('\'');
+    push_replacing(out, value, '\'', "''");
+    out.push('\'');
 }
 
 /// `ConstraintImpl` as a key of a Java hash collection (the type's docs):
@@ -547,10 +667,10 @@ impl JavaHashed for Constraint {
             | Self::PropertyInexistence {
                 selector_name,
                 property_name,
-            } => utf16_string_hash(selector_name)
+            } => crate::hashing::utf16_string_hash(selector_name)
                 .wrapping_mul(31)
-                .wrapping_add(utf16_string_hash(property_name)),
-            _ => utf16_string_hash(&self.to_string()),
+                .wrapping_add(property_name.hash_code()),
+            _ => self.java_text().hash_code(),
         }
     }
 
@@ -573,7 +693,7 @@ impl JavaHashed for Constraint {
             ) => mine.java_equals(theirs) && hash_sets_equal(my_values, their_values),
             // `AndImpl`, `OrImpl` and `InImpl` equal only their own class.
             (Self::And(_) | Self::Or(_) | Self::In { .. }, _) => false,
-            _ => self.to_string() == other.to_string(),
+            _ => self.java_text() == other.java_text(),
         }
     }
 }
@@ -607,11 +727,11 @@ fn hash_sets_equal(mine: &[StaticOperand], theirs: &[StaticOperand]) -> bool {
 /// texts are. Not `Comparable` (the identity-hash decision applies).
 impl JavaHashed for DynamicOperand {
     fn java_hash_code(&self) -> i32 {
-        utf16_string_hash(&self.to_string())
+        self.java_text().hash_code()
     }
 
     fn java_equals(&self, other: &Self) -> bool {
-        self.to_string() == other.to_string()
+        self.java_text() == other.java_text()
     }
 }
 

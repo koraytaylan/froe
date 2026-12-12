@@ -35,7 +35,7 @@ use crate::query::QueryError;
 use crate::query::indexes::lucene::cursor::LucenePropertyIndex;
 use crate::query::indexes::property::test_support::filter;
 use crate::query::language::fulltext::excerpt::index_excerpt;
-use crate::query::language::fulltext::full_text_constraint;
+use crate::query::language::fulltext::full_text_constraint_str as full_text_constraint;
 use crate::query::model::ast::Operator;
 use crate::query::model::filter::{Filter, PathRestriction};
 use crate::query::model::index_api::{IndexRow, NodeTypeInfo, QueryContext, QueryIndex};

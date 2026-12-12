@@ -9,7 +9,7 @@ use crate::java::unicode::character;
 use crate::query::QueryError;
 use crate::query::model::ast::{Constraint, DynamicOperand, StaticOperand};
 use crate::query::model::values::conversion::{NO_STORE, Origin, ValueError, cast};
-use crate::query::model::values::{PropertyType, PropertyValue, Value, decimal};
+use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value, decimal};
 
 use super::Dialect;
 use super::lexer::{TokenType, text};
@@ -99,16 +99,21 @@ impl Parser<'_> {
     /// The `name`, `name.*` and `selector.property` targets of `CONTAINS`
     /// and a named `SIMILAR`, with the `,` and the expression.
     fn full_text_target(&mut self) -> Result<Constraint, QueryError> {
-        let name = self.read_name()?;
+        let name = self.read_java_name()?;
         if self.read_if(".")? {
+            let selector = name.into_lossy();
             if self.read_if("*")? {
                 self.read_expected(",")?;
-                return Ok(full_text_search(name, None, self.parse_static_operand()?));
+                return Ok(full_text_search(
+                    selector,
+                    None,
+                    self.parse_static_operand()?,
+                ));
             }
-            let property = self.read_name()?;
+            let property = self.read_java_name()?;
             self.read_expected(",")?;
             return Ok(full_text_search(
-                name,
+                selector,
                 Some(property),
                 self.parse_static_operand()?,
             ));
@@ -124,14 +129,14 @@ impl Parser<'_> {
 
     /// `ISSAMENODE`/`ISCHILDNODE`/`ISDESCENDANTNODE`: `selector, path` (the
     /// path absolute) or a lone path of the only selector (unchecked).
-    fn selector_and_path(&mut self) -> Result<(String, String), QueryError> {
-        let name = self.read_name()?;
+    fn selector_and_path(&mut self) -> Result<(String, JavaText), QueryError> {
+        let name = self.read_java_name()?;
         if self.read_if(",")? {
-            let path = self.read_name()?;
-            if !path.starts_with('/') {
+            let path = self.read_java_name()?;
+            if !path.lossy().starts_with('/') {
                 return Err(self.syntax_error("absolute path"));
             }
-            return Ok((name, path));
+            return Ok((name.into_lossy(), path));
         }
         Ok((self.only_selector_name()?, name))
     }
@@ -149,9 +154,10 @@ impl Parser<'_> {
     /// `parseDynamicOperand()`.
     pub(super) fn parse_dynamic_operand(&mut self) -> Result<DynamicOperand, QueryError> {
         let identifier = self.lexer.token_type == TokenType::Identifier;
-        let name = self.read_name()?;
+        let name = self.read_java_name()?;
         if identifier && self.read_if("(")? {
-            return self.parse_expression_function(&name);
+            // A function name is ASCII: a lone surrogate matches none.
+            return self.parse_expression_function(name.lossy());
         }
         self.parse_property_value(name)
     }
@@ -192,7 +198,7 @@ impl Parser<'_> {
         } else if is_function(name, "UPPER") {
             DynamicOperand::UpperCase(Box::new(self.parse_dynamic_operand()?))
         } else if is_function(name, "PROPERTY") {
-            let name = self.read_name()?;
+            let name = self.read_java_name()?;
             let DynamicOperand::PropertyValue {
                 selector_name,
                 property_name,
@@ -228,9 +234,9 @@ impl Parser<'_> {
     }
 
     /// `parsePropertyValue(name)`.
-    fn parse_property_value(&mut self, name: String) -> Result<DynamicOperand, QueryError> {
+    fn parse_property_value(&mut self, name: JavaText) -> Result<DynamicOperand, QueryError> {
         let (selector_name, property_name) = if self.read_if(".")? {
-            (name, self.read_name()?)
+            (name.into_lossy(), self.read_java_name()?)
         } else {
             (self.only_selector_name()?, name)
         };
@@ -350,17 +356,20 @@ fn boolean(value: bool) -> StaticOperand {
 /// property path splits at its last `/`, and `*` is no property.
 fn full_text_search(
     selector_name: String,
-    property: Option<String>,
+    property: Option<JavaText>,
     expression: StaticOperand,
 ) -> Constraint {
     let (relative_path, property_name) = match property {
-        Some(property) => match property.rfind('/') {
-            Some(slash) => (
-                Some(property[..slash].to_owned()),
-                property[slash + 1..].to_owned(),
-            ),
-            None => (None, property),
-        },
+        Some(property) => {
+            let units = property.units();
+            match units.iter().rposition(|&unit| unit == u16::from(b'/')) {
+                Some(slash) => (
+                    Some(JavaText::from_units(&units[..slash])),
+                    JavaText::from_units(&units[slash + 1..]),
+                ),
+                None => (None, property.clone()),
+            }
+        }
         None => {
             return Constraint::FullTextSearch {
                 selector_name,

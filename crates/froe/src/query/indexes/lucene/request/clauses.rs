@@ -81,7 +81,11 @@ pub(crate) fn add_non_full_text_constraints(
     add_path_constraint(qs, plan, plan_result, limit)?;
 
     for restriction in filter.property_restrictions.values() {
-        let name = restriction.property_name.as_str();
+        // A name holding an unpaired surrogate is none of the names below
+        // and has no definition: no stored name holds one.
+        let Some(name) = restriction.property_name.as_str() else {
+            continue;
+        };
         if SKIPPED[..3].contains(&name) {
             continue;
         }
@@ -222,14 +226,15 @@ fn push_path_term(qs: &mut Vec<Query>, path: &str, plan_result: &dyn RequestPlan
 ///
 /// `relativize`'s `IllegalArgumentException` for a path outside the
 /// prefix.
+///
+/// A path holding an unpaired surrogate is read as U+FFFD, as the path
+/// term's UTF-8 bytes read it.
 pub(crate) fn path_restriction(plan: &IndexPlan) -> Result<String, QueryError> {
+    let path = plan.filter.path.lossy();
     if plan.path_prefix.is_empty() {
-        return Ok(plan.filter.path.clone());
+        return Ok(path.to_owned());
     }
-    Ok(format!(
-        "/{}",
-        relativize(&plan.path_prefix, &plan.filter.path)?
-    ))
+    Ok(format!("/{}", relativize(&plan.path_prefix, path)?))
 }
 
 /// `PathUtils.getDepth(path)`: 0 for `""` and `/`, else the number of

@@ -671,7 +671,7 @@ fn get_value_falls_back_to_the_path() {
     use std::rc::Rc;
     let row = ResultRow {
         columns: Rc::new(RowColumns {
-            names: vec!["p".to_owned()],
+            names: vec!["p".into()],
         }),
         paths: vec![Some("/content/t/a".to_owned())],
         values: vec![None],

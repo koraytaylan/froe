@@ -131,7 +131,7 @@ impl QueryIndex for NodeTypeIndex {
         plan: &IndexPlan,
         _cx: &QueryContext<'_>,
     ) -> Result<crate::query::model::values::JavaText, QueryError> {
-        Ok(plan_text(&plan.filter).into())
+        Ok(plan_text(&plan.filter))
     }
 
     fn cost_info(&self, plan: &IndexPlan) -> String {
@@ -189,13 +189,12 @@ fn query<'a>(
     settings: &'a Settings,
 ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
     if filter.matches_all_types || !is_indexed(root, &filter.path, filter)? {
-        let filter_text = filter.to_java_string(NO_STORE)?;
-        return Err(QueryError::new(
-            ILLEGAL_STATE_EXCEPTION,
-            format!(
-                "NodeType index is used even when no index is available for filter {filter_text}"
-            ),
-        ));
+        let filter_text = crate::query::model::values::JavaText::from_units(&filter.java_text(NO_STORE)?);
+        let mut message = crate::query::model::values::JavaText::from(
+            "NodeType index is used even when no index is available for filter ",
+        );
+        message.push_text(&filter_text);
+        return Err(QueryError::new(ILLEGAL_STATE_EXCEPTION, message));
     }
     let primary = lookup_query(
         root,
@@ -212,13 +211,15 @@ fn query<'a>(
 /// `NodeTypeIndex.getPlan(filter, root)` (QI §2.5.3): the path and the two
 /// type sets as `AbstractCollection.toString` prints them, in the sets'
 /// iteration order of the un-encoded names.
-pub(crate) fn plan_text(filter: &Filter) -> String {
-    format!(
-        "nodeType\n    path: {}\n    primaryTypes: {}\n    mixinTypes: {}\n",
-        filter.path,
+pub(crate) fn plan_text(filter: &Filter) -> crate::query::model::values::JavaText {
+    let mut text = crate::query::model::values::JavaText::from("nodeType\n    path: ");
+    text.push_text(&filter.path);
+    text.push_str(&format!(
+        "\n    primaryTypes: {}\n    mixinTypes: {}\n",
         collection_text(&filter.primary_types),
         collection_text(&filter.mixin_types)
-    )
+    ));
+    text
 }
 
 /// `AbstractCollection.toString()`: `[a, b]`, `[]` when empty.
@@ -243,8 +244,18 @@ fn collection_text(set: &GenericJavaHashSet<String>) -> String {
 /// it), and that read can throw. So the levels are replayed in order,
 /// each node's two answers kept once read. A level past
 /// [`IS_INDEXED_DEPTH_LIMIT`] is refused, where Oak's stack overflows.
-fn is_indexed(root: &NodeState<'_>, path: &str, filter: &Filter) -> Result<bool, QueryError> {
-    let elements: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+fn is_indexed(
+    root: &NodeState<'_>,
+    path: &crate::query::model::values::JavaText,
+    filter: &Filter,
+) -> Result<bool, QueryError> {
+    let slash = u16::from(b'/');
+    let units = path.units();
+    let elements: Vec<crate::query::model::values::JavaText> = units
+        .split(|&unit| unit == slash)
+        .filter(|name| !name.is_empty())
+        .map(crate::query::model::values::JavaText::from_units)
+        .collect();
     let mut walk = IndexedWalk {
         filter,
         elements: &elements,
@@ -282,7 +293,7 @@ fn is_indexed(root: &NodeState<'_>, path: &str, filter: &Filter) -> Result<bool,
 /// read once each, and each node's `getIndexNode` answers once asked.
 struct IndexedWalk<'f, 'e, 'p> {
     filter: &'f Filter,
-    elements: &'e [&'e str],
+    elements: &'e [crate::query::model::values::JavaText],
     /// The node at each depth; `None` below a node that does not exist.
     nodes: Vec<Option<NodeState<'p>>>,
     /// Per depth: whether a definition answers `jcr:primaryType` and
@@ -324,12 +335,12 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
     fn node(&mut self, depth: usize) -> Result<Option<NodeState<'p>>, QueryError> {
         while self.nodes.len() <= depth {
             let parent = self.nodes.last().copied().flatten();
-            let name = self.elements[self.nodes.len() - 1];
-            let child = match parent {
-                Some(parent) => parent
+            let name = &self.elements[self.nodes.len() - 1];
+            let child = match (parent, name.as_str()) {
+                (Some(parent), Some(name)) => parent
                     .child_node(name)
                     .map_err(|error| unreadable(&error))?,
-                None => None,
+                _ => None,
             };
             self.nodes.push(child);
         }
@@ -341,7 +352,11 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
         if depth == 0 {
             "/".to_owned()
         } else {
-            format!("/{}", self.elements[..depth].join("/"))
+            let names: Vec<&str> = self.elements[..depth]
+                .iter()
+                .filter_map(crate::java_text::JavaText::as_str)
+                .collect();
+            format!("/{}", names.join("/"))
         }
     }
 }

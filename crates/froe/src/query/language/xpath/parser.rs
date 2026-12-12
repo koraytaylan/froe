@@ -33,7 +33,7 @@ use super::render::ILLEGAL_ARGUMENT_EXCEPTION;
 use super::render::{
     Body, Expr, Expression, Kind, Order, Selector, SelectorId, Selectors, Statement,
 };
-use super::tokenizer::{TokenType, Tokenizer, java_trim, message_text, units};
+use super::tokenizer::{TokenType, Tokenizer, java_trim, units};
 use super::{Limits, too_large};
 use crate::query::QueryError;
 use crate::query::model::settings::Settings;
@@ -68,10 +68,9 @@ fn concat(parent: &[u16], sub: &[u16]) -> Result<Vec<u16>, QueryError> {
         return Ok(parent.to_vec());
     }
     if sub[0] == u16::from(b'/') {
-        return Err(QueryError::new(
-            ILLEGAL_ARGUMENT_EXCEPTION,
-            format!("Cannot append absolute path {}", message_text(sub)),
-        ));
+        let mut message = crate::query::model::values::JavaText::from("Cannot append absolute path ");
+        message.push_text(&crate::query::model::values::JavaText::from_units(sub));
+        return Err(QueryError::new(ILLEGAL_ARGUMENT_EXCEPTION, message));
     }
     let mut path = parent.to_vec();
     if parent != [u16::from(b'/')] {

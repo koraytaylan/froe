@@ -30,7 +30,9 @@ fn misuse(what: &str) -> SearchError {
 
 /// `PhraseQuery.PhraseWeight` or `MultiPhraseQuery.MultiPhraseWeight`.
 pub(crate) struct PhraseWeight {
-    field: String,
+    /// The field; `None` for one holding an unpaired surrogate, which no
+    /// index holds.
+    field: Option<String>,
     /// The terms at each position, in insertion order.
     term_arrays: Vec<Vec<Term>>,
     positions: Vec<i32>,
@@ -62,8 +64,8 @@ impl PhraseWeight {
             .first()
             .ok_or_else(|| misuse("a PhraseWeight without terms"))?
             .field
-            .lossy()
-            .to_owned();
+            .as_str()
+            .map(str::to_owned);
         let arrays = terms.iter().map(|term| vec![term.clone()]).collect();
         Self::build(reader, field, arrays, positions, slop, boost, text)
     }
@@ -77,7 +79,7 @@ impl PhraseWeight {
     /// A terms dictionary that cannot be read.
     pub(crate) fn multi_phrase(
         reader: &IndexReaderView<'_>,
-        field: &str,
+        field: &crate::java_text::JavaText,
         term_arrays: &[Vec<Term>],
         positions: &[i32],
         slop: i32,
@@ -86,7 +88,7 @@ impl PhraseWeight {
     ) -> Result<Self, SearchError> {
         Self::build(
             reader,
-            field.to_owned(),
+            field.as_str().map(str::to_owned),
             term_arrays.to_vec(),
             positions,
             slop,
@@ -97,7 +99,7 @@ impl PhraseWeight {
 
     fn build(
         reader: &IndexReaderView<'_>,
-        field: String,
+        field: Option<String>,
         term_arrays: Vec<Vec<Term>>,
         positions: &[i32],
         slop: i32,
@@ -114,7 +116,7 @@ impl PhraseWeight {
             .flatten()
             .map(|term| term.bytes.as_slice())
             .collect();
-        let (idf, stats) = compute_weight(reader, &field, &bytes, boost)?;
+        let (idf, stats) = compute_weight(reader, field.as_deref(), &bytes, boost)?;
         Ok(Self {
             field,
             term_arrays,
@@ -131,18 +133,20 @@ impl PhraseWeight {
         &'a self,
         leaf: &'a dyn LeafReaderView,
     ) -> Result<Option<PhraseScorer<'a>>, SearchError> {
-        if leaf.terms(&self.field)?.is_none() {
+        let Some(field) = self.field.as_deref() else {
+            return Ok(None);
+        };
+        if leaf.terms(field)?.is_none() {
             return Ok(None);
         }
         let mut postings = Vec::with_capacity(self.term_arrays.len());
         for (terms, &position) in self.term_arrays.iter().zip(&self.positions) {
             let (enumerated, doc_freq): (Box<dyn Postings + 'a>, i32) =
                 if let [term] = terms.as_slice() {
-                    match leaf.term_postings(
-                        term.field.lossy(),
-                        &term.bytes,
-                        PostingsFlags::Positions,
-                    )? {
+                    let Some(term_field) = term.field.as_str() else {
+                        return Ok(None);
+                    };
+                    match leaf.term_postings(term_field, &term.bytes, PostingsFlags::Positions)? {
                         Some(found) => (found.postings, found.doc_freq),
                         None => return Ok(None),
                     }
@@ -155,7 +159,7 @@ impl PhraseWeight {
                 };
             postings.push(PostingsAndFreq::new(enumerated, doc_freq, position, terms));
         }
-        let sim = SimScorer::new(&self.stats, leaf.norms(&self.field)?);
+        let sim = SimScorer::new(&self.stats, leaf.norms(field)?);
         if self.slop == 0 {
             // `ArrayUtil.timSort`: stable.
             postings.sort_by(PostingsAndFreq::compare);
@@ -721,8 +725,10 @@ impl<'a> UnionPostings<'a> {
         let mut cost = 0_i64;
         let mut doc_freq = 0_i32;
         for term in terms {
-            let Some(found) =
-                leaf.term_postings(term.field.lossy(), &term.bytes, PostingsFlags::Positions)?
+            let Some(field) = term.field.as_str() else {
+                continue;
+            };
+            let Some(found) = leaf.term_postings(field, &term.bytes, PostingsFlags::Positions)?
             else {
                 continue;
             };

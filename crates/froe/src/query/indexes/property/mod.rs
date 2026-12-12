@@ -546,7 +546,7 @@ pub(crate) mod test_support {
             mixin_types: GenericJavaHashSet::new(),
         };
         let mut filter = Filter::new(&selector, String::new(), QueryOptions::default());
-        path.clone_into(&mut filter.path);
+        filter.path = path.into();
         filter.path_restriction = restriction;
         filter
     }

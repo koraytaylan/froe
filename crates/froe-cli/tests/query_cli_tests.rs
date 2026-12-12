@@ -115,7 +115,7 @@ fn single(property_type: PropertyType, value: Value) -> Option<PropertyValue> {
 
 fn columns(names: &[&str]) -> QueryColumns {
     QueryColumns {
-        column_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        column_names: names.iter().map(|name| (*name).into()).collect(),
         selector_names: vec!["a".to_owned()],
         column_selector_names: vec!["a".to_owned()],
     }

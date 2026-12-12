@@ -131,6 +131,23 @@ pub(crate) fn parse_units(
     limits: ParserLimits,
 ) -> Result<Query, StandardParseError> {
     let field_units: Vec<u16> = field.encode_utf16().collect();
+    parse_units_in(text, &field_units, analyzer, limits)
+}
+
+/// [`parse_units`] with the default field as Java's UTF-16 units, which
+/// can hold an unpaired surrogate (a property name an `XPath` escape
+/// made).
+///
+/// # Errors
+///
+/// As [`parse_units`].
+pub(crate) fn parse_units_in(
+    text: &[u16],
+    field_units: &[u16],
+    analyzer: &Analyzer,
+    limits: ParserLimits,
+) -> Result<Query, StandardParseError> {
+    let field_units = field_units.to_vec();
     let mut tree = Tree::default();
     let root = syntax::parse(&mut tree, text, &field_units, limits.nesting_depth)?;
     let root = processors::run(&mut tree, root, analyzer)?;

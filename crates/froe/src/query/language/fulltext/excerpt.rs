@@ -547,7 +547,7 @@ mod tests {
     fn existence() -> Constraint {
         Constraint::PropertyExistence {
             selector_name: "s".to_owned(),
-            property_name: "k".to_owned(),
+            property_name: "k".into(),
         }
     }
 

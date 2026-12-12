@@ -29,14 +29,15 @@ use crate::query::indexes::lucene::auxiliary::spellcheck::spellcheck_query;
 use crate::query::indexes::lucene::auxiliary::suggest::suggest_query;
 use crate::query::indexes::lucene::planner::LuceneDefinition;
 use crate::query::indexes::lucene::request::{boolean, perform_additional_wraps};
-use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, parent_path, unreadable};
+use crate::query::indexes::property::{NULL_POINTER_EXCEPTION, unreadable};
 use crate::query::model::ast::FullTextExpression;
-use crate::query::model::filter::{Filter, PathRestriction, PropertyRestriction};
+use crate::query::model::filter::{
+    Filter, PathRestriction, PropertyRestriction, parent_path as filter_parent_path,
+};
 use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{self, BinaryContent, Origin, ValueError};
 use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
-use super::name_of;
 
 /// The `NullPointerException` text of `new Term(field, null)` in the
 /// image (`CompatVectors.java`): `BytesRef(CharSequence)` reads its
@@ -304,7 +305,7 @@ fn native(
             .iter()
             .map(|leaf| leaf as &dyn LeafReaderView)
             .collect();
-        let parameters = text.replace(MLT, "");
+        let parameters = JavaText::from(text.replace(MLT, ""));
         if let Some(query) = more_like_this_query(
             &views,
             request.analyzer,
@@ -421,7 +422,7 @@ fn add_clause(
 }
 
 /// `new Term(field, text)`: UTF-8, a lone surrogate as U+FFFD.
-fn term(field: &str, units: &[u16]) -> Term {
+fn term(field: impl Into<JavaText>, units: &[u16]) -> Term {
     Term {
         field: field.into(),
         bytes: String::from_utf16_lossy(units).into_bytes(),
@@ -485,14 +486,14 @@ fn full_text_query(
             ..
         } => {
             // `visitTerm`: a relative property searches its last element.
-            let field = property.as_deref().map(|name| {
-                if name.contains('/') {
-                    name_of(name)
-                } else {
-                    name
+            let field = property.as_ref().map(|name| {
+                let units = name.units();
+                match units.iter().rposition(|&unit| unit == u16::from(b'/')) {
+                    Some(slash) => JavaText::from_units(&units[slash + 1..]),
+                    None => name.clone(),
                 }
             });
-            let mut query = token_to_query(text, field, request)?;
+            let mut query = token_to_query(&text.units(), field.as_ref(), request)?;
             if let Some(boost) = boost {
                 let value = parse_float(boost).map_err(|error| {
                     QueryError::java(
@@ -529,17 +530,17 @@ fn set_boost(query: &mut Query, value: f32) {
 /// else a `TermQuery`; several the `MUST` clauses of the same when any
 /// holds a wildcard, else a `PhraseQuery`.
 fn token_to_query(
-    text: &str,
-    field: Option<&str>,
+    text: &[u16],
+    field: Option<&JavaText>,
     request: &Request<'_, '_, '_>,
 ) -> Result<Query, QueryError> {
     // `newFulltextTerm(token, field)`.
     let field = match field {
-        None | Some("*") => FULLTEXT,
-        Some(field) => field,
+        Some(field) if *field != "*" => field.clone(),
+        _ => JavaText::from(FULLTEXT),
     };
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let tokens = tokenize(&units, request.analyzer)?.ok_or_else(null_pointer)?;
+    let field = &field;
+    let tokens = tokenize(text, request.analyzer)?.ok_or_else(null_pointer)?;
     let wild = |token: &[u16]| token.iter().any(|unit| WILDCARDS.contains(unit));
     let single = |token: &[u16]| {
         if wild(token) {
@@ -755,14 +756,14 @@ fn non_full_text_constraints(
         }
         qs.push(boolean(clauses));
     }
-    let path: Vec<u16> = filter.path.encode_utf16().collect();
+    let path = filter.path.units();
     match filter.path_restriction {
         PathRestriction::Exact => qs.push(term_query(path_term(&path))),
         PathRestriction::Parent if filter.path == "/" => {
             qs.push(term_query(term(PATH, &[u16::from(b'/'); 3])));
         }
         PathRestriction::Parent => {
-            let parent: Vec<u16> = parent_path(&filter.path).encode_utf16().collect();
+            let parent = filter_parent_path(&filter.path).units().into_owned();
             qs.push(term_query(path_term(&parent)));
         }
         PathRestriction::AllChildren
@@ -796,7 +797,9 @@ fn property_constraint(
     if is_excluded_property(restriction, rule)? {
         return Ok(());
     }
-    let name = restriction.property_name.as_str();
+    // Not excluded: a name the rule defines, which holds no unpaired
+    // surrogate.
+    let name = restriction.property_name.lossy();
     if SKIPPED.contains(&name) {
         return Ok(());
     }
@@ -882,11 +885,14 @@ fn is_excluded_property(
     restriction: &PropertyRestriction,
     rule: Option<&IndexingRule>,
 ) -> Result<bool, QueryError> {
-    let name = restriction.property_name.as_str();
-    if name.contains('/') {
+    if restriction.property_name.lossy().contains('/') {
         return Ok(true);
     }
     let rule = rule.ok_or_else(null_pointer)?;
+    // No definition names a property with an unpaired surrogate.
+    let Some(name) = restriction.property_name.as_str() else {
+        return Ok(true);
+    };
     let definition = rule
         .config_of(name)
         .map_err(|error| super::index_failure(&error, name))?;

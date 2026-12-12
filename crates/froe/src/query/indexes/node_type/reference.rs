@@ -174,10 +174,14 @@ fn query<'a>(
         else {
             return Ok(empty_cursor(settings));
         };
+        // No stored name holds an unpaired surrogate either.
+        let Some(property_name) = restriction.property_name.as_str() else {
+            return Ok(empty_cursor(settings));
+        };
         return lookup(
             root,
             &uuid,
-            &restriction.property_name,
+            property_name,
             kind,
             filter,
             settings,
@@ -328,7 +332,7 @@ pub(crate) fn plan_text(filter: &Filter) -> Result<JavaText, QueryError> {
         };
         let value = string_value(restriction, first)?;
         plan.push_str("    on: property([");
-        plan.push_str(&restriction.property_name);
+        plan.push_text(&restriction.property_name);
         plan.push_str("], '");
         plan.push_str(kind.type_name());
         plan.push_str("') = ");
@@ -526,7 +530,7 @@ mod tests {
         restriction.property_type = Some(PropertyType::Reference);
         no_first
             .property_restrictions
-            .put("ref".to_owned(), restriction);
+            .put("ref".into(), restriction);
         let error = plan_text(&no_first).expect_err("no first");
         assert_eq!(error.java_class, "java.lang.NullPointerException");
     }
@@ -545,7 +549,7 @@ mod tests {
         assert!(cost(&string).is_infinite());
         let mut native = typed("*", Operator::Equal, PropertyType::Reference, UUID);
         native.property_restrictions.put(
-            "native*lucene".to_owned(),
+            "native*lucene".into(),
             PropertyRestriction::new("native*lucene".to_owned()),
         );
         assert!(cost(&native).is_infinite());

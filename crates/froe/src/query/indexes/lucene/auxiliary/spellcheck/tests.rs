@@ -263,7 +263,7 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
     restriction.first_including = true;
     restriction.last_including = true;
     let mut restrictions = JavaListValuedHashMap::new();
-    restrictions.put(FUNCTION.to_owned(), restriction);
+    restrictions.put(FUNCTION.into(), restriction);
     Filter {
         selector_name: "a".to_owned(),
         node_type_name: "nt:base".to_owned(),
@@ -271,7 +271,7 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
         supertypes: GenericJavaHashSet::new(),
         primary_types: GenericJavaHashSet::new(),
         mixin_types: GenericJavaHashSet::new(),
-        path: under.unwrap_or("/").to_owned(),
+        path: under.unwrap_or("/").into(),
         path_restriction: if under.is_some() {
             PathRestriction::AllChildren
         } else {
@@ -282,7 +282,7 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
         fulltext_conditions: Vec::new(),
         full_text_constraint: None,
         always_false: false,
-        query_statement: String::new(),
+        query_statement: crate::java_text::JavaText::default(),
         query_options: QueryOptions::default(),
         distinct: false,
         preparing: false,
