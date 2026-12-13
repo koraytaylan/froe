@@ -284,13 +284,19 @@ impl WritableRepository {
                 is_compacted: false,
             }
         };
-        let length = tar_writer.write_segment(
+        let was_created = tar_writer.is_created();
+        let write_result = tar_writer.write_segment(
             segment.identifier,
             &segment.bytes,
             tar_generation,
             &segment.referenced_segments,
             &segment.binary_reference_identifiers,
-        )?;
+        );
+        if !was_created && tar_writer.is_created() {
+            self.directory_needs_sync
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
+        let length = write_result?;
         let finished = (length >= self.maximum_archive_size)
             .then(|| state.tar_writer.take())
             .flatten();
@@ -338,6 +344,8 @@ impl WritableRepository {
                 self.close_archive_writer(tar_writer)?;
             }
             sync_directory_strict(&self.directory)?;
+            self.directory_needs_sync
+                .store(false, std::sync::atomic::Ordering::Release);
             let certificate = self.validate_finalized_session(Some(state.head))?;
             #[cfg(test)]
             certificate.substitute_first_path_if_armed("checkpoint.tar-durable-before-journal")?;
@@ -352,6 +360,14 @@ impl WritableRepository {
         };
         if !head_moved {
             return Ok(());
+        }
+        if self
+            .directory_needs_sync
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            sync_directory_strict(&self.directory)?;
+            self.directory_needs_sync
+                .store(false, std::sync::atomic::Ordering::Release);
         }
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -578,5 +594,131 @@ impl WritableRepository {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(reopened);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::writer::record_writer::ChildNodesToWrite;
+    use crate::writer::store_writer::repository::WritableRepository;
+    use crate::writer::store_writer::test_support::TestDirectory;
+    use std::sync::atomic::Ordering;
+
+    fn write_empty_child_head(
+        store: &WritableRepository,
+        name: &str,
+    ) -> crate::segment::record::RecordIdentifier {
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        let child = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("child");
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: name.to_owned(),
+                    node: child,
+                },
+                &[],
+            )
+            .expect("root");
+        let head = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .expect("super root");
+        writer.finish().expect("finish");
+        head
+    }
+
+    #[test]
+    fn directory_needs_sync_tracks_archive_creation_rotation_and_flush() {
+        let directory = TestDirectory::new("directory-needs-sync");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            // Bootstrap already created data00000a.tar and moved head; not yet flushed.
+            assert!(
+                store.directory_needs_sync.load(Ordering::Acquire),
+                "bootstrap archive creation must mark directory_needs_sync"
+            );
+            store.flush().expect("flush bootstrap");
+            assert!(
+                !store.directory_needs_sync.load(Ordering::Acquire),
+                "flush after head movement must clear directory_needs_sync"
+            );
+            store.close().expect("close");
+        }
+
+        let mut store = WritableRepository::open(&directory.path).expect("reopen");
+        assert!(
+            !store.directory_needs_sync.load(Ordering::Acquire),
+            "reopening an existing store must start with directory_needs_sync = false"
+        );
+
+        // First write creates data00001a.tar.
+        let head_one = write_empty_child_head(&store, "first");
+        assert!(
+            store.directory_needs_sync.load(Ordering::Acquire),
+            "creating a new archive must set directory_needs_sync"
+        );
+
+        // Flush without head movement must preserve directory_needs_sync until journal append.
+        store.flush().expect("flush without head move");
+        assert!(
+            store.directory_needs_sync.load(Ordering::Acquire),
+            "flush without head movement must keep directory_needs_sync armed"
+        );
+
+        // Flush with head movement syncs the directory and clears directory_needs_sync.
+        let previous = store.head();
+        assert!(store.compare_and_set_head(previous, head_one));
+        store.flush().expect("flush head one");
+        assert!(
+            !store.directory_needs_sync.load(Ordering::Acquire),
+            "flush with head movement must clear directory_needs_sync"
+        );
+
+        // Writing into the same already-synced archive does not re-arm directory_needs_sync.
+        let head_two = write_empty_child_head(&store, "second");
+        assert!(
+            !store.directory_needs_sync.load(Ordering::Acquire),
+            "writing into an existing session archive must not re-arm directory_needs_sync"
+        );
+        assert!(store.compare_and_set_head(head_one, head_two));
+        store.flush().expect("flush head two");
+
+        // Force rotation on the next write by lowering maximum_archive_size.
+        // That write finishes into the already-synced archive and rotates it closed.
+        store.maximum_archive_size = 1;
+        let head_three = write_empty_child_head(&store, "third");
+        assert!(
+            !store.directory_needs_sync.load(Ordering::Acquire),
+            "closing an already-synced archive on rotation does not create a new archive yet"
+        );
+        assert!(store.compare_and_set_head(head_two, head_three));
+        store.flush().expect("flush head three");
+
+        // The write after rotation opens a brand-new archive file and must re-arm directory_needs_sync.
+        let head_four = write_empty_child_head(&store, "fourth");
+        assert!(
+            store.directory_needs_sync.load(Ordering::Acquire),
+            "creating a new archive after rotation must re-arm directory_needs_sync"
+        );
+        assert!(store.compare_and_set_head(head_three, head_four));
+        store.flush().expect("final flush");
+        assert!(
+            !store.directory_needs_sync.load(Ordering::Acquire),
+            "flush after post-rotation archive creation must clear directory_needs_sync"
+        );
+
+        store.close().expect("close");
     }
 }

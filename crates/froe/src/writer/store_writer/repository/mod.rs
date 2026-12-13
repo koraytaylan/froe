@@ -93,6 +93,9 @@ pub struct WritableRepository {
     /// store. A miss re-parses from the archive mapping and touches no I/O.
     pub(super) parsed_segment_cache: RwLock<BoundedCache<SegmentIdentifier, Arc<ParsedSegment>>>,
     pub(super) write_state: Mutex<WriteState>,
+    /// Tracks whether a new archive file was created on disk since the last
+    /// directory fsync preceding a journal append.
+    pub(super) directory_needs_sync: std::sync::atomic::AtomicBool,
     /// Cleanup checkpoint commits seal and validate their archive on disk
     /// before making the new head durable in the journal.
     pub(super) seal_archive_before_head: bool,
@@ -238,6 +241,7 @@ impl WritableRepository {
                 head: RecordIdentifier::new(SegmentIdentifier::new(0, 0), 0),
                 persisted_head: None,
             }),
+            directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
         };
 
         // Bind: newest journal revision whose segment exists, or the
@@ -383,6 +387,7 @@ impl WritableRepository {
                 head: persisted,
                 persisted_head: Some(persisted),
             }),
+            directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
