@@ -6,11 +6,14 @@ use froe::content::property::PropertyValue;
 use froe::segment::identifier::SegmentIdentifier;
 use froe::store::Repository;
 
-use crate::output::format_timestamp;
+use crate::output::{format_timestamp, sanitize_terminal_path};
 
 /// `froe summary`: one screen of repository facts.
 pub(crate) fn print_summary(repository: &Repository) -> froe::Result<()> {
-    println!("repository        {}", repository.directory().display());
+    println!(
+        "repository        {}",
+        sanitize_terminal_path(repository.directory())
+    );
     println!("archives          {}", repository.archives().len());
     let total_size: u64 = repository
         .archives()

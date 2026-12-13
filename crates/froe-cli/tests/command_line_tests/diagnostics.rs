@@ -250,3 +250,191 @@ pub(crate) fn digest_excludes_properties_by_prefix_and_says_how_many() {
         "the header is the only line the exclusion adds or removes"
     );
 }
+
+#[test]
+pub(crate) fn digest_refuses_output_inside_repository_without_touching_journal() {
+    let directory = TestDirectory::new("digest-inside-repo");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+    populate(&store);
+
+    let journal = store.join("journal.log");
+    let before = std::fs::read(&journal).expect("read journal before");
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "digest",
+            store.to_str().expect("store path"),
+            "--output",
+            journal.to_str().expect("journal path"),
+        ])
+        .output()
+        .expect("run digest with output inside repo");
+
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "expected exit 1, stderr: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        std::fs::read(&journal).expect("read journal after"),
+        before,
+        "journal.log must remain untouched"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+pub(crate) fn digest_refuses_existing_symlink_output() {
+    let directory = TestDirectory::new("digest-symlink");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+    populate(&store);
+
+    let target = directory.path.join("protected.txt");
+    std::fs::write(&target, b"keep-me").expect("write target");
+    let link = directory.path.join("digest.link");
+    std::os::unix::fs::symlink(&target, &link).expect("create symlink");
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "digest",
+            store.to_str().expect("store path"),
+            "--output",
+            link.to_str().expect("link path"),
+        ])
+        .output()
+        .expect("run digest with symlink output");
+
+    assert_eq!(
+        run.status.code(),
+        Some(1),
+        "expected exit 1, stderr: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        std::fs::read(&target).expect("read target"),
+        b"keep-me",
+        "symlink target must remain untouched"
+    );
+}
+
+#[test]
+pub(crate) fn difference_renders_root_property_without_double_slash() {
+    use froe::content::property::PropertyType;
+    use froe::writer::record_writer::{PropertyToWrite, PropertyValuesToWrite};
+
+    let directory = TestDirectory::new("diff-root-prop");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+
+    let rev1 = {
+        let store = WritableRepository::open(&store_path).expect("open store");
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        let root = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("root 1");
+        let super_root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .expect("super root 1");
+        writer.finish().expect("finish 1");
+        let prev = store.head();
+        assert!(store.compare_and_set_head(prev, super_root));
+        store.close().expect("close 1");
+        format!("{}:{}", super_root.segment, super_root.record_number as i32)
+    };
+
+    let rev2 = {
+        let store = WritableRepository::open(&store_path).expect("open store");
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        let title = writer.write_string("hello").expect("title");
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "title".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Single(title),
+                }],
+            )
+            .expect("root 2");
+        let super_root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .expect("super root 2");
+        writer.finish().expect("finish 2");
+        let prev = store.head();
+        assert!(store.compare_and_set_head(prev, super_root));
+        store.close().expect("close 2");
+        format!("{}:{}", super_root.segment, super_root.record_number as i32)
+    };
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "difference",
+            store_path.to_str().expect("store path"),
+            &rev1,
+            &rev2,
+        ])
+        .output()
+        .expect("run difference");
+
+    assert!(
+        run.status.success(),
+        "difference failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).expect("utf8 stdout");
+    assert!(
+        stdout.contains("  + /title = \"hello\""),
+        "expected single slash on root property diff, got:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("//title"),
+        "must not emit //title, got:\n{stdout}"
+    );
+}
+
+#[test]
+pub(crate) fn summary_sanitizes_hostile_repository_path() {
+    let parent = TestDirectory::new("summary-sanitize");
+    let hostile = parent.path.join("store-\u{1b}-\u{202e}");
+    std::fs::create_dir_all(&hostile).expect("create hostile store");
+    populate(&hostile);
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args(["summary", hostile.to_str().expect("hostile path")])
+        .output()
+        .expect("run summary");
+
+    assert!(
+        run.status.success(),
+        "summary failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(!run.stdout.contains(&0x1b), "raw ESC reached stdout");
+    let stdout = String::from_utf8(run.stdout).expect("utf8 stdout");
+    assert!(!stdout.contains('\u{202e}'), "raw bidi reached stdout");
+    assert!(stdout.contains(r"\u{1b}"), "{stdout}");
+    assert!(stdout.contains(r"\u{202e}"), "{stdout}");
+}

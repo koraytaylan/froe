@@ -292,6 +292,9 @@ pub(crate) fn print_digest(
     exclude_subtrees: &[String],
     exclude_property_prefixes: &[String],
 ) -> froe::Result<bool> {
+    if let Some(path) = output_path {
+        validate_digest_output_path(repository_path, path)?;
+    }
     let repository = Repository::open(repository_path)?;
 
     // Streamed straight to its destination unless it has to be compared.
@@ -327,7 +330,10 @@ pub(crate) fn print_digest(
     })?;
 
     if let Some(path) = output_path {
-        std::fs::write(path, digest.as_bytes())?;
+        write_digest_via_temp(repository_path, path, |file| {
+            file.write_all(digest.as_bytes())?;
+            Ok(())
+        })?;
     } else {
         let stdout = io::stdout();
         let mut locked = stdout.lock();
@@ -377,6 +383,103 @@ pub(crate) fn print_digest(
     Ok(clean)
 }
 
+struct TempFileGuard {
+    path: std::path::PathBuf,
+    armed: bool,
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn validate_digest_output_path(repository_path: &Path, output_path: &Path) -> froe::Result<()> {
+    froe::tooling::output_directory::refuse_output_inside_repository(repository_path, output_path)?;
+    if output_path.file_name().is_none() {
+        return Err(froe::Error::InvalidFormat {
+            details: format!(
+                "output file {} must include a file name",
+                output_path.display()
+            ),
+        });
+    }
+    match std::fs::symlink_metadata(output_path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(froe::Error::InvalidFormat {
+                    details: format!(
+                        "output file {} is a symlink; refusing to follow or replace it",
+                        output_path.display()
+                    ),
+                });
+            }
+            if metadata.is_dir() {
+                return Err(froe::Error::InvalidFormat {
+                    details: format!("output file {} is a directory", output_path.display()),
+                });
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(froe::Error::InputOutput(error)),
+    }
+    Ok(())
+}
+
+fn create_digest_temp_file(output_path: &Path) -> froe::Result<(std::fs::File, TempFileGuard)> {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let parent = match output_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let file_name = output_path
+        .file_name()
+        .ok_or_else(|| froe::Error::InvalidFormat {
+            details: format!(
+                "output file {} must include a file name",
+                output_path.display()
+            ),
+        })?;
+    let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut temp_name = std::ffi::OsString::from(".");
+    temp_name.push(file_name);
+    temp_name.push(format!(".{}.{sequence}.tmp", std::process::id()));
+    let temp_path = parent.join(temp_name);
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(&temp_path)?;
+    Ok((
+        file,
+        TempFileGuard {
+            path: temp_path,
+            armed: true,
+        },
+    ))
+}
+
+fn write_digest_via_temp<T>(
+    repository_path: &Path,
+    output_path: &Path,
+    write: impl FnOnce(&mut std::fs::File) -> froe::Result<T>,
+) -> froe::Result<T> {
+    validate_digest_output_path(repository_path, output_path)?;
+    let (mut file, mut guard) = create_digest_temp_file(output_path)?;
+    let value = write(&mut file)?;
+    file.flush()?;
+    drop(file);
+    std::fs::rename(&guard.path, output_path)?;
+    guard.armed = false;
+    Ok(value)
+}
+
 /// Renders the digest straight to its destination, returning the summary,
 /// or `None` when a downstream consumer closed the pipe first.
 fn stream_digest(
@@ -386,14 +489,17 @@ fn stream_digest(
     exclude_property_prefixes: &[String],
 ) -> froe::Result<Option<DigestSummary>> {
     if let Some(path) = output_path {
-        let mut file = io::BufWriter::new(std::fs::File::create(path)?);
-        let summary = digest_repository_excluding(
-            repository,
-            exclude_subtrees,
-            exclude_property_prefixes,
-            &mut file,
-        )?;
-        file.flush()?;
+        let summary = write_digest_via_temp(repository.directory(), path, |file| {
+            let mut buffered = io::BufWriter::new(file);
+            let summary = digest_repository_excluding(
+                repository,
+                exclude_subtrees,
+                exclude_property_prefixes,
+                &mut buffered,
+            )?;
+            buffered.flush()?;
+            Ok(summary)
+        })?;
         return Ok(Some(summary));
     }
     let stdout = io::stdout();
@@ -513,11 +619,12 @@ pub(crate) fn print_difference(
 }
 
 fn print_property_change(path: &str, change: &PropertyChange) {
+    let prefix = if path == "/" { "" } else { path };
     match change {
         PropertyChange::Added(property) => {
             println!(
                 "  + {}/{} = {}",
-                sanitize_terminal_text(path),
+                sanitize_terminal_text(prefix),
                 sanitize_terminal_text(&property.name),
                 render(&property.values)
             );
@@ -525,7 +632,7 @@ fn print_property_change(path: &str, change: &PropertyChange) {
         PropertyChange::Removed(property) => {
             println!(
                 "  - {}/{} = {}",
-                sanitize_terminal_text(path),
+                sanitize_terminal_text(prefix),
                 sanitize_terminal_text(&property.name),
                 render(&property.values)
             );
@@ -533,7 +640,7 @@ fn print_property_change(path: &str, change: &PropertyChange) {
         PropertyChange::Changed { before, after } => {
             println!(
                 "  ^ {}/{}",
-                sanitize_terminal_text(path),
+                sanitize_terminal_text(prefix),
                 sanitize_terminal_text(&before.name)
             );
             if before.property_type == after.property_type {
@@ -608,17 +715,18 @@ pub(crate) fn print_search(
     // printing the first. Printing as they are found also means the operator
     // sees results during the scan rather than after it.
     let mut found = 0usize;
-    let mut lines = Vec::new();
     let unreadable_nodes = search_nodes_visiting(
         repository,
         &query,
         &mut reporter.clone(),
         &mut |node_match| {
             found += 1;
-            lines.push(format!(
-                "{}  stable {}",
-                node_match.record, node_match.stable_identifier
-            ));
+            reporter.while_suspended(|| {
+                println!(
+                    "{}  stable {}",
+                    node_match.record, node_match.stable_identifier
+                );
+            });
             if limit != 0 && found >= limit {
                 std::ops::ControlFlow::Break(())
             } else {
@@ -626,13 +734,7 @@ pub(crate) fn print_search(
             }
         },
     )?;
-    // The reporter owns the terminal until the scan ends, so the lines are
-    // held for the moment it releases it rather than interleaved with the
-    // progress it is drawing.
     reporter.finish();
-    for line in lines {
-        println!("{line}");
-    }
     println!("{found} matching nodes");
     if limit != 0 && found >= limit {
         eprintln!(
