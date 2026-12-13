@@ -6,14 +6,13 @@ resolver = "3"
 version = "0.12.0"
 edition = "2024"
 # 1.89 stabilized File::try_lock, which the non-Unix repository lock
-# uses; the Unix lock needs fcntl open-file-description locks (Linux,
-# Android, macOS), the same lock space as Oak's FileChannel.lock().
+# uses; the Unix lock uses classic fcntl POSIX record locks (F_SETLK),
+# matching Oak's FileChannel.lock().
 rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/koraytaylan/froe"
 authors = ["Koray Taylan Davgana <koraytaylan@gmail.com>"]
 keywords = ["jackrabbit", "oak", "tarmk", "aem", "segment"]
-categories = ["filesystem", "parser-implementations", "command-line-utilities"]
 
 [workspace.lints.rust]
 missing_docs = "warn"
