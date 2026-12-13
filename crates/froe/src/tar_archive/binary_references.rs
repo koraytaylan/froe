@@ -88,61 +88,51 @@ pub fn parse_binary_references(archive_bytes: &[u8], anchor: usize) -> Option<Bi
     let mut generations = Vec::with_capacity((generation_count as usize).min(data.len() / 8 + 1));
     for _ in 0..generation_count {
         let (generation, full_generation, is_compacted) = if version == 2 {
-            if position + 9 > data.len() {
-                return None;
-            }
+            let end = position.checked_add(9).filter(|&end| end <= data.len())?;
             let generation = read_u32(data, position) as i32;
             let full_generation = read_u32(data, position + 4) as i32;
             let is_compacted = data[position + 8] != 0;
-            position += 9;
+            position = end;
             (generation, full_generation, is_compacted)
         } else {
-            if position + 4 > data.len() {
-                return None;
-            }
+            let end = position.checked_add(4).filter(|&end| end <= data.len())?;
             let generation = read_u32(data, position) as i32;
-            position += 4;
+            position = end;
             (generation, generation, true)
         };
 
-        if position + 4 > data.len() {
-            return None;
-        }
+        let seg_count_end = position.checked_add(4).filter(|&end| end <= data.len())?;
         let segment_count = read_u32(data, position) as i32;
-        position += 4;
+        position = seg_count_end;
         if segment_count < 0 {
             return None;
         }
         let mut segments = Vec::with_capacity((segment_count as usize).min(data.len() / 20 + 1));
         for _ in 0..segment_count {
-            if position + 20 > data.len() {
-                return None;
-            }
+            let seg_header_end = position.checked_add(20).filter(|&end| end <= data.len())?;
             let segment_identifier =
                 SegmentIdentifier::new(read_u64(data, position), read_u64(data, position + 8));
             let reference_count = read_u32(data, position + 16) as i32;
-            position += 20;
+            position = seg_header_end;
             if reference_count < 0 {
                 return None;
             }
             let mut references =
                 Vec::with_capacity((reference_count as usize).min(data.len() / 4 + 1));
             for _ in 0..reference_count {
-                if position + 4 > data.len() {
-                    return None;
-                }
+                let len_end = position.checked_add(4).filter(|&end| end <= data.len())?;
                 let length = read_u32(data, position) as i32;
-                position += 4;
-                if length < 0 || position + length as usize > data.len() {
-                    return None;
-                }
+                position = len_end;
+                let length = usize::try_from(length).ok()?;
+                let end = position
+                    .checked_add(length)
+                    .filter(|&end| end <= data.len())?;
                 // Java decodes reference strings leniently; invalid
                 // UTF-8 becomes replacement characters rather than
                 // discarding the catalog.
-                let reference =
-                    String::from_utf8_lossy(&data[position..position + length as usize]);
+                let reference = String::from_utf8_lossy(&data[position..end]);
                 references.push(reference.into_owned());
-                position += length as usize;
+                position = end;
             }
             segments.push((segment_identifier, references));
         }
@@ -234,5 +224,35 @@ mod tests {
     fn out_of_range_anchor_yields_none() {
         assert!(parse_binary_references(&[0u8; 32], 8).is_none());
         assert!(parse_binary_references(&[0u8; 32], 64).is_none());
+    }
+
+    #[test]
+    fn out_of_bounds_and_large_reference_lengths_yield_none() {
+        let segment = SegmentIdentifier::new(1, 0xA000_0000_0000_0001);
+        for declared_length in [i32::MAX as u32, u32::MAX, 100u32] {
+            let mut data = Vec::new();
+            data.extend_from_slice(&0i32.to_be_bytes());
+            data.extend_from_slice(&0i32.to_be_bytes());
+            data.push(1u8);
+            data.extend_from_slice(&1u32.to_be_bytes());
+            data.extend_from_slice(&segment.most_significant_bits.to_be_bytes());
+            data.extend_from_slice(&segment.least_significant_bits.to_be_bytes());
+            data.extend_from_slice(&1u32.to_be_bytes());
+            data.extend_from_slice(&declared_length.to_be_bytes());
+            data.extend_from_slice(b"abc");
+
+            let total_size = data.len() + 16;
+            let mut buffer = data.clone();
+            buffer.extend_from_slice(&crc32(&data).to_be_bytes());
+            buffer.extend_from_slice(&1u32.to_be_bytes());
+            buffer.extend_from_slice(&(total_size as u32).to_be_bytes());
+            buffer.extend_from_slice(&0x0A31_420Au32.to_be_bytes());
+            let anchor = buffer.len();
+
+            assert!(
+                parse_binary_references(&buffer, anchor).is_none(),
+                "declared_length={declared_length:#x} should yield None"
+            );
+        }
     }
 }
