@@ -420,11 +420,11 @@ mod tests {
             property_values: vec![("marker".to_owned(), "other".to_owned())],
             ..SearchQuery::default()
         };
-        assert!(
+        assert_eq!(
             search_nodes(&directory.path, &wrong_value, 0)
                 .expect("search")
-                .matches
-                .is_empty()
+                .matches,
+            Vec::new()
         );
     }
 
@@ -471,6 +471,6 @@ mod tests {
             first.matches, second.matches,
             "windowed parallel search must visit in archive probe order"
         );
-        assert!(!first.matches.is_empty());
+        assert_ne!(first.matches, Vec::new());
     }
 }

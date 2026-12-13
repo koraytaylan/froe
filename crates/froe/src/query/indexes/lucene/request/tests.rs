@@ -640,7 +640,7 @@ fn the_reference_constraint_covers_every_indexed_field() {
             other => panic!("a term: {other:?}"),
         })
         .collect();
-    assert!(!terms.is_empty());
+    assert_ne!(terms, Vec::<String>::new());
     assert_eq!(terms, fields.iter().map(str::to_owned).collect::<Vec<_>>());
 }
 

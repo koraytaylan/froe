@@ -95,8 +95,14 @@ fn every_field_of_a_froe_written_fulltext_index_reads_back() {
     }
     let shared = lookup(&store, head, ":fulltext", "shared", 1000);
     assert_eq!(shared.len(), 300);
-    assert!(lookup(&store, head, ":fulltext", "absent", 10).is_empty());
-    assert!(lookup(&store, head, "jcr:title", "shared", 10).is_empty());
+    assert_eq!(
+        lookup(&store, head, ":fulltext", "absent", 10),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        lookup(&store, head, "jcr:title", "shared", 10),
+        Vec::<String>::new()
+    );
 }
 
 #[test]

@@ -481,5 +481,5 @@ fn use_in_similarity_writes_the_lsh_and_binary_fields() {
             .all(|token| token.position_increment == 0)
     );
     // Fewer than five features: no shingle, no token.
-    assert!(field(&made, "sim:bad").tokens.is_empty());
+    assert_eq!(field(&made, "sim:bad").tokens, Vec::new());
 }

@@ -97,5 +97,8 @@ fn a_privilege_store_without_jcr_all_gets_one_from_the_hook() {
         values(&staged, head, all, "rep:bits"),
         [(1_i64 << 21).to_string()]
     );
-    assert!(values(&staged, head, all, "jcr:primaryType").is_empty());
+    assert_eq!(
+        values(&staged, head, all, "jcr:primaryType"),
+        Vec::<String>::new()
+    );
 }

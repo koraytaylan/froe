@@ -214,12 +214,12 @@ mod tests {
             property_type: PropertyType::Binary,
             values: PropertyValues::Single(PropertyValue::String("ignored".to_owned())),
         };
-        assert!(keys(&property).is_empty());
+        assert_eq!(keys(&property), Vec::<String>::new());
     }
 
     #[test]
     fn an_empty_multi_valued_property_contributes_nothing() {
-        assert!(keys(&strings(&[])).is_empty());
+        assert_eq!(keys(&strings(&[])), Vec::<String>::new());
     }
 
     #[test]

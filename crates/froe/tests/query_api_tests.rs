@@ -424,7 +424,7 @@ fn a_full_text_query_outside_the_index_is_traversed() {
     assert!(!plan.contains("lucene:"), "{plan}");
     let (collected, outcome) = answer(&store, &request(statement));
     assert_eq!(outcome, Ok(0), "{outcome:?}");
-    assert!(collected.rows.is_empty());
+    assert_eq!(collected.rows, Vec::new());
 }
 
 // QL §1.2 and §13.4: an unset bind variable fails at execute; an unknown
@@ -496,7 +496,7 @@ fn a_bound_binary_native_query_parses_its_text() {
     executed.statement = executed.statement.replacen("EXPLAIN ", "", 1);
     let (collected, outcome) = answer(&store, &executed);
     assert_eq!(outcome, Ok(0), "{outcome:?}");
-    assert!(collected.rows.is_empty());
+    assert_eq!(collected.rows, Vec::new());
 }
 
 // Review finding F3 (task 1375): once one variable is bound, `parse()` has

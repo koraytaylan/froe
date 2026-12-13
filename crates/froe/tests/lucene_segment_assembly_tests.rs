@@ -239,7 +239,7 @@ fn the_commit_names_the_segment_and_carries_a_counter_of_one() {
     assert_eq!(commit.segments[0].deletion_generation, -1);
     assert_eq!(commit.segments[0].deletion_count, 0);
     assert_eq!(commit.segments[0].field_infos_generation, -1);
-    assert!(commit.user_data.is_empty());
+    assert_eq!(commit.user_data, Vec::<(String, String)>::new());
     assert_eq!(commit.live_document_count(), 5);
 
     let mut referenced = commit.referenced_files();
@@ -272,7 +272,7 @@ fn a_commit_with_no_segment_is_accepted() {
         Ok(directory.reader(name))
     })
     .expect("read the commit");
-    assert!(commit.segments.is_empty());
+    assert_eq!(commit.segments, Vec::new());
     assert_eq!(commit.counter, 0, "no segment name has been consumed");
     assert_eq!(commit.live_document_count(), 0);
     assert_eq!(commit.referenced_files(), vec!["segments_1"]);

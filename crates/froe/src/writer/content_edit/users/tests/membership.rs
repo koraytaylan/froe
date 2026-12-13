@@ -101,7 +101,10 @@ fn members_are_weak_references_in_hash_map_order() {
         head,
         &[&members_line("remove-members", INTEROP_GROUP, &ids)],
     );
-    assert!(texts(&staged, emptied, INTEROP_GROUP_PATH, "rep:members").is_empty());
+    assert_eq!(
+        texts(&staged, emptied, INTEROP_GROUP_PATH, "rep:members"),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -116,7 +119,7 @@ fn more_than_a_hundred_members_overflow_into_the_members_list() {
         head,
         &[&members_line("add-members", INTEROP_GROUP, &refs)],
     );
-    assert!(batch.users.is_empty());
+    assert_eq!(batch.users, Vec::new());
     let on_group = texts(&staged, head, INTEROP_GROUP_PATH, "rep:members");
     assert_eq!(on_group.len(), 100);
     let list = format!("{INTEROP_GROUP_PATH}/rep:membersList");
@@ -152,7 +155,7 @@ fn more_than_a_hundred_members_overflow_into_the_members_list() {
         head,
         &[&members_line("remove-members", INTEROP_GROUP, &overflowed)],
     );
-    assert!(children(&staged, removed, &list).is_empty());
+    assert_eq!(children(&staged, removed, &list), Vec::<String>::new());
     assert_eq!(
         texts(&staged, removed, INTEROP_GROUP_PATH, "rep:members").len(),
         100
@@ -177,7 +180,10 @@ fn the_everyone_group_takes_no_members() {
         events(&batch)[1],
         format!("members-not-added all {path} alice,bob")
     );
-    assert!(texts(&staged, head, path, "rep:members").is_empty());
+    assert_eq!(
+        texts(&staged, head, path, "rep:members"),
+        Vec::<String>::new()
+    );
 }
 
 /// `MembershipWriter.addMembers` visits `rep:membersList` in
@@ -249,7 +255,7 @@ fn a_tie_between_overflow_nodes_follows_the_session_child_order() {
             &members_line("add-members", "tied", &["new"]),
         ],
     );
-    assert!(batch.users.is_empty());
+    assert_eq!(batch.users, Vec::new());
     let first = texts(&staged, after, &format!("{list}/0"), "rep:members");
     let second = texts(&staged, after, &format!("{list}/1"), "rep:members");
     assert_eq!(first[..98], keys("a", 99)[1..]);

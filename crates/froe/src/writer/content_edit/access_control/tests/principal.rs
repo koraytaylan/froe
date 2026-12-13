@@ -32,7 +32,7 @@ fn p1_writes_the_policy_on_the_system_user() {
         ],
     )
     .unwrap();
-    assert!(batch.permissions.is_empty());
+    assert_eq!(batch.permissions, Vec::new());
     let head = batch.head_after.unwrap();
     assert_eq!(
         values(&staged, head, SERVICE_PATH, "jcr:mixinTypes"),
@@ -62,7 +62,7 @@ fn p1_writes_the_policy_on_the_system_user() {
     );
     let second = format!("{policy}/entry1");
     assert_eq!(values(&staged, head, &second, "rep:effectivePath"), [""]);
-    assert!(children(&staged, head, STORE).is_empty());
+    assert_eq!(children(&staged, head, STORE), Vec::<String>::new());
 
     // Entries are not merged; removing one renumbers the rest.
     let head = apply(
@@ -175,5 +175,8 @@ fn an_entry_without_a_restrictions_child_reads_no_restrictions() {
         head,
         &format!("{policy}/entry0/rep:restrictions")
     ));
-    assert!(values(&staged, head, &format!("{policy}/entry0"), "rep:glob").is_empty());
+    assert_eq!(
+        values(&staged, head, &format!("{policy}/entry0"), "rep:glob"),
+        Vec::<String>::new()
+    );
 }

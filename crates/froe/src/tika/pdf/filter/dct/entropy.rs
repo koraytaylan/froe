@@ -57,8 +57,8 @@ pub(super) fn derive_table(
     };
     let table: &HuffmanTable = tables[slot].as_ref().ok_or_else(missing)?;
     let mut sizes: Vec<i32> = Vec::with_capacity(257);
-    for length in 1..=16 {
-        let count = usize::from(table.bits[length]);
+    for (length, &bit_count) in table.bits.iter().enumerate().skip(1) {
+        let count = usize::from(bit_count);
         if sizes.len() + count > 256 {
             return Err(bad_table());
         }
@@ -73,8 +73,8 @@ pub(super) fn derive_table(
         values: table.values,
     };
     let mut position = 0usize;
-    for length in 1..=16 {
-        let count = usize::from(table.bits[length]);
+    for (length, &bit_count) in table.bits.iter().enumerate().skip(1) {
+        let count = usize::from(bit_count);
         if count > 0 {
             derived.value_offset[length] = position as i32 - codes[position] as i32;
             position += count;

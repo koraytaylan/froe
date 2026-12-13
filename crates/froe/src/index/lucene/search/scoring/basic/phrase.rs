@@ -766,10 +766,7 @@ impl DocIdSetIterator for UnionPostings<'_> {
         self.positions.clear();
         self.next_position = 0;
         self.doc = self.queue.top().map_or(NO_MORE_DOCS, |top| top.doc_id());
-        loop {
-            let Some(top) = self.queue.top_mut() else {
-                break;
-            };
+        while let Some(top) = self.queue.top_mut() {
             for _ in 0..top.freq() {
                 self.positions.push(top.next_position()?);
             }

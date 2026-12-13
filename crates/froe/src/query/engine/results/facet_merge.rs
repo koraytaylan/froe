@@ -191,7 +191,7 @@ impl FacetResult {
             }
         }
         // `Collections.sort(facets, reverseOrder(comparingInt(getCount)))`.
-        facets.sort_by(|a, b| b.1.cmp(&a.1));
+        facets.sort_by_key(|facet| std::cmp::Reverse(facet.1));
         self.per_dimension.insert(dimension, facets);
         Ok(())
     }

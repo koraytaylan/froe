@@ -292,15 +292,15 @@ mod tests {
     #[test]
     fn an_exclude_under_no_include_is_dropped_entirely() {
         let filter = filter(&["/content"], &["/etc/private"]);
-        assert!(filter.exclude_paths().is_empty());
+        assert_eq!(filter.exclude_paths(), &[] as &[String]);
         assert_eq!(filter.filter("/etc/private"), PathVerdict::Exclude);
     }
 
     #[test]
     fn an_exclude_equal_to_an_include_drops_the_include_rather_than_being_retained() {
         let (included, excluded) = unify(&paths(&["/content"]), &paths(&["/content"]));
-        assert!(included.is_empty());
-        assert!(excluded.is_empty());
+        assert_eq!(included, Vec::<String>::new());
+        assert_eq!(excluded, Vec::<String>::new());
     }
 
     #[test]

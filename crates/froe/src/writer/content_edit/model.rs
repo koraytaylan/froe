@@ -815,6 +815,7 @@ pub(crate) fn save_segments(operations: &[Operation]) -> Vec<std::ops::Range<usi
             if start < index {
                 segments.push(start..index);
             }
+            #[allow(clippy::range_plus_one)] // callers require half-open Range<usize> segments
             segments.push(index..index + 1);
             start = index + 1;
         }

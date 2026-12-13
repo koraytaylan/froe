@@ -227,10 +227,7 @@ impl<'a> Converter<'a> {
         let mut path_pattern_empty = true;
         let mut start_of_query = true;
         let mut column_list: Vec<Expr> = Vec::new();
-        loop {
-            let Some(shortcut) = self.read_axis(start_of_query, &mut path_pattern_empty)? else {
-                break;
-            };
+        while let Some(shortcut) = self.read_axis(start_of_query, &mut path_pattern_empty)? {
             let start_parse_index = self.tok.parse_index;
             if !shortcut && self.read_node_test(&mut column_list)? {
                 return self.convert_to_union(&query, &statement, start_parse_index - 1);

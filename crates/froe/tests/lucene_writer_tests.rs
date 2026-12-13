@@ -248,7 +248,7 @@ fn a_writer_that_received_no_document_commits_no_segment() {
         Ok(directory.reader(name))
     })
     .expect("read the commit");
-    assert!(commit.segments.is_empty());
+    assert_eq!(commit.segments, Vec::new());
     assert_eq!(commit.counter, 0);
 }
 

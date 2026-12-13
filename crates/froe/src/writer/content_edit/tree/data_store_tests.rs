@@ -203,7 +203,7 @@ fn hashing_only_computes_the_id_and_writes_nothing() {
         stored.blob_identifier,
         Some(format!("{}#70000", sha256(&bytes)))
     );
-    assert!(files_below(&scratch.0).is_empty());
+    assert_eq!(files_below(&scratch.0), Vec::<std::path::PathBuf>::new());
 }
 
 #[test]
@@ -286,7 +286,7 @@ fn a_batch_writes_its_records_and_a_store_with_references_then_needs_the_data_st
         Some(identifier.as_str())
     );
     assert!(!plan.external_blob_store);
-    assert!(files_below(&data_store).is_empty());
+    assert_eq!(files_below(&data_store), Vec::<std::path::PathBuf>::new());
 
     let outcome = apply_edit(
         &store,
@@ -400,7 +400,7 @@ fn a_batch_appends_its_record_ids_to_the_blob_id_tracker() {
     ];
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     plan_edit(&store, &operations(&lines), &options).unwrap();
-    assert!(files_below(&tracker).is_empty());
+    assert_eq!(files_below(&tracker), Vec::<std::path::PathBuf>::new());
 
     apply_edit(&store, operations(&lines), options).unwrap();
     let generations = files_below(&tracker);

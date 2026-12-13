@@ -706,7 +706,7 @@ mod tests {
 
         let plan = plan_compaction(&directory.path, &options).expect("plan");
 
-        assert!(plan.actions().is_empty());
+        assert_eq!(plan.actions(), []);
         assert!(
             plan.warnings()
                 .iter()

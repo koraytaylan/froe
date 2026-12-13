@@ -209,7 +209,7 @@ fn a_term_query_keeps_a_phrase_term_position_insensitive() {
         .terms;
     assert_eq!(terms[&key("a")].weight, 1.5);
     assert!(!terms[&key("a")].position_sensitive);
-    assert!(terms[&key("a")].spans.is_empty());
+    assert_eq!(terms[&key("a")].spans, Vec::new());
     assert!(terms[&key("b")].position_sensitive);
 }
 

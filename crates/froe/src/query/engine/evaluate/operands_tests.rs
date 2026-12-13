@@ -32,7 +32,7 @@ fn paths_split_and_join_as_path_utils_does() {
     assert_eq!(path_name("/"), "");
     assert_eq!(path_elements("/a//b/"), ["a", "", "b"]);
     assert_eq!(path_elements("../x"), ["..", "x"]);
-    assert!(path_elements("").is_empty());
+    assert_eq!(path_elements(""), Vec::<&str>::new());
     assert!(is_hidden_path("/a/:b") && is_hidden_path(":x") && !is_hidden_path("/a:b"));
 }
 

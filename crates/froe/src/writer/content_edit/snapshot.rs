@@ -303,7 +303,7 @@ mod tests {
         let shallow = node_spec(&wide, 0).unwrap();
         assert_eq!(shallow.primary_type.as_deref(), Some("nt:unstructured"));
         assert_eq!(shallow.mixins, ["mix:title", "mix:created"]);
-        assert!(shallow.children.is_empty());
+        assert_eq!(shallow.children, Vec::new());
 
         let deep = node_spec(&wide, 1).unwrap();
         assert_eq!(deep.children.len(), WIDTH);

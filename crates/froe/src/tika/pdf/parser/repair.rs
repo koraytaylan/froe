@@ -241,16 +241,15 @@ impl CosParser<'_> {
     /// reading them, where the object number starts); `None` for -1.
     pub(crate) fn search_object_start(&mut self, position: i64) -> PdfResult<Option<i64>> {
         for step in 1..40 {
-            let mut current = position - step * 10;
+            let current = position - step * 10;
             if current <= 0 {
                 continue;
             }
             self.lexer.source.seek(current)?;
-            for _ in 0..10 {
+            for step_offset in 0..10 {
                 if self.is_string(b" obj")? {
-                    return self.object_start_before(current);
+                    return self.object_start_before(current + step_offset);
                 }
-                current += 1;
                 self.lexer.read()?;
             }
         }

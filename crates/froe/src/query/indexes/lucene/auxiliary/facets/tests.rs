@@ -7,7 +7,7 @@
 //! documents built as `LuceneDocumentMaker` builds them, then replays, for
 //! each `query` line, what a row's facet columns read: `FacetHelper
 //! .getFacets` with the plan's `oak.facet.fields`, the provider's cache
-//! and `IndexResultRow.getValue`'s JSON (`run.sh CASE`). Case `aux` is
+//! and `IndexResultRow.getValue`'s JSON (`run.sh CASE`). Case `auxiliary` is
 //! `qi_auxiliary`'s facets subtree (`crates/froe-cli/tests/interop/query/
 //! fixtures.rs`), `stat` its statistical subtree.
 
@@ -219,7 +219,7 @@ fn answer_case(case: &str) {
 /// Lucene query matches, here the whole subtree and the `a`/`b` subsets.
 #[test]
 fn auxiliary_facets_match_the_image() {
-    answer_case("aux");
+    answer_case("auxiliary");
 }
 
 /// QI §8.5 #9 (F4): `facets/secure = statistical`, `sampleSize = 5`, 50

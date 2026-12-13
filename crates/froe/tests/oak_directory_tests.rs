@@ -241,7 +241,7 @@ fn a_zero_length_streaming_file_reads_as_empty() {
     );
     let (_, length, bytes) = read_file(&repository, "segments.gen");
     assert_eq!(length, 0, "a blob of only the key is a zero-length file");
-    assert!(bytes.is_empty());
+    assert_eq!(bytes, b"");
 }
 
 #[test]

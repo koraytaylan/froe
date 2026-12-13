@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(outcome.rewritten_archives, 0);
         assert_eq!(outcome.removed_archives, 0);
         assert_eq!(outcome.removed_segments, 0);
-        assert!(outcome.deletion_failures.is_empty());
+        assert_eq!(outcome.deletion_failures, Vec::new());
         assert!(directory.path.join("data00000a.tar").exists());
         assert_eq!(
             std::fs::read(directory.path.join("data00000b.tar"))

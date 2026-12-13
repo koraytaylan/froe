@@ -191,8 +191,10 @@ fn read_cid_to_gid(dictionary: &Dictionary, objects: &Objects) -> PdfResult<Opti
             let bytes = decode_stream(&stream, objects)?;
             Some(
                 bytes
-                    .chunks_exact(2)
-                    .map(|pair| i32::from(u16::from_be_bytes([pair[0], pair[1]])))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|pair| i32::from(u16::from_be_bytes(*pair)))
                     .collect(),
             )
         }

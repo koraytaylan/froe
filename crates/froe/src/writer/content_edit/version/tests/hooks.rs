@@ -55,12 +55,15 @@ fn an_added_versionable_gets_a_history_and_no_version() {
         ),
         value(&staged, head, "/content/v", "jcr:uuid")
     );
-    assert!(versions(&staged, head, &history).is_empty());
+    assert_eq!(versions(&staged, head, &history), Vec::<String>::new());
     assert_eq!(
         events(&batch, VersionEventKind::HistoryCreated),
         ["/content/v"]
     );
-    assert!(events(&batch, VersionEventKind::Checkin).is_empty());
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        Vec::<String>::new()
+    );
     let uuid = value(&staged, head, &history, "jcr:uuid").unwrap();
     assert!(indexed_uuid(&staged, head, &uuid));
     let root_uuid = value(&staged, head, &root, "jcr:uuid").unwrap();
@@ -122,7 +125,10 @@ fn a_mixin_makes_a_node_versionable() {
         events(&batch, VersionEventKind::HistoryCreated),
         ["/content/p", "/content/r"]
     );
-    assert!(events(&batch, VersionEventKind::Checkin).is_empty());
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        Vec::<String>::new()
+    );
     for at in ["/content/p", "/content/r"] {
         let history = history(&staged, head, at);
         assert_eq!(
@@ -205,7 +211,10 @@ fn removing_the_mixin_unversions_a_node() {
     let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
     let batch = run(&staged, head, &[unversion]);
     assert_eq!(events(&batch, VersionEventKind::Checkout), ["/content/v"]);
-    assert!(events(&batch, VersionEventKind::Checkin).is_empty());
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        Vec::<String>::new()
+    );
     let after = batch.head_after.unwrap();
     assert!(node(&staged, after, &history).is_some());
 }
@@ -465,7 +474,7 @@ fn copies_out_of_version_storage_fail_as_oak_fails_or_copy() {
     );
     let labels = format!("{history}/jcr:versionLabels");
     let batch = run(&staged, head, &[&copy(&labels)]);
-    assert!(batch.versioning.is_empty());
+    assert_eq!(batch.versioning, Vec::new());
     let after = batch.head_after.unwrap();
     let copied = node(&staged, after, "/content/copied").unwrap();
     assert_eq!(

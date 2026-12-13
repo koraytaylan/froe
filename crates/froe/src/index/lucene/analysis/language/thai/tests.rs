@@ -38,7 +38,7 @@ fn a_sentence_breaks_where_the_jdk_breaks_it() {
 
 #[test]
 fn an_empty_text_has_no_break() {
-    assert!(word_breaks(&[]).is_empty());
+    assert_eq!(word_breaks(&[]), Vec::new());
 }
 
 /// Every segment of a token reports the token's own stop: the filter pulls

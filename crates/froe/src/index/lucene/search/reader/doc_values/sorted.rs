@@ -359,7 +359,7 @@ fn lookup_by_ordinals(
     let mut low = 0i32;
     let mut high = count - 1;
     while low <= high {
-        let mid = ((low as u32 + high as u32) >> 1) as i32;
+        let mid = u32::midpoint(low as u32, high as u32) as i32;
         match lookup(mid)?.as_slice().cmp(key) {
             std::cmp::Ordering::Less => low = mid + 1,
             std::cmp::Ordering::Greater => high = mid - 1,
@@ -542,7 +542,7 @@ impl SortedSetDocValues<'_> {
                 let mut low = 0i64;
                 let mut high = value_count - 1;
                 while low <= high {
-                    let mid = ((low as u64 + high as u64) >> 1) as i64;
+                    let mid = u64::midpoint(low as u64, high as u64) as i64;
                     match binary.get(*data, mid)?.as_slice().cmp(key) {
                         std::cmp::Ordering::Less => low = mid + 1,
                         std::cmp::Ordering::Greater => high = mid - 1,

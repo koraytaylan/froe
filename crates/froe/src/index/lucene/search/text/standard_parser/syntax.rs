@@ -810,8 +810,7 @@ impl Parser<'_, '_> {
     /// `Term`.
     fn term(&mut self, field: &[u16]) -> Result<NodeId, Failure> {
         let mut boost = None;
-        let query;
-        match self.peek(1)? {
+        let query = match self.peek(1)? {
             TokenKind::Term | TokenKind::RegexpTerm | TokenKind::Number => {
                 let term = self.consume_any()?;
                 let mut node = None;
@@ -855,7 +854,7 @@ impl Parser<'_, '_> {
                     node = Some(self.tree.new_node(Kind::Regexp, field.to_vec(), expression));
                 }
                 // A bare `NUMBER` has no node; only `Boost` lexes one.
-                query = node.ok_or(Failure::Parse)?;
+                node.ok_or(Failure::Parse)?
             }
             TokenKind::RangeInStart | TokenKind::RangeExStart => {
                 let lower_inclusive = self.consume_any()?.kind == TokenKind::RangeInStart;
@@ -876,7 +875,7 @@ impl Parser<'_, '_> {
                 }
                 let lower = discard_escape_char(self.unquoted(lower))?;
                 let upper = discard_escape_char(self.unquoted(upper))?;
-                query = self.range(field, lower, upper, lower_inclusive, upper_inclusive);
+                self.range(field, lower, upper, lower_inclusive, upper_inclusive)
             }
             TokenKind::Quoted => {
                 let term = self.consume(TokenKind::Quoted)?;
@@ -899,10 +898,10 @@ impl Parser<'_, '_> {
                         node = self.tree.parent_of(Kind::Slop(value as i32), &[node]);
                     }
                 }
-                query = node;
+                node
             }
             _ => return Err(Failure::Parse),
-        }
+        };
         Ok(match boost {
             Some(boost) => self.boosted(query, boost),
             None => query,

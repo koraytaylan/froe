@@ -132,7 +132,7 @@ fn digest(bytes: &[u8], initial: [u64; 8], length: usize) -> Vec<u8> {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_length.to_be_bytes());
-    for block in padded.chunks_exact(128) {
+    for block in padded.as_chunks::<128>().0 {
         compress(&mut state, block);
     }
     let mut result: Vec<u8> = state.iter().flat_map(|word| word.to_be_bytes()).collect();
@@ -143,10 +143,8 @@ fn digest(bytes: &[u8], initial: [u64; 8], length: usize) -> Vec<u8> {
 /// One 128-byte block folded into `state` (FIPS 180-4 §6.4.2).
 fn compress(state: &mut [u64; 8], block: &[u8]) {
     let mut schedule = [0u64; 80];
-    for (word, chunk) in schedule.iter_mut().zip(block.chunks_exact(8)) {
-        let mut bytes = [0u8; 8];
-        bytes.copy_from_slice(chunk);
-        *word = u64::from_be_bytes(bytes);
+    for (word, chunk) in schedule.iter_mut().zip(block.as_chunks::<8>().0) {
+        *word = u64::from_be_bytes(*chunk);
     }
     for index in 16..80 {
         let low = schedule[index - 15];

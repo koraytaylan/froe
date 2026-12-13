@@ -220,7 +220,7 @@ mod tests {
         assert_eq!(split_file_names("a.txt, b.txt"), ["a.txt", " b.txt"]);
         assert_eq!(split_file_names("a\\,b.txt"), ["a,b.txt"]);
         assert_eq!(split_file_names("a,,"), ["a"]);
-        assert!(split_file_names(",").is_empty());
+        assert_eq!(split_file_names(","), Vec::<String>::new());
         assert_eq!(split_file_names(""), [""]);
     }
 }

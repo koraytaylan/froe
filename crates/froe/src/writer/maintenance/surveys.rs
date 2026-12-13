@@ -93,8 +93,8 @@ mod tests {
         let directory = TestDirectory::repository("survey-clean");
         let indexes = survey_archive_indexes(&directory.path).expect("survey indexes");
         assert!(!indexes.any_archive_lacks_an_index());
-        assert!(indexes.repairable.is_empty());
-        assert!(indexes.unrepairable.is_empty());
+        assert_eq!(indexes.repairable, Vec::<String>::new());
+        assert_eq!(indexes.unrepairable, Vec::<String>::new());
         let backups = survey_recovery_backups(&directory.path).expect("survey backups");
         assert_eq!(backups, RecoveryBackupSurvey { files: 0, bytes: 0 });
     }
@@ -112,7 +112,7 @@ mod tests {
         let indexes = survey_archive_indexes(&directory.path).expect("survey indexes");
         assert!(indexes.any_archive_lacks_an_index());
         assert_eq!(indexes.repairable, ["data00000a.tar"]);
-        assert!(indexes.unrepairable.is_empty());
+        assert_eq!(indexes.unrepairable, Vec::<String>::new());
         let backups = survey_recovery_backups(&directory.path).expect("survey backups");
         assert_eq!(backups.files, 2);
         assert_eq!(backups.bytes, 19);
@@ -132,7 +132,7 @@ mod tests {
 
         let indexes = survey_archive_indexes(&directory.path).expect("survey indexes");
         assert!(indexes.any_archive_lacks_an_index());
-        assert!(indexes.repairable.is_empty());
+        assert_eq!(indexes.repairable, Vec::<String>::new());
         assert_eq!(indexes.unrepairable, ["data00500a.tar"]);
     }
 

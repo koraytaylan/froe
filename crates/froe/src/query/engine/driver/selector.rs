@@ -479,10 +479,7 @@ impl Selectors for QuerySelectors<'_, '_> {
     }
 
     fn next(&mut self, selector: usize) -> Result<bool, QueryError> {
-        loop {
-            let Some(cursor) = self.states[selector].cursor.as_mut() else {
-                break;
-            };
+        while let Some(cursor) = self.states[selector].cursor.as_mut() {
             let Some(row) = cursor.next_row()? else {
                 break;
             };

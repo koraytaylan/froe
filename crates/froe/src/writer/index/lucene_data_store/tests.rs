@@ -220,7 +220,7 @@ fn a_reindex_writes_every_lucene_file_through_the_data_store() {
         .find(|(name, _, _)| name.ends_with(".cfs"))
         .unwrap()
         .2;
-    assert!(crate::sha256::lower_hex(&bytes[bytes.len() - 16..]) == *key);
+    assert_eq!(crate::sha256::lower_hex(&bytes[bytes.len() - 16..]), *key);
     for (name, identifier, _) in &written {
         assert!(
             name.ends_with(".cfs") || identifier.starts_with("0x"),

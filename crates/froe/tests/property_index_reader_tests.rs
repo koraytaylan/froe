@@ -398,7 +398,7 @@ fn an_entry_whose_content_value_changed_is_reported_as_mismatched() {
     .expect("check");
     assert_eq!(report.mismatched_entries.len(), 1, "{report:?}");
     assert_eq!(report.mismatched_entries[0].path, "/one");
-    assert!(report.stale_entries.is_empty());
+    assert_eq!(report.stale_entries, Vec::new());
 }
 
 #[test]

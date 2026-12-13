@@ -620,7 +620,7 @@ fn like_on_a_long_property_fails_the_explain_and_returns_no_rows() {
         .plan_description(&plan, &cx)
         .expect_err("EXPLAIN fails");
     assert!(error.refusal.is_none(), "{error:?}");
-    assert!(rows_of(&cx, &plan).expect("no failure").is_empty());
+    assert_eq!(rows_of(&cx, &plan).expect("no failure"), Vec::new());
 }
 
 #[test]
@@ -632,7 +632,10 @@ fn a_sort_over_mismatched_doc_values_returns_no_rows() {
     let mut filter = unstructured();
     restrict(&mut filter, "size", Operator::NotEqual, None);
     let sort = [order("size", Some(PropertyType::Long), false)];
-    assert!(rows(&scratch, &filter, &sort, "/oak:index/mismatch").is_empty());
+    assert_eq!(
+        rows(&scratch, &filter, &sort, "/oak:index/mismatch"),
+        Vec::new()
+    );
     // An undefined entry sorts it as STRING: by the values' text.
     let sort = [order("size", None, false)];
     let found = rows(&scratch, &filter, &sort, "/oak:index/mismatch");
@@ -670,7 +673,7 @@ fn an_in_list_past_the_clause_limit_returns_no_rows() {
             "maxClauseCount is set to 1024"
         )
     );
-    assert!(rows_of(&cx, &plan).expect("no failure").is_empty());
+    assert_eq!(rows_of(&cx, &plan).expect("no failure"), Vec::new());
     // 1024 values are a request: the nodes holding `a`.
     let mut filter = unstructured();
     let values: Vec<PropertyValue> = std::iter::once(string("a"))

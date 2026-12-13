@@ -205,7 +205,7 @@ fn a_failing_column_throws_only_where_it_is_read() {
     assert_eq!(error.to_string(), null_message_npe());
     // The JCR caller's look-ahead: `/content/t/b` was fetched, then the
     // failing row was read before it was handed over.
-    assert!(selected.collected.rows.is_empty());
+    assert_eq!(selected.collected.rows, Vec::new());
     assert!(selected.collected.columns.is_some());
     let unread = run_offering(
         s1(),
@@ -251,7 +251,7 @@ fn ordering_by_an_excerpt_that_was_not_asked_for_throws() {
         "java.lang.NullPointerException: Cannot invoke \"java.util.Map.get(Object)\" because \
          \"this.resultRow.excerpts\" is null"
     );
-    assert!(ordered.collected.rows.is_empty());
+    assert_eq!(ordered.collected.rows, Vec::new());
     let computed = OfferedIndex::new(
         "/oak:index/offered",
         vec![document(Some("explained"), ExcerptMap::Computed)],

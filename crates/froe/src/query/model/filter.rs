@@ -690,7 +690,7 @@ mod tests {
         assert_eq!(copy.path, "/a");
         assert_eq!(copy.path_restriction, PathRestriction::DirectChildren);
         assert_eq!(copy.path_plan, None);
-        assert!(copy.fulltext_conditions.is_empty());
+        assert_eq!(copy.fulltext_conditions, Vec::<String>::new());
         assert!(!copy.preparing);
         assert!(copy.distinct);
         let names: Vec<&JavaText> = copy.property_restrictions.keys().collect();

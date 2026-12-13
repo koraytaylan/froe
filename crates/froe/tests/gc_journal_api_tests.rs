@@ -87,5 +87,5 @@ fn default_readers_keep_oaks_optional_file_fallback() {
         latest,
         froe::gc_journal::GarbageCollectionJournalEntry::empty()
     );
-    assert!(all.is_empty());
+    assert_eq!(all, Vec::new());
 }

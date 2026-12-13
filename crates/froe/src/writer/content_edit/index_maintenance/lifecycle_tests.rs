@@ -271,7 +271,7 @@ fn a_nested_definition_sees_only_its_owners_subtree() {
         mirror(&child(&definition, ":index").unwrap()),
         [("inside".to_owned(), "/page".to_owned())]
     );
-    assert!(staged.index.rebuilt.is_empty());
+    assert_eq!(staged.index.rebuilt, Vec::new());
     assert_eq!(
         staged.index.maintained[0].added[0].path,
         "/content/site/page"
@@ -350,7 +350,7 @@ fn reindex_async_moves_the_rebuild_to_the_async_reindex_lane() {
     let definition = node(&store, head, "/oak:index/title");
     assert_eq!(text(&definition, "async").as_deref(), Some("async-reindex"));
     assert_eq!(boolean(&definition, "reindex"), Some(true));
-    assert!(staged.index.rebuilt.is_empty());
+    assert_eq!(staged.index.rebuilt, Vec::new());
 }
 
 #[test]
@@ -431,8 +431,8 @@ fn a_definition_removed_and_re_added_in_one_save_is_not_rebuilt() {
     let definition = node(&store, head, "/oak:index/title");
     // Not new by name, and no hidden child: incremental, from an empty
     // `:index` the root editor's `leave` creates.
-    assert!(staged.index.rebuilt.is_empty());
-    assert!(mirror(&child(&definition, ":index").unwrap()).is_empty());
+    assert_eq!(staged.index.rebuilt, Vec::new());
+    assert_eq!(mirror(&child(&definition, ":index").unwrap()), Vec::new());
     assert!(long(&definition, "reindexCount").is_none());
 }
 
@@ -588,7 +588,10 @@ fn a_corrupt_definition_is_skipped_and_a_definition_oak_does_not_select_is_ignor
     )
     .unwrap();
     assert_eq!(staged.index.skipped, ["/oak:index/title"]);
-    assert!(mirror(&child(&node(&store, head, "/oak:index/title"), ":index").unwrap()).is_empty());
+    assert_eq!(
+        mirror(&child(&node(&store, head, "/oak:index/title"), ":index").unwrap()),
+        Vec::new()
+    );
     assert!(child(&node(&store, head, "/oak:index/named"), ":index").is_none());
 }
 
@@ -874,7 +877,7 @@ fn a_removed_definition_and_a_changed_one_act_without_a_rebuild() {
         ],
     )
     .unwrap();
-    assert!(staged.index.rebuilt.is_empty());
+    assert_eq!(staged.index.rebuilt, Vec::new());
     assert!(fixture::node(&store, head, "/oak:index/gone").is_none());
     assert_eq!(
         mirror(&child(&node(&store, head, "/oak:index/title"), ":index").unwrap()),
@@ -904,5 +907,8 @@ fn adding_async_moves_a_definition_to_its_lane() {
         staged.index.on_lane,
         [("/oak:index/title".to_owned(), "async".to_owned())]
     );
-    assert!(mirror(&child(&node(&store, head, "/oak:index/title"), ":index").unwrap()).is_empty());
+    assert_eq!(
+        mirror(&child(&node(&store, head, "/oak:index/title"), ":index").unwrap()),
+        Vec::new()
+    );
 }

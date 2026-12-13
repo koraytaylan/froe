@@ -404,8 +404,10 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
     /// pair of zero bytes.
     fn rich_text(&mut self, bytes: &[u8]) -> Outcome {
         let first_null = bytes
-            .chunks_exact(2)
-            .position(|pair| pair == [0, 0])
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .position(|pair| *pair == [0, 0])
             .map_or(0, |pair| pair * 2);
         if first_null == 0 {
             return Ok(());

@@ -717,7 +717,7 @@ mod tests {
         archive.extend_from_slice(&[0u8; 1024]);
 
         let (entries, _) = recover_segment_entries(&archive, "data00000a.tar");
-        assert!(entries.is_empty());
+        assert_eq!(entries, Vec::new());
     }
 
     #[test]
@@ -798,7 +798,7 @@ mod tests {
         archive.extend_from_slice(&[0u8; 1024]);
 
         let (entries, _) = recover_segment_entries(&archive, "data00000a.tar");
-        assert!(entries.is_empty());
+        assert_eq!(entries, Vec::new());
     }
 
     #[test]

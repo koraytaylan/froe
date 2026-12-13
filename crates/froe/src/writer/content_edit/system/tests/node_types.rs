@@ -361,7 +361,10 @@ fn a_scan_writes_a_typeless_nodes_default_onto_its_parent() {
         head,
         &[r#"{"op":"unregister-node-types","names":["ex:Unused"]}"#],
     );
-    assert!(values(&staged, head, "/content/holder/typeless", "jcr:primaryType").is_empty());
+    assert_eq!(
+        values(&staged, head, "/content/holder/typeless", "jcr:primaryType"),
+        Vec::<String>::new()
+    );
     assert_eq!(
         values(&staged, head, "/content/holder", "jcr:primaryType"),
         ["ex:Kid"]

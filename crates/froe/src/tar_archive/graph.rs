@@ -319,7 +319,7 @@ mod tests {
         let archive = synthetic_archive(&[]);
         let index = parse_segment_index(&archive).expect("valid index");
         let graph = parse_segment_graph(&archive, &index).expect("valid graph");
-        assert!(graph.adjacency.is_empty());
+        assert_eq!(graph.adjacency, Vec::new());
     }
 
     #[test]

@@ -479,7 +479,7 @@ mod tests {
             .expect("plan");
         assert!(!plan.reclaimable_segments().contains(&bulk));
         assert_eq!(plan.marked_segments, 0);
-        assert!(plan.archives.is_empty());
+        assert_eq!(plan.archives, Vec::new());
     }
 
     #[test]
@@ -548,7 +548,7 @@ mod tests {
             .expect("recovered archive participates conservatively");
         assert!(!plan.reclaimable_segments().contains(&root));
         assert!(!plan.reclaimable_segments().contains(&bulk));
-        assert!(plan.archives.is_empty());
+        assert_eq!(plan.archives, Vec::new());
     }
 
     #[test]

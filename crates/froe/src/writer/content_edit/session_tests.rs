@@ -370,7 +370,7 @@ fn removing_a_mixin_removes_the_items_only_it_defined() {
     let repository = Repository::open(&scratch.0).unwrap();
     let template = node(&repository, "/content/n").unwrap().template().unwrap();
     assert!(template.has_mixin_types);
-    assert!(template.mixin_types.is_empty());
+    assert_eq!(template.mixin_types, Vec::<String>::new());
 }
 
 #[test]

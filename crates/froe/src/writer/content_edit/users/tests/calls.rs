@@ -93,7 +93,10 @@ fn disabling_sets_and_removes_the_reason_but_never_for_admin() {
         after,
         &[r#"{"op":"disable-user","id":"slingshot1","reason":null}"#],
     );
-    assert!(texts(&staged, enabled, SLINGSHOT_PATH, "rep:disabled").is_empty());
+    assert_eq!(
+        texts(&staged, enabled, SLINGSHOT_PATH, "rep:disabled"),
+        Vec::<String>::new()
+    );
     let (rule, details) = refusal(run(
         &staged,
         head,
@@ -152,7 +155,10 @@ fn impersonation_is_granted_to_valid_principals_in_hash_set_order() {
             r#"{"op":"revoke-impersonation","id":"slingshot1","principal":"froe-service"}"#,
         ],
     );
-    assert!(texts(&staged, revoked, SLINGSHOT_PATH, "rep:impersonators").is_empty());
+    assert_eq!(
+        texts(&staged, revoked, SLINGSHOT_PATH, "rep:impersonators"),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -181,7 +187,10 @@ fn authorizable_properties_follow_the_definitions_and_the_scope() {
         texts(&staged, after, &profile, "jcr:primaryType"),
         ["nt:unstructured"]
     );
-    assert!(texts(&staged, after, &profile, ":childOrder").is_empty());
+    assert_eq!(
+        texts(&staged, after, &profile, ":childOrder"),
+        Vec::<String>::new()
+    );
     assert_eq!(texts(&staged, after, SLINGSHOT_PATH, "age"), ["7"]);
     let (_, removed) = apply(
         &staged,
@@ -191,9 +200,15 @@ fn authorizable_properties_follow_the_definitions_and_the_scope() {
             r#"{"op":"remove-authorizable-property","id":"slingshot1","property":"age"}"#,
         ],
     );
-    assert!(texts(&staged, removed, &profile, "email").is_empty());
+    assert_eq!(
+        texts(&staged, removed, &profile, "email"),
+        Vec::<String>::new()
+    );
     assert!(exists(&staged, removed, &profile));
-    assert!(texts(&staged, removed, SLINGSHOT_PATH, "age").is_empty());
+    assert_eq!(
+        texts(&staged, removed, SLINGSHOT_PATH, "age"),
+        Vec::<String>::new()
+    );
     let cases = [
         (
             r#"{"op":"set-authorizable-property","id":"slingshot1","property":"rep:password","value":{"type":"String","value":"x"}}"#,
@@ -311,7 +326,7 @@ fn impersonators_that_treeify_a_bucket_follow_the_tree_bin_order() {
     }
     let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
     let (batch, after) = apply(&staged, head, &lines);
-    assert!(events(&batch).is_empty());
+    assert_eq!(events(&batch), Vec::<String>::new());
     let stored = texts(&staged, after, SLINGSHOT_PATH, "rep:impersonators");
     let positions: Vec<usize> = stored
         .iter()

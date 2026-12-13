@@ -140,7 +140,10 @@ fn a_check_in_named_after_an_existing_version_reuses_it_as_oak_does() {
         values(&staged, head, &version, "jcr:predecessors"),
         values(&staged, head, &root, "jcr:uuid")
     );
-    assert!(values(&staged, head, &version, "jcr:successors").is_empty());
+    assert_eq!(
+        values(&staged, head, &version, "jcr:successors"),
+        Vec::<String>::new()
+    );
     let mut successors = values(&staged, head, &root, "jcr:successors");
     successors.sort();
     let mut expected = vec![old.clone(), new.clone()];

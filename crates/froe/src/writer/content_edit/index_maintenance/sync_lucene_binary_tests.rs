@@ -189,7 +189,10 @@ fn a_custom_default_analyzer_replaces_oaks_own() {
         ),
         ["/content/a"]
     );
-    assert!(titled_paths(Some(whitespace), "Hello-World Foo", field, "world").is_empty());
+    assert_eq!(
+        titled_paths(Some(whitespace), "Hello-World Foo", field, "world"),
+        Vec::<String>::new()
+    );
     // Oak's own analyzer splits on the hyphen.
     assert_eq!(
         titled_paths(None, "Hello-World Foo", field, "world"),
@@ -294,7 +297,10 @@ fn a_payload_is_indexed_and_an_unparsable_one_leaves_the_node_unindexed() {
         titled_paths(Some(analyzer.clone()), "zebra|1.5", field, "zebra"),
         ["/content/a"]
     );
-    assert!(titled_paths(Some(analyzer), "zebra|x", field, "zebra").is_empty());
+    assert_eq!(
+        titled_paths(Some(analyzer), "zebra|x", field, "zebra"),
+        Vec::<String>::new()
+    );
 }
 
 /// An update whose document throws leaves the node's earlier document live
@@ -339,7 +345,7 @@ fn an_update_whose_document_throws_leaves_the_earlier_document_live() {
         .unwrap()
     };
     assert_eq!(paths("zebra"), ["/content/a"]);
-    assert!(paths("okapi").is_empty());
+    assert_eq!(paths("okapi"), Vec::<String>::new());
     let data = definition.child_node(":data").unwrap().expect("written");
     let files: Vec<String> = data
         .child_node_entries()

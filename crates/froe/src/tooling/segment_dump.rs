@@ -254,7 +254,7 @@ mod tests {
     fn hex_dump_formats_zero_sixteen_and_partial_line_boundaries() {
         let mut empty = String::new();
         append_hex_dump(&mut empty, &[]);
-        assert!(empty.is_empty());
+        assert_eq!(empty, "");
 
         for (length, expected_lines) in [(1, 1), (15, 1), (16, 1), (17, 2)] {
             let mut boundary = String::new();

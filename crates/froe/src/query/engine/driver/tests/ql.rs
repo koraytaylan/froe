@@ -13,7 +13,7 @@ fn refused(statement: &str) -> String {
     let run = run(statement);
     let error = run.error();
     assert_eq!(error.phase, ErrorPhase::BeforeRows, "{statement}");
-    assert!(run.collected.rows.is_empty());
+    assert_eq!(run.collected.rows, Vec::new());
     error.to_string()
 }
 

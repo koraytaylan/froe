@@ -117,11 +117,11 @@ impl<'stream> Shingler<'stream> {
             // The builder keeps what the previous call left in it: the
             // window has not moved, so those are the same tokens.
             built = self.previous_gram_size;
-            for at in 0..built {
+            for (at, token) in self.window.iter().take(built).enumerate() {
                 if at > 0 {
                     gram.extend(TOKEN_SEPARATOR.encode_utf16());
                 }
-                gram.extend_from_slice(&self.window[at].term);
+                gram.extend_from_slice(&token.term);
             }
         }
         if self.window.len() < self.gram_size {

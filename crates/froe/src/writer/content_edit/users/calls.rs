@@ -421,7 +421,7 @@ fn definition_for(
         if let Some(found) = node_type
             .named_property_definitions(name)?
             .into_iter()
-            .find(|definition| matches(definition))
+            .find(&matches)
         {
             return Ok(found);
         }
@@ -430,7 +430,7 @@ fn definition_for(
         if let Some(found) = node_type
             .residual_property_definitions()?
             .into_iter()
-            .find(|definition| matches(definition))
+            .find(&matches)
         {
             return Ok(found);
         }

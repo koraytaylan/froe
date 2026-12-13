@@ -86,7 +86,7 @@ fn needs_full_mapping(path: &[u16]) -> bool {
     let mut slash: isize = -1;
     let mut colon: isize = -1;
     match first {
-        unit if [b'{', b'[', b'.', b':'].map(u16::from).contains(&unit) => return true,
+        unit if (*b"{[.:" as [u8; 4]).map(u16::from).contains(&unit) => return true,
         unit if unit == u16::from(b'/') => {
             if path.len() == 1 {
                 return false;

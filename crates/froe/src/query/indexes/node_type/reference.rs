@@ -492,7 +492,7 @@ mod tests {
             let weak = typed("*", Operator::Equal, PropertyType::WeakReference, UUID);
             assert_eq!(rows(root, &weak).expect("rows"), ["/content/r/c"]);
             let unknown = typed("*", Operator::Equal, PropertyType::Reference, "nope");
-            assert!(rows(root, &unknown).expect("rows").is_empty());
+            assert_eq!(rows(root, &unknown).expect("rows"), Vec::<String>::new());
         });
     }
 
@@ -554,11 +554,11 @@ mod tests {
     fn without_the_definition_or_an_equality_there_are_no_rows() {
         with_root(&Node::default(), |root| {
             let every = typed("*", Operator::Equal, PropertyType::Reference, UUID);
-            assert!(rows(root, &every).expect("rows").is_empty());
+            assert_eq!(rows(root, &every).expect("rows"), Vec::<String>::new());
         });
         with_root(&store(), |root| {
             let range = typed("ref1", Operator::GreaterThan, PropertyType::Reference, "0");
-            assert!(rows(root, &range).expect("rows").is_empty());
+            assert_eq!(rows(root, &range).expect("rows"), Vec::<String>::new());
         });
     }
 

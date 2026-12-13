@@ -317,7 +317,7 @@ fn a_live_more_like_this_request_is_the_helper_s_query() {
     // Oak parses the text too (`QueryParser(VERSION, "", analyzer)`):
     // a MUST clause on the default field, which no document has, so the
     // rows are none rather than refused.
-    assert!(lucene_rows(&cx, &filter).expect("rows").is_empty());
+    assert_eq!(lucene_rows(&cx, &filter).expect("rows"), Vec::new());
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn spellcheck_and_suggest_give_one_virtual_row_the_aggregation_drops() {
                 .map(|value| value.values.as_slice()),
             Some([Value::Double(score)]) if score.to_bits() == 1.0_f64.to_bits()
         ));
-        assert!(cursor_rows(&cx, &filter).expect("rows").is_empty());
+        assert_eq!(cursor_rows(&cx, &filter).expect("rows"), Vec::new());
     }
 }
 
@@ -398,7 +398,7 @@ fn a_binary_native_value_is_a_record_id_that_matches_nothing() {
         .expect("restricted");
     // A live reader: the record id is no request prefix, and its parse
     // finds nothing.
-    assert!(lucene_rows(&cx, &binary).expect("rows").is_empty());
+    assert_eq!(lucene_rows(&cx, &binary).expect("rows"), Vec::new());
     // The plan text spells the record id froe gives a bound binary (the
     // thread-race policy: one id Oak could have written).
     let plan = plan_of(&cx, &binary);

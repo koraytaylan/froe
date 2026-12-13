@@ -272,8 +272,8 @@ impl FlushControl {
             self.slice.push(delete);
         }
         let mut pressure = Pressure::default();
-        for at in 0..REFERENCE_SIZES.len() {
-            pressure.apply[at] = self.delete_bytes(at) > RAM_BUFFER_BYTES;
+        for (at, slot) in pressure.apply.iter_mut().enumerate() {
+            *slot = self.delete_bytes(at) > RAM_BUFFER_BYTES;
         }
         pressure
     }

@@ -360,7 +360,7 @@ fn every_observable_reader_reports_through_the_same_trait() {
         &mut log,
     )
     .expect("search nodes");
-    assert!(!outcome.matches.is_empty());
+    assert_ne!(outcome.matches, Vec::new());
     assert!(
         log.descriptions().contains(&"searching segments"),
         "search reports its segment sweep: {:?}",
@@ -370,7 +370,7 @@ fn every_observable_reader_reports_through_the_same_trait() {
     let mut log = ObservationLog::default();
     let history = froe::tooling::node_history_with_progress(directory.path(), "/", &mut log)
         .expect("trace history");
-    assert!(!history.is_empty());
+    assert_ne!(history, Vec::new());
     assert!(
         log.descriptions().contains(&"tracing revisions"),
         "history reports its revision walk: {:?}",

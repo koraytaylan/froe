@@ -180,7 +180,7 @@ fn s6_a_bare_policy_node_is_accepted_without_store_change() {
         &[r#"{"op":"add-node","path":"/content/acl/rep:policy","primaryType":"rep:ACL"}"#],
     )
     .unwrap();
-    assert!(batch.permissions.is_empty());
+    assert_eq!(batch.permissions, Vec::new());
     let head = batch.head_after.unwrap();
     assert_eq!(
         values(&staged, head, "/content/acl/rep:policy", ":childOrder"),

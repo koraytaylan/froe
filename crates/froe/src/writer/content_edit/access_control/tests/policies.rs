@@ -231,7 +231,7 @@ fn a4_repeating_an_entry_changes_nothing() {
     )
     .unwrap();
     assert!(batch.head_after.is_none() || batch.changes.is_empty());
-    assert!(batch.permissions.is_empty());
+    assert_eq!(batch.permissions, Vec::new());
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn an_operation_followed_by_its_removal_leaves_the_store_untouched() {
         ],
     )
     .unwrap();
-    assert!(batch.permissions.is_empty());
+    assert_eq!(batch.permissions, Vec::new());
     let head = batch.head_after.unwrap();
     assert!(!exists(&staged, head, &format!("{STORE}/froe-ac-a")));
     assert_eq!(

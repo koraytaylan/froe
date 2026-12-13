@@ -165,7 +165,7 @@ fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
     };
     let mut extraction = Extraction::new(&pdf, &mut document, acro_form, options);
     extraction.end_document().unwrap();
-    assert!(extraction.exceptions.is_empty());
+    assert_eq!(extraction.exceptions, Vec::<String>::new());
     document
         .finish(Ok(()))
         .unwrap()

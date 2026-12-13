@@ -219,8 +219,10 @@ fn unit_of(pair: [u8; 2], order: ByteOrder) -> u16 {
 /// `UTF16Reader`: units as they are, an odd last byte failing its read.
 fn decode_utf16(bytes: &[u8], order: ByteOrder) -> Decoded {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| unit_of([pair[0], pair[1]], order))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| unit_of(*pair, order))
         .collect();
     let starts = (0..=units.len()).map(|unit| unit * 2).collect();
     let error = (!bytes.len().is_multiple_of(2)).then(|| ReaderError {

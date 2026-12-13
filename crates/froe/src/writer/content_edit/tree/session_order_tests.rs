@@ -340,7 +340,7 @@ fn the_batch_is_cut_around_every_copy() {
         save_segments(&operations(&[lines[1]])),
         std::iter::once(0..1).collect::<Vec<_>>()
     );
-    assert!(save_segments(&[]).is_empty());
+    assert_eq!(save_segments(&[]), Vec::new());
 }
 
 #[test]

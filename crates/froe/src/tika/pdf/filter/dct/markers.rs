@@ -252,16 +252,16 @@ impl Decompress<'_> {
                 values: [0; 256],
             };
             let mut count = 0i64;
-            for slot in 1..=16 {
-                table.bits[slot] = self.input_byte(&mut cursor);
-                count += i64::from(table.bits[slot]);
+            for bit in table.bits.iter_mut().skip(1) {
+                *bit = self.input_byte(&mut cursor);
+                count += i64::from(*bit);
             }
             length -= 17;
             if count > 256 || count > length {
                 return Err(library_error("Bogus Huffman table definition".to_owned()));
             }
-            for slot in 0..count as usize {
-                table.values[slot] = self.input_byte(&mut cursor);
+            for value in table.values.iter_mut().take(count as usize) {
+                *value = self.input_byte(&mut cursor);
             }
             length -= count;
             let ac = index & 0x10 != 0;

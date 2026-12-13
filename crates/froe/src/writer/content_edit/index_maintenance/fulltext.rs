@@ -603,7 +603,7 @@ fn rebuild_whole<Sink: SegmentSink>(
     // The reindex's `close`: no `lastUpdated` survives `removeIndexState`,
     // so an enabled suggester is built from the new index.
     let suggest = super::suggest_maintenance::for_rebuild(
-        (rules, &mut cycle.values),
+        (rules, cycle.values),
         index_path,
         &policy,
         (&reindexed.directory, &built.files),

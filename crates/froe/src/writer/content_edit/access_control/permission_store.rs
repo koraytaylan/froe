@@ -240,11 +240,11 @@ impl Reader<'_, '_> {
             let Some(child) = acl.child_node(&child_name)? else {
                 continue;
             };
-            let ace = Item::of_state(&child)?;
-            if !ace.is_of_type(self.registry, ACE_TYPE)? {
+            let entry_node = Item::of_state(&child)?;
+            if !entry_node.is_of_type(self.registry, ACE_TYPE)? {
                 continue;
             }
-            let Some(principal) = ace.text(PRINCIPAL_NAME) else {
+            let Some(principal) = entry_node.text(PRINCIPAL_NAME) else {
                 return Err(refusal(
                     "R-ac-api",
                     format!("{access_controlled_path}/{child_name}"),
@@ -253,12 +253,12 @@ impl Reader<'_, '_> {
             };
             let restriction_properties = match child.child_node(RESTRICTIONS)? {
                 Some(node) => Item::of_state(&node)?.properties,
-                None => ace.properties.clone(),
+                None => entry_node.properties.clone(),
             };
-            let names = ace.texts(PRIVILEGES);
+            let names = entry_node.texts(PRIVILEGES);
             let entry = AccessControlEntry {
                 index,
-                allow: ace.is_of_type(self.registry, GRANT_TYPE)?,
+                allow: entry_node.is_of_type(self.registry, GRANT_TYPE)?,
                 bits: self.privileges.bits(names.iter().map(String::as_str)),
                 restrictions: restrictions::read(level, &restriction_properties),
             };

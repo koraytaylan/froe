@@ -87,7 +87,7 @@ fn a6_an_empty_acl_removes_every_principal() {
         &[r#"{"op":"set-acl","path":"/content/acl","entries":[]}"#],
     );
     assert!(exists(&staged, head, POLICY));
-    assert!(children(&staged, head, POLICY).is_empty());
+    assert_eq!(children(&staged, head, POLICY), Vec::<String>::new());
     for principal in ["froe-ac-a", "froe-ac-b"] {
         assert!(!exists(&staged, head, &hash_node(principal, ACL)));
         assert_eq!(

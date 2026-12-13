@@ -144,8 +144,10 @@ impl Aes {
         let rounds = key_words + 6;
         let total = 4 * (rounds + 1);
         let mut encrypt_keys: Vec<u32> = key
-            .chunks_exact(4)
-            .map(|chunk| u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| u32::from_be_bytes(*chunk))
             .collect();
         let mut round_constant: u8 = 1;
         for index in key_words..total {
@@ -399,9 +401,8 @@ pub(super) fn decrypt_cbc_padded(
 fn decrypt_cbc(cipher: &Aes, iv: &[u8; 16], data: &[u8]) -> Vec<u8> {
     let mut previous = *iv;
     let mut plain = Vec::with_capacity(data.len());
-    for chunk in data.chunks_exact(16) {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(chunk);
+    for chunk in data.as_chunks::<16>().0 {
+        let mut block = *chunk;
         cipher.decrypt_block(&mut block);
         for (byte, chain) in block.iter_mut().zip(previous) {
             *byte ^= chain;
@@ -430,7 +431,12 @@ pub(super) fn decrypt_cbc_unpadded(
 pub(super) fn encrypt_cbc_unpadded(cipher: &Aes, iv: &[u8], data: &[u8]) -> Vec<u8> {
     let mut previous = load(iv);
     let mut encrypted = vec![0u8; data.len() - data.len() % 16];
-    for (chunk, output) in data.chunks_exact(16).zip(encrypted.chunks_exact_mut(16)) {
+    for (chunk, output) in data
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .zip(encrypted.as_chunks_mut::<16>().0)
+    {
         let plain = load(chunk);
         previous = cipher.encrypt_words([
             plain[0] ^ previous[0],
@@ -450,9 +456,8 @@ pub(super) fn decrypt_ecb_unpadded(cipher: &Aes, data: &[u8]) -> Result<Vec<u8>,
         return Err(UNPADDED_BLOCK_SIZE);
     }
     let mut plain = Vec::with_capacity(data.len());
-    for chunk in data.chunks_exact(16) {
-        let mut block = [0u8; 16];
-        block.copy_from_slice(chunk);
+    for chunk in data.as_chunks::<16>().0 {
+        let mut block = *chunk;
         cipher.decrypt_block(&mut block);
         plain.extend_from_slice(&block);
     }

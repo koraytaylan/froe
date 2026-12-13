@@ -402,7 +402,7 @@ mod tests {
         }
         segments.push(segment("_a", 1122, 1, 0));
         let merges = find_merges(MergePolicyChoice::Tiered, &segments).expect("tiered");
-        assert!(merges.is_empty());
+        assert_eq!(merges, Vec::<Vec<usize>>::new());
         segments.push(segment("_b", 1122, 1, 0));
         let merges = find_merges(MergePolicyChoice::Tiered, &segments).expect("tiered");
         assert_eq!(merges.len(), 1);
@@ -436,7 +436,7 @@ mod tests {
             .map(|at| segment(&format!("_{at}"), 5932, 200, 0))
             .collect();
         let merges = find_merges(MergePolicyChoice::CommitMitigating, &nine).expect("no merge");
-        assert!(merges.is_empty());
+        assert_eq!(merges, Vec::<Vec<usize>>::new());
         let mut ten = nine.clone();
         ten.push(segment("_9", 5932, 200, 0));
         let refused =
@@ -523,7 +523,7 @@ mod tests {
         let merges = find_merges(MergePolicyChoice::LogDoc, &segments).expect("logdoc");
         assert_eq!(merges, vec![(0..10).collect::<Vec<_>>()]);
         let merges = find_merges(MergePolicyChoice::LogByteSize, &segments[..9]).expect("logbyte");
-        assert!(merges.is_empty());
+        assert_eq!(merges, Vec::<Vec<usize>>::new());
     }
 
     #[test]
@@ -543,15 +543,13 @@ mod tests {
         let log = find_merges(MergePolicyChoice::LogDoc, &segments).expect("logdoc");
         assert_eq!(log, vec![(10..20).collect::<Vec<_>>()]);
         segments[15].merging = true;
-        assert!(
-            find_merges(MergePolicyChoice::Tiered, &segments)
-                .expect("tiered")
-                .is_empty()
+        assert_eq!(
+            find_merges(MergePolicyChoice::Tiered, &segments).expect("tiered"),
+            Vec::<Vec<usize>>::new()
         );
-        assert!(
-            find_merges(MergePolicyChoice::LogDoc, &segments)
-                .expect("logdoc")
-                .is_empty()
+        assert_eq!(
+            find_merges(MergePolicyChoice::LogDoc, &segments).expect("logdoc"),
+            Vec::<Vec<usize>>::new()
         );
     }
 }

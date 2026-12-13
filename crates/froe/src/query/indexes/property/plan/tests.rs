@@ -1,7 +1,7 @@
 //! The property index's planning, plan text and rows over stores shaped as
 //! Oak's editor writes them: QI §8.1 #5–#15 and #19, QE §14 #8–#16.
 
-#![expect(
+#![allow(
     clippy::float_cmp,
     reason = "the costs are Java doubles, compared exactly"
 )]

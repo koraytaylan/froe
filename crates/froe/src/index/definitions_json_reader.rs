@@ -535,12 +535,12 @@ mod tests {
         // properties compare equal.
         let strings = property(&one_definition("\"p\": []"), "p");
         assert_eq!(strings.property_type, PropertyType::String);
-        assert!(strings.values.is_empty());
+        assert_eq!(strings.values, Vec::<String>::new());
         assert!(strings.multiple);
 
         let names = property(&one_definition("\"p\": \"[0]:Name\""), "p");
         assert_eq!(names.property_type, PropertyType::Name);
-        assert!(names.values.is_empty());
+        assert_eq!(names.values, Vec::<String>::new());
         assert!(names.multiple);
     }
 

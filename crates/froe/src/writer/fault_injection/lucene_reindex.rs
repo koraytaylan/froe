@@ -214,7 +214,7 @@ mod tests {
         run_error_child(&store, LUCENE_REINDEX_SCENARIO, AFTER_SEGMENT_FINISHED);
 
         assert_the_original_store_survived(&store, &before, &definition_before);
-        assert!(work_leftovers(&store).is_empty());
+        assert_eq!(work_leftovers(&store), Vec::<std::ffi::OsString>::new());
     }
 
     /// A death there leaves a **complete** segment in the run's

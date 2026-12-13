@@ -36,7 +36,10 @@ fn checkin_checkout_and_checkpoint() {
         head,
         &[&version_op("checkpoint", "/content/v", "")],
     );
-    assert!(events(&batch, VersionEventKind::Checkin).is_empty());
+    assert_eq!(
+        events(&batch, VersionEventKind::Checkin),
+        Vec::<String>::new()
+    );
     assert_eq!(events(&batch, VersionEventKind::Checkout), ["/content/v"]);
     let head = batch.head_after.unwrap();
     assert_eq!(

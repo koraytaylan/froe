@@ -138,7 +138,10 @@ fn probes_use_only_public_api() {
         "probe sources use non-public API markers (process.md §2.1.5):\n{}",
         findings.join("\n")
     );
-    assert!(!clean_room::probe_sources(&root).is_empty());
+    assert_ne!(
+        clean_room::probe_sources(&root),
+        Vec::<std::path::PathBuf>::new()
+    );
 }
 
 #[test]

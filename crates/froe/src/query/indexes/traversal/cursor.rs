@@ -458,8 +458,14 @@ mod tests {
                 rows(root, &filter(PathRestriction::Exact, "/content/qe/t/a")),
                 ["/content/qe/t/a"]
             );
-            assert!(rows(root, &filter(PathRestriction::Exact, "/content/qe/t/zz")).is_empty());
-            assert!(rows(root, &filter(PathRestriction::Exact, "/nope/t/a")).is_empty());
+            assert_eq!(
+                rows(root, &filter(PathRestriction::Exact, "/content/qe/t/zz")),
+                Vec::<String>::new()
+            );
+            assert_eq!(
+                rows(root, &filter(PathRestriction::Exact, "/nope/t/a")),
+                Vec::<String>::new()
+            );
         });
     }
 
@@ -474,9 +480,15 @@ mod tests {
                 rows(root, &filter(PathRestriction::Parent, "/content")),
                 ["/"]
             );
-            assert!(rows(root, &filter(PathRestriction::Parent, "/")).is_empty());
+            assert_eq!(
+                rows(root, &filter(PathRestriction::Parent, "/")),
+                Vec::<String>::new()
+            );
             // The node itself must exist, not only its parent.
-            assert!(rows(root, &filter(PathRestriction::Parent, "/content/qe/t/zz")).is_empty());
+            assert_eq!(
+                rows(root, &filter(PathRestriction::Parent, "/content/qe/t/zz")),
+                Vec::<String>::new()
+            );
         });
     }
 
@@ -515,12 +527,12 @@ mod tests {
                 ),
                 ["/oak:index/qeKind"]
             );
-            assert!(
+            assert_eq!(
                 rows(
                     root,
                     &filter(PathRestriction::DirectChildren, "/oak:index/qeKind")
-                )
-                .is_empty()
+                ),
+                Vec::<String>::new()
             );
         });
     }
@@ -538,10 +550,10 @@ mod tests {
                     NO_STORE,
                 )
                 .expect("restricted");
-            assert!(rows(root, &native).is_empty());
+            assert_eq!(rows(root, &native), Vec::<String>::new());
             let mut never = filter(PathRestriction::NoRestriction, "/");
             never.set_always_false();
-            assert!(rows(root, &never).is_empty());
+            assert_eq!(rows(root, &never), Vec::<String>::new());
         });
     }
 
@@ -673,7 +685,7 @@ mod tests {
             let filter = filter(PathRestriction::DirectChildren, "/p");
             let mut cursor = TraversingCursor::new(&filter, *root, &settings).expect("cursor");
             let (rows, error) = drain(&mut cursor);
-            assert!(rows.is_empty());
+            assert_eq!(rows, Vec::<String>::new());
             assert_eq!(
                 error.expect("the limit fires").java_class,
                 "org.apache.jackrabbit.oak.query.RuntimeNodeTraversalException"

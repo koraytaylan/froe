@@ -80,6 +80,11 @@
 //! Custom backends (in-memory fixtures, remote stores) implement
 //! [`SegmentProvider`] and reuse the whole content layer unchanged.
 
+// `rustc --test` on Rust 1.89 synthesizes a stack array of `&TestDescAndFn`
+// in `main()` whose size exceeds the 16 KiB `large_stack_arrays` default once
+// a crate crosses 2,048 unit tests, emitting a diagnostic with no source span.
+#![cfg_attr(test, allow(clippy::large_stack_arrays))]
+
 // The language-analysis fixture reader (`tests/lucene_language/inflate.rs`)
 // is compiled into both the integration tests and the unit tests, and
 // reaches the crate as `froe` in both.

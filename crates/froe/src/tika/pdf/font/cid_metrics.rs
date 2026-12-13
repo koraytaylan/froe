@@ -302,13 +302,13 @@ pub(crate) fn read_vertical(dictionary: &Dictionary, objects: &Objects) -> PdfRe
                 cast_number(element(objects, &array, *index)?)
             };
             let w1y = operand(&mut index)?;
-            let v1x = operand(&mut index)?;
-            let v1y = operand(&mut index)?;
+            let origin_x = operand(&mut index)?;
+            let origin_y = operand(&mut index)?;
             if first <= last {
                 // The loop's first pass converts the operands (a `null`
                 // throws there), then puts every CID.
                 let displacement = float_of(w1y.as_ref())?;
-                let position = (float_of(v1x.as_ref())?, float_of(v1y.as_ref())?);
+                let position = (float_of(origin_x.as_ref())?, float_of(origin_y.as_ref())?);
                 vertical
                     .displacements
                     .put_range(first, last, displacement)?;
@@ -332,13 +332,14 @@ fn read_vertical_array(
         let cid = int_of(code)?.wrapping_add(i32::try_from(index / 3).unwrap_or(i32::MAX));
         let w1y = cast_number(element(objects, inner, index)?)?;
         index += 1;
-        let v1x = cast_number(element(objects, inner, index)?)?;
+        let origin_x = cast_number(element(objects, inner, index)?)?;
         index += 1;
-        let v1y = cast_number(element(objects, inner, index)?)?;
+        let origin_y = cast_number(element(objects, inner, index)?)?;
         vertical.displacements.put(cid, float_of(w1y.as_ref())?);
-        vertical
-            .positions
-            .put(cid, (float_of(v1x.as_ref())?, float_of(v1y.as_ref())?));
+        vertical.positions.put(
+            cid,
+            (float_of(origin_x.as_ref())?, float_of(origin_y.as_ref())?),
+        );
         index += 1;
     }
     Ok(())

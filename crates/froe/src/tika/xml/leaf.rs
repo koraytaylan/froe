@@ -331,6 +331,6 @@ mod tests {
     fn trim_strips_java_whitespace() {
         let units: Vec<u16> = " \t a b \u{1}".encode_utf16().collect();
         assert_eq!(trim(&units), &units[3..6]);
-        assert!(trim(&[0x20, 0x09]).is_empty());
+        assert_eq!(trim(&[0x20, 0x09]), []);
     }
 }

@@ -130,7 +130,7 @@ impl Cursor<'_> {
 /// `value--`: run-length pairs of (count, value).
 fn unpack_runs(packed: &[u16], size: usize, offset: i32) -> Vec<i32> {
     let mut result = Vec::with_capacity(size);
-    for pair in packed.chunks_exact(2) {
+    for pair in packed.as_chunks::<2>().0 {
         let value = i32::from(pair[1]) + offset;
         result.extend(std::iter::repeat_n(value, usize::from(pair[0]).max(1)));
     }
@@ -152,7 +152,7 @@ impl Tables {
         let lexical_states = (0..states).map(|_| cursor.u32() as i32).collect();
         let (bound, packed_map) = cursor.section();
         let mut character_map = Vec::with_capacity(0x10000);
-        for pair in packed_map[..bound].chunks_exact(2) {
+        for pair in packed_map[..bound].as_chunks::<2>().0 {
             character_map.extend(std::iter::repeat_n(pair[1], usize::from(pair[0]).max(1)));
         }
         character_map.resize(0x10000, 0);
@@ -160,7 +160,9 @@ impl Tables {
         let actions = unpack_runs(&packed, size, 0);
         let (size, packed) = cursor.section();
         let row_map: Vec<i32> = packed
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| (i32::from(pair[0]) << 16) | i32::from(pair[1]))
             .collect();
         assert_eq!(

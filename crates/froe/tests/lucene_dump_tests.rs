@@ -453,7 +453,7 @@ fn a_dump_of_nothing_writes_the_directory_and_says_it_is_not_importable() {
     )
     .expect("dump");
 
-    assert!(outcome.indexes.is_empty());
+    assert_eq!(outcome.indexes, Vec::new());
     assert!(!outcome.is_importable());
     assert_eq!(outcome.no_checkpoint_reason, None);
 }

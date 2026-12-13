@@ -267,7 +267,7 @@ mod tests {
                 canonical_fixture_directory(&directory.path).display()
             )
         );
-        assert!(file_bytes(&directory.path).is_empty());
+        assert_eq!(file_bytes(&directory.path), Vec::new());
     }
 
     #[cfg(unix)]

@@ -676,7 +676,7 @@ mod tests {
 
         let reader = TarArchiveReader::open(&directory.path.join("data00000a.tar")).expect("open");
         let graph = reader.segment_graph().expect("empty graph parses");
-        assert!(graph.adjacency.is_empty());
+        assert_eq!(graph.adjacency, Vec::new());
         let references = reader.binary_references().expect("empty references parse");
         assert!(references.generations.is_empty());
     }

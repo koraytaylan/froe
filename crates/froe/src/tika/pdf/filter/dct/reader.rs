@@ -285,7 +285,7 @@ impl<'a> Reader<'a> {
         }
         if bands == 3 {
             // `TYPE_3BYTE_BGR`: red at byte offset 2.
-            for pixel in samples.chunks_exact_mut(3) {
+            for pixel in samples.as_chunks_mut::<3>().0 {
                 pixel.swap(0, 2);
             }
         }

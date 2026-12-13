@@ -161,7 +161,7 @@ impl Parser<'_, '_> {
             loop {
                 buffer.extend_from_slice(&value);
                 if c != -1 {
-                    if [b'&', b'%', b'<', b']'].iter().any(|b| c == i32::from(*b)) {
+                    if b"&%<]".iter().any(|b| c == i32::from(*b)) {
                         let scanned = self.scan_char(Some(NameType::Attribute))?;
                         buffer.push(scanned as u16);
                     } else if chars::is_high_surrogate(c) {
@@ -396,7 +396,7 @@ impl Parser<'_, '_> {
                 loop {
                     buffer.extend_from_slice(&ident);
                     let c = self.peek_char()?;
-                    if [b'<', b'&', b'%', b']'].iter().any(|b| c == i32::from(*b)) {
+                    if b"<&%]".iter().any(|b| c == i32::from(*b)) {
                         let scanned = self.scan_char(None)?;
                         buffer.push(scanned as u16);
                     } else if c != -1 && self.is_invalid_literal(c) {

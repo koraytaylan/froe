@@ -165,7 +165,7 @@ pub(crate) fn missing_archive_is_a_typed_non_fatal_result() {
 
     assert_eq!(report.state, ArchiveDebugState::Missing);
     assert_eq!(report.file_size, None);
-    assert!(report.references.is_empty());
+    assert_eq!(report.references, Vec::new());
     assert!(report.graph.is_none());
     assert_eq!(report.work.visited_nodes, 0);
 }
@@ -184,7 +184,7 @@ pub(crate) fn superseded_archive_is_distinct_from_a_missing_file() {
     let inactive = debug_archive(&repository, BULK_ARCHIVE).expect("inactive report");
     assert_eq!(inactive.state, ArchiveDebugState::Inactive);
     assert!(inactive.file_size.is_some());
-    assert!(inactive.references.is_empty());
+    assert_eq!(inactive.references, Vec::new());
     let active = debug_archive(&repository, superseding_name).expect("active report");
     assert_eq!(active.state, ArchiveDebugState::Active);
 }

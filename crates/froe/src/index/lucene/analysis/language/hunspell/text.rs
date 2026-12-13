@@ -151,14 +151,14 @@ mod tests {
             ["", "SFX", "A", "0", "s", "."]
         );
         assert_eq!(strings(&split_whitespace(&units("a b  "))), ["a", "b"]);
-        assert!(split_whitespace(&units("   ")).is_empty());
+        assert_eq!(split_whitespace(&units("   ")), Vec::<&[u16]>::new());
         assert_eq!(strings(&split_whitespace(&units(""))), [""]);
     }
 
     #[test]
     fn comma_split_drops_trailing_empties() {
         assert_eq!(strings(&split_commas(&units("1,,2,,"))), ["1", "", "2"]);
-        assert!(split_commas(&units(",")).is_empty());
+        assert_eq!(split_commas(&units(",")), Vec::<&[u16]>::new());
     }
 
     #[test]

@@ -220,7 +220,7 @@ fn traversal_fail_refuses_a_traversal() {
          Traversal query (query without index): SELECT * FROM [nt:base] \
          OPTION(TRAVERSAL FAIL); called by (<function not configured>); consider creating an index"
     );
-    assert!(run.collected.rows.is_empty());
+    assert_eq!(run.collected.rows, Vec::new());
 }
 
 // QE §14 #42, §6.1: over 101000 nodes the 101000th read fails; the

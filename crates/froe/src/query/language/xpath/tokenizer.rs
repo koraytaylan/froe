@@ -610,7 +610,7 @@ mod tests {
     fn java_trim_strips_control_units_only() {
         assert_eq!(java_trim(&units("\t a \u{1}")), units("a").as_slice());
         assert_eq!(java_trim(&units("\u{a0}a")), units("\u{a0}a").as_slice());
-        assert!(java_trim(&units("  ")).is_empty());
+        assert_eq!(java_trim(&units("  ")), []);
     }
 
     /// The `ParseException` text the whole conversion raises.

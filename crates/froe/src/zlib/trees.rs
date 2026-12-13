@@ -504,7 +504,7 @@ impl BlockBuilder {
         literal_tree: &[TreeNode],
         distance_tree: &[TreeNode],
     ) {
-        for symbol in self.symbols[..self.symbol_next].chunks_exact(3) {
+        for symbol in self.symbols[..self.symbol_next].as_chunks::<3>().0 {
             let distance = usize::from(symbol[0]) | usize::from(symbol[1]) << 8;
             let literal_or_length = usize::from(symbol[2]);
             if distance == 0 {

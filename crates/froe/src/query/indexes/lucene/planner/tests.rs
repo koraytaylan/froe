@@ -624,12 +624,12 @@ fn index_options_and_the_tag_policy_select_definitions() {
     assert_eq!(with(":indexName", "qtest"), ["/oak:index/qtest"]);
     // A name chosen by option is used even under the tag policy.
     assert_eq!(with(":indexName", "policy"), ["/oak:index/policy"]);
-    assert!(with(":indexName", "missing").is_empty());
+    assert_eq!(with(":indexName", "missing"), Vec::<String>::new());
     assert_eq!(
         with(":indexTag", "x"),
         ["/oak:index/policy", "/oak:index/tagged"]
     );
-    assert!(with(":indexTag", "y").is_empty());
+    assert_eq!(with(":indexTag", "y"), Vec::<String>::new());
 }
 
 // ---------------------------------------------------------------------------

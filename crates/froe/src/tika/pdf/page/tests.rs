@@ -1,6 +1,6 @@
 //! The page model's units, and the page tree over fixture documents.
 
-#![expect(
+#![allow(
     clippy::float_cmp,
     reason = "the tests compare exact Java float results"
 )]

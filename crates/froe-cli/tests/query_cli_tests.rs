@@ -373,7 +373,7 @@ fn an_external_binary_value_reads_as_the_image_reads_it() {
         let mut sink = OutputSink::new(format, Vec::new(), None);
         assert!(sink.row(&row).is_err());
         let (output, failure) = sink.finish();
-        assert!(output.is_empty());
+        assert_eq!(output, b"");
         let Some(SinkFailure::Value(failure)) = failure else {
             panic!("expected a value failure, got {failure:?}");
         };

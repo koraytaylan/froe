@@ -53,7 +53,7 @@ pub(crate) fn clap_errors_escape_bidi_values_and_keep_their_multiline_layout() {
         .expect("run invalid clap value");
 
     assert_eq!(run.status.code(), Some(2));
-    assert!(run.stdout.is_empty());
+    assert_eq!(run.stdout, b"");
     let stderr = String::from_utf8(run.stderr).expect("clap diagnostic stays UTF-8");
     assert!(!stderr.contains('\u{202e}'), "raw bidi reached stderr");
     assert!(stderr.contains(r"\u{202e}"), "{stderr}");

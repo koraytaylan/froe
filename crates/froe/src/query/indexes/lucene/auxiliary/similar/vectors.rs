@@ -179,12 +179,10 @@ fn binary_value(stored: &[(String, StoredValue)], name: &str) -> Option<Vec<u8>>
 /// ignored.
 fn doubles(bytes: &[u8]) -> Vec<f64> {
     bytes
-        .chunks_exact(8)
-        .map(|chunk| {
-            let mut array = [0u8; 8];
-            array.copy_from_slice(chunk);
-            f64::from_be_bytes(array)
-        })
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|chunk| f64::from_be_bytes(*chunk))
         .collect()
 }
 

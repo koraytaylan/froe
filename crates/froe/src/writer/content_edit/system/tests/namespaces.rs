@@ -147,8 +147,14 @@ fn unregistering_removes_the_mapping_and_rebuilds_namespace_data() {
         &[r#"{"op":"unregister-namespace","prefix":"ex"}"#],
     );
     let data = "/jcr:system/rep:namespaces/rep:nsdata";
-    assert!(values(&staged, head, "/jcr:system/rep:namespaces", "ex").is_empty());
-    assert!(values(&staged, head, data, "http%3A%2F%2Fexample.com%2Fns%2F1.0").is_empty());
+    assert_eq!(
+        values(&staged, head, "/jcr:system/rep:namespaces", "ex"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        values(&staged, head, data, "http%3A%2F%2Fexample.com%2Fns%2F1.0"),
+        Vec::<String>::new()
+    );
     let (prefixes, _) = expected_sets(&stored_mappings(&staged, head));
     assert_eq!(values(&staged, head, data, "rep:prefixes"), prefixes);
 }

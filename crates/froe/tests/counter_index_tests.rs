@@ -293,7 +293,7 @@ fn a_counter_definition_with_no_data_child_reads_as_empty_and_estimates_unknown(
     let (node, definition) = read_counter(&repository);
     let index = CounterIndex::open(node, &definition);
     assert!(!index.has_data_node().expect("check"));
-    assert!(index.entries().expect("enumerate").is_empty());
+    assert_eq!(index.entries().expect("enumerate"), Vec::new());
     assert_eq!(
         estimated_node_count(
             &repository.content_root().expect("content root"),

@@ -80,8 +80,10 @@ impl DocumentMaker<'_> {
             }
         };
         let text = bytes
-            .chunks_exact(8)
-            .map(|chunk| double_to_text(f64::from_be_bytes(chunk.try_into().expect("eight bytes"))))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| double_to_text(f64::from_be_bytes(*chunk)))
             .collect::<Vec<_>>()
             .join(" ");
         self.add_similarity_field(definition, &text, state);

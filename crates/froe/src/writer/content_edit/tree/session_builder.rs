@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(nodes.keys().collect::<Vec<_>>(), ["b", "d"]);
         assert_eq!(session.touched_names(&path("/a")), ["d", "b"]);
         assert_eq!(session.touched_names(&path("/a/b")).len(), 2);
-        assert!(session.touched_names(&path("/a/x")).is_empty());
+        assert_eq!(session.touched_names(&path("/a/x")), Vec::<String>::new());
         assert_eq!(session.update_count(), 2);
     }
 
@@ -210,7 +210,10 @@ mod tests {
         // flushes: nothing stays touched.
         session.update(&path("/a/c"));
         assert_eq!(session.update_count(), 0);
-        assert!(session.touched_names(&path("/a")).is_empty());
-        assert!(session.touched_names(&ContentPath::root()).is_empty());
+        assert_eq!(session.touched_names(&path("/a")), Vec::<String>::new());
+        assert_eq!(
+            session.touched_names(&ContentPath::root()),
+            Vec::<String>::new()
+        );
     }
 }

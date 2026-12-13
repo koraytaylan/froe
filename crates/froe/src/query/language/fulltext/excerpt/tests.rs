@@ -448,7 +448,7 @@ fn path_utils_follow_oak() {
     assert_eq!(elements("/a/b"), ["a", "b"]);
     assert_eq!(elements("a//b"), ["a", "", "b"]);
     assert_eq!(elements("a/"), ["a"]);
-    assert!(elements("/").is_empty());
+    assert_eq!(elements("/"), Vec::<&str>::new());
 }
 
 /// The probe of `query-excerpts.md` §6, as it printed: the input

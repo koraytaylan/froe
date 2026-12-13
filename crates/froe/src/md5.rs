@@ -93,11 +93,11 @@ pub(crate) fn md5(bytes: &[u8]) -> [u8; 16] {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_length.to_le_bytes());
-    for block in padded.chunks_exact(64) {
+    for block in padded.as_chunks::<64>().0 {
         compress(&mut state, block);
     }
     let mut digest = [0u8; 16];
-    for (target, word) in digest.chunks_exact_mut(4).zip(state) {
+    for (target, word) in digest.as_chunks_mut::<4>().0.iter_mut().zip(state) {
         target.copy_from_slice(&word.to_le_bytes());
     }
     digest
@@ -106,11 +106,11 @@ pub(crate) fn md5(bytes: &[u8]) -> [u8; 16] {
 /// One 64-byte block folded into `state` (RFC 1321 §3.4).
 fn compress(state: &mut [u32; 4], block: &[u8]) {
     let mut words = [0u32; 16];
-    for (word, chunk) in words.iter_mut().zip(block.chunks_exact(4)) {
-        *word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    for (word, chunk) in words.iter_mut().zip(block.as_chunks::<4>().0) {
+        *word = u32::from_le_bytes(*chunk);
     }
     let [mut a, mut b, mut c, mut d] = *state;
-    for step in 0..64 {
+    for (step, &sine_constant) in SINE_CONSTANTS.iter().enumerate() {
         let round = step / 16;
         let (mixed, word_index) = match round {
             0 => ((b & c) | (!b & d), step),
@@ -120,7 +120,7 @@ fn compress(state: &mut [u32; 4], block: &[u8]) {
         };
         let rotated = a
             .wrapping_add(mixed)
-            .wrapping_add(SINE_CONSTANTS[step])
+            .wrapping_add(sine_constant)
             .wrapping_add(words[word_index])
             .rotate_left(SHIFTS[round][step % 4]);
         a = d;

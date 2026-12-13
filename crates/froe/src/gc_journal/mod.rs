@@ -546,10 +546,9 @@ mod tests {
                 read_gc_journal(&path).expect("Oak-style invalid UTF-8 fallback"),
                 GarbageCollectionJournalEntry::empty()
             );
-            assert!(
-                read_all_gc_journal(&path)
-                    .expect("Oak-style invalid UTF-8 fallback")
-                    .is_empty()
+            assert_eq!(
+                read_all_gc_journal(&path).expect("Oak-style invalid UTF-8 fallback"),
+                Vec::new()
             );
             assert!(matches!(
                 read_all_gc_journal_with_options(
@@ -598,10 +597,9 @@ mod tests {
             read_gc_journal(&missing).expect("Oak-style missing-file fallback"),
             GarbageCollectionJournalEntry::empty()
         );
-        assert!(
-            read_all_gc_journal(&missing)
-                .expect("Oak-style missing-file fallback")
-                .is_empty()
+        assert_eq!(
+            read_all_gc_journal(&missing).expect("Oak-style missing-file fallback"),
+            Vec::new()
         );
 
         let empty = directory.path.join("empty.log");
@@ -610,10 +608,9 @@ mod tests {
             read_gc_journal(&empty).expect("read empty journal"),
             GarbageCollectionJournalEntry::empty()
         );
-        assert!(
-            read_all_gc_journal(&empty)
-                .expect("read empty journal")
-                .is_empty()
+        assert_eq!(
+            read_all_gc_journal(&empty).expect("read empty journal"),
+            Vec::new()
         );
 
         assert_eq!(
@@ -621,10 +618,9 @@ mod tests {
             GarbageCollectionJournalEntry::empty(),
             "a directory is not a readable journal file"
         );
-        assert!(
-            read_all_gc_journal(&directory.path)
-                .expect("Oak-style unreadable-file fallback")
-                .is_empty()
+        assert_eq!(
+            read_all_gc_journal(&directory.path).expect("Oak-style unreadable-file fallback"),
+            Vec::new()
         );
 
         let invalid_utf8 = directory.path.join("invalid-utf8.log");
@@ -633,10 +629,9 @@ mod tests {
             read_gc_journal(&invalid_utf8).expect("Oak-style invalid UTF-8 fallback"),
             GarbageCollectionJournalEntry::empty()
         );
-        assert!(
-            read_all_gc_journal(&invalid_utf8)
-                .expect("Oak-style invalid UTF-8 fallback")
-                .is_empty()
+        assert_eq!(
+            read_all_gc_journal(&invalid_utf8).expect("Oak-style invalid UTF-8 fallback"),
+            Vec::new()
         );
 
         assert!(matches!(

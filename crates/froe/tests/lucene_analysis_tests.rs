@@ -436,7 +436,7 @@ fn a_cap_of_zero_empties_the_stream() {
         ..AnalyzerSettings::default()
     });
     let produced = analyzer.tokens(ORDINARY_FIELD, "the quick brown fox");
-    assert!(produced.tokens.is_empty());
+    assert_eq!(produced.tokens, Vec::new());
     assert_eq!(produced.final_position_increment, 0);
     assert_eq!(produced.final_offset, 0);
 }

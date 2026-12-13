@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn inverted_or_unsatisfiable_bounds_take_no_term() {
-        assert!(
+        assert_eq!(
             term_ranges(
                 NumericBounds::Long {
                     min: Some(5),
@@ -289,10 +289,10 @@ mod tests {
                 4,
                 true,
                 true
-            )
-            .is_empty()
+            ),
+            Vec::new()
         );
-        assert!(
+        assert_eq!(
             term_ranges(
                 NumericBounds::Long {
                     min: Some(i64::MAX),
@@ -301,10 +301,10 @@ mod tests {
                 4,
                 false,
                 true
-            )
-            .is_empty()
+            ),
+            Vec::new()
         );
-        assert!(
+        assert_eq!(
             term_ranges(
                 NumericBounds::Double {
                     min: Some(0.0),
@@ -313,11 +313,11 @@ mod tests {
                 4,
                 true,
                 true
-            )
-            .is_empty()
+            ),
+            Vec::new()
         );
-        assert!(
-            !term_ranges(
+        assert_ne!(
+            term_ranges(
                 NumericBounds::Double {
                     min: Some(f64::NAN),
                     max: Some(f64::NAN)
@@ -325,8 +325,8 @@ mod tests {
                 4,
                 true,
                 true
-            )
-            .is_empty()
+            ),
+            Vec::new()
         );
     }
 }

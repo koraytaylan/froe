@@ -584,7 +584,7 @@ mod tests {
         inner.end("li").unwrap();
         inner.end_document().unwrap();
         let events = inner.take_body_events();
-        assert!(inner.take_body_events().is_empty());
+        assert_eq!(inner.take_body_events(), Vec::new());
         events
     }
 

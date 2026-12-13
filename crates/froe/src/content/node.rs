@@ -534,7 +534,7 @@ mod tests {
         };
         assert_eq!(blobs("one"), ["b1#10"]);
         assert_eq!(blobs("two"), ["b2#20", "b3#30"]);
-        assert!(blobs("none").is_empty());
+        assert_eq!(blobs("none"), Vec::<String>::new());
         assert_eq!(
             node.property_value_records("s")
                 .expect("readable")

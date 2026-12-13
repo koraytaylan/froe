@@ -86,7 +86,10 @@ fn a_removed_versioned_child_is_restored_from_its_history() {
         values(&staged, after, "/content/v/w", "jcr:mixinTypes"),
         ["mix:versionable"]
     );
-    assert!(values(&staged, after, "/content/v/w", "jcr:predecessors").is_empty());
+    assert_eq!(
+        values(&staged, after, "/content/v/w", "jcr:predecessors"),
+        Vec::<String>::new()
+    );
 }
 
 /// No version of the child's history was created at or before the outer

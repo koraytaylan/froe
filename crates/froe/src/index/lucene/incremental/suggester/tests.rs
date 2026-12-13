@@ -185,7 +185,7 @@ fn an_empty_token_gives_no_gram_and_passes_its_increment_on() {
     assert_eq!(texts, ["a", "ab"]);
     let increments: Vec<i32> = grams.iter().map(|gram| gram.position_increment).collect();
     assert_eq!(increments, [3, 0]);
-    assert!(edge_grams(&[token("", 1)]).is_empty());
+    assert_eq!(edge_grams(&[token("", 1)]), Vec::new());
 }
 
 /// `FieldFactory.newPathField` and `newSuggestField`, as `SugProbe` adds

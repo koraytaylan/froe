@@ -348,7 +348,7 @@ fn is_match(explanation: &Explanation) -> bool {
 }
 
 #[cfg(test)]
-#[expect(clippy::float_cmp, reason = "the expected values are exact")]
+#[allow(clippy::float_cmp, reason = "the expected values are exact")]
 mod tests {
     //! Replays the `boolean` and `boolean-norm` rows of
     //! `lucene-scoring-vectors.tsv`, which `ScoringVectors.java` printed from

@@ -657,10 +657,9 @@ mod tests {
             assert!(sets.primary_types.is_empty());
             assert_eq!(names(&sets.mixin_types), ["qe:Tagged"]);
             assert_eq!(names(&sets.supertypes), ["qe:Tagged", "mix:referenceable"]);
-            assert!(
-                registry
-                    .named_single_valued_properties("qe:Tagged")
-                    .is_empty()
+            assert_eq!(
+                registry.named_single_valued_properties("qe:Tagged"),
+                Vec::<String>::new()
             );
         });
     }
@@ -697,10 +696,9 @@ mod tests {
                 registry.named_single_valued_properties("mix:referenceable"),
                 ["jcr:uuid"]
             );
-            assert!(
-                registry
-                    .named_single_valued_properties("nt:folder")
-                    .is_empty()
+            assert_eq!(
+                registry.named_single_valued_properties("nt:folder"),
+                Vec::<String>::new()
             );
         });
     }
@@ -722,10 +720,9 @@ mod tests {
             assert!(registry.supertypes("qe:Nope").is_empty());
             assert!(registry.primary_subtypes("qe:Nope").is_empty());
             assert!(registry.mixin_subtypes("qe:Nope").is_empty());
-            assert!(
-                registry
-                    .named_single_valued_properties("qe:Nope")
-                    .is_empty()
+            assert_eq!(
+                registry.named_single_valued_properties("qe:Nope"),
+                Vec::<String>::new()
             );
             assert_eq!(node_type_name(registry, "qe:Nope"), None);
         });
@@ -739,10 +736,9 @@ mod tests {
             assert!(registry.supertypes("qe:Loose").is_empty());
             assert!(registry.primary_subtypes("qe:Loose").is_empty());
             assert!(registry.mixin_subtypes("qe:Loose").is_empty());
-            assert!(
-                registry
-                    .named_single_valued_properties("qe:Loose")
-                    .is_empty()
+            assert_eq!(
+                registry.named_single_valued_properties("qe:Loose"),
+                Vec::<String>::new()
             );
             assert_eq!(node_type_name(registry, "qe:Loose"), None);
             assert_eq!(
@@ -781,7 +777,7 @@ mod tests {
             let order = with_null(&sets.primary_types, true);
             assert_eq!(order.len(), 2);
             assert!(order.contains(&None));
-            assert!(with_null(&sets.mixin_types, false).is_empty());
+            assert_eq!(with_null(&sets.mixin_types, false), Vec::new());
         });
     }
 

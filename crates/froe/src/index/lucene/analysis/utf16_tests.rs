@@ -137,7 +137,7 @@ fn the_similarity_chain_keeps_its_hash_units() {
         .collect::<Vec<_>>()
         .join(" ");
     let produced = analyzer.tokens("sim:v", &text);
-    assert!(!produced.tokens.is_empty());
+    assert_ne!(produced.tokens, Vec::new());
     assert_consistent(&produced.tokens);
     for token in &produced.tokens {
         assert_eq!(token.term_utf16.len(), 8);

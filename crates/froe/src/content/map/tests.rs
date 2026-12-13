@@ -55,7 +55,7 @@ fn empty_map_has_no_entries() {
     let map = RecordIdentifier::new(segment, 0);
     assert_eq!(map_size(&provider, map).expect("size"), 0);
     assert_eq!(map_entry(&provider, map, "anything").expect("lookup"), None);
-    assert!(map_entries(&provider, map).expect("entries").is_empty());
+    assert_eq!(map_entries(&provider, map).expect("entries"), Vec::new());
 }
 
 #[test]

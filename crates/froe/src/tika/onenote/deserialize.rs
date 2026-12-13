@@ -729,8 +729,10 @@ impl Jcid {
 /// can be examined without decoding.
 fn check_curly_brace_guid(bytes: &[u8]) -> Outcome {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u16::from_le_bytes(*pair))
         .filter(|&unit| !matches!(unit, 0x7b | 0x2d | 0x7d))
         .collect();
     if !units.len().is_multiple_of(2) || units.len() > 32 {
@@ -738,7 +740,7 @@ fn check_curly_brace_guid(bytes: &[u8]) -> Outcome {
             "IndexOutOfBoundsException: the file data store GUID has the wrong length",
         ));
     }
-    let parses = units.chunks_exact(2).all(|pair| {
+    let parses = units.as_chunks::<2>().0.iter().all(|pair| {
         let first_is_sign = pair[0] == u16::from(b'+');
         (first_is_sign || is_hex_digit(pair[0])) && is_hex_digit(pair[1])
     });

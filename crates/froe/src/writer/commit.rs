@@ -741,7 +741,7 @@ mod tests {
                 release_checkpoint(&store, &listed[0].name).expect("release"),
                 "the checkpoint existed"
             );
-            assert!(list_checkpoints(&store).expect("list").is_empty());
+            assert_eq!(list_checkpoints(&store).expect("list"), Vec::new());
             assert!(
                 !release_checkpoint(&store, "missing").expect("release"),
                 "absent checkpoints report false"
@@ -785,7 +785,7 @@ mod tests {
             lines_before + 1,
             "all checkpoint removals share one persisted head"
         );
-        assert!(list_checkpoints(&store).expect("list").is_empty());
+        assert_eq!(list_checkpoints(&store).expect("list"), Vec::new());
         store.close().expect("close");
     }
 
@@ -868,7 +868,7 @@ mod tests {
             lines_before + 1,
             "the unreferenced set shares one persisted head"
         );
-        assert!(list_checkpoints(&store).expect("list").is_empty());
+        assert_eq!(list_checkpoints(&store).expect("list"), Vec::new());
         store.close().expect("close");
 
         let repository = Repository::open(&directory.path).expect("reopen read-only");

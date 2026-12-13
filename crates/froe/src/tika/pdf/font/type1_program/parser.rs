@@ -276,7 +276,9 @@ fn hex_to_binary(bytes: &[u8]) -> Vec<u8> {
         .filter_map(|digit| u8::try_from(digit).ok())
         .collect();
     digits
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| pair[0] * 16 + pair[1])
         .collect()
 }

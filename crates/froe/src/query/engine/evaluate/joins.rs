@@ -734,7 +734,7 @@ mod tests {
         assert_eq!(r(None, d, &condition, "s", false), not_null);
         let null = property("p", Operator::Equal, None);
         assert_eq!(r(None, None, &condition, "t", false), null);
-        assert!(r(None, None, &condition, "u", false).is_empty());
+        assert_eq!(r(None, None, &condition, "u", false), Vec::new());
         let child = JoinCondition::ChildNode {
             child: "s".into(),
             parent: "t".into(),
@@ -743,14 +743,14 @@ mod tests {
         let exact = |at: &str| one(at, PathRestriction::Exact);
         assert_eq!(r(A, None, &child, "t", false), exact("/content/t"));
         assert_eq!(r(None, None, &child, "t", true), exact(KNOWN_PARENT_PATH));
-        assert!(r(None, None, &child, "t", false).is_empty());
+        assert_eq!(r(None, None, &child, "t", false), Vec::new());
         let children = one("/content/t/a", PathRestriction::DirectChildren);
         assert_eq!(r(None, A, &child, "s", false), children);
         let descendant = JoinCondition::DescendantNode {
             descendant: "s".into(),
             ancestor: "t".into(),
         };
-        assert!(r(A, A, &descendant, "t", true).is_empty());
+        assert_eq!(r(A, A, &descendant, "t", true), Vec::new());
         let all = one(KNOWN_PATH, PathRestriction::AllChildren);
         assert_eq!(r(None, None, &descendant, "s", true), all);
         let same = |path: &str| JoinCondition::SameNode {
@@ -761,7 +761,7 @@ mod tests {
         let content = exact("/content/t/a/jcr:content");
         assert_eq!(r(None, A, &same("jcr:content"), "s", false), content);
         assert_eq!(r(A, None, &same("."), "t", false), exact("/content/t/a"));
-        assert!(r(A, None, &same("x"), "t", false).is_empty());
+        assert_eq!(r(A, None, &same("x"), "t", false), Vec::new());
         assert_eq!(r(None, None, &same("x"), "t", true), exact(KNOWN_PATH));
     }
 

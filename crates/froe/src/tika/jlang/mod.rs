@@ -164,6 +164,6 @@ mod tests {
     #[test]
     fn trim_drops_controls_and_spaces() {
         assert_eq!(trim(&units("\u{1} a b\t")), units("a b").as_slice());
-        assert!(trim(&units("  ")).is_empty());
+        assert_eq!(trim(&units("  ")), []);
     }
 }

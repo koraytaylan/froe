@@ -501,7 +501,7 @@ mod tests {
         .expect("segment-only plan");
 
         assert_eq!(plan.tasks(), &[MaintenanceTask::Segments]);
-        assert!(plan.journal_line_removals().is_empty());
+        assert_eq!(plan.journal_line_removals(), []);
         assert!(
             !plan
                 .actions()

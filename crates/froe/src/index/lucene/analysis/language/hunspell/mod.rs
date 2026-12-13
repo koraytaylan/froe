@@ -217,7 +217,7 @@ mod tests {
     #[test]
     fn dictionary_names_split_without_trimming_or_escapes() {
         assert_eq!(split_dictionary_names("a.dic, b.dic"), ["a.dic", " b.dic"]);
-        assert!(split_dictionary_names(",").is_empty());
+        assert_eq!(split_dictionary_names(","), Vec::<String>::new());
     }
 
     /// The factory over an affix file (none when `None`) and a dictionary,

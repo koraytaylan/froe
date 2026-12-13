@@ -835,7 +835,7 @@ mod tests {
             ArchiveRewritePolicy::default(),
         )
         .expect("blocked immediate replan is a no-op");
-        assert!(first_outcome.deletion_failures.is_empty());
+        assert_eq!(first_outcome.deletion_failures, Vec::new());
         assert!(
             first_outcome.newly_unavailable.is_empty(),
             "a planned rewrite that never published cannot justify graph filtering"

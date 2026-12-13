@@ -866,6 +866,6 @@ fn the_standard_registry_lists_primary_subtypes() {
     assert_eq!(subtypes("nt:base"), primaries);
     assert_eq!(subtypes("rep:Policy"), vec!["rep:ACL"]);
     assert_eq!(subtypes("rep:Authorizable"), vec!["rep:User"]);
-    assert!(subtypes("nt:unstructured").is_empty());
-    assert!(subtypes("mix:referenceable").is_empty());
+    assert_eq!(subtypes("nt:unstructured"), Vec::<&str>::new());
+    assert_eq!(subtypes("mix:referenceable"), Vec::<&str>::new());
 }

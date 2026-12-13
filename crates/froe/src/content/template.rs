@@ -411,14 +411,14 @@ pub(crate) mod tests {
         let template =
             read_template(&provider, RecordIdentifier::new(segment, 20)).expect("template");
         assert_eq!(template.primary_type, None);
-        assert!(template.mixin_types.is_empty());
+        assert_eq!(template.mixin_types, Vec::<String>::new());
         assert_eq!(
             template.child_arity,
             ChildNodeArity::One {
                 child_name: "jcr:content".to_owned()
             }
         );
-        assert!(template.properties.is_empty());
+        assert_eq!(template.properties, Vec::new());
     }
 
     #[test]

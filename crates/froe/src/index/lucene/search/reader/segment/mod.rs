@@ -701,11 +701,9 @@ pub(super) mod tests {
             }
             if documents == 12_000 {
                 assert_eq!(stored_text(&leaf, 1000, ":path"), None);
-                assert!(
-                    leaf.document(1000)
-                        .expect("an empty document")
-                        .fields
-                        .is_empty()
+                assert_eq!(
+                    leaf.document(1000).expect("an empty document").fields,
+                    Vec::new()
                 );
                 assert_eq!(
                     stored_text(&leaf, 11_999, ":path").as_deref(),

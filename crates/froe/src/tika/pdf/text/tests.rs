@@ -1,7 +1,7 @@
 //! The text engine's units, and the whole engine against the hook logs the
 //! image's `PDFBox` writes (`tests/fixtures/tika/pdf-text/`).
 
-#![expect(
+#![allow(
     clippy::float_cmp,
     reason = "the tests compare exact Java float results"
 )]

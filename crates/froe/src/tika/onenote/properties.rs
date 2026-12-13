@@ -233,9 +233,9 @@ impl<'d, 'a> PropertyReader<'d, 'a> {
             ));
         }
         value.property_set = vec![PropertyValue::default(); limit as usize];
-        for index in 0..limit as usize {
+        for slot in &mut value.property_set {
             match self.property_value(identifier, streams, depth + 1) {
-                Ok(element) => value.property_set[index] = element,
+                Ok(element) => *slot = element,
                 Err(Fault::Io(_)) => return Ok(()),
                 Err(fault) => return Err(fault),
             }

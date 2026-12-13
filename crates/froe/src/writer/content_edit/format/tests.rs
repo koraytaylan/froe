@@ -252,7 +252,7 @@ fn a_single_value_and_a_one_element_array_stay_distinct() {
     assert_ne!(single, multiple);
     let empty = parse_property(r#"{"type":"Long","values":[]}"#).unwrap();
     assert_eq!(empty.property_type(), PropertyType::Long);
-    assert!(empty.values().is_empty());
+    assert_eq!(empty.values(), []);
 }
 
 #[test]

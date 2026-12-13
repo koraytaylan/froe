@@ -229,7 +229,7 @@ fn brute_force_transform(stream: &mut ImageStream<'_>) -> Result<i32, Thrown> {
 
 /// `fromBGRtoRGB`: bytes 0 and 2 of every pixel swapped.
 fn swap_first_and_third(mut samples: Vec<u8>) -> Vec<u8> {
-    for pixel in samples.chunks_exact_mut(3) {
+    for pixel in samples.as_chunks_mut::<3>().0 {
         pixel.swap(0, 2);
     }
     samples
@@ -247,7 +247,7 @@ fn ycck_to_cmyk(samples: &[u8]) -> Vec<u8> {
         }
     };
     let mut output = Vec::with_capacity(samples.len());
-    for pixel in samples.chunks_exact(4) {
+    for pixel in samples.as_chunks::<4>().0 {
         let (y, cb, cr) = (
             f32::from(pixel[0]),
             f32::from(pixel[1]),

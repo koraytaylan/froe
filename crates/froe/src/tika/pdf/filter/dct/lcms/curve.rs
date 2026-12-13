@@ -210,7 +210,7 @@ impl ToneCurve {
         let ascending = !self.is_descending();
         let entries = self.table.len();
         let (mut a, mut b) = (0.0, 0.0);
-        for index in 0..samples {
+        for (index, slot) in out.table.iter_mut().enumerate() {
             let y = index as f64 * 65535.0 / (samples - 1) as f64;
             if let Some(cell) = self.interval(y) {
                 let x1 = f64::from(self.table[cell]);
@@ -218,13 +218,13 @@ impl ToneCurve {
                 let y1 = (cell as f64 * 65535.0) / (entries - 1) as f64;
                 let y2 = ((cell + 1) as f64 * 65535.0) / (entries - 1) as f64;
                 if x1 == x2 {
-                    out.table[index] = quick_saturate_word(if ascending { y2 } else { y1 });
+                    *slot = quick_saturate_word(if ascending { y2 } else { y1 });
                     continue;
                 }
                 a = (y2 - y1) / (x2 - x1);
                 b = y2 - a * x2;
             }
-            out.table[index] = quick_saturate_word(a * y + b);
+            *slot = quick_saturate_word(a * y + b);
         }
         Some(out)
     }

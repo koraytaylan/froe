@@ -183,7 +183,7 @@ mod tests {
         );
         let content_root = repository.content_root().expect("content root exists");
         assert_eq!(content_root.child_node_count().expect("count"), 0);
-        assert!(content_root.properties().expect("properties").is_empty());
+        assert_eq!(content_root.properties().expect("properties"), Vec::new());
     }
 
     #[test]

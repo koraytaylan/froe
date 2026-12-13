@@ -806,7 +806,7 @@ mod tests {
         assert_eq!(facets[0].first, Some(string("rep:facet(tags)")));
         let explanation = filter.property_restrictions_of(OAK_SCORE_EXPLANATION);
         assert!(explanation[0].is_not_null_restriction());
-        assert!(filter.property_restrictions_of("jcr:path").is_empty());
+        assert_eq!(filter.property_restrictions_of("jcr:path"), []);
     }
 
     #[test]

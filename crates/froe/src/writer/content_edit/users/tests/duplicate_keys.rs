@@ -204,7 +204,10 @@ fn the_child_count_counts_both_entries_of_one_key() {
     let mut names = children(&staged, head, "/home/users");
     names.sort();
     assert_eq!(names, ["?abc", "a"]);
-    assert!(children(&staged, head, "/home/users/?abc").is_empty());
+    assert_eq!(
+        children(&staged, head, "/home/users/?abc"),
+        Vec::<String>::new()
+    );
 }
 
 #[test]

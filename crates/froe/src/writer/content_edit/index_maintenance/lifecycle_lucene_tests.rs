@@ -267,7 +267,7 @@ fn a_synchronous_lucene_definition_is_built_then_updated_and_its_terms_read_back
         &[&set_line("/content/b", "jcr:title", "String", r#""alpha""#)],
     )
     .unwrap();
-    assert!(staged.index.rebuilt.is_empty());
+    assert_eq!(staged.index.rebuilt, Vec::new());
     let mut found = paths(&store, head);
     found.sort();
     assert_eq!(found, ["/content/a", "/content/b"]);
@@ -616,7 +616,10 @@ fn compat_version_one_names_analyzed_fields_by_the_bare_property() {
         lucene_paths(&store, head, "jcr:title", "beta"),
         ["/content/a"]
     );
-    assert!(lucene_paths(&store, head, "full:jcr:title", "beta").is_empty());
+    assert_eq!(
+        lucene_paths(&store, head, "full:jcr:title", "beta"),
+        Vec::<String>::new()
+    );
 }
 
 /// Two rules, each typing the ordered `count` its own way, over

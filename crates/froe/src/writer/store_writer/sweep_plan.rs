@@ -375,7 +375,7 @@ mod tests {
         let (directory, live) = reclaimable_base_fixture("sweep-authorization");
         let before: Vec<String> = crate::store::list_archive_file_names(&directory.path)
             .expect("list the archives before");
-        assert!(!before.is_empty());
+        assert_ne!(before, Vec::<String>::new());
 
         // A plan naming a disposition this store cannot produce.
         let impossible = StandaloneSegmentCompactionPlan {

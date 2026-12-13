@@ -84,7 +84,10 @@ fn a_change_on_a_checked_in_versionable_checks_it_out_and_in() {
         Some("false")
     );
     assert_eq!(base_version(&staged, head, "/content/v"), "1.1");
-    assert!(values(&staged, head, "/content/v", "jcr:predecessors").is_empty());
+    assert_eq!(
+        values(&staged, head, "/content/v", "jcr:predecessors"),
+        Vec::<String>::new()
+    );
     assert_eq!(
         value(
             &staged,
@@ -107,7 +110,10 @@ fn without_auto_versioning_oak_s_plain_save_is_reproduced() {
     let head = with_versionable(&staged, head);
     let batch = stage_lines(&staged, head, &[&set("/content/v", "title", "t")], false).unwrap();
     let edited = batch.head_after.unwrap();
-    assert!(versions(&staged, edited, &history(&staged, edited, "/content/v")).is_empty());
+    assert_eq!(
+        versions(&staged, edited, &history(&staged, edited, "/content/v")),
+        Vec::<String>::new()
+    );
     let head = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
     let (code, _) = refusal(stage_lines(
         &staged,
@@ -284,7 +290,7 @@ fn only_copy_and_version_properties_make_a_version() {
     }
     let head = apply(&staged, head, &[&version_op("checkin", "/content/o", "")]);
     let batch = run(&staged, head, &[&set("/content/o", "ignore", "x")]);
-    assert!(batch.versioning.is_empty());
+    assert_eq!(batch.versioning, Vec::new());
     let head = batch.head_after.unwrap();
     assert_eq!(
         value(&staged, head, "/content/o", "jcr:isCheckedOut").as_deref(),
@@ -308,7 +314,7 @@ fn an_abort_item_refuses_the_batch() {
     ));
     assert_eq!(code, "OakVersion0003", "{details}");
     let saved = stage_lines(&staged, head, &[&set("/content/o", "abort", "x")], false).unwrap();
-    assert!(saved.versioning.is_empty());
+    assert_eq!(saved.versioning, Vec::new());
 }
 
 /// Case 13: a node moved from one versionable's scope to another's
@@ -522,5 +528,5 @@ fn a_kept_abort_item_still_refuses_a_versioned_edit_beside_it() {
     assert_eq!(code, "OakVersion0003", "{details}");
     // An IGNORE property beside it is no versioned edit.
     let batch = run(&staged, head, &[&set("/content/o", "ignore", "y")]);
-    assert!(batch.versioning.is_empty());
+    assert_eq!(batch.versioning, Vec::new());
 }

@@ -626,7 +626,10 @@ fn a_relative_condition_on_a_property_no_document_has_finds_nothing() {
     let cx = context(&repository);
     // `:fulltext` holds every property, so `hello` on `jcr:content/x`
     // searches `x`, which no document has: no rows, and no error.
-    assert!(rows(&cx, &filter(Some("jcr:content/x"), "hello")).is_empty());
+    assert_eq!(
+        rows(&cx, &filter(Some("jcr:content/x"), "hello")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]

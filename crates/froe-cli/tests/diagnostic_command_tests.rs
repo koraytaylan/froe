@@ -363,7 +363,7 @@ fn debug_cli_preserves_a_relative_repository_path_in_the_header() {
         "archive debug failed: {}",
         String::from_utf8_lossy(&debug.stderr)
     );
-    assert!(debug.stderr.is_empty());
+    assert_eq!(debug.stderr, b"");
     let output = String::from_utf8(debug.stdout).expect("UTF-8 debug output");
     let expected_header_prefix = format!(
         "Debug file {}(",
@@ -399,7 +399,7 @@ fn segment_hex_cli_sanitizes_hostile_info_from_an_independent_read_only_fixture(
         "segment dump failed: {}",
         String::from_utf8_lossy(&segment.stderr)
     );
-    assert!(segment.stderr.is_empty());
+    assert_eq!(segment.stderr, b"");
     let output = String::from_utf8(segment.stdout).expect("UTF-8 segment output");
     let expected_info = format!(
         r"Info: esc=\u{{1b}};osc=\u{{1b}}]0;title\u{{7}};bidi=\u{{202e}}\u{{2066}};literal=\\u{{1b}}, Generation: GCGeneration{{generation=1, fullGeneration=1, isCompacted=true}}{SEGMENT_DUMP_LINE_SEPARATOR}"
@@ -468,7 +468,7 @@ fn debug_cli_escapes_hostile_paths_names_and_non_string_values_end_to_end() {
         "archive debug failed: {}",
         String::from_utf8_lossy(&debug.stderr)
     );
-    assert!(debug.stderr.is_empty());
+    assert_eq!(debug.stderr, b"");
     for &raw_control in b"\x07\x1b" {
         assert!(
             !debug.stdout.contains(&raw_control),
@@ -570,7 +570,7 @@ fn debug_command_reaches_read_only_production_path() {
         "archive debug failed: {}",
         String::from_utf8_lossy(&debug.stderr)
     );
-    assert!(debug.stderr.is_empty());
+    assert_eq!(debug.stderr, b"");
     let debug_output = String::from_utf8(debug.stdout).expect("UTF-8 debug output");
     assert!(debug_output.contains("SegmentNodeState references to"));
     assert!(debug_output.contains("/root/content/ [SegmentNodeState@"));
@@ -647,7 +647,7 @@ fn segment_hex_cli_uses_conventional_sigpipe_for_a_preclosed_stdout() {
         segment.status,
         String::from_utf8_lossy(&segment.stderr)
     );
-    assert!(segment.stderr.is_empty());
+    assert_eq!(segment.stderr, b"");
     assert_eq!(directory_snapshot(&store_path), before);
     assert!(!store_path.join("repo.lock").exists());
 }
@@ -684,7 +684,7 @@ fn debug_cli_uses_conventional_sigpipe_for_a_preclosed_stdout() {
         debug.status,
         String::from_utf8_lossy(&debug.stderr)
     );
-    assert!(debug.stderr.is_empty());
+    assert_eq!(debug.stderr, b"");
     assert_eq!(directory_snapshot(&store_path), before);
     assert!(!store_path.join("repo.lock").exists());
 }
@@ -711,7 +711,7 @@ fn segment_hex_cli_dumps_raw_bytes_when_structural_parsing_fails() {
         "corrupt segment dump failed: {}",
         String::from_utf8_lossy(&segment.stderr)
     );
-    assert!(segment.stderr.is_empty());
+    assert_eq!(segment.stderr, b"");
     let output = String::from_utf8(segment.stdout).expect("UTF-8 segment output");
     assert!(output.starts_with(&format!("Segment {segment_identifier} (")));
     assert!(output.contains("Parse error: invalid segment-tar data:"));

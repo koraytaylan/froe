@@ -117,7 +117,7 @@ fn full_parity_corpus_matches_the_image() {
 }
 
 #[test]
-#[expect(clippy::float_cmp, reason = "the conversion is exact")]
+#[allow(clippy::float_cmp, reason = "the conversion is exact")]
 fn extended_edge_values() {
     // 44100 Hz as AIFF writes it.
     assert_eq!(extended(0x400E, 0xAC44_0000, 0), 44_100.0);

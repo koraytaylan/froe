@@ -494,9 +494,7 @@ enum EscapeType {
 }
 
 /// `EscapeQuerySyntaxImpl.escapableTermChars`, in order.
-const ESCAPABLE_TERM_CHARS: [u8; 15] = [
-    b'"', b'<', b'>', b'=', b'!', b'(', b')', b'^', b'[', b'{', b':', b']', b'}', b'~', b'/',
-];
+const ESCAPABLE_TERM_CHARS: [u8; 15] = *b"\"<>=!()^[{:]}~/";
 
 /// `escapableWhiteChars`, in order.
 const ESCAPABLE_WHITE_CHARS: [u16; 7] = [0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x08, 0x3000];
