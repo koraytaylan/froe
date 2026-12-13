@@ -151,7 +151,7 @@ impl<'bytes> ByteInput<'bytes> {
 
 /// `PackedInts` `PACKED` values, most significant bit first.
 pub(crate) fn unpack(bytes: &[u8], count: usize, bits: u32) -> Vec<u64> {
-    let mut values = Vec::with_capacity(count);
+    let mut values = Vec::with_capacity(count.min(1 << 20));
     let mut bit = 0usize;
     for _ in 0..count {
         let mut value = 0u64;
@@ -167,9 +167,12 @@ pub(crate) fn unpack(bytes: &[u8], count: usize, bits: u32) -> Vec<u64> {
     values
 }
 
-/// `ceil(count * bits / 8)`.
-pub(crate) const fn packed_length(count: usize, bits: u32) -> usize {
-    (count * bits as usize).div_ceil(8)
+/// `ceil(count * bits / 8)`, or `None` if `count * bits` overflows `usize`.
+pub(crate) const fn packed_length(count: usize, bits: u32) -> Option<usize> {
+    match count.checked_mul(bits as usize) {
+        Some(total_bits) => Some(total_bits.div_ceil(8)),
+        None => None,
+    }
 }
 
 /// `BitUtil.zigZagDecode`.

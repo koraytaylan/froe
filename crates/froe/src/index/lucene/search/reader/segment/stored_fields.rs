@@ -383,7 +383,11 @@ fn read_packed<Source: Read + Seek>(
 ) -> Result<Vec<u64>, SearchError> {
     let bits = bits.unsigned_abs();
     let bytes = if packed_version >= PACKED_VERSION_BYTE_ALIGNED {
-        packed_length(count, bits)
+        packed_length(count, bits).ok_or_else(|| {
+            corrupt(format!(
+                "{count} packed values of {bits} bits overflow .fdx"
+            ))
+        })?
     } else {
         (count * bits as usize).div_ceil(64) * 8
     };

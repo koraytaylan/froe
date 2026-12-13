@@ -70,7 +70,7 @@ impl SegmentFiles {
         let mut input = ByteInput::new(data_name, data);
         input.header("Lucene40StoredFieldsData", 0, 0)?;
         let count = usize::try_from(self.document_count).unwrap_or(0);
-        let mut documents = Vec::with_capacity(count);
+        let mut documents = Vec::with_capacity(count.min(index.length() / 8).min(1 << 20));
         for _ in 0..count {
             let pointer = usize::try_from(index.long()?).map_err(|_| index.malformed("pointer"))?;
             input.seek(pointer)?;
