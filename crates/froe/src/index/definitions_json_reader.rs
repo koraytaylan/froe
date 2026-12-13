@@ -333,23 +333,24 @@ impl Parser<'_> {
                         b'r' => text.push('\r'),
                         b't' => text.push('\t'),
                         b'u' => {
-                            let start = self.position;
-                            if self.position + 4 > self.bytes.len() {
-                                return Err(malformed(start, "a truncated \\u escape"));
+                            let code = self.read_u_escape()?;
+                            if (0xD800..=0xDBFF).contains(&code)
+                                && self.bytes[self.position..].starts_with(b"\\u")
+                            {
+                                let saved = self.position;
+                                self.position += 2;
+                                let low = self.read_u_escape()?;
+                                if (0xDC00..=0xDFFF).contains(&low) {
+                                    let combined =
+                                        0x1_0000 + (((code - 0xD800) << 10) | (low - 0xDC00));
+                                    text.push(char::from_u32(combined).unwrap_or('\u{fffd}'));
+                                } else {
+                                    self.position = saved;
+                                    text.push('\u{fffd}');
+                                }
+                            } else {
+                                text.push(char::from_u32(code).unwrap_or('\u{fffd}'));
                             }
-                            let digits =
-                                std::str::from_utf8(&self.bytes[self.position..self.position + 4])
-                                    .map_err(|_| {
-                                        malformed(start, "a \\u escape that is not UTF-8")
-                                    })?;
-                            let code = u32::from_str_radix(digits, 16).map_err(|_| {
-                                malformed(
-                                    start,
-                                    format!("a \\u escape {digits:?} that is not hexadecimal"),
-                                )
-                            })?;
-                            self.position += 4;
-                            text.push(char::from_u32(code).unwrap_or('\u{fffd}'));
                         }
                         other => {
                             return Err(malformed(
@@ -375,6 +376,24 @@ impl Parser<'_> {
             }
         }
     }
+
+    /// Reads four hexadecimal digits after `\u`.
+    fn read_u_escape(&mut self) -> IndexResult<u32> {
+        let start = self.position;
+        if self.position + 4 > self.bytes.len() {
+            return Err(malformed(start, "a truncated \\u escape"));
+        }
+        let digits = std::str::from_utf8(&self.bytes[self.position..self.position + 4])
+            .map_err(|_| malformed(start, "a \\u escape that is not UTF-8"))?;
+        let code = u32::from_str_radix(digits, 16).map_err(|_| {
+            malformed(
+                start,
+                format!("a \\u escape {digits:?} that is not hexadecimal"),
+            )
+        })?;
+        self.position += 4;
+        Ok(code)
+    }
 }
 
 /// How many bytes a UTF-8 sequence starting with `byte` occupies.
@@ -397,18 +416,27 @@ fn split_type_code(text: &str) -> (PropertyType, String) {
     if let Some(rest) = text.strip_prefix(":blobId:") {
         return (PropertyType::Binary, rest.to_owned());
     }
-    let units: Vec<u16> = text.encode_utf16().take(4).collect();
-    if units.len() >= 4 && units[3] == u16::from(b':') {
-        let code: String = text.chars().take(3).collect();
-        let rest: String = text.chars().skip(4).collect();
-        if let Some(property_type) = property_type_for_code(&code) {
-            return (property_type, rest);
+    let mut utf16_len = 0usize;
+    for (byte_at, ch) in text.char_indices() {
+        if utf16_len == 3 {
+            if ch == ':' {
+                let code = &text[..byte_at];
+                let rest = text[byte_at + ch.len_utf8()..].to_owned();
+                if let Some(property_type) = property_type_for_code(code) {
+                    return (property_type, rest);
+                }
+                // A three-character prefix that names no type is still consumed:
+                // the renderer's `str:` escape exists precisely so a STRING whose
+                // text looks like this round-trips, and `TypeCodes.split` is
+                // positional rather than a lookup.
+                return (PropertyType::String, rest);
+            }
+            break;
         }
-        // A three-character prefix that names no type is still consumed:
-        // the renderer's `str:` escape exists precisely so a STRING whose
-        // text looks like this round-trips, and `TypeCodes.split` is
-        // positional rather than a lookup.
-        return (PropertyType::String, rest);
+        utf16_len += ch.len_utf16();
+        if utf16_len > 3 {
+            break;
+        }
     }
     (PropertyType::String, text.to_owned())
 }
@@ -636,5 +664,18 @@ mod tests {
     #[test]
     fn an_empty_object_parses_to_no_definitions() {
         assert!(parse("{}").expect("parse").definitions.is_empty());
+    }
+
+    #[test]
+    fn surrogate_pairs_combine_and_split_type_code_uses_utf16_index() {
+        let parsed = property(&one_definition("\"p\": \"\\uD83D\\uDE00\""), "p");
+        assert_eq!(parsed.values, vec!["😀".to_owned()]);
+
+        let unpaired = property(&one_definition("\"p\": \"\\uD800\\u0041\""), "p");
+        assert_eq!(unpaired.values, vec!["\u{fffd}A".to_owned()]);
+
+        let prefixed = property(&one_definition("\"p\": \"\\uD83D\\uDE00a:rest\""), "p");
+        assert_eq!(prefixed.property_type, PropertyType::String);
+        assert_eq!(prefixed.values, vec!["rest".to_owned()]);
     }
 }

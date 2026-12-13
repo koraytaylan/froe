@@ -142,20 +142,20 @@ impl SpillRecord for PostingRecord {
 
     fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = ByteReader::new(bytes);
-        let order_length = reader.int()? as usize;
+        let order_length = reader.length()?;
         let field_order = reader.take(order_length)?.to_vec();
         let field = reader.int()?;
-        let term_length = reader.int()? as usize;
+        let term_length = reader.length()?;
         let term = reader.take(term_length)?.to_vec();
         let document = reader.int()?;
         let frequency = reader.int()?;
-        let count = reader.int()? as usize;
-        let mut positions = Vec::with_capacity(count);
+        let count = reader.length()?;
+        let mut positions = Vec::with_capacity(count.min(reader.remaining() / 16));
         for _ in 0..count {
             let position = reader.int()?;
             let start_offset = reader.int()?;
             let end_offset = reader.int()?;
-            let length = reader.int()? as usize;
+            let length = reader.length()?;
             let payload = reader.take(length)?;
             positions.push(PostingPosition {
                 position,
@@ -199,7 +199,7 @@ impl SpillRecord for ValueRecord {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let mut reader = ByteReader::new(bytes);
         let present = reader.take(1)?[0] == 1;
-        let length = reader.int()? as usize;
+        let length = reader.length()?;
         let value = reader.take(length)?.to_vec();
         Ok(Self {
             value: present.then_some(value),
@@ -224,18 +224,24 @@ impl<'bytes> ByteReader<'bytes> {
         Self { bytes, at: 0 }
     }
 
+    const fn remaining(&self) -> usize {
+        self.bytes.len().saturating_sub(self.at)
+    }
+
     fn take(&mut self, count: usize) -> Result<&'bytes [u8]> {
-        if self.at + count > self.bytes.len() {
-            return Err(Error::InvalidFormat {
+        let end = self
+            .at
+            .checked_add(count)
+            .filter(|&end| end <= self.bytes.len())
+            .ok_or_else(|| Error::InvalidFormat {
                 details: format!(
                     "a spilled record is {} bytes and {count} more were asked for at {}",
                     self.bytes.len(),
                     self.at
                 ),
-            });
-        }
-        let taken = &self.bytes[self.at..self.at + count];
-        self.at += count;
+            })?;
+        let taken = &self.bytes[self.at..end];
+        self.at = end;
         Ok(taken)
     }
 
@@ -243,6 +249,13 @@ impl<'bytes> ByteReader<'bytes> {
         Ok(i32::from_be_bytes(
             self.take(4)?.try_into().expect("four bytes"),
         ))
+    }
+
+    fn length(&mut self) -> Result<usize> {
+        let raw = self.int()?;
+        usize::try_from(raw).map_err(|_| Error::InvalidFormat {
+            details: format!("a negative length {raw} in a spilled record"),
+        })
     }
 }
 
@@ -841,5 +854,31 @@ mod tests {
             "one pass reduces {} runs to two",
             MAXIMUM_FAN_IN + 5
         );
+    }
+
+    #[test]
+    fn spill_decoders_reject_negative_lengths_and_overflow_without_panic() {
+        use super::{ByteReader, PostingRecord, SpillRecord, ValueRecord};
+
+        let mut reader = ByteReader::new(&[0u8; 4]);
+        assert!(reader.take(1).is_ok());
+        assert!(reader.take(usize::MAX).is_err());
+
+        let mut negative_posting = Vec::new();
+        negative_posting.extend_from_slice(&(-1i32).to_be_bytes());
+        assert!(PostingRecord::decode(&negative_posting).is_err());
+
+        let mut huge_positions = Vec::new();
+        huge_positions.extend_from_slice(&0i32.to_be_bytes()); // field_order len
+        huge_positions.extend_from_slice(&0i32.to_be_bytes()); // field
+        huge_positions.extend_from_slice(&0i32.to_be_bytes()); // term len
+        huge_positions.extend_from_slice(&0i32.to_be_bytes()); // document
+        huge_positions.extend_from_slice(&1i32.to_be_bytes()); // frequency
+        huge_positions.extend_from_slice(&i32::MAX.to_be_bytes()); // positions count
+        assert!(PostingRecord::decode(&huge_positions).is_err());
+
+        let mut negative_value = vec![1u8];
+        negative_value.extend_from_slice(&(-1i32).to_be_bytes());
+        assert!(ValueRecord::decode(&negative_value).is_err());
     }
 }

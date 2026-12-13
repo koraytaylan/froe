@@ -398,10 +398,11 @@ impl DocIdSetIterator for FixedBitSetIterator {
     }
 
     fn advance(&mut self, target: i32) -> Result<i32, SearchError> {
+        let target = target.max(0);
         if self.doc == NO_MORE_DOCS || target >= self.num_bits {
             self.doc = NO_MORE_DOCS;
         } else {
-            self.doc = self.next_set(target.max(0));
+            self.doc = self.next_set(target);
         }
         Ok(self.doc)
     }
@@ -449,5 +450,18 @@ pub(crate) fn multi_term_doc_id_set(
         if !next_accepted(terms.as_mut())? {
             return Ok(Some(bits));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::FixedBitSetIterator;
+    use crate::index::lucene::search::api::{DocIdSetIterator, NO_MORE_DOCS};
+
+    #[test]
+    fn fixed_bit_set_advance_with_negative_target_on_empty_bitset_returns_no_more_docs() {
+        let mut iter = FixedBitSetIterator::new(0);
+        assert_eq!(iter.advance(-1).expect("advance"), NO_MORE_DOCS);
+        assert_eq!(iter.doc_id(), NO_MORE_DOCS);
     }
 }

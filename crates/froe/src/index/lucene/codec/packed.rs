@@ -255,17 +255,34 @@ pub fn write_monotonic_block_packed<Sink: Write>(
             zig_zag_encode(value.wrapping_sub(minimum).wrapping_sub(expected))
         })
         .collect();
-    let widest = deltas.iter().copied().max().unwrap_or(0);
+    let widest: u64 = deltas.iter().fold(0u64, |acc, &delta| acc | (delta as u64));
 
     output.write_vlong(minimum)?;
     output.write_int(average.to_bits() as i32)?;
     if widest == 0 {
         output.write_vint(0)?;
     } else {
-        let bits = bits_required(widest as u64);
+        let bits = bits_required(widest);
         output.write_vint(bits as i32)?;
         let encoded: Vec<u64> = deltas.iter().map(|delta| *delta as u64).collect();
         write_packed(output, &encoded, bits)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_monotonic_block_packed;
+    use crate::index::lucene::codec::data_output::CodecOutput;
+
+    #[test]
+    fn monotonic_block_packed_uses_unsigned_widest_for_high_bit_zigzag_deltas() {
+        let mut out = CodecOutput::new(Vec::new());
+        // minimum = 0, average = 0.0; middle delta = i64::MAX -> zig_zag_encode(i64::MAX) = -2i64 (0xFFFF_FFFF_FFFF_FFFE_u64)
+        write_monotonic_block_packed(&mut out, &[0, i64::MAX, 0]).expect("writes");
+        let bytes = out.into_inner();
+        // vlong(0) = 1 byte, int(avg) = 4 bytes, bits = vint(64) = 1 byte, packed = 3 * 8 = 24 bytes
+        assert_eq!(bytes[5], 64);
+        assert_eq!(bytes.len(), 1 + 4 + 1 + 24);
+    }
 }
