@@ -16,6 +16,8 @@ const OBJECT_NUMBER_THRESHOLD: i64 = 10_000_000_000;
 const GENERATION_NUMBER_THRESHOLD: i32 = 65535;
 /// `BaseParser.MAX_LENGTH_LONG`: the digits of `Long.MAX_VALUE`.
 const MAX_LENGTH_LONG: usize = 19;
+/// Maximum nesting depth of COS dictionaries and arrays.
+const MAX_COS_DEPTH: usize = 256;
 
 /// `BaseParser` over a source: the state its subclasses share.
 #[derive(Debug)]
@@ -28,6 +30,8 @@ pub(crate) struct Lexer<S> {
     /// Whether this is a `PDFStreamParser` (`parseDirObject` answers
     /// `null` for an unexpected token rather than `COSNull`).
     pub(crate) stream_parser: bool,
+    /// Current nesting depth of `parse_cos_dictionary` / `parse_cos_array`.
+    pub(crate) container_depth: usize,
 }
 
 /// `BaseParser.isEndOfName(int)`.
@@ -70,7 +74,20 @@ impl<S: SequentialSource> Lexer<S> {
             source,
             has_document,
             stream_parser,
+            container_depth: 0,
         }
+    }
+
+    /// Enters a COS container, refusing past [`MAX_COS_DEPTH`].
+    pub(crate) fn enter_container(&mut self) -> PdfResult<()> {
+        if self.container_depth >= MAX_COS_DEPTH {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
+                "COS container nesting exceeds parser stack depth limit".into(),
+            ));
+        }
+        self.container_depth += 1;
+        Ok(())
     }
 
     /// `peek()`.

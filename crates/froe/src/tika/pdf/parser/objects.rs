@@ -172,6 +172,14 @@ impl<S: SequentialSource> Lexer<S> {
 
     /// `parseCOSDictionary()`.
     pub(crate) fn parse_cos_dictionary(&mut self) -> PdfResult<Dictionary> {
+        self.enter_container()?;
+        let result = self.parse_cos_dictionary_inner();
+        self.container_depth -= 1;
+        result
+    }
+
+    /// Body of [`Self::parse_cos_dictionary`] under the depth guard.
+    fn parse_cos_dictionary_inner(&mut self) -> PdfResult<Dictionary> {
         self.read_expected_char(b'<')?;
         self.read_expected_char(b'<')?;
         self.skip_spaces()?;
@@ -182,8 +190,13 @@ impl<S: SequentialSource> Lexer<S> {
             if character == i32::from(b'>') {
                 break;
             } else if character == i32::from(b'/') {
-                if !self.parse_name_value_pair(&mut dictionary)? {
-                    return Ok(dictionary);
+                let key = self.parse_cos_name()?;
+                let value = self.parse_dictionary_value()?;
+                self.skip_spaces()?;
+                match value {
+                    None => return Ok(dictionary),
+                    Some((_, true)) => {}
+                    Some((object, false)) => dictionary.set(&key, object),
                 }
             } else if self.read_until_end_of_dictionary()? {
                 return Ok(dictionary);
@@ -245,32 +258,27 @@ impl<S: SequentialSource> Lexer<S> {
         Ok(is_object)
     }
 
-    /// `parseCOSDictionaryNameValuePair`: false for a `null` value.
-    fn parse_name_value_pair(&mut self, dictionary: &mut Dictionary) -> PdfResult<bool> {
-        let key = self.parse_cos_name()?;
-        let value = self.parse_dictionary_value()?;
-        self.skip_spaces()?;
-        match value {
-            None => Ok(false),
-            Some((_, true)) => Ok(true),
-            Some((object, false)) => {
-                dictionary.set(&key, object);
-                Ok(true)
-            }
-        }
-    }
-
     /// `parseCOSDictionaryValue()`: a value or `n g R`, with whether it is
     /// an out-of-range `COSInteger` (which the caller skips).
     fn parse_dictionary_value(&mut self) -> PdfResult<Option<(Object, bool)>> {
-        let Some(value) = self.parse_dictionary_number_or_object()? else {
-            return Ok(None);
-        };
         self.skip_spaces()?;
-        let number = match value {
-            DictionaryValue::Number(number) => number,
-            DictionaryValue::Other(object) => return Ok(Some((object, false))),
-        };
+        let character = self.peek()?;
+        if !u8::try_from(character)
+            .is_ok_and(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b'+' | b'.'))
+        {
+            let value = self
+                .parse_dir_object()?
+                .map(|parsed| (into_object(parsed), false));
+            self.skip_spaces()?;
+            return Ok(value);
+        }
+        self.parse_dictionary_number_or_reference()
+    }
+
+    /// Number or `n g R` inside a dictionary value.
+    fn parse_dictionary_number_or_reference(&mut self) -> PdfResult<Option<(Object, bool)>> {
+        let number = self.parse_cos_number()?;
+        self.skip_spaces()?;
         if !self.next_is_digit()? {
             let invalid = matches!(number, Number::Integer { valid: false, .. });
             return Ok(Some((number.object(), invalid)));
@@ -282,22 +290,6 @@ impl<S: SequentialSource> Lexer<S> {
             self.dictionary_reference(&number, generation.as_ref())?,
             false,
         )))
-    }
-
-    /// The first `parseDirObject` of `parseCOSDictionaryValue`, telling a
-    /// number (which may start a reference) from anything else.
-    fn parse_dictionary_number_or_object(&mut self) -> PdfResult<Option<DictionaryValue>> {
-        self.skip_spaces()?;
-        let character = self.peek()?;
-        if u8::try_from(character)
-            .is_ok_and(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b'+' | b'.'))
-        {
-            return Ok(Some(DictionaryValue::Number(self.parse_cos_number()?)));
-        }
-        match self.parse_dir_object()? {
-            None => Ok(None),
-            Some(parsed) => Ok(Some(DictionaryValue::Other(into_object(parsed)))),
-        }
     }
 
     /// The reference `parseCOSDictionaryValue` builds after reading `R`,
@@ -329,17 +321,17 @@ impl<S: SequentialSource> Lexer<S> {
     }
 }
 
-/// The first value of a dictionary entry.
-enum DictionaryValue {
-    /// A `COSNumber`.
-    Number(Number),
-    /// Anything else.
-    Other(Object),
-}
-
 impl<S: SequentialSource> Lexer<S> {
     /// `parseCOSArray()`.
     pub(crate) fn parse_cos_array(&mut self) -> PdfResult<Vec<Object>> {
+        self.enter_container()?;
+        let result = self.parse_cos_array_inner();
+        self.container_depth -= 1;
+        result
+    }
+
+    /// Body of [`Self::parse_cos_array`] under the depth guard.
+    fn parse_cos_array_inner(&mut self) -> PdfResult<Vec<Object>> {
         self.read_expected_char(b'[')?;
         let mut elements: Vec<Object> = Vec::new();
         self.skip_spaces()?;
@@ -579,4 +571,38 @@ impl<S: SequentialSource> Lexer<S> {
 /// The `IOException` of an unterminated hexadecimal string.
 fn missing_hex_bracket() -> PdfError {
     PdfError::Io("Missing closing bracket for hex string. Reached EOS.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::parser::source::InputStreamSource;
+
+    #[test]
+    fn deeply_nested_arrays_hit_stack_depth_limit() {
+        let mut input = vec![b'['; 1_000];
+        input.extend(std::iter::repeat_n(b']', 1_000));
+        let mut lexer = Lexer::new(InputStreamSource::new(vec![&input]), true, false);
+        let err = lexer.parse_dir_object().unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::StackDepth, _)),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(lexer.container_depth, 0);
+    }
+
+    #[test]
+    fn deeply_nested_dictionaries_hit_stack_depth_limit() {
+        let mut input = b"<< /A ".repeat(1_000);
+        input.extend_from_slice(b"1");
+        input.extend(std::iter::repeat_n(b" >>", 1_000).flat_map(|s| s.iter().copied()));
+        let mut lexer = Lexer::new(InputStreamSource::new(vec![&input]), true, false);
+        let err = lexer.parse_dir_object().unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::StackDepth, _)),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(lexer.container_depth, 0);
+    }
 }
