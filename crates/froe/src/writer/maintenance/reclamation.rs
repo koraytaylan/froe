@@ -132,6 +132,10 @@ pub(super) fn predict_shared_bulk_segments(
             let mut shared = HashSet::new();
             let mut visited: HashSet<RecordIdentifier> = HashSet::new();
             let mut pending = vec![head];
+            let checkpoints_container = repository
+                .node(head)
+                .child_node("checkpoints")?
+                .map(|node| node.record_identifier());
             let mut traced = crate::progress::StrideCounter::new(SEGMENT_TRACE_REPORT_STRIDE);
             while let Some(record) = pending.pop() {
                 if !visited.insert(record) {
@@ -170,13 +174,13 @@ pub(super) fn predict_shared_bulk_segments(
                         )?;
                     }
                 }
-                let is_checkpoint_container = record == head;
+                let is_checkpoints_container = checkpoints_container == Some(record);
                 for (name, child) in node.child_node_entries()? {
                     // The one place a name matters, and the same one the copy
                     // reads: a checkpoint this run retires is not descended
                     // into, exactly as `deep_copy_super_root_with_progress`
                     // declines to enter it.
-                    if !is_checkpoint_container
+                    if is_checkpoints_container
                         && !omitted_checkpoints.is_empty()
                         && omitted_checkpoints.contains(&name)
                     {

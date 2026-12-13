@@ -168,3 +168,209 @@ fn residue_sweep_rewrite_upgrades_version_one_manifest_to_version_two() {
     compact(&store, options).expect("apply residue sweep");
     assert_upgraded_v2_manifest_preserving_custom_property(&store);
 }
+
+fn write_checkpoint_named_root_archive(
+    store: &Path,
+    checkpoint_name: &str,
+) -> froe::segment::record::RecordIdentifier {
+    use froe::content::property::PropertyType;
+    use froe::writer::{
+        ChildNodesToWrite, GarbageCollectionGeneration, PropertyToWrite, PropertyValuesToWrite,
+    };
+
+    let gen_zero = GarbageCollectionGeneration {
+        generation: 0,
+        full_generation: 0,
+        is_compacted: false,
+    };
+    let writer = WritableRepository::open(store).expect("open archive 1");
+    let mut record_writer = writer.record_writer(gen_zero);
+    let root_blob = record_writer
+        .write_binary_content(&vec![0x11u8; 256 * 1024])
+        .expect("write root bulk");
+    let content_child = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[PropertyToWrite {
+                name: "jcr:data".to_owned(),
+                property_type: PropertyType::Binary,
+                values: PropertyValuesToWrite::Single(root_blob),
+            }],
+        )
+        .expect("write content child");
+    let root = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: checkpoint_name.to_owned(),
+                node: content_child,
+            },
+            &[],
+        )
+        .expect("write root");
+    let head = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("write interim head");
+    record_writer.finish().expect("finish archive 1");
+    assert!(writer.compare_and_set_head(writer.head(), head));
+    writer.close().expect("close archive 1");
+    root
+}
+
+fn write_expired_checkpoint_archive(
+    store: &Path,
+    checkpoint_name: &str,
+    root_record: froe::segment::record::RecordIdentifier,
+) {
+    use froe::content::property::PropertyType;
+    use froe::writer::{
+        ChildNodesToWrite, GarbageCollectionGeneration, PropertyToWrite, PropertyValuesToWrite,
+    };
+
+    let gen_zero = GarbageCollectionGeneration {
+        generation: 0,
+        full_generation: 0,
+        is_compacted: false,
+    };
+    let writer = WritableRepository::open(store).expect("open archive 2");
+    let mut record_writer = writer.record_writer(gen_zero);
+    let cp_blob = record_writer
+        .write_binary_content(&vec![0x22u8; 256 * 1024])
+        .expect("write cp bulk");
+    let cp_root = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[PropertyToWrite {
+                name: "jcr:data".to_owned(),
+                property_type: PropertyType::Binary,
+                values: PropertyValuesToWrite::Single(cp_blob),
+            }],
+        )
+        .expect("write cp root");
+    let timestamp_prop = record_writer.write_string("1").expect("write timestamp");
+    let cp_entry = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: cp_root,
+            },
+            &[PropertyToWrite {
+                name: "timestamp".to_owned(),
+                property_type: PropertyType::Long,
+                values: PropertyValuesToWrite::Single(timestamp_prop),
+            }],
+        )
+        .expect("write cp entry");
+    let checkpoints = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: checkpoint_name.to_owned(),
+                node: cp_entry,
+            },
+            &[],
+        )
+        .expect("write checkpoints container");
+    let head = record_writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                ("root".to_owned(), root_record),
+                ("checkpoints".to_owned(), checkpoints),
+            ]),
+            &[],
+        )
+        .expect("write final head");
+    record_writer.finish().expect("finish archive 2");
+    assert!(writer.compare_and_set_head(writer.head(), head));
+    writer.close().expect("close archive 2");
+}
+
+fn build_checkpoint_named_content_store(store: &Path, checkpoint_name: &str) {
+    let writer = WritableRepository::open(store).expect("bootstrap");
+    writer.close().expect("close bootstrap");
+    let root_record = write_checkpoint_named_root_archive(store, checkpoint_name);
+    write_expired_checkpoint_archive(store, checkpoint_name, root_record);
+}
+
+#[test]
+fn predict_shared_bulk_segments_keeps_content_node_named_after_omitted_checkpoint() {
+    use froe::content::node::PropertyValues;
+    use froe::content::property::PropertyValue;
+    use froe::content::value::BinaryValue;
+    use froe::writer::{CompactionAction, plan_compaction};
+
+    let directory = ReindexDir::new("predict-bulk-checkpoint-filter");
+    let store = directory.store();
+    let checkpoint_name = "cp-omitted";
+    build_checkpoint_named_content_store(&store, checkpoint_name);
+
+    let options = CompactionOptions::default().with_compaction(CompactionKind::Full);
+    let plan = plan_compaction(&store, &options).expect("plan compaction");
+    assert!(
+        plan.actions().iter().any(|action| matches!(
+            action,
+            CompactionAction::RemoveCheckpoints { names, .. }
+                if names.iter().any(|name| name == checkpoint_name)
+        )),
+        "expected checkpoint {checkpoint_name} to be omitted: {:?}",
+        plan.actions()
+    );
+    assert!(
+        !plan.actions().iter().any(|action| matches!(
+            action,
+            CompactionAction::RemoveReclaimableArchive { file_name, .. }
+                if file_name == "data00001a.tar"
+        )),
+        "archive holding bulk segment of /root/{checkpoint_name} must NOT be predicted as wholly removable: {:?}",
+        plan.actions()
+    );
+    assert!(
+        plan.actions().iter().any(|action| matches!(
+            action,
+            CompactionAction::RemoveReclaimableArchive { file_name, .. }
+                if file_name == "data00002a.tar"
+        )),
+        "archive holding only the omitted checkpoint's segments must be predicted removable: {:?}",
+        plan.actions()
+    );
+
+    compact(&store, options).expect("apply compaction");
+    let repository = Repository::open(&store).expect("reopen compacted store");
+    let node = repository
+        .node_at_path(&format!("/{checkpoint_name}"))
+        .expect("resolve content node")
+        .expect("content node exists");
+    let prop = node
+        .property("jcr:data")
+        .expect("read property")
+        .expect("jcr:data exists");
+    let PropertyValues::Single(PropertyValue::Binary(BinaryValue::Inline {
+        length,
+        record_identifier,
+    })) = prop.values
+    else {
+        panic!("expected inline binary value");
+    };
+    assert_eq!(length, 256 * 1024);
+    let bytes = froe::content::value::read_binary_content(&repository, record_identifier)
+        .expect("read binary bytes");
+    assert!(bytes.iter().all(|&b| b == 0x11));
+}
