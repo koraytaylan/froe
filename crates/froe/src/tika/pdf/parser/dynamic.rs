@@ -285,7 +285,9 @@ impl CosParser<'_> {
             };
         }
         let text = format!("[{}, {}, {}]", widths[0], widths[1], widths[2]);
-        if widths.iter().any(|&width| width < 0) || widths.iter().sum::<i32>() > 20 {
+        if widths.iter().any(|&width| width < 0)
+            || widths.iter().map(|&w| i64::from(w)).sum::<i64>() > 20
+        {
             return Err(PdfError::Io(format!("Incorrect /W array in XRef: {text}")));
         }
         Ok(widths.map(|width| width as usize))
@@ -370,5 +372,34 @@ impl ObjectNumbers {
         let number = self.number;
         self.number = self.number.wrapping_add(1);
         number
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tika::pdf::cos::Dictionary;
+
+    #[test]
+    fn xref_stream_widths_overflow_rejected() {
+        let parser = CosParser::new(b"%PDF-1.4\n");
+        let mut dict = Dictionary::default();
+        dict.set(
+            "W",
+            Object::Array(Rc::new(vec![
+                Object::Integer(i64::from(i32::MAX)),
+                Object::Integer(i64::from(i32::MAX)),
+                Object::Integer(0),
+            ])),
+        );
+        let stream = Stream {
+            dictionary: dict,
+            data: Rc::from(Vec::new()),
+        };
+        let err = parser.xref_stream_widths(&stream).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Io(ref msg) if msg.contains("Incorrect /W array in XRef")),
+            "unexpected error: {err:?}"
+        );
     }
 }
