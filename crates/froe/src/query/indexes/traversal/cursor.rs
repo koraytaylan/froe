@@ -174,6 +174,7 @@ impl<'a> TraversingCursor<'a> {
 
     /// `readCount`: the entries read so far, hidden ones included — what
     /// the read limit counts (QL §13.1).
+    #[cfg(test)]
     pub(crate) fn entries_read(&self) -> i64 {
         self.read_count
     }

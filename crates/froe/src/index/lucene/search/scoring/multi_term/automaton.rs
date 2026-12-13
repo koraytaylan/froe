@@ -85,11 +85,6 @@ impl Nfa {
         self.states[from].epsilons.push(to);
     }
 
-    /// Whether `state` accepts.
-    pub(crate) fn is_accept(&self, state: usize) -> bool {
-        self.states[state].accept
-    }
-
     /// Sets whether `state` accepts.
     pub(crate) fn set_accept(&mut self, state: usize, accept: bool) {
         self.states[state].accept = accept;

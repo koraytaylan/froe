@@ -48,11 +48,6 @@
 //! `QueryImpl`'s tie-break. [`IndexPlan::plan_name`] cannot hold Java's
 //! `null`; it is `""` here, and the engine (task 1338) owns the tie.
 
-#![allow(
-    dead_code,
-    reason = "the engine (task 1338) registers the index and runs its cursor"
-)]
-
 mod constructor;
 #[cfg(test)]
 mod feature_tests;

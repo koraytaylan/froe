@@ -21,12 +21,6 @@
 //! it drives an allocation; corrupt input is a [`SearchError`], never a
 //! panic.
 
-#![allow(
-    dead_code,
-    reason = "the segment reader of plan 0013; the terms (1340), doc-values (1341) and leaf-view \
-              (1342) tasks are its remaining callers"
-)]
-
 pub(crate) mod commit;
 pub(crate) mod field_infos;
 pub(crate) mod live_documents;
@@ -439,6 +433,7 @@ impl<'directory> SegmentReader<'directory> {
     }
 
     /// The live documents, `None` when the segment has no deletions.
+    #[cfg(test)]
     pub(crate) const fn live_documents(&self) -> &LiveDocuments {
         &self.live
     }
@@ -475,6 +470,7 @@ impl<'directory> SegmentReader<'directory> {
 /// `DirectoryReader.open` over the latest commit, its leaves in
 /// `segments_N` order (QI §5.1).
 pub(crate) struct CompositeSegments<'directory> {
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by #[cfg(test)] commit()"))]
     commit: CommitFile,
     leaves: Vec<SegmentReader<'directory>>,
     max_doc: i32,
@@ -528,6 +524,7 @@ impl<'directory> CompositeSegments<'directory> {
     }
 
     /// The commit read.
+    #[cfg(test)]
     pub(crate) const fn commit(&self) -> &CommitFile {
         &self.commit
     }

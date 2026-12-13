@@ -12,11 +12,6 @@
 //! and asks [`TraversingIndex::is_potentially_slow`] for the traversal
 //! warning (QE §5.5).
 
-#![allow(
-    dead_code,
-    reason = "index selection (task 1332 of plan 0013) runs the traversal"
-)]
-
 pub(crate) mod cursor;
 
 use crate::content::NodeState;

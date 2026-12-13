@@ -41,11 +41,13 @@ pub(crate) mod restrict;
 pub(crate) mod text;
 
 use crate::java_hash::{GenericJavaHashSet, JavaListValuedHashMap};
+#[cfg(test)]
 use crate::query::QueryError;
+#[cfg(test)]
 use crate::query::indexes::property::unreadable;
-use crate::query::indexes::type_registry::{
-    SelectorTypeSets, TypeNode, TypeSet, null_in, selector_type_sets,
-};
+#[cfg(test)]
+use crate::query::indexes::type_registry::{SelectorTypeSets, TypeNode, selector_type_sets};
+use crate::query::indexes::type_registry::{TypeSet, null_in};
 
 use super::ast::{FullTextExpression, QueryOptions};
 use super::values::conversion::{NO_STORE, Origin, text as value_text};
@@ -66,6 +68,10 @@ pub(crate) enum PathRestriction {
     #[default]
     NoRestriction,
     /// `PARENT`, `/..`: the parent of the path.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "matched in production, constructed in tests")
+    )]
     Parent,
     /// `EXACT`, the empty text: the node at the path.
     Exact,
@@ -279,6 +285,7 @@ pub(crate) struct Filter {
 /// A registry read that misses a segment is Oak's
 /// `SegmentNotFoundException`; any other failed read is refused as
 /// `R-query-store-unreadable` (`property::unreadable`).
+#[cfg(test)]
 pub(crate) fn type_sets(info: &TypeNode<'_>) -> Result<SelectorTypeSets, QueryError> {
     selector_type_sets(info).map_err(|error| unreadable(&error))
 }
@@ -320,6 +327,7 @@ impl Filter {
     /// # Errors
     ///
     /// [`type_sets`]' refusals.
+    #[cfg(test)]
     pub(crate) fn for_type_node(
         selector_name: String,
         info: &TypeNode<'_>,

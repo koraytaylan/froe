@@ -30,10 +30,6 @@
 //! are Java `String`s and `char` indexes. A value cut at `maxLength` can
 //! end in half a surrogate pair, which the snippet then carries, so
 //! snippets are UTF-16 units.
-#![allow(
-    dead_code,
-    reason = "return-lucene-excerpts (task 1359 of plan 0013) is its caller"
-)]
 
 pub(crate) mod break_iterator;
 pub(crate) mod passage_scorer;

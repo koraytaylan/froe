@@ -32,11 +32,6 @@
 //! when it makes a term, so a lone surrogate reaches the term as Lucene
 //! writes it.
 
-#![allow(
-    dead_code,
-    reason = "the full-text builder (1356), the cursor (1357) and native queries (1364) call it"
-)]
-
 pub(crate) mod clauses;
 pub(crate) mod native;
 pub(crate) mod sort;

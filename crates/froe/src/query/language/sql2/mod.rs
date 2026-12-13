@@ -27,11 +27,6 @@
 //! `UNION` chains by `parser::UNION_LIMIT`; past those the statement is
 //! still parsed to its end, so a syntax error wins, and then refused.
 
-#![allow(
-    dead_code,
-    reason = "the parser is called by run-the-engine (1338) and its SQL mode by parse-sql1 (1323)"
-)]
-
 mod lexer;
 mod operands;
 mod parser;

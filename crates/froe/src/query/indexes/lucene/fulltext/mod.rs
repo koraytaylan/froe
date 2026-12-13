@@ -32,8 +32,6 @@
 //! answers no rows; EXPLAIN propagates it (QI §4.5.2). That choice is the
 //! cursor's (task 1357); here every failure is an `Err`.
 
-#![allow(dead_code, reason = "the planner (1354) and the cursor (1357) call it")]
-
 pub(crate) mod field_names;
 pub(crate) mod token_to_query;
 
@@ -44,6 +42,7 @@ use crate::java_text::JavaText;
 use crate::query::QueryError;
 use crate::query::language::fulltext::vector_query_text;
 use crate::query::model::ast::FullTextExpression;
+#[cfg(test)]
 use crate::query::model::index_api::IndexPlan;
 use crate::query::model::settings::Settings;
 
@@ -82,6 +81,7 @@ pub(crate) trait FullTextPlan {
 /// # Errors
 ///
 /// [`full_text_query`]'s.
+#[cfg(test)]
 pub(crate) fn request_full_text(
     plan: &IndexPlan,
     full_text_plan: &dyn FullTextPlan,

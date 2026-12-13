@@ -79,13 +79,9 @@ impl FieldInfos {
     }
 
     /// How many fields there are.
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.fields.len()
-    }
-
-    /// Whether there are none.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.fields.is_empty()
     }
 
     /// `fieldInfo(String)`.

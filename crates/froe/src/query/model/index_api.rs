@@ -31,17 +31,41 @@ use super::values::{JavaText, PropertyType, PropertyValue};
 pub(crate) trait NodeTypeInfo {
     /// Whether the type node exists (`NodeTypeInfoProvider.getNodeTypeInfo`
     /// answers one that `exists()`).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn exists(&self, name: &str) -> bool;
     /// `jcr:isMixin`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn is_mixin(&self, name: &str) -> bool;
     /// `getSuperTypes()`: `rep:supertypes` as a `HashSet` in stored order.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn supertypes(&self, name: &str) -> GenericJavaHashSet<String>;
     /// `getPrimarySubTypes()`: `rep:primarySubtypes`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn primary_subtypes(&self, name: &str) -> GenericJavaHashSet<String>;
     /// `getMixinSubTypes()`: `rep:mixinSubtypes`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn mixin_subtypes(&self, name: &str) -> GenericJavaHashSet<String>;
     /// `getNamesSingleValuesProperties()`: `rep:namedSingleValuedProperties`
     /// in stored order — a selector's wildcard columns.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented on TypeRegistry and tested")
+    )]
     fn named_single_valued_properties(&self, name: &str) -> Vec<String>;
 }
 
@@ -54,6 +78,7 @@ pub(crate) trait RowView {
     fn selector_path(&self, selector: usize) -> Option<&str>;
     /// `currentOakProperty(relativePath)`: the property (or pseudo-property)
     /// of the selector's node.
+    #[cfg(test)]
     fn property(
         &self,
         selector: usize,
@@ -81,8 +106,6 @@ pub(crate) trait RowView {
     fn uses_native_query_index(&self, selector: usize) -> bool {
         self.uses_full_text_index(selector)
     }
-    /// The registry, for type tests during evaluation.
-    fn node_types(&self) -> &dyn NodeTypeInfo;
 }
 
 /// What an index reads while it plans and answers: the store, the query's
@@ -97,6 +120,10 @@ pub(crate) struct QueryContext<'a> {
     /// The image's settings.
     pub(crate) settings: &'a Settings,
     /// The node-type registry.
+    #[expect(
+        dead_code,
+        reason = "carried on QueryContext to match Oak QueryIndex API"
+    )]
     pub(crate) node_types: &'a dyn NodeTypeInfo,
     /// A `FileDataStore` directory for binaries held by identifier.
     pub(crate) data_store: Option<&'a Path>,
@@ -294,6 +321,10 @@ pub(crate) trait Cursor {
     fn next_row(&mut self) -> Result<Option<IndexRow>, QueryError>;
     /// The nodes read so far, for the read limit and `MEASURE` (QL §13.1,
     /// §12.5).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "implemented by cursors and read in tests")
+    )]
     fn read_count(&self) -> u64;
 }
 

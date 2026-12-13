@@ -131,6 +131,7 @@ impl Filter {
     /// # Errors
     ///
     /// As [`java_text`](Self::java_text).
+    #[cfg(test)]
     pub(crate) fn to_java_string(
         &self,
         binaries: &dyn BinaryContent,

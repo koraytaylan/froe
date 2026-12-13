@@ -63,11 +63,6 @@
 //! before the first row is an `Err` the cursor turns into no rows. A
 //! refusal ([`QueryError::refusal`]) is always returned as an `Err`.
 
-#![allow(
-    dead_code,
-    reason = "the Lucene cursor (1357) constructs the feature per definition and calls it"
-)]
-
 mod recheck;
 #[cfg(test)]
 mod tests;
@@ -350,6 +345,7 @@ pub(super) fn native_value(filter: &Filter, function_name: &str) -> Option<JavaT
 
 /// `String.split` with a one-character delimiter: no match gives the
 /// whole string, and trailing empty strings are dropped.
+#[cfg(test)]
 pub(super) fn java_split(text: &str, delimiter: char) -> Vec<&str> {
     if !text.contains(delimiter) {
         return vec![text];

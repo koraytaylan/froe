@@ -25,11 +25,6 @@
 //! ([`PathCursor`]), together with the `PathUtils` operations the walk
 //! uses with their exceptions.
 
-#![allow(
-    dead_code,
-    reason = "the strategies are run by tasks 1336, 1337 and 1357 of plan 0013"
-)]
-
 use std::collections::HashSet;
 
 use crate::query::QueryError;

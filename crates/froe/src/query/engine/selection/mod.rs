@@ -25,11 +25,6 @@
 //! **Deviation (SCOPE):** the traversal failure text names `froe query`
 //! as its caller where Oak names a Java stack frame (QL §16).
 
-#![allow(
-    dead_code,
-    reason = "run-the-engine (task 1338) prepares, selects and executes through this module"
-)]
-
 pub(crate) mod explain;
 pub(crate) mod join;
 pub(crate) mod row;

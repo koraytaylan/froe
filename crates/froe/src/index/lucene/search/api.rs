@@ -244,6 +244,10 @@ pub(crate) enum Query {
     /// resolved into a `Boolean` before weighting and never reaches a
     /// `Weight`; with no reader (EXPLAIN) Oak builds nothing for it
     /// (QI §4.7).
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "matched in production, constructed in tests")
+    )]
     MoreLikeThis {
         /// The native string with `mlt?` removed (`mltQueryString`).
         query_string: String,
@@ -660,8 +664,10 @@ pub(crate) trait SortedValues {
     /// `lookupOrd(ord)`.
     fn lookup_ord(&self, ord: i32) -> Result<Vec<u8>, SearchError>;
     /// `getValueCount()`.
+    #[cfg(test)]
     fn value_count(&self) -> i32;
     /// `lookupTerm(key)`: the ordinal, or `-(insertion point) - 1`.
+    #[cfg(test)]
     fn lookup_term(&self, key: &[u8]) -> Result<i32, SearchError>;
 }
 

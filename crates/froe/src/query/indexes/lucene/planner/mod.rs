@@ -48,11 +48,6 @@
 //! additional messages (the pattern is compiled, as a definition whose
 //! pattern does not compile cannot be opened).
 
-#![allow(
-    dead_code,
-    reason = "the Lucene index (1357), the request (1355) and the full-text query (1356) call it"
-)]
-
 #[cfg(test)]
 mod tests;
 
@@ -274,15 +269,6 @@ impl PlanResult {
         )
     }
 
-    /// `getPropDefn(pr)`.
-    pub(crate) fn prop_definition(
-        &self,
-        restriction: &PropertyRestriction,
-    ) -> Option<&PropertyDefinition> {
-        // No definition names a property with an unpaired surrogate.
-        self.prop_defns.get(restriction.property_name.as_str()?)
-    }
-
     /// `getPropertyName(pr)`: the mapped name of a relative restriction,
     /// else the restriction's own.
     pub(crate) fn property_name<'a>(&'a self, restriction: &'a PropertyRestriction) -> &'a str {
@@ -294,22 +280,6 @@ impl PlanResult {
                 .map_or(name, String::as_str),
             None => name,
         }
-    }
-
-    /// `transformPath(path)` (QI §3.6.2): the ancestor a relative plan
-    /// reports for a stored path, `None` where the path does not end with
-    /// the parent segment (full text) or is shallower than it.
-    pub(crate) fn transform_path(&self, path: &str) -> Option<String> {
-        if !self.relativize {
-            return Some(path.to_owned());
-        }
-        let segment = self.parent_path_segment.as_deref().unwrap_or("");
-        if (!self.non_full_text_constraints && !path.ends_with(segment))
-            || (self.non_full_text_constraints && depth(path) < self.parent_depth)
-        {
-            return None;
-        }
-        Some(ancestor_path(path, self.parent_depth))
     }
 
     /// `setParentPath(relativePath)`.

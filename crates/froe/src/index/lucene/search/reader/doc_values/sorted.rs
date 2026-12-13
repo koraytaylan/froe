@@ -29,6 +29,10 @@ const BINARY_PREFIX_COMPRESSED: i32 = 2;
 #[derive(Clone, Debug)]
 pub(super) struct BinaryEntry {
     format: i32,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by #[cfg(test)] docs_with_field")
+    )]
     pub(super) missing_offset: i64,
     maximum_length: i32,
     pub(super) count: i64,
@@ -219,6 +223,7 @@ impl Binary {
     /// `CompressedBinaryDocValues.lookupTerm` (`seekCeil`): a binary
     /// search over the blocks' first terms, then a scan of the block
     /// before the insertion point.
+    #[cfg(test)]
     fn lookup_compressed(&self, data: Bytes<'_>, key: &[u8]) -> Result<i64, SearchError> {
         let Self::Compressed {
             interval,
@@ -351,6 +356,7 @@ impl<'a> SortedDocValues<'a> {
 
 /// `SortedDocValues.lookupTerm`'s default: a binary search over
 /// `lookupOrd`.
+#[cfg(test)]
 fn lookup_by_ordinals(
     count: i32,
     mut lookup: impl FnMut(i32) -> Result<Vec<u8>, SearchError>,
@@ -379,10 +385,12 @@ impl SortedValues for SortedDocValues<'_> {
         self.binary.get(self.data, i64::from(ord))
     }
 
+    #[cfg(test)]
     fn value_count(&self) -> i32 {
         self.value_count
     }
 
+    #[cfg(test)]
     fn lookup_term(&self, key: &[u8]) -> Result<i32, SearchError> {
         if matches!(self.binary, Binary::Compressed { .. }) {
             // `(int) ((CompressedBinaryDocValues) binary).lookupTerm(key)`.
@@ -527,6 +535,7 @@ impl SortedSetDocValues<'_> {
     /// `lookupTerm(key)`: the ordinal, or `-(insertion point) - 1`
     /// (`SortedSetDocValues.lookupTerm`; the compressed dictionary's own
     /// seek when it has one).
+    #[cfg(test)]
     pub(crate) fn lookup_term(&self, key: &[u8]) -> Result<i64, SearchError> {
         match self {
             Self::Singleton { sorted, .. } => sorted.lookup_term(key).map(i64::from),

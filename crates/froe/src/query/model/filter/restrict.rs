@@ -84,6 +84,7 @@ impl Filter {
     /// # Errors
     ///
     /// As [`restrict_property`](Self::restrict_property).
+    #[cfg(test)]
     pub(crate) fn restrict_property_units(
         &mut self,
         property_name: impl Into<JavaText>,

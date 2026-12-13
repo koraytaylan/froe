@@ -21,11 +21,6 @@
 //! `oak-store-spi` `json/JsonUtils.java` and `oak-commons`
 //! `commons/json/JsopTokenizer.java` (Apache-2.0).
 
-#![allow(
-    dead_code,
-    reason = "the selector filters, the engine and the Lucene full-text query of plan 0013 are the callers"
-)]
-
 pub(crate) mod excerpt;
 pub(crate) mod like;
 pub(crate) mod parser;

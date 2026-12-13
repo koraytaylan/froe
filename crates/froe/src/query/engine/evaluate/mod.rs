@@ -24,11 +24,6 @@
 //! !USE_OLD_INEXISTENCE_CHECK`); only the old check required the parent to
 //! exist.
 
-#![allow(
-    dead_code,
-    reason = "the selectors, joins and row iterator of run-the-engine (task 1332) are the callers"
-)]
-
 pub(crate) mod joins;
 pub(crate) mod operands;
 mod store;

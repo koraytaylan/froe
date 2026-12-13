@@ -61,11 +61,6 @@
 //! column is absent from the row. An exception counting is rethrown as
 //! `new RuntimeException(e)`.
 
-#![allow(
-    dead_code,
-    reason = "the Lucene planner (1354) calls `plan_facet_fields` and the cursor (1357) constructs the feature per plan"
-)]
-
 #[cfg(test)]
 mod tests;
 

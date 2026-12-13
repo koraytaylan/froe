@@ -51,11 +51,6 @@
 //! through the fallible [`TypeNode`] instead, so a failure surfaces where
 //! Oak's would.
 
-#![allow(
-    dead_code,
-    reason = "the registry view the parsers, selectors and node-type index of plan 0013 read"
-)]
-
 use crate::content::NodeState;
 use crate::content::node::PropertyValues;
 use crate::content::property::{PropertyType, PropertyValue};
@@ -275,6 +270,7 @@ pub(crate) struct SelectorTypeSets {
 
 impl SelectorTypeSets {
     /// Whether Oak's `set` holds `null` ([`null_in`]).
+    #[cfg(test)]
     pub(crate) fn null_in(&self, set: TypeSet) -> bool {
         null_in(self.node_type_name.as_deref(), self.is_mixin, set)
     }
@@ -284,6 +280,10 @@ impl SelectorTypeSets {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TypeSet {
     /// `supertypes`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "matched in production, tested via null_in")
+    )]
     Supertypes,
     /// `primaryTypes`.
     PrimaryTypes,

@@ -35,10 +35,6 @@ pub(crate) mod request;
 
 /// One document the Lucene query matched, as the cursor collected it:
 /// Oak's `ScoreDoc` split into the reader leaf and the leaf's document.
-#[allow(
-    dead_code,
-    reason = "frozen by task 1310; the cursor (1357) and the auxiliary features (1359–1363) use it"
-)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LuceneHit {
     /// The leaf's ordinal in the searcher's reader, in `segments_N` order
@@ -67,10 +63,6 @@ pub(crate) struct LuceneHit {
 /// ([`IndexPlan::filter`]), as Oak's `LucenePropertyIndex` reads
 /// `plan.getFilter()`. `leaves` is the searcher's reader over `:data`, its
 /// leaves in `segments_N` order (QI §6.9); a [`LuceneHit::leaf`] indexes it.
-#[allow(
-    dead_code,
-    reason = "frozen by task 1310; the request (1355), the cursor (1357) and the auxiliary features (1359–1364) implement and call it"
-)]
 pub(crate) trait LuceneFeature {
     /// Whether the feature serves `filter`: its restriction is present
     /// (QI §6.1).

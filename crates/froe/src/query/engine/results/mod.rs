@@ -43,19 +43,9 @@ use crate::query::model::settings::Settings;
 use crate::query::model::values::conversion::{BinaryContent, Origin, ValueError};
 use crate::query::model::values::{JavaText, PropertyValue};
 
-#[allow(
-    dead_code,
-    reason = "run-the-engine (1338) distincts query and union rows"
-)]
 pub(crate) mod distinct;
-#[allow(
-    dead_code,
-    reason = "run-the-engine (1338) merges the facets of a union"
-)]
 pub(crate) mod facet_merge;
-#[allow(dead_code, reason = "run-the-engine (1338) sorts query and union rows")]
 pub(crate) mod sort;
-#[allow(dead_code, reason = "run-the-engine (1338) executes unions")]
 pub(crate) mod union;
 
 pub(crate) use sort::RowOrder;
@@ -66,7 +56,6 @@ const UNSUPPORTED_OPERATION: &str = "java.lang.UnsupportedOperationException";
 /// The columns of the query that made a row (`ResultRowImpl.query`):
 /// `getColumnIndex` and the facet merger look names up here, and a row of
 /// a union keeps its own branch's columns.
-#[allow(dead_code, reason = "run-the-engine (1338) builds the rows")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RowColumns {
     /// `ColumnImpl.getColumnName()`, in column order.
@@ -84,7 +73,6 @@ impl RowColumns {
 
 /// One `ResultRowImpl`: what sort, distinct, the union and the facet merger
 /// read of a row.
-#[allow(dead_code, reason = "run-the-engine (1338) builds the rows")]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ResultRow {
     /// The columns of the query that made the row.
@@ -109,7 +97,7 @@ pub(crate) struct ResultRow {
 /// `QueryImpl.init`: whether distinct compares the column whose property
 /// is `property_name` — every column except `jcr:score` and
 /// `rep:facet(…)` (QE §3.1 step 4, §7.4).
-#[allow(dead_code, reason = "run-the-engine (1338) builds the rows")]
+#[cfg(test)]
 #[must_use]
 pub(crate) fn distinct_column(property_name: &str) -> bool {
     property_name != "jcr:score" && !property_name.starts_with("rep:facet(")
@@ -126,13 +114,11 @@ pub(crate) trait RowStream {
 pub(crate) type Rows<'a> = Box<dyn RowStream + 'a>;
 
 /// Rows already in memory, in order (tests, `EXPLAIN` rows).
-#[allow(dead_code, reason = "run-the-engine (1338) returns the explain row")]
 pub(crate) struct RowList {
     /// The rows not yet returned, reversed.
     rows: Vec<ResultRow>,
 }
 
-#[allow(dead_code, reason = "run-the-engine (1338) returns the explain row")]
 impl RowList {
     /// The rows, returned in this order.
     #[must_use]
@@ -202,7 +188,6 @@ impl RowStream for Peeked<'_> {
 /// offset, then limit — each only when it applies. `limit` is
 /// `Long.MAX_VALUE` for none, `offset` 0 for none; both are non-negative
 /// (`setLimit`/`setOffset` refuse negatives).
-#[allow(dead_code, reason = "run-the-engine (1338) filters query rows")]
 pub(crate) fn combined_filter<'a>(
     source: Rows<'a>,
     distinct: bool,
@@ -251,10 +236,7 @@ pub(crate) fn combined_filter<'a>(
 /// `QueryImpl.saturatedAdd(limit, offset)`: the limit each side of a
 /// union runs with (`UnionQueryImpl.applyLimitOffset`, QE §2.4), from the
 /// union's limit (`Long.MAX_VALUE` when unset) and offset (0 when unset).
-#[allow(
-    dead_code,
-    reason = "run-the-engine (1338) limits the sides of a union"
-)]
+#[cfg(test)]
 #[must_use]
 pub(crate) fn side_limit(limit: Option<i64>, offset: Option<i64>) -> i64 {
     limit

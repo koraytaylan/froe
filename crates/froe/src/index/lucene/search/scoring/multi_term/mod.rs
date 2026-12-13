@@ -30,10 +30,6 @@
 //!
 //! `tests/fixtures/lucene-multi-term` holds the image jar's answers this
 //! module is checked against.
-#![allow(
-    dead_code,
-    reason = "the searcher (1348) and the excerpts (1359) are the callers"
-)]
 
 mod automaton;
 pub(crate) mod levenshtein;
@@ -41,11 +37,9 @@ mod numeric_range;
 pub(crate) mod regexp;
 mod rewrite;
 
-#[allow(
-    unused_imports,
-    reason = "the searcher (1348) and the excerpts (1359) are the callers"
-)]
-pub(crate) use rewrite::{DEFAULT_MAX_CLAUSE_COUNT, MultiTermRewriter, scoring_rewrite};
+#[cfg(test)]
+pub(crate) use rewrite::DEFAULT_MAX_CLAUSE_COUNT;
+pub(crate) use rewrite::{MultiTermRewriter, scoring_rewrite};
 
 use crate::index::lucene::search::api::{
     LeafReaderView, NumericBounds, Query, SearchError, SeekStatus, TermsEnum,

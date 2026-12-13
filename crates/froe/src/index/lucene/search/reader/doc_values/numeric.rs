@@ -390,6 +390,7 @@ impl Monotonic {
     }
 
     /// How many values the stream holds.
+    #[cfg(test)]
     pub(super) const fn count(&self) -> u64 {
         self.count
     }
@@ -485,6 +486,10 @@ impl LongValues {
 #[derive(Clone, Debug)]
 pub(super) struct NumericEntry {
     pub(super) format: i32,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by #[cfg(test)] docs_with_field")
+    )]
     pub(super) missing_offset: i64,
     pub(super) packed_version: i32,
     pub(super) offset: i64,
@@ -603,6 +608,7 @@ impl NumericValues for Numeric<'_> {
 }
 
 /// `getDocsWithField`: which documents carry a value.
+#[cfg(test)]
 pub(crate) enum DocsWithField<'a> {
     /// `Bits.MatchAllBits`: no bitset was written.
     All { max_doc: i32 },
@@ -624,6 +630,7 @@ pub(crate) enum DocsWithField<'a> {
     ),
 }
 
+#[cfg(test)]
 impl DocsWithField<'_> {
     /// `length()`: the segment's `maxDoc`.
     pub(crate) const fn len(&self) -> i32 {
@@ -633,11 +640,6 @@ impl DocsWithField<'_> {
             | Self::Sorted(_, max_doc)
             | Self::SortedSet(_, max_doc) => *max_doc,
         }
-    }
-
-    /// Whether `length()` is zero.
-    pub(crate) const fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     /// `get(doc)`.
@@ -660,6 +662,7 @@ impl DocsWithField<'_> {
 }
 
 /// `getMissingBits(offset)`.
+#[cfg(test)]
 pub(super) fn missing_bits(
     data: Bytes<'_>,
     offset: i64,

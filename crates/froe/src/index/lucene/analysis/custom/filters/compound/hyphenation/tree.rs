@@ -62,13 +62,11 @@ impl HyphenationTree {
         let offset = self.values.alloc(size);
         for (index, &unit) in values.iter().enumerate() {
             let slot = (index >> 1) + offset;
-            #[allow(clippy::cast_possible_truncation)]
             let value = ((i32::from(unit) - 0x30 + 1) & 0x0F) as i8;
             if index & 1 == 1 {
                 let packed = load(&self.values.array, slot)? | value;
                 store(&mut self.values.array, slot, packed)?;
             } else {
-                #[allow(clippy::cast_possible_truncation)]
                 let packed = (i32::from(value) << 4) as i8;
                 store(&mut self.values.array, slot, packed)?;
             }
@@ -85,7 +83,6 @@ impl HyphenationTree {
         let mut value = self.values.get(index)?;
         index += 1;
         while value != 0 {
-            #[allow(clippy::cast_sign_loss)]
             let high = ((i32::from(value) as u32) >> 4) as i32;
             units.push(to_char(i64::from(high - 1)));
             let low = to_char(i64::from(i32::from(value) & 0x0F));
@@ -96,7 +93,6 @@ impl HyphenationTree {
             value = self.values.get(index)?;
             index += 1;
         }
-        #[allow(clippy::cast_possible_truncation)]
         Ok(units.into_iter().map(|unit| unit as i8).collect())
     }
 

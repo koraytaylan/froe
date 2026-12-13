@@ -18,11 +18,6 @@
 //! Every sum and product is Java's: a `float` operation is one `f32`
 //! operation and a `double` one one `f64` operation, in Java's order.
 
-#![allow(
-    dead_code,
-    reason = "plan 0013's IndexSearcher (task 1348) and explanations (task 1349) are the callers"
-)]
-
 mod bs1;
 mod bs2;
 mod disjunction;

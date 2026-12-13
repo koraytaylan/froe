@@ -62,12 +62,6 @@
 //! first, so no Oak path asks. It is the misuse mapping the scoring tasks
 //! use (`Corrupt("scorer misuse: …")`), not a state an index can be in.
 
-#![allow(
-    dead_code,
-    reason = "the leaf view of plan 0013; the scoring (1346–1349), Lucene query (1354–1359) and \
-              suggester (1362) tasks are its callers"
-)]
-
 #[cfg(test)]
 mod tests;
 
@@ -83,9 +77,9 @@ use crate::index::lucene::search::api::{
     BinaryValues, LeafReaderView, NumericValues, PostingsFlags, SearchError, SortedSetValues,
     SortedValues, TermPostings, TermsEnum,
 };
-use crate::index::lucene::search::reader::doc_values::{
-    DocValuesReader, DocsWithField, NormsReader,
-};
+#[cfg(test)]
+use crate::index::lucene::search::reader::doc_values::DocsWithField;
+use crate::index::lucene::search::reader::doc_values::{DocValuesReader, NormsReader};
 use crate::index::lucene::search::reader::segment::{
     CompositeSegments, SearchDirectory, SegmentReader, find_segments_file, read_commit,
 };
@@ -306,6 +300,7 @@ impl<'directory> IndexReaderView<'directory> {
     }
 
     /// `leaves().size()`.
+    #[cfg(test)]
     pub(crate) fn leaf_count(&self) -> usize {
         self.producers.len()
     }
@@ -498,11 +493,13 @@ impl<'directory> IndexReaderView<'directory> {
 pub(crate) struct LeafView<'reader> {
     segment: &'reader SegmentReader<'reader>,
     producers: &'reader LeafProducers,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by #[cfg(test)] ord()"))]
     ord: usize,
 }
 
 impl<'reader> LeafView<'reader> {
     /// `ord`: the leaf's index in `leaves()`.
+    #[cfg(test)]
     pub(crate) const fn ord(&self) -> usize {
         self.ord
     }
@@ -510,11 +507,6 @@ impl<'reader> LeafView<'reader> {
     /// The segment.
     pub(crate) const fn segment(&self) -> &'reader SegmentReader<'reader> {
         self.segment
-    }
-
-    /// `numDocs()`: `maxDoc` less the commit's deletion count.
-    pub(crate) const fn num_docs(&self) -> i32 {
-        self.segment.num_docs()
     }
 
     /// `fields().terms(field)`: the field's terms with their statistics,
@@ -526,6 +518,7 @@ impl<'reader> LeafView<'reader> {
     /// `FieldInfo.getDocValuesType()` of `field`, `None` when the segment
     /// lacks it or it has no doc values: what `FieldCacheImpl` checks
     /// before raising QI §5.7.3's type mismatch.
+    #[cfg(test)]
     pub(crate) fn doc_values_type(&self, field: &str) -> Option<DocValuesType> {
         DocValuesReader::doc_values_type(self.segment.field_infos(), field)
     }
@@ -535,6 +528,7 @@ impl<'reader> LeafView<'reader> {
     /// # Errors
     ///
     /// A malformed doc-values entry.
+    #[cfg(test)]
     pub(crate) fn docs_with_field(
         &self,
         field: &str,

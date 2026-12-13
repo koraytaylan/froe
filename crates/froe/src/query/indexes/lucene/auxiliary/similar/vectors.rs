@@ -83,10 +83,7 @@ pub(super) fn similarity_query(
                 }
             }
             _ => {
-                return Err(Thrown::Java(
-                    super::RUNTIME_EXCEPTION,
-                    format!("Unparsable native Lucene query for fv similarity: {parameters}"),
-                ));
+                return Err(Thrown::Java);
             }
         }
     }

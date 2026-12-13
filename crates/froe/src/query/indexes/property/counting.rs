@@ -322,6 +322,7 @@ impl CountingNodeVisitor {
     }
 
     /// `getCount()`.
+    #[cfg(test)]
     pub(crate) fn count(&self) -> i32 {
         self.count
     }

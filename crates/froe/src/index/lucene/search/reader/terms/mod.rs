@@ -31,22 +31,15 @@
 //! it drives an allocation, and every walk is bounded; corrupt input is a
 //! [`SearchError`], never a panic.
 
-#![allow(
-    dead_code,
-    reason = "the terms reader of plan 0013; the leaf view (1342) and the multi-term rewrite \
-              (1345) are its callers"
-)]
-
 pub(crate) mod block_tree;
 pub(crate) mod postings;
 #[cfg(test)]
 mod tests;
 
-use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::search::api::SearchError;
 use crate::index::lucene::search::reader::segment::SegmentReader;
 use crate::index::lucene::search::reader::segment::field_infos::{
-    has_frequencies, has_offsets, has_payloads, has_positions, index_options,
+    has_frequencies, has_offsets, has_payloads, has_positions,
 };
 use crate::index::lucene::segment_reader::ReadFieldInfo;
 
@@ -188,6 +181,7 @@ impl SegmentTerms {
     }
 
     /// The numbers of the fields with terms, in directory order.
+    #[cfg(test)]
     pub(crate) fn field_numbers(&self) -> impl Iterator<Item = i32> + '_ {
         self.fields.iter().map(|entry| entry.number)
     }
@@ -208,34 +202,22 @@ impl<'a> FieldTerms<'a> {
         self.entry.statistics
     }
 
-    /// The field's `.fnm` record.
-    pub(crate) const fn field(&self) -> &'a ReadFieldInfo {
-        self.info
-    }
-
-    /// `FieldInfo.getIndexOptions()`.
-    pub(crate) fn index_options(&self) -> Option<IndexOptions> {
-        index_options(self.info)
-    }
-
     /// `hasFreqs()`.
+    #[cfg(test)]
     pub(crate) fn has_frequencies(&self) -> bool {
         has_frequencies(self.info)
     }
 
     /// `hasPositions()`.
+    #[cfg(test)]
     pub(crate) fn has_positions(&self) -> bool {
         has_positions(self.info)
     }
 
     /// `hasOffsets()`.
+    #[cfg(test)]
     pub(crate) fn has_offsets(&self) -> bool {
         has_offsets(self.info)
-    }
-
-    /// `hasPayloads()`.
-    pub(crate) fn has_payloads(&self) -> bool {
-        has_payloads(self.info)
     }
 
     /// `iterator(null)`: an enum positioned before the first term.

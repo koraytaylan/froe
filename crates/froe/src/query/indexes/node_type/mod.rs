@@ -26,11 +26,6 @@
 //! the mirror and unique `query` iterables in a lazy
 //! [`ChainedPaths`], deduplicated by a [`PathCursor`].
 
-#![allow(
-    dead_code,
-    reason = "the engine of task 1338 offers these indexes to the selection"
-)]
-
 pub(crate) mod reference;
 
 use crate::content::NodeState;
@@ -317,9 +312,7 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
                 found
             } else {
                 let found = match self.node(depth)? {
-                    Some(node) => {
-                        index_node(&node, &self.node_path(depth), property, self.filter)?.is_some()
-                    }
+                    Some(node) => index_node(&node, property, self.filter)?.is_some(),
                     // A node that does not exist has no `oak:index`.
                     None => false,
                 };
@@ -348,25 +341,11 @@ impl<'p> IndexedWalk<'_, '_, 'p> {
         }
         Ok(self.nodes[depth])
     }
-
-    /// The path of the node at `depth`, which names its definitions.
-    fn node_path(&self, depth: usize) -> String {
-        if depth == 0 {
-            "/".to_owned()
-        } else {
-            let names: Vec<&str> = self.elements[..depth]
-                .iter()
-                .filter_map(crate::java_text::JavaText::as_str)
-                .collect();
-            format!("/{}", names.join("/"))
-        }
-    }
 }
 
-/// A definition `getIndexNode` found: the node and its path.
+/// A definition `getIndexNode` found.
 struct Definition<'p> {
     node: NodeState<'p>,
-    path: String,
 }
 
 /// `PropertyIndexLookup.getIndexNode(node, propertyName, filter)`
@@ -376,7 +355,7 @@ struct Definition<'p> {
 /// returned at once when a declared type is one of the filter's supertypes
 /// (never when the filter matches all types); one without is returned at
 /// once when the filter matches all types, and is otherwise the fallback
-/// if it is the first. `node_path` names the definition.
+/// if it is the first.
 ///
 /// `type` is read with `getValue(Type.STRING)` and the two name lists with
 /// `getNames`, which falls back to `getValue(Type.STRINGS)`: every value
@@ -385,13 +364,12 @@ struct Definition<'p> {
 /// `binary/*` cases).
 fn index_node<'p>(
     node: &NodeState<'p>,
-    node_path: &str,
     property_name: &str,
     filter: &Filter,
 ) -> Result<Option<Definition<'p>>, QueryError> {
     let supertypes = (!filter.matches_all_types).then_some(&filter.supertypes);
     let mut fallback = None;
-    for (name, index) in planner_definition_entries(node).map_err(|error| unreadable(&error))? {
+    for (_name, index) in planner_definition_entries(node).map_err(|error| unreadable(&error))? {
         let type_property = index.property("type").map_err(|error| unreadable(&error))?;
         let is_property_index = match type_property.as_ref().map(|property| &property.values) {
             Some(PropertyValues::Single(value)) => {
@@ -415,11 +393,6 @@ fn index_node<'p>(
         {
             continue;
         }
-        let path = if node_path == "/" {
-            format!("/oak:index/{name}")
-        } else {
-            format!("{node_path}/oak:index/{name}")
-        };
         let declaring = index
             .property("declaringNodeTypes")
             .map_err(|error| unreadable(&error))?
@@ -430,12 +403,12 @@ fn index_node<'p>(
                     .iter()
                     .any(|declared| supertypes.contains(declared))
             {
-                return Ok(Some(Definition { node: index, path }));
+                return Ok(Some(Definition { node: index }));
             }
         } else if supertypes.is_none() {
-            return Ok(Some(Definition { node: index, path }));
+            return Ok(Some(Definition { node: index }));
         } else if fallback.is_none() {
-            fallback = Some(Definition { node: index, path });
+            fallback = Some(Definition { node: index });
         }
     }
     Ok(fallback)
@@ -450,7 +423,7 @@ fn lookup_cost(
     property_name: &str,
     types: TypeSet,
 ) -> Result<f64, QueryError> {
-    let Some(definition) = index_node(root, "/", property_name, filter)? else {
+    let Some(definition) = index_node(root, property_name, filter)? else {
         return Ok(f64::INFINITY);
     };
     let unique = is_unique(&definition.node)?;
@@ -490,7 +463,7 @@ fn lookup_query<'a>(
     types: TypeSet,
     settings: &'a Settings,
 ) -> Result<Box<dyn PathIterable<'a> + 'a>, QueryError> {
-    let Some(definition) = index_node(root, "/", property_name, filter)? else {
+    let Some(definition) = index_node(root, property_name, filter)? else {
         return Err(QueryError::new(
             ILLEGAL_ARGUMENT_EXCEPTION,
             format!("No index for {property_name}"),

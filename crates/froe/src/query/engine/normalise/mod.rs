@@ -24,17 +24,8 @@
 //! (the copy keeps insertion order, so the result is the same), and every
 //! constraint's hash is computed once.
 
-#![allow(
-    dead_code,
-    reason = "the driver of run-the-engine (1338) calls the alternative and init"
-)]
-
 mod union_conversion;
 
-#[allow(
-    unused_imports,
-    reason = "the entry point the driver of run-the-engine (1338) calls"
-)]
 pub(crate) use union_conversion::alternative;
 
 use crate::java_hash::{GenericJavaHashMap, GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};

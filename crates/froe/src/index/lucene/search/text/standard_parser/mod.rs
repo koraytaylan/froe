@@ -40,10 +40,6 @@ use crate::java::to_lower_case;
 use crate::java_number::float_to_string;
 
 /// The bounds [`parse`] works under.
-#[allow(
-    dead_code,
-    reason = "the full-text condition of task 1356 is its caller"
-)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ParserLimits {
     /// How deeply parentheses may nest before the text is refused with
@@ -59,10 +55,6 @@ pub(crate) struct ParserLimits {
 }
 
 /// What `tokenToQuery` throws, or why froe refuses to answer.
-#[allow(
-    dead_code,
-    reason = "the full-text condition of task 1356 is its caller"
-)]
 #[derive(Debug)]
 pub(crate) enum StandardParseError {
     /// The exception Oak's `tokenToQuery` lets escape. A
@@ -104,10 +96,7 @@ impl std::fmt::Display for StandardParseError {
 ///
 /// `analyzer` is the definition's analyzer (`LuceneIndexDefinition
 /// .getAnalyzer()`, QI §4.5.3), with its `maxFieldLength` cap.
-#[allow(
-    dead_code,
-    reason = "the full-text condition of task 1356 is its caller"
-)]
+#[cfg(test)]
 pub(crate) fn parse(
     text: &str,
     field: &str,
@@ -120,10 +109,7 @@ pub(crate) fn parse(
 
 /// [`parse`] of a Java string's UTF-16 units, which may hold an unpaired
 /// surrogate.
-#[allow(
-    dead_code,
-    reason = "the full-text condition of task 1356 is its caller"
-)]
+#[cfg(test)]
 pub(crate) fn parse_units(
     text: &[u16],
     field: &str,

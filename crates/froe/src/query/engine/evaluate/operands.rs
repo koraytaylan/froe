@@ -40,8 +40,6 @@ pub(crate) const JCR_PATH: &str = "jcr:path";
 pub(crate) const JCR_SCORE: &str = "jcr:score";
 /// `QueryConstants.REP_EXCERPT`.
 const REP_EXCERPT: &str = "rep:excerpt";
-/// `QueryConstants.REP_FACET`.
-const REP_FACET: &str = "rep:facet";
 /// `QueryConstants.OAK_SCORE_EXPLANATION`.
 const OAK_SCORE_EXPLANATION: &str = "oak:scoreExplanation";
 /// `QueryConstants.REP_SPELLCHECK`.
@@ -772,6 +770,7 @@ fn size(current: &Current, binaries: &dyn BinaryContent) -> Result<i64, ValueErr
 
 /// `String.toLowerCase()` in the image's default locale, `en-US`
 /// (QE §1.4).
+#[cfg(test)]
 pub(crate) fn java_lower_case(text: &str) -> String {
     let units: Vec<u16> = text.encode_utf16().collect();
     String::from_utf16_lossy(&crate::java::to_lower_case(&units))

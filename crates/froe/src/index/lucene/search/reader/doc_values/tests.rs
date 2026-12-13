@@ -20,7 +20,7 @@ use crate::index::lucene::codec::norms::norm_byte;
 use crate::index::lucene::codec::postings::IndexOptions;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::search::api::{
-    BinaryValues, NO_MORE_ORDS, NumericValues, SearchError, SortedSetValues, SortedValues,
+    NO_MORE_ORDS, NumericValues, SearchError, SortedSetValues, SortedValues,
 };
 use crate::index::lucene::search::reader::segment::field_infos::FieldInfos;
 use crate::index::lucene::search::reader::segment::tests::fixture;

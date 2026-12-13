@@ -14,10 +14,11 @@
 use crate::content::property::PropertyValue as StoredValue;
 use crate::content::{BinaryValue, NodeState, PropertyState, PropertyValues};
 use crate::query::QueryError;
+#[cfg(test)]
 use crate::query::engine::evaluate::Evaluator;
 use crate::query::engine::evaluate::operands::{RowNodes, path_elements};
 use crate::query::indexes::property::unreadable;
-use crate::query::model::index_api::{IndexRow, NodeTypeInfo, RowView};
+use crate::query::model::index_api::{IndexRow, RowView};
 
 use crate::query::model::values::{
     BinaryReference, JavaBigDecimal, PropertyType, PropertyValue, Value,
@@ -46,11 +47,10 @@ pub(crate) struct SelectorRow {
 pub(crate) struct StoreRow<'r, 'a> {
     /// The query's evaluator; [`RowView::property`] is its
     /// `current_oak_property`.
+    #[cfg(test)]
     pub(crate) evaluator: &'r Evaluator<'r>,
     /// The content root (the query's `rootState`).
     pub(crate) root: NodeState<'a>,
-    /// The node-type registry.
-    pub(crate) node_types: &'r dyn NodeTypeInfo,
     /// Each selector's current row, in `QueryImpl.selectors` order.
     pub(crate) selectors: &'r [SelectorRow],
 }
@@ -87,6 +87,7 @@ impl RowView for StoreRow<'_, '_> {
         self.current(selector).map(|row| row.path.as_str())
     }
 
+    #[cfg(test)]
     fn property(
         &self,
         selector: usize,
@@ -119,10 +120,6 @@ impl RowView for StoreRow<'_, '_> {
         self.selectors
             .get(selector)
             .is_some_and(|row| row.native_query_index)
-    }
-
-    fn node_types(&self) -> &dyn NodeTypeInfo {
-        self.node_types
     }
 }
 
@@ -316,35 +313,11 @@ pub(crate) fn stored_value(state: &PropertyState) -> Result<PropertyValue, Query
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::java_hash::GenericJavaHashSet;
     use crate::query::engine::evaluate::operands::Current;
     use crate::query::indexes::property::test_support::with_root;
     use crate::query::model::settings::Settings;
     use crate::query::model::values::conversion::{NO_STORE, OakPathMapper};
     use crate::writer::content_edit::fixture::Node;
-
-    struct NoTypes;
-
-    impl NodeTypeInfo for NoTypes {
-        fn exists(&self, _: &str) -> bool {
-            false
-        }
-        fn is_mixin(&self, _: &str) -> bool {
-            false
-        }
-        fn supertypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn primary_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn mixin_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn named_single_valued_properties(&self, _: &str) -> Vec<String> {
-            Vec::new()
-        }
-    }
 
     struct Identity;
 
@@ -393,7 +366,6 @@ mod tests {
             let row = StoreRow {
                 evaluator: &evaluator,
                 root: *root,
-                node_types: &NoTypes,
                 selectors,
             };
             check(&row);

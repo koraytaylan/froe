@@ -35,13 +35,6 @@
 //! `decodeNormValue` are `search::scoring::similarity`'s, landed with the
 //! similarity's vectors, and re-exported here.
 
-#![allow(
-    dead_code,
-    unused_imports,
-    reason = "the norms and doc-values readers of plan 0013; the leaf view (1342) and the scoring, \
-              sort and facet tasks are their callers"
-)]
-
 pub(crate) mod norms;
 pub(crate) mod numeric;
 pub(crate) mod sorted;
@@ -59,14 +52,19 @@ use crate::index::lucene::search::reader::segment::field_infos::{FieldInfos, doc
 use crate::index::lucene::search::reader::segment::{SegmentReader, from_record};
 use crate::index::lucene::segment_reader::{ByteInput, ReadFieldInfo};
 
+#[cfg(test)]
 pub(crate) use crate::index::lucene::search::scoring::similarity::{
     byte_315_to_float, decode_norm_value,
 };
 pub(crate) use norms::NormsReader;
-pub(crate) use numeric::{DocsWithField, Numeric};
+#[cfg(test)]
+pub(crate) use numeric::DocsWithField;
+pub(crate) use numeric::Numeric;
 pub(crate) use sorted::{BinaryDocValues, SortedDocValues, SortedSetDocValues};
 
-use numeric::{Bytes, NumericEntry, missing_bits, numeric_values, read_numeric_entry};
+#[cfg(test)]
+use numeric::missing_bits;
+use numeric::{Bytes, NumericEntry, numeric_values, read_numeric_entry};
 use sorted::{Binary, BinaryEntry, read_binary_entry};
 
 /// `Lucene45DocValuesFormat.DATA_CODEC`.
@@ -104,6 +102,10 @@ const LUCENE45: &str = "Lucene45";
 pub(crate) struct Lucene45Producer {
     data_name: String,
     data: Vec<u8>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by #[cfg(test)] docs_with_field")
+    )]
     max_doc: i32,
     numerics: HashMap<i32, NumericEntry>,
     binaries: HashMap<i32, BinaryEntry>,
@@ -320,6 +322,7 @@ impl Lucene45Producer {
     /// # Errors
     ///
     /// As the getter of the type.
+    #[cfg(test)]
     pub(crate) fn docs_with_field(
         &self,
         number: i32,
@@ -448,6 +451,7 @@ impl DocValuesReader {
     /// `FieldInfo.getDocValuesType()` of `field`, `None` when the segment
     /// lacks it or it has no doc values: what `FieldCacheImpl` checks
     /// before raising QI §5.7.3's type mismatch.
+    #[cfg(test)]
     pub(crate) fn doc_values_type(field_infos: &FieldInfos, field: &str) -> Option<DocValuesType> {
         field_infos.by_name(field).and_then(doc_values_type)
     }
@@ -522,6 +526,7 @@ impl DocValuesReader {
     /// # Errors
     ///
     /// A malformed entry.
+    #[cfg(test)]
     pub(crate) fn docs_with_field(
         &self,
         field_infos: &FieldInfos,

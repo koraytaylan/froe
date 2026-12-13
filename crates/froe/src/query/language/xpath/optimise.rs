@@ -645,11 +645,6 @@ mod tests {
         String::from_utf16(&converted).expect("text")
     }
 
-    /// How many `select`s `xpath` converts to.
-    fn selects(xpath: &str) -> usize {
-        sql(xpath).matches("select ").count()
-    }
-
     #[test]
     fn order_by_score_descending_alone_is_dropped() {
         assert_eq!(

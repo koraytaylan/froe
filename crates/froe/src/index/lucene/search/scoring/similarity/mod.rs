@@ -35,13 +35,9 @@
 //! (a negative frequency, `coord(0, 0)`), the value is a NaN of Rust's
 //! choosing and the vectors compare NaN as NaN.
 
-#![allow(
-    dead_code,
-    reason = "the weights, scorers and explanations of plan 0013's scoring tasks are the callers"
-)]
-
 pub(crate) mod normalization;
 
+#[cfg(test)]
 use crate::index::lucene::codec::norms::float_to_byte_315;
 
 /// `DefaultSimilarity.idf(docFreq, numDocs)`:
@@ -63,6 +59,7 @@ pub(crate) fn idf(doc_freq: i64, num_docs: i64) -> f32 {
 /// `TFIDFSimilarity.idfExplain(collectionStats, termStats[])`'s value: the
 /// float sum, from `0.0f`, of each term's [`idf`] in the phrase's term
 /// order (QI §5.4.3).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn phrase_idf(doc_freqs: &[i64], max_doc: i64) -> f32 {
     let mut sum = 0.0_f32;
@@ -75,6 +72,7 @@ pub(crate) fn phrase_idf(doc_freqs: &[i64], max_doc: i64) -> f32 {
 /// The idf `TFIDFSimilarity.computeWeight` gives a weight over these
 /// terms' document frequencies: [`idf`] for one term, [`phrase_idf`] for
 /// any other count.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn weight_idf(doc_freqs: &[i64], max_doc: i64) -> f32 {
     match doc_freqs {
@@ -109,6 +107,7 @@ pub(crate) fn sloppy_freq(distance: i32) -> f32 {
 ///
 /// `codec::norms::norm_byte` is the same computation fused with the
 /// encoding, for the writer.
+#[cfg(test)]
 #[must_use]
 pub(crate) fn length_norm(boost: f32, length: i32, num_overlap: i32) -> f32 {
     let num_terms = length.wrapping_sub(num_overlap);
@@ -119,6 +118,7 @@ pub(crate) fn length_norm(boost: f32, length: i32, num_overlap: i32) -> f32 {
 /// with a NaN — which only `length_norm` of a zero boost over zero terms
 /// produces — encoded as the `x86-64` JVM encodes the negative NaN its
 /// arithmetic yields, `0` (see `codec::norms::norm_byte`).
+#[cfg(test)]
 #[must_use]
 pub(crate) fn encode_norm_value(value: f32) -> u8 {
     if value.is_nan() {

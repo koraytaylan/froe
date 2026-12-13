@@ -181,9 +181,9 @@ impl<'e, 'a> QuerySelectors<'e, 'a> {
     ) -> T {
         let evaluator = self.evaluator();
         let row = StoreRow {
+            #[cfg(test)]
             evaluator: &evaluator,
             root: self.env.cx.root,
-            node_types: self.env.cx.node_types,
             selectors: &self.rows,
         };
         work(&evaluator, &row)

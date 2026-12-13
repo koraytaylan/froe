@@ -36,7 +36,6 @@ use crate::index::lucene::analysis::custom::{AnalysisError, JavaException};
 use crate::index::lucene::search::api::Query;
 
 /// The bounds [`parse`] works under.
-#[allow(dead_code, reason = "the native query of task 1364 is its caller")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ParserLimits {
     /// How deeply parentheses may nest before the text is refused with
@@ -52,7 +51,6 @@ pub(crate) struct ParserLimits {
 
 /// What `QueryParser.parse` lets escape into Oak's `getLuceneRequest`, or
 /// why froe refuses to answer.
-#[allow(dead_code, reason = "the native query of task 1364 is its caller")]
 #[derive(Debug)]
 pub(crate) enum ClassicParseError {
     /// The exception, as Oak's caller sees it. A `ParseException` (every
@@ -113,7 +111,7 @@ enum Failure {
 const PARSE_EXCEPTION: &str = "org.apache.lucene.queryparser.classic.ParseException";
 
 /// [`parse_units`] of a Rust string.
-#[allow(dead_code, reason = "the native query of task 1364 is its caller")]
+#[cfg(test)]
 pub(crate) fn parse(
     text: &str,
     analyzer: &Analyzer,
@@ -131,7 +129,6 @@ pub(crate) fn parse(
 /// `analyzer` is the definition's analyzer
 /// (`LuceneIndexDefinition.getAnalyzer()`), with its `maxFieldLength` cap.
 /// A text that builds nothing is an empty `BooleanQuery`.
-#[allow(dead_code, reason = "the native query of task 1364 is its caller")]
 pub(crate) fn parse_units(
     text: &[u16],
     analyzer: &Analyzer,

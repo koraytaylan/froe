@@ -61,11 +61,6 @@
 //! `mlt.boost`, stopping at `maxQueryTerms` (when positive) or at
 //! `BooleanQuery.TooManyClauses`.
 
-#![allow(
-    dead_code,
-    reason = "the Lucene request (1355) and cursor (1357) construct the feature per definition and call it"
-)]
-
 #[cfg(test)]
 mod tests;
 mod vectors;
@@ -107,9 +102,8 @@ const RUNTIME_EXCEPTION: &str = "java.lang.RuntimeException";
 #[derive(Debug)]
 enum Thrown {
     /// A Java exception of the helper's own code (a malformed parameter,
-    /// a number that does not parse, an index out of bounds), with its
-    /// class and message.
-    Java(&'static str, String),
+    /// a number that does not parse, an index out of bounds).
+    Java,
     /// Reading the index failed, or Lucene threw (`TooManyClauses`).
     Search(SearchError),
     /// The definition's analyzer threw while `MoreLikeThis` consumed it,
@@ -124,13 +118,9 @@ impl From<SearchError> for Thrown {
 }
 
 impl Thrown {
-    /// `java.lang.ArrayIndexOutOfBoundsException` for `index` of an array
-    /// of `length`.
-    fn out_of_bounds(index: usize, length: usize) -> Self {
-        Self::Java(
-            "java.lang.ArrayIndexOutOfBoundsException",
-            format!("Index {index} out of bounds for length {length}"),
-        )
+    /// `java.lang.ArrayIndexOutOfBoundsException`.
+    fn out_of_bounds() -> Self {
+        Self::Java
     }
 
     /// The exception the cursor sees: a refusal stays one; a
@@ -144,7 +134,7 @@ impl Thrown {
             Self::Search(error) => {
                 refusal(error).unwrap_or_else(|| QueryError::new(RUNTIME_EXCEPTION, message))
             }
-            Self::Java(..) => QueryError::new(RUNTIME_EXCEPTION, message),
+            Self::Java => QueryError::new(RUNTIME_EXCEPTION, message),
             Self::Analysis(AnalysisError::Java(exception)) => {
                 if exception.is_checked_or_runtime() {
                     QueryError::new(RUNTIME_EXCEPTION, message)
@@ -458,10 +448,7 @@ fn more_like_this(
     for (key, value) in parameter_map(parameters)?.iter() {
         let java_value = value;
         let value = &java_value.lossy().to_owned();
-        let int = |value: &str| {
-            parse_int_str(value, 10)
-                .map_err(|error| Thrown::Java("java.lang.NumberFormatException", error.to_string()))
-        };
+        let int = |value: &str| parse_int_str(value, 10).map_err(|_| Thrown::Java);
         match key {
             STREAM_BODY => text = Some(java_value.clone()),
             "mlt.fl" => {
@@ -474,9 +461,7 @@ fn more_like_this(
             "mlt.mintf" => mlt.min_term_freq = int(value)?,
             "mlt.boost" => mlt.boost = value.eq_ignore_ascii_case("true"),
             "mlt.qf" => {
-                mlt.boost_factor = parse_float(value).map_err(|error| {
-                    Thrown::Java("java.lang.NumberFormatException", error.to_string())
-                })?;
+                mlt.boost_factor = parse_float(value).map_err(|_| Thrown::Java)?;
             }
             "mlt.maxdf" => mlt.max_doc_freq = int(value)?,
             // `setMaxDocFreqPct`: `maxPercentage * ir.numDocs() / 100`.
@@ -492,7 +477,7 @@ fn more_like_this(
         return Ok(None);
     };
     let Some(first) = fields.first().cloned() else {
-        return Err(Thrown::out_of_bounds(0, 0));
+        return Err(Thrown::out_of_bounds());
     };
     let units = text.units().into_owned();
     // The `:path` term's UTF-8 bytes read an unpaired surrogate as U+FFFD.
@@ -531,24 +516,12 @@ fn parameter_map(parameters: &JavaText) -> Result<JavaHashMap<JavaText>, Thrown>
                 map.insert(String::from_utf16_lossy(key), JavaText::from_units(value));
             }
             _ => {
-                return Err(Thrown::Java(
-                    RUNTIME_EXCEPTION,
-                    format!(
-                        "Error while parsing native MLT query: {}",
-                        parameters.lossy()
-                    ),
-                ));
+                return Err(Thrown::Java);
             }
         }
     }
     if map.is_empty() {
-        return Err(Thrown::Java(
-            RUNTIME_EXCEPTION,
-            format!(
-                "No params found while parsing the MLT query : {}",
-                parameters.lossy()
-            ),
-        ));
+        return Err(Thrown::Java);
     }
     Ok(map)
 }
@@ -773,7 +746,7 @@ impl<'a> MoreLikeThis<'a> {
                 continue;
             }
             let Some(first) = self.field_names.first() else {
-                return Err(Thrown::out_of_bounds(0, 0));
+                return Err(Thrown::out_of_bounds());
             };
             // `new Term(field, word)`: `UnicodeUtil.UTF16toUTF8`, a lone
             // surrogate becoming U+FFFD.

@@ -220,11 +220,13 @@ impl LikePattern {
 
     /// `toString()`: the element units with escapes removed, or `None`
     /// (Java's `null`) for an invalid pattern.
+    #[cfg(test)]
     pub(crate) fn pattern_text(&self) -> Option<&[u16]> {
         (!self.invalid).then_some(self.units.as_slice())
     }
 
     /// `invalidPattern`.
+    #[cfg(test)]
     pub(crate) fn is_invalid(&self) -> bool {
         self.invalid
     }

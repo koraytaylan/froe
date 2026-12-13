@@ -74,23 +74,10 @@ impl IdfStats {
         self.value = self.query_weight * self.idf;
     }
 
-    /// The idf (for one term) or summed idf (for a phrase).
-    #[must_use]
-    pub(crate) fn idf(&self) -> f32 {
-        self.idf
-    }
-
     /// The query's own boost.
     #[must_use]
     pub(crate) fn query_boost(&self) -> f32 {
         self.query_boost
-    }
-
-    /// `queryWeight`: `idf * boost` before `normalize`, times the query
-    /// norm after.
-    #[must_use]
-    pub(crate) fn query_weight(&self) -> f32 {
-        self.query_weight
     }
 
     /// `queryNorm`: `norm * topLevelBoost`, zero before `normalize`.

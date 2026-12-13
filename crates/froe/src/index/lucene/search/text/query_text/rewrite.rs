@@ -21,6 +21,7 @@ use crate::index::lucene::search::api::{ConstantScoreInner, Occur, Query, Search
 pub(crate) type MultiTermRewrite<'a> = dyn FnMut(&Query) -> Result<Option<Query>, SearchError> + 'a;
 
 /// The multi-term hook that leaves every multi-term query as it is.
+#[cfg(test)]
 #[expect(
     clippy::unnecessary_wraps,
     reason = "a MultiTermRewrite hook answers a Result"

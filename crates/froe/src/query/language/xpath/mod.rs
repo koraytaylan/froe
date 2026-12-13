@@ -21,11 +21,6 @@
 //! past the converted-size bound (see `parser`).
 //! A message holding an unpaired surrogate shows it as U+FFFD.
 
-#![allow(
-    dead_code,
-    reason = "the conversion is called by run-the-engine (1338) and filled by 1325"
-)]
-
 pub(crate) mod iso9075;
 pub(crate) mod limits;
 mod optimise;

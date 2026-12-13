@@ -41,7 +41,6 @@ pub(super) fn store<Value>(
 }
 
 /// `(char) value`: the low sixteen bits.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 pub(super) const fn to_char(value: i64) -> u16 {
     value as u16
 }

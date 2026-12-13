@@ -147,7 +147,6 @@ impl<'a> PathIterable<'a> for MirrorQuery<'a> {
             current_path: Some("/".to_owned()),
             known_paths: HashSet::new(),
             read_count: 0,
-            intermediate_node_read_count: 0,
             init: false,
             closed: false,
             settings: self.settings,
@@ -223,7 +222,6 @@ pub(crate) struct PathIterator<'a> {
     current_path: Option<String>,
     known_paths: HashSet<String>,
     read_count: i32,
-    intermediate_node_read_count: i32,
     init: bool,
     closed: bool,
     settings: &'a Settings,
@@ -236,16 +234,6 @@ impl<'a> PathIterator<'a> {
             entries: entries.into_iter(),
             record,
         });
-    }
-
-    /// The `match` nodes reached so far (`readCount`).
-    pub(crate) fn read_count(&self) -> i32 {
-        self.read_count
-    }
-
-    /// The nodes passed without `match` (`intermediateNodeReadCount`).
-    pub(crate) fn intermediate_node_read_count(&self) -> i32 {
-        self.intermediate_node_read_count
     }
 
     /// `fetchNext()`: the next path, the key stripped and repeats skipped
@@ -310,7 +298,6 @@ impl<'a> PathIterator<'a> {
                 }
                 return Ok(());
             }
-            self.intermediate_node_read_count = self.intermediate_node_read_count.wrapping_add(1);
         }
         self.current_path = None;
         self.closed = true;

@@ -85,23 +85,31 @@ pub(crate) fn merge_facets<'a>(
 /// An exception `FacetResult`'s constructor catches.
 enum Caught {
     /// A Java exception and its `toString()`.
-    Java(QueryError, String),
+    Java(Box<(QueryError, JavaText)>),
     /// froe failed to read a stored binary: passed through unchanged.
-    Read(QueryError),
+    Read(Box<QueryError>),
 }
 
 impl Caught {
     /// `java_class` with a non-null `message`.
-    fn java(java_class: &str, message: String) -> Self {
-        let text = format!("{java_class}: {message}");
-        Self::Java(QueryError::new(java_class, message), text)
+    fn java(java_class: &str, message: impl Into<JavaText>) -> Self {
+        let message = message.into();
+        let mut text: Vec<u16> = format!("{java_class}: ").encode_utf16().collect();
+        text.extend_from_slice(&message.units());
+        Self::Java(Box::new((
+            QueryError::new(java_class, message),
+            JavaText::from_units(&text),
+        )))
     }
 
     /// `throw new RuntimeException(e)`: the message is `e.toString()`.
     fn into_runtime(self) -> QueryError {
         match self {
-            Self::Java(error, text) => QueryError::new(RUNTIME_EXCEPTION, text).caused_by(error),
-            Self::Read(error) => error,
+            Self::Java(pair) => {
+                let (error, text) = *pair;
+                QueryError::new(RUNTIME_EXCEPTION, text).caused_by(error)
+            }
+            Self::Read(error) => *error,
         }
     }
 }
@@ -109,11 +117,20 @@ impl Caught {
 impl From<ValueError> for Caught {
     fn from(error: ValueError) -> Self {
         match error {
-            ValueError::Java(_) => {
-                let text = error.to_string();
-                Self::Java(error.into_query_error(), text)
+            ValueError::Java(ref exception) => {
+                let text = match &exception.message {
+                    Some(message) => {
+                        let mut units: Vec<u16> = format!("{}: ", exception.java_class)
+                            .encode_utf16()
+                            .collect();
+                        units.extend_from_slice(&message.units());
+                        JavaText::from_units(&units)
+                    }
+                    None => JavaText::from(exception.java_class),
+                };
+                Self::Java(Box::new((error.into_query_error(), text)))
             }
-            ValueError::Read(error) => Self::Read(error),
+            ValueError::Read(error) => Self::Read(Box::new(error)),
         }
     }
 }
@@ -221,9 +238,11 @@ fn row_value(
     binaries: &dyn BinaryContent,
 ) -> Result<Option<String>, Caught> {
     let Some(index) = row.columns.names.iter().position(|name| name == column) else {
+        let mut message: Vec<u16> = "Column not found: ".encode_utf16().collect();
+        message.extend_from_slice(&column.units());
         return Err(Caught::java(
             ILLEGAL_ARGUMENT,
-            format!("Column not found: {}", column.lossy()),
+            JavaText::from_units(&message),
         ));
     };
     let Some(Some(value)) = row.values.get(index) else {
@@ -633,5 +652,36 @@ mod tests {
             error.message,
             "java.lang.NumberFormatException: For input string: \"1.5\""
         );
+    }
+
+    #[test]
+    fn missing_column_error_preserves_unpaired_utf16_surrogates() {
+        let mut units: Vec<u16> = "rep:facet(".encode_utf16().collect();
+        units.push(0xD800);
+        units.push(u16::from(b')'));
+        let column = super::JavaText::from_units(&units);
+        let other = columns(&["jcr:path"]);
+        let error = merge_facets(
+            std::slice::from_ref(&column),
+            side(&other, &["/l"], None),
+            side(&other, &["/r"], None),
+            NO_STORE,
+        )
+        .err()
+        .expect("missing column");
+
+        let mut expected_outer: Vec<u16> =
+            "java.lang.IllegalArgumentException: Column not found: rep:facet("
+                .encode_utf16()
+                .collect();
+        expected_outer.push(0xD800);
+        expected_outer.push(u16::from(b')'));
+        assert_eq!(error.message.units().as_ref(), expected_outer.as_slice());
+
+        let mut expected_inner: Vec<u16> = "Column not found: rep:facet(".encode_utf16().collect();
+        expected_inner.push(0xD800);
+        expected_inner.push(u16::from(b')'));
+        let cause = error.cause.expect("cause");
+        assert_eq!(cause.message.units().as_ref(), expected_inner.as_slice());
     }
 }

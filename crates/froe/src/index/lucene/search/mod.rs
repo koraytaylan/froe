@@ -17,10 +17,6 @@
 //! Everything here is read-only: it opens nothing for writing and changes no
 //! store.
 
-#[allow(
-    dead_code,
-    reason = "the frozen search API; the reader, scoring and text tasks of plan 0013 are its callers"
-)]
 pub(crate) mod api;
 pub(crate) mod reader;
 pub(crate) mod scoring;

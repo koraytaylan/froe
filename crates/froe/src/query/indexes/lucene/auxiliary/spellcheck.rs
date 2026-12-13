@@ -66,11 +66,6 @@
 //! them, while one before the first row is an `Err` the cursor turns into
 //! no rows. A refusal ([`QueryError::refusal`]) is always an `Err`.
 
-#![allow(
-    dead_code,
-    reason = "the Lucene cursor (1357) constructs the feature per definition and calls it"
-)]
-
 #[cfg(test)]
 mod tests;
 

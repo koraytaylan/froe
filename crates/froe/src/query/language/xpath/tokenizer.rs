@@ -161,16 +161,6 @@ impl Tokenizer {
         Ok(tokenizer)
     }
 
-    /// The statement's length in units.
-    pub(super) fn len(&self) -> usize {
-        self.statement.len()
-    }
-
-    /// The statement's units from `start` to `end`.
-    pub(super) fn slice(&self, start: usize, end: usize) -> &[u16] {
-        &self.statement[start..end]
-    }
-
     /// Whether the current token is `token`, unquoted.
     fn token_is(&self, token: &str) -> bool {
         !self.quoted && self.token.iter().copied().eq(token.encode_utf16())

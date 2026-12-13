@@ -26,24 +26,8 @@
 //! (`java_hash`'s) and does not refuse; each type Oak hashes says so at its
 //! definition.
 
-#[allow(
-    dead_code,
-    reason = "the frozen query model; the language, engine and index tasks of plan 0013 are its callers"
-)]
 pub(crate) mod ast;
-#[allow(
-    dead_code,
-    reason = "the frozen query model; the language, engine and index tasks of plan 0013 are its callers"
-)]
 pub(crate) mod filter;
-#[allow(
-    dead_code,
-    reason = "the frozen query model; the language, engine and index tasks of plan 0013 are its callers"
-)]
 pub(crate) mod index_api;
-#[allow(
-    dead_code,
-    reason = "the frozen query model; the language, engine and index tasks of plan 0013 are its callers"
-)]
 pub(crate) mod settings;
 pub mod values;

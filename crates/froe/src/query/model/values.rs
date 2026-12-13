@@ -37,20 +37,8 @@
 
 use crate::content::value::BinaryValue;
 
-#[allow(
-    dead_code,
-    reason = "the value behaviour the engine, filter and AST tasks of plan 0013 call"
-)]
 pub(crate) mod compare;
-#[allow(
-    dead_code,
-    reason = "the value behaviour the engine, filter and AST tasks of plan 0013 call"
-)]
 pub(crate) mod conversion;
-#[allow(
-    dead_code,
-    reason = "the value behaviour the parsers of plan 0013 call"
-)]
 pub(crate) mod decimal;
 
 /// The JCR property types, with their `javax.jcr.PropertyType` tags (1 to

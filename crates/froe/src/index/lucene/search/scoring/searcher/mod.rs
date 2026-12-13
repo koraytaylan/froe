@@ -21,27 +21,16 @@
 //! The search is single-threaded over the leaves in `segments_N` order, as
 //! Oak's searcher has no executor (QI §5.1).
 
-#![allow(
-    dead_code,
-    reason = "plan 0013's Lucene cursor (task 1357), explanations (1349) and auxiliary features are the callers"
-)]
-
 mod collector;
 mod comparator;
 mod explanation;
 #[cfg(test)]
 mod tests;
 
-#[allow(
-    unused_imports,
-    reason = "plan 0013's Lucene cursor (task 1357) and facets (task 1360) are the callers"
-)]
 pub(crate) use collector::{FieldDoc, ScoreDoc, TopDocs, TopFieldCollector, TopScoreDocCollector};
-#[allow(
-    unused_imports,
-    reason = "plan 0013's Lucene cursor (task 1357) builds Oak's sort"
-)]
-pub(crate) use comparator::{SortField, SortType, SortValue, java_double_compare};
+#[cfg(test)]
+pub(crate) use comparator::SortValue;
+pub(crate) use comparator::{SortField, SortType, java_double_compare};
 
 use crate::index::lucene::search::api::{
     Collector, ConstantScoreInner, DocIdSetIterator, LeafReaderView, NO_MORE_DOCS, Query, Scorer,

@@ -304,14 +304,6 @@ impl Expression {
         })
     }
 
-    /// The operator of a `Condition` (including `or` and `and`).
-    pub(super) fn operator(&self) -> Option<&'static str> {
-        match &self.kind {
-            Kind::Condition { operator, .. } => Some(operator),
-            _ => None,
-        }
-    }
-
     /// `isCondition()`.
     pub(super) fn is_condition(&self) -> bool {
         match &self.kind {

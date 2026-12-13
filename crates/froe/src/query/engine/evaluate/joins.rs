@@ -384,10 +384,9 @@ pub(crate) fn join_push_down(condition: &JoinCondition, selector_name: &str) -> 
 #[cfg(test)]
 pub(crate) mod test_row {
     use super::super::operands::{RowNodes, parent_path};
-    use crate::java_hash::GenericJavaHashSet;
     use crate::query::QueryError;
     use crate::query::engine::evaluate::Evaluator;
-    use crate::query::model::index_api::{NodeTypeInfo, RowView};
+    use crate::query::model::index_api::RowView;
     use crate::query::model::settings::Settings;
     use crate::query::model::values::conversion::{NO_STORE, OakPathMapper};
     use crate::query::model::values::{PropertyType, PropertyValue, Value};
@@ -474,30 +473,6 @@ pub(crate) mod test_row {
         }
     }
 
-    /// A registry with no types.
-    struct NoTypes;
-
-    impl NodeTypeInfo for NoTypes {
-        fn exists(&self, _: &str) -> bool {
-            false
-        }
-        fn is_mixin(&self, _: &str) -> bool {
-            false
-        }
-        fn supertypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn primary_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn mixin_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
-            GenericJavaHashSet::new()
-        }
-        fn named_single_valued_properties(&self, _: &str) -> Vec<String> {
-            Vec::new()
-        }
-    }
-
     impl RowView for TestRow {
         fn selector_path(&self, selector: usize) -> Option<&str> {
             self.paths.get(selector).and_then(Option::as_deref)
@@ -518,9 +493,6 @@ pub(crate) mod test_row {
         }
         fn uses_full_text_index(&self, _: usize) -> bool {
             self.full_text
-        }
-        fn node_types(&self) -> &dyn NodeTypeInfo {
-            &NoTypes
         }
     }
 

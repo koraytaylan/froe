@@ -42,6 +42,7 @@ pub(crate) fn query_to_text(query: &Query) -> JavaText {
 /// against the reader; it is resolved before anything prints it, and with
 /// no reader Oak builds nothing for it (QI §4.7). Rendered on its own it
 /// prints nothing.
+#[cfg(test)]
 pub(crate) fn to_string(query: &Query, field: &str) -> String {
     to_text(query, field).into_lossy()
 }

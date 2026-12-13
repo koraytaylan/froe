@@ -22,10 +22,6 @@
 //! (`Analyzer::tokens(field, text)`, the chain Oak's
 //! `indexNode.getDefinition().getAnalyzer()` is) and supplies the
 //! multi-term rewrite.
-#![allow(
-    dead_code,
-    reason = "return-lucene-excerpts (task 1359 of plan 0013) is its caller"
-)]
 
 mod memory_index;
 mod span_extractor;

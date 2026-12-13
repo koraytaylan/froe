@@ -16,6 +16,10 @@ pub(crate) enum StrictPathRestriction {
     /// `StrictPathRestriction.DISABLE`, the field default (QL §2.2).
     Disable,
     /// `StrictPathRestriction.WARN`.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "matched in production, tested in planner")
+    )]
     Warn,
     /// `StrictPathRestriction.ENABLE`.
     Enable,

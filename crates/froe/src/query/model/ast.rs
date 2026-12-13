@@ -501,6 +501,10 @@ pub(crate) enum StaticOperand {
     /// once (`ValueConverter.convert`, QL §4.9 step 5) and keeps a
     /// [`StaticOperand::Literal`]; a parser following it produces a cast
     /// only where the conversion must wait.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "matched in production, constructed in tests")
+    )]
     Cast {
         /// The literal to convert.
         value: PropertyValue,

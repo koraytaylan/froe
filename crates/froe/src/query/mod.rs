@@ -324,10 +324,6 @@ pub struct QueryError {
 impl QueryError {
     /// The exception `java_class` with `message`, thrown before any row.
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "the constructor the parsers and the engine raise Oak's exceptions with"
-    )]
     pub(crate) fn new(java_class: impl Into<String>, message: impl Into<JavaText>) -> Self {
         Self {
             java_class: java_class.into(),
@@ -351,10 +347,6 @@ impl QueryError {
 
     /// The refusal `rule` (`R-query-…`), raised before any row.
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "raised by the parsers' nesting bound and the data-store reader"
-    )]
     pub(crate) fn refused(rule: &'static str, message: impl Into<JavaText>) -> Self {
         Self {
             java_class: String::new(),
@@ -385,10 +377,6 @@ impl QueryError {
 
     /// The same exception with `cause` chained.
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "Oak chains causes when init wraps an exception (QL §1.2 step 5)"
-    )]
     pub(crate) fn caused_by(mut self, cause: QueryError) -> Self {
         self.cause = Some(Box::new(cause));
         self
@@ -396,10 +384,6 @@ impl QueryError {
 
     /// The same exception, thrown while iterating the rows.
     #[must_use]
-    #[allow(
-        dead_code,
-        reason = "raised by the read and memory limits and row evaluation"
-    )]
     pub(crate) fn while_iterating(mut self) -> Self {
         self.phase = ErrorPhase::WhileIterating;
         self

@@ -55,15 +55,8 @@ use super::join::{JoinTree, Source};
 use super::{ChosenIndex, SelectorExecutionPlan};
 use crate::query::model::ast::JavaString;
 
-/// The selector name of the `EXPLAIN` columns (`new ColumnImpl("explain",
-/// …)`).
-pub(crate) const EXPLAIN_SELECTOR: &str = "explain";
-
 /// The `EXPLAIN` columns: `plan`, `statement` (QE §10.1).
 pub(crate) const EXPLAIN_COLUMNS: [&str; 2] = ["plan", "statement"];
-
-/// The selector name of the `MEASURE` columns.
-pub(crate) const MEASURE_SELECTOR: &str = "measure";
 
 /// The `MEASURE` columns: `selector`, `scanCount` (QE §10.3).
 pub(crate) const MEASURE_COLUMNS: [&str; 2] = ["selector", "scanCount"];
@@ -185,22 +178,6 @@ fn quote_json(out: &mut JavaText, name: &str) {
 }
 
 /// `SourceImpl.toString()`: a selector's `[nodeType] as [name]`, a join's
-/// `<left> <joinType> <right> on <condition>`.
-///
-/// # Errors
-///
-/// [`write_selector_text`]'s `NullPointerException` for a `null` type
-/// name.
-pub(crate) fn source_text(
-    tree: &JoinTree,
-    source: Source,
-    selectors: &dyn PlannedSelectors,
-) -> Result<JavaText, QueryError> {
-    let mut out = JavaText::new();
-    write_source_text(&mut out, tree, source, selectors)?;
-    Ok(out)
-}
-
 fn write_source_text(
     out: &mut JavaText,
     tree: &JoinTree,

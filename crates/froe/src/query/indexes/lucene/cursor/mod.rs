@@ -57,11 +57,6 @@
 //! ([`IndexRow::failing_columns`]; texts probed in the image,
 //! `tests/fixtures/query-engine/`).
 
-#![allow(
-    dead_code,
-    reason = "the engine (task 1338) registers the index and runs its cursor"
-)]
-
 mod batches;
 pub(crate) mod compat;
 mod hybrid;

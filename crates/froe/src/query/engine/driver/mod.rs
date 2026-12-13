@@ -33,11 +33,6 @@
 //! been fetched: when that fetch throws, the row before it is lost
 //! (QE §6.1, the read limit). [`execute`] delivers rows the same way.
 
-#![allow(
-    dead_code,
-    reason = "`query::run` calls `execute`; `columns`' per-value reads wait for the engine follow-up's `RowSink` `getValue`"
-)]
-
 mod columns;
 mod parse;
 mod restrict;

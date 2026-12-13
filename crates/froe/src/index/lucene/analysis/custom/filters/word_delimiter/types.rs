@@ -133,9 +133,7 @@ fn parse_string(text: &[u16]) -> Result<Vec<u16>, JavaException> {
                     let value = parse_hex(&text[read..read + 4])?;
                     read += 4;
                     // `(char)` keeps the low sixteen bits.
-                    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                    let unit = value as u16;
-                    unit
+                    value as u16
                 }
                 other => other,
             };

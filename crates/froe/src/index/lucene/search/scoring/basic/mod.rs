@@ -25,11 +25,6 @@
 //! its `scorer` is asked per leaf. Every sum and product is Java's: a
 //! `float` operation is one `f32` operation, in Java's order.
 
-#![allow(
-    dead_code,
-    reason = "plan 0013's IndexSearcher (task 1348) and explanations (task 1349) are the callers"
-)]
-
 mod conjunction;
 mod constant;
 mod phrase;
@@ -38,15 +33,9 @@ mod term;
 pub(in crate::index::lucene::search::scoring) mod tests;
 
 pub(crate) use conjunction::ConjunctionScorer;
-#[allow(
-    unused_imports,
-    reason = "the searcher (task 1348) and the multi-term rewrite (task 1345) build these"
-)]
 pub(crate) use constant::{
-    ConstantInner, ConstantWeight, FixedBitSetIterator, LeafFilter, MatchAllWeight,
-    multi_term_doc_id_set,
+    ConstantInner, ConstantWeight, LeafFilter, MatchAllWeight, multi_term_doc_id_set,
 };
-#[allow(unused_imports, reason = "the searcher (task 1348) builds these")]
 pub(crate) use {phrase::PhraseWeight, term::TermWeight};
 
 use crate::index::lucene::search::api::{Explanation, NumericValues, SearchError};

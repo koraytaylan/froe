@@ -290,9 +290,9 @@ fn parse_error(error: ClassicParseError) -> QueryError {
 
 /// A Java exception and its causes as a [`QueryError`] chain.
 ///
-/// A `null` message is kept ([`QueryError::null_message`]). UTF-16 (owner:
-/// the UTF-16 model follow-up): a lone surrogate becomes U+FFFD, as
-/// `QueryError.message` is a `String`.
+/// A `null` message is kept ([`QueryError::null_message`]), and UTF-16
+/// units (including lone surrogates) are preserved in
+/// [`QueryError::message`].
 fn java_error(exception: &JavaException) -> QueryError {
     let error = QueryError::java(
         exception.class_name.clone(),

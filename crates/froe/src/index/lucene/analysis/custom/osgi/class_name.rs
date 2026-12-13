@@ -135,7 +135,6 @@ fn modified_utf8_length(units: &[u16]) -> usize {
     units.iter().map(|&unit| unit_bytes(unit)).sum()
 }
 
-#[allow(clippy::cast_possible_truncation)]
 fn push_modified_utf8(out: &mut Vec<u8>, unit: u16) {
     match unit_bytes(unit) {
         1 => out.push(unit as u8),

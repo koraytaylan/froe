@@ -81,13 +81,9 @@ impl LiveDocuments {
     }
 
     /// Whether the segment has deletions (`getLiveDocs() != null`).
+    #[cfg(test)]
     pub(crate) const fn has_deletions(&self) -> bool {
         self.bits.is_some()
-    }
-
-    /// The bits, `None` without deletions.
-    pub(crate) fn bits(&self) -> Option<&[u8]> {
-        self.bits.as_deref()
     }
 }
 
