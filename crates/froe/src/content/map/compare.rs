@@ -8,16 +8,28 @@
 //! order decides what is written. It is deterministic — hash order, with a
 //! diff record's own entry reported after the rest of its base.
 
+use std::collections::HashSet;
+
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::content::template::ChildNodeArity;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::hashing::{compare_utf16_strings, map_entry_hash};
 use crate::segment::record::RecordIdentifier;
 
 use super::{
-    BUCKETS_PER_LEVEL, DIFF_HEAD, LEVEL_SHIFT, MAXIMUM_LEVEL, SIZE_MASK, map_entries, map_entry,
+    BUCKETS_PER_LEVEL, DIFF_HEAD, LEVEL_SHIFT, MAXIMUM_LEVEL, MAXIMUM_WALK_LENGTH, MapEntry,
+    SIZE_MASK, map_entries, map_entry, walk_too_long,
 };
+
+/// Upper bound on total `(before, after)` record-pair visits during a single
+/// [`compare_maps`] call, bounding adversarial branch DAGs.
+const MAXIMUM_COMPARE_PAIR_VISITS: u64 = 262_144;
+
+struct CompareState {
+    active: HashSet<(RecordIdentifier, RecordIdentifier)>,
+    visited_pairs: u64,
+}
 
 /// One entry the diff reports: added (`before` is `None`), deleted
 /// (`after` is `None`) or changed.
@@ -39,7 +51,11 @@ pub(crate) fn compare_maps(
     after: RecordIdentifier,
 ) -> Result<Vec<MapChange>> {
     let mut changes = Vec::new();
-    compare(provider, before, after, &mut changes)?;
+    let mut state = CompareState {
+        active: HashSet::new(),
+        visited_pairs: 0,
+    };
+    compare(provider, before, after, 0, &mut state, &mut changes)?;
     Ok(changes)
 }
 
@@ -48,56 +64,116 @@ fn compare(
     provider: &dyn SegmentProvider,
     before: RecordIdentifier,
     after: RecordIdentifier,
+    depth: u32,
+    state: &mut CompareState,
     changes: &mut Vec<MapChange>,
 ) -> Result<()> {
     if before == after {
         return Ok(());
     }
+    if depth > MAXIMUM_WALK_LENGTH {
+        return Err(walk_too_long(before));
+    }
+    state.visited_pairs += 1;
+    if state.visited_pairs > MAXIMUM_COMPARE_PAIR_VISITS {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "map comparison exceeds {MAXIMUM_COMPARE_PAIR_VISITS} pair visits; \
+                 the map records probably form a DAG or cycle"
+            ),
+        });
+    }
+    let pair = (before, after);
+    if !state.active.insert(pair) {
+        return Err(Error::InvalidFormat {
+            details: format!("map comparison encountered a cycle at ({before}, {after})"),
+        });
+    }
+    let result = compare_uncycled(provider, before, after, depth, state, changes);
+    state.active.remove(&pair);
+    result
+}
+
+fn compare_uncycled(
+    provider: &dyn SegmentProvider,
+    before: RecordIdentifier,
+    after: RecordIdentifier,
+    depth: u32,
+    state: &mut CompareState,
+    changes: &mut Vec<MapChange>,
+) -> Result<()> {
     let after_view = provider.segment(after.segment)?;
     let after_head = after_view.read_u32(after.record_number, 0)?;
     if after_head == DIFF_HEAD {
-        return compare_diff(provider, after, before, Side::After, changes);
+        return compare_diff(provider, after, before, Side::After, depth, state, changes);
     }
     let before_view = provider.segment(before.segment)?;
     let before_head = before_view.read_u32(before.record_number, 0)?;
     if before_head == DIFF_HEAD {
-        return compare_diff(provider, before, after, Side::Before, changes);
+        return compare_diff(provider, before, after, Side::Before, depth, state, changes);
     }
     if is_branch(before_head) && is_branch(after_head) {
-        let before_buckets = buckets(provider, before)?;
-        let after_buckets = buckets(provider, after)?;
-        for (before_bucket, after_bucket) in before_buckets.into_iter().zip(after_buckets) {
-            match (before_bucket, after_bucket) {
-                (before_bucket, after_bucket) if before_bucket == after_bucket => {}
-                (None, Some(after_bucket)) => {
-                    for entry in map_entries(provider, after_bucket)? {
-                        changes.push(MapChange {
-                            name: entry.name,
-                            before: None,
-                            after: Some(entry.value),
-                        });
-                    }
-                }
-                (Some(before_bucket), None) => {
-                    for entry in map_entries(provider, before_bucket)? {
-                        changes.push(MapChange {
-                            name: entry.name,
-                            before: Some(entry.value),
-                            after: None,
-                        });
-                    }
-                }
-                (Some(before_bucket), Some(after_bucket)) => {
-                    compare(provider, before_bucket, after_bucket, changes)?;
-                }
-                (None, None) => {}
-            }
-        }
-        return Ok(());
+        return compare_branches(provider, before, after, depth, state, changes);
     }
     // Both enumerated and merged by (unsigned hash, then `String.compareTo`).
     let before_entries = map_entries(provider, before)?;
     let after_entries = map_entries(provider, after)?;
+    merge_entries(&before_entries, &after_entries, changes);
+    Ok(())
+}
+
+fn compare_branches(
+    provider: &dyn SegmentProvider,
+    before: RecordIdentifier,
+    after: RecordIdentifier,
+    depth: u32,
+    state: &mut CompareState,
+    changes: &mut Vec<MapChange>,
+) -> Result<()> {
+    let before_buckets = buckets(provider, before)?;
+    let after_buckets = buckets(provider, after)?;
+    for (before_bucket, after_bucket) in before_buckets.into_iter().zip(after_buckets) {
+        match (before_bucket, after_bucket) {
+            (before_bucket, after_bucket) if before_bucket == after_bucket => {}
+            (None, Some(after_bucket)) => {
+                for entry in map_entries(provider, after_bucket)? {
+                    changes.push(MapChange {
+                        name: entry.name,
+                        before: None,
+                        after: Some(entry.value),
+                    });
+                }
+            }
+            (Some(before_bucket), None) => {
+                for entry in map_entries(provider, before_bucket)? {
+                    changes.push(MapChange {
+                        name: entry.name,
+                        before: Some(entry.value),
+                        after: None,
+                    });
+                }
+            }
+            (Some(before_bucket), Some(after_bucket)) => {
+                compare(
+                    provider,
+                    before_bucket,
+                    after_bucket,
+                    depth + 1,
+                    state,
+                    changes,
+                )?;
+            }
+            (None, None) => {}
+        }
+    }
+    Ok(())
+}
+
+fn merge_entries(
+    before_entries: &[MapEntry],
+    after_entries: &[MapEntry],
+    changes: &mut Vec<MapChange>,
+) {
     let (mut b, mut a) = (0, 0);
     while b < before_entries.len() || a < after_entries.len() {
         let order = match (before_entries.get(b), after_entries.get(a)) {
@@ -140,7 +216,6 @@ fn compare(
             }
         }
     }
-    Ok(())
 }
 
 /// Which side of the comparison a diff record is on.
@@ -159,6 +234,8 @@ fn compare_diff(
     diff: RecordIdentifier,
     other: RecordIdentifier,
     side: Side,
+    depth: u32,
+    state: &mut CompareState,
     changes: &mut Vec<MapChange>,
 ) -> Result<()> {
     let view = provider.segment(diff.segment)?;
@@ -169,8 +246,8 @@ fn compare_diff(
     let base = view.read_record_identifier(diff.record_number, 8, 2)?;
     let mut inner = Vec::new();
     match side {
-        Side::After => compare(provider, other, base, &mut inner)?,
-        Side::Before => compare(provider, base, other, &mut inner)?,
+        Side::After => compare(provider, other, base, depth + 1, state, &mut inner)?,
+        Side::Before => compare(provider, base, other, depth + 1, state, &mut inner)?,
     }
     changes.extend(inner.into_iter().filter(|change| {
         change.name != key
@@ -313,4 +390,187 @@ pub(crate) fn child_node_changes<'provider>(
         }
     }
     Ok(changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MapChange, compare_maps};
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::error::Error;
+    use crate::hashing::map_entry_hash;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+
+    fn small_string_record(text: &str) -> Vec<u8> {
+        let mut bytes = vec![text.len() as u8];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn branch_record(level: u32, targets: &[(u32, u32)]) -> Vec<u8> {
+        let head = (level << 29) | 0x21;
+        let mut bitmap = 0u32;
+        for &(index, _) in targets {
+            bitmap |= 1u32 << index;
+        }
+        let mut bytes = head.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&bitmap.to_be_bytes());
+        let mut sorted = targets.to_vec();
+        sorted.sort_by_key(|&(index, _)| index);
+        for (_, target) in sorted {
+            bytes.extend_from_slice(&identifier_bytes(target));
+        }
+        bytes
+    }
+
+    fn leaf_record(level: u32, entries: &[(&str, u32, u32)]) -> Vec<u8> {
+        let head = (level << 29) | entries.len() as u32;
+        let mut bytes = head.to_be_bytes().to_vec();
+        for (name, _, _) in entries {
+            bytes.extend_from_slice(&map_entry_hash(name).to_be_bytes());
+        }
+        for &(_, key_record, value_record) in entries {
+            bytes.extend_from_slice(&identifier_bytes(key_record));
+            bytes.extend_from_slice(&identifier_bytes(value_record));
+        }
+        bytes
+    }
+
+    #[test]
+    fn self_referential_diff_returns_error_without_stack_overflow() {
+        let segment = data_segment_identifier(1);
+        let mut diff = u32::MAX.to_be_bytes().to_vec();
+        diff.extend_from_slice(&map_entry_hash("alpha").to_be_bytes());
+        diff.extend_from_slice(&identifier_bytes(1));
+        diff.extend_from_slice(&identifier_bytes(2));
+        diff.extend_from_slice(&identifier_bytes(11));
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record("alpha")),
+                    (2, 4, small_string_record("v1")),
+                    (10, 0, leaf_record(0, &[])),
+                    (11, 1, diff),
+                ],
+            ),
+        );
+
+        let err = compare_maps(
+            &provider,
+            RecordIdentifier::new(segment, 10),
+            RecordIdentifier::new(segment, 11),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
+
+    #[test]
+    fn cyclic_branch_returns_error_without_stack_overflow() {
+        let segment = data_segment_identifier(2);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (10, 0, branch_record(0, &[(0, 10)])),
+                    (11, 0, branch_record(0, &[(0, 11)])),
+                ],
+            ),
+        );
+
+        let err = compare_maps(
+            &provider,
+            RecordIdentifier::new(segment, 10),
+            RecordIdentifier::new(segment, 11),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
+
+    #[test]
+    fn diamond_sharing_in_compare_maps_is_allowed() {
+        let segment = data_segment_identifier(3);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record("alpha")),
+                    (2, 4, small_string_record("v1")),
+                    (3, 4, small_string_record("v2")),
+                    (10, 0, leaf_record(1, &[("alpha", 1, 2)])),
+                    (11, 0, leaf_record(1, &[("alpha", 1, 3)])),
+                    (20, 0, branch_record(0, &[(0, 10), (1, 10)])),
+                    (21, 0, branch_record(0, &[(0, 11), (1, 11)])),
+                ],
+            ),
+        );
+
+        let changes = compare_maps(
+            &provider,
+            RecordIdentifier::new(segment, 20),
+            RecordIdentifier::new(segment, 21),
+        )
+        .expect("diamond sharing is not a cycle");
+        assert_eq!(
+            changes,
+            vec![
+                MapChange {
+                    name: "alpha".to_owned(),
+                    before: Some(RecordIdentifier::new(segment, 2)),
+                    after: Some(RecordIdentifier::new(segment, 3)),
+                },
+                MapChange {
+                    name: "alpha".to_owned(),
+                    before: Some(RecordIdentifier::new(segment, 2)),
+                    after: Some(RecordIdentifier::new(segment, 3)),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn compare_maps_rejects_eight_level_branch_dag_promptly() {
+        let segment = data_segment_identifier(4);
+        let all_buckets = |level: u32, target: u32| -> Vec<u8> {
+            let targets: Vec<(u32, u32)> = (0..32).map(|i| (i, target)).collect();
+            branch_record(level, &targets)
+        };
+        let mut records = vec![
+            (0u32, 0u8, leaf_record(7, &[])),
+            (1u32, 0u8, leaf_record(7, &[])),
+        ];
+        for level in 0..7u32 {
+            let before_rec = 10 + (7 - level);
+            let before_target = if level == 6 { 0 } else { before_rec - 1 };
+            records.push((before_rec, 0, all_buckets(level, before_target)));
+
+            let after_rec = 20 + (7 - level);
+            let after_target = if level == 6 { 1 } else { after_rec - 1 };
+            records.push((after_rec, 0, all_buckets(level, after_target)));
+        }
+        records.sort_by_key(|(record_number, _, _)| *record_number);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let err = compare_maps(
+            &provider,
+            RecordIdentifier::new(segment, 17),
+            RecordIdentifier::new(segment, 27),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
 }

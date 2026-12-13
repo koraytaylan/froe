@@ -71,8 +71,7 @@ pub(crate) fn read(provider: &dyn SegmentProvider, identifier: RecordIdentifier)
         }
         return Ok(RawMap::Branch { level, buckets });
     }
-    let size = size as usize;
-    let identifiers_base = 4 + size * 4;
+    let (size, identifiers_base) = super::validated_leaf_size(&view, number, size)?;
     let mut entries = Vec::with_capacity(size);
     for position in 0..size {
         let key = view.read_record_identifier(number, identifiers_base, position * 2)?;
@@ -98,7 +97,8 @@ pub(crate) fn entries(
     identifier: RecordIdentifier,
 ) -> Result<Vec<RawEntry>> {
     let mut entries = Vec::new();
-    collect(provider, identifier, 0, &mut entries)?;
+    let mut visited = std::collections::HashSet::new();
+    collect(provider, identifier, 0, &mut visited, &mut entries)?;
     Ok(entries)
 }
 
@@ -106,21 +106,25 @@ fn collect(
     provider: &dyn SegmentProvider,
     identifier: RecordIdentifier,
     depth: u32,
+    visited: &mut std::collections::HashSet<RecordIdentifier>,
     into: &mut Vec<RawEntry>,
 ) -> Result<()> {
     if depth > MAXIMUM_WALK_LENGTH {
+        return Err(walk_too_long(identifier));
+    }
+    if !visited.insert(identifier) {
         return Err(walk_too_long(identifier));
     }
     match read(provider, identifier)? {
         RawMap::Leaf { entries, .. } => into.extend(entries),
         RawMap::Branch { buckets, .. } => {
             for bucket in buckets.into_iter().flatten() {
-                collect(provider, bucket, depth + 1, into)?;
+                collect(provider, bucket, depth + 1, visited, into)?;
             }
         }
         RawMap::Diff { entry, base } => {
             let start = into.len();
-            collect(provider, base, depth + 1, into)?;
+            collect(provider, base, depth + 1, visited, into)?;
             if let Some(replaced) = into[start..].iter_mut().find(|old| old.key == entry.key) {
                 replaced.value = entry.value;
             }
@@ -183,4 +187,61 @@ pub(crate) fn is_irregular(entries: &[RawEntry]) -> bool {
     entries.iter().any(|entry| {
         !names.insert(entry.name.as_str()) || entry.hash != map_entry_hash(&entry.name)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{entries, read};
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::error::Error;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn branch_record_all_pointing_to(level: u32, target: u32) -> Vec<u8> {
+        let head = (level << 29) | 0x21;
+        let mut bytes = head.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&u32::MAX.to_be_bytes());
+        for _ in 0..32 {
+            bytes.extend_from_slice(&identifier_bytes(target));
+        }
+        bytes
+    }
+
+    #[test]
+    fn raw_read_rejects_oversized_leaf_head_without_oom() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(&[], &[(0, 0, 0xFFFF_FFFEu32.to_be_bytes().to_vec())]),
+        );
+        let err = read(&provider, RecordIdentifier::new(segment, 0)).unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
+
+    #[test]
+    fn raw_entries_rejects_eight_level_branch_dag_promptly() {
+        let segment = data_segment_identifier(2);
+        let mut records = vec![(0u32, 0u8, (7u32 << 29).to_be_bytes().to_vec())];
+        for level in 0..7u32 {
+            let record_number = 7 - level;
+            let target = record_number - 1;
+            records.push((
+                record_number,
+                0,
+                branch_record_all_pointing_to(level, target),
+            ));
+        }
+        records.sort_by_key(|(record_number, _, _)| *record_number);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+        let err = entries(&provider, RecordIdentifier::new(segment, 7)).unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
 }
