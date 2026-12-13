@@ -218,11 +218,19 @@ impl<'a> ContentParser<'a> {
         }
         self.inline_image_depth += 1;
         if self.inline_image_depth > 1 {
+            self.inline_image_depth -= 1;
             return Err(PdfError::Io(format!(
                 "Nested 'BI' operator not allowed at offset {}",
                 self.lexer.source.position()
             )));
         }
+        let result = self.parse_begin_image_body();
+        self.inline_image_depth -= 1;
+        result
+    }
+
+    /// Reads the parameters and image data of one `BI` operator.
+    fn parse_begin_image_body(&mut self) -> PdfResult<Option<Token>> {
         let mut parameters = Dictionary::new();
         let mut next = self.parse_next_token()?;
         while let Some(Token::Object(Object::Name(key))) = &next {
@@ -233,7 +241,6 @@ impl<'a> ContentParser<'a> {
                 next = None;
                 break;
             }
-            self.inline_image_depth -= 1;
             next = self.parse_next_token()?;
         }
         let data = match next {
@@ -431,5 +438,43 @@ mod tests {
     fn references_end_the_stream() {
         let tokens = content_tokens(b"/P << /MCID 1 0 R >> BDC").unwrap();
         assert_eq!(tokens, vec![operand(Object::Name("P".into()))]);
+    }
+
+    #[test]
+    fn nested_inline_image_rejected() {
+        let mut stream = b"BI /A 1 ".repeat(100);
+        stream.extend_from_slice(b"ID \x01EI Q");
+        let err = content_tokens(&stream).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Io(ref msg) if msg.contains("Nested 'BI' operator not allowed")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn consecutive_parameterless_inline_images_parse() {
+        let tokens = content_tokens(b"BI ID abEI Q BI ID cdEI Q").unwrap();
+        assert_eq!(tokens.len(), 4);
+        assert!(matches!(
+            &tokens[0],
+            ContentToken::InlineImage { parameters, data }
+                if parameters.is_empty() && data == b"ab"
+        ));
+        assert_eq!(tokens[1], op("Q"));
+        assert!(matches!(
+            &tokens[2],
+            ContentToken::InlineImage { parameters, data }
+                if parameters.is_empty() && data == b"cd"
+        ));
+        assert_eq!(tokens[3], op("Q"));
+    }
+
+    #[test]
+    fn inline_image_with_three_params_still_rejects_nested_bi() {
+        let err = content_tokens(b"BI /A 1 /B 2 /C 3 BI /D 4 ID \x01EI Q").unwrap_err();
+        assert!(
+            matches!(err, PdfError::Io(ref msg) if msg.contains("Nested 'BI' operator not allowed")),
+            "unexpected error: {err:?}"
+        );
     }
 }
