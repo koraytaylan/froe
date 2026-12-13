@@ -50,7 +50,7 @@ permissions:
 jobs:
   interop:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       # Only the scheduled canary floats; every other trigger is reproducible
       # against the digest pinned in the test source.

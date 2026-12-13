@@ -379,7 +379,7 @@ fn image_facts(port: u16) {
         )
     };
     assert_eq!(paths(port, &statement(1024)).len(), 5);
-    assert!(paths(port, &statement(1025)).is_empty());
+    assert_eq!(paths(port, &statement(1025)), Vec::<String>::new());
 }
 
 /// QL §12.4: on equal sort keys `mergeSorted` takes the side that did not

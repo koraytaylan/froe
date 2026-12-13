@@ -12,9 +12,9 @@
 //! ten minutes would make every later batch of the run skip it).
 //!
 //! [`assert_directories_agree`] compares what the enumeration cannot see:
-//! the directory's file names and lengths — which segments, `.del`
-//! generations and `segments_N` the commits left — and every file's bytes,
-//! a `.si`'s `timestamp` diagnostic aside ([`comparable`]).
+//! the directory's file names and canonicalized lengths — which segments,
+//! `.del` generations and `segments_N` the commits left — and every file's
+//! bytes, a `.si`'s clock and host JVM diagnostics aside ([`comparable`]).
 //!
 //! Oak's writer merges on a concurrent merge thread, so a merge that runs
 //! before `close` — the suggester's near-real-time reader's, or one found
@@ -268,12 +268,14 @@ pub(crate) fn read_directory(
 }
 
 /// `bytes` of the file `name` as froe's and Oak's must agree: a segment
-/// descriptor (`.si`) with its `timestamp` diagnostic's digits zeroed. That
-/// diagnostic is `System.currentTimeMillis()` when Oak's `IndexWriter`
-/// flushed the segment (`IndexWriter.setDiagnostics`); Oak stores it
-/// nowhere but in the descriptor's bytes, so the replay cannot pin froe's
-/// reading of the clock to it. Every other byte — of the `.si`, `.cfs`,
-/// `.cfe` and `segments_N` included — is Oak's.
+/// descriptor (`.si`) with its variable clock and host JVM diagnostics
+/// (`timestamp`, `os.version`, `os.arch`) normalized to a canonical empty
+/// string. `timestamp` is `System.currentTimeMillis()` when Oak's
+/// `IndexWriter` flushed the segment (`IndexWriter.setDiagnostics`), and
+/// `os.version` / `os.arch` come from the container host kernel (`uname -r`)
+/// and architecture, whose lengths vary across Linux hosts (e.g. macOS Podman
+/// VM vs CI runners). Every other byte — of the `.si`, `.cfs`, `.cfe` and
+/// `segments_N` included — is Oak's.
 pub(crate) fn comparable(name: &str, bytes: &[u8]) -> Vec<u8> {
     let mut bytes = bytes.to_vec();
     if std::path::Path::new(name)
@@ -282,12 +284,12 @@ pub(crate) fn comparable(name: &str, bytes: &[u8]) -> Vec<u8> {
     {
         // `writeStringStringMap`: the key, then the value, each a `VInt`
         // length (below 128 here) and its UTF-8.
-        let key = b"\x09timestamp";
-        if let Some(at) = bytes.windows(key.len()).position(|window| window == key) {
-            let start = at + key.len() + 1;
-            let length = usize::from(bytes[start - 1]);
-            for byte in &mut bytes[start..start + length] {
-                *byte = b'0';
+        let keys: [&[u8]; 3] = [b"\x09timestamp", b"\x0aos.version", b"\x07os.arch"];
+        for key in keys {
+            if let Some(at) = bytes.windows(key.len()).position(|window| window == key) {
+                let len_at = at + key.len();
+                let length = usize::from(bytes[len_at]);
+                bytes.splice(len_at..=len_at + length, [0]);
             }
         }
     }
@@ -295,8 +297,8 @@ pub(crate) fn comparable(name: &str, bytes: &[u8]) -> Vec<u8> {
 }
 
 /// `definition_path`'s `:data` holds the files Oak's holds: the same names
-/// and lengths, and the same bytes, a `.si`'s `timestamp` diagnostic aside.
-/// Returns how many files were compared.
+/// and canonicalized lengths, and the same bytes, a `.si`'s variable clock
+/// and host JVM diagnostics aside. Returns how many files were compared.
 pub(crate) fn assert_data_agrees(
     froe_store: &Path,
     oak_store: &Path,
@@ -307,7 +309,7 @@ pub(crate) fn assert_data_agrees(
     let shape = |files: &BTreeMap<String, Vec<u8>>| -> Vec<(String, usize)> {
         files
             .iter()
-            .map(|(file, bytes)| (file.clone(), bytes.len()))
+            .map(|(file, bytes)| (file.clone(), comparable(file, bytes).len()))
             .collect()
     };
     assert!(!theirs.is_empty(), "{definition_path}: Oak wrote no :data");
@@ -336,8 +338,8 @@ fn suggest_updated(store: &Path, definition_path: &str) -> Option<String> {
 }
 
 /// Each definition's `:data` and `:suggest-data` hold the files Oak's hold:
-/// the same names and lengths, and the same bytes where no clock enters.
-/// Returns how many files were compared.
+/// the same names and canonicalized lengths, and the same bytes where no
+/// clock or host JVM diagnostic enters. Returns how many files were compared.
 pub(crate) fn assert_directories_agree(froe_store: &Path, oak_store: &Path) -> usize {
     let mut compared = 0;
     for name in DEFINITIONS {
@@ -348,7 +350,7 @@ pub(crate) fn assert_directories_agree(froe_store: &Path, oak_store: &Path) -> u
             let shape = |files: &BTreeMap<String, Vec<u8>>| -> Vec<(String, usize)> {
                 files
                     .iter()
-                    .map(|(file, bytes)| (file.clone(), bytes.len()))
+                    .map(|(file, bytes)| (file.clone(), comparable(file, bytes).len()))
                     .collect()
             };
             assert_eq!(

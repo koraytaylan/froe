@@ -124,11 +124,13 @@ fn record_path(identifier: &str) -> String {
 }
 
 /// `FDS-2`'s files on both sides: the same names; each an in-memory `0x`
-/// id or a record on both sides, of the same length; the same id — a
-/// descriptor (`.si`) aside, whose bytes agree but for the `timestamp`
-/// diagnostic ([`crate::content_edit_lucene_incremental::comparable`]);
-/// and each of froe's records in froe's data store. Returns froe's record
-/// paths of descriptors, which Oak's data store need not hold.
+/// id or a record on both sides, of the same length (a `.si` descriptor
+/// aside, whose `os.version` host diagnostic length can vary); the same id —
+/// a descriptor (`.si`) aside, whose bytes agree once variable clock and host
+/// JVM diagnostics are normalized
+/// ([`crate::content_edit_lucene_incremental::comparable`]); and each of
+/// froe's records in froe's data store. Returns froe's record paths of
+/// descriptors, which Oak's data store need not hold.
 fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Path) -> Vec<String> {
     let ours = lucene_identifiers(froe_store);
     let theirs = lucene_identifiers(oak_store);
@@ -142,14 +144,21 @@ fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Pat
         let oak = &theirs[name];
         let in_memory = |id: &str| id.starts_with("0x");
         let length = |id: &str| id.rsplit_once('#').map(|(_, length)| length.to_owned());
-        assert_eq!(
-            (in_memory(identifier), length(identifier)),
-            (in_memory(oak), length(oak)),
-            "{LUCENE}/:data/{name}: froe stored {identifier}, Oak {oak}"
-        );
         let is_descriptor = std::path::Path::new(name)
             .extension()
             .is_some_and(|extension| extension == "si");
+        assert_eq!(
+            in_memory(identifier),
+            in_memory(oak),
+            "{LUCENE}/:data/{name}: froe stored {identifier}, Oak {oak}"
+        );
+        if !is_descriptor {
+            assert_eq!(
+                length(identifier),
+                length(oak),
+                "{LUCENE}/:data/{name}: froe stored {identifier}, Oak {oak}"
+            );
+        }
         if is_descriptor && in_memory(identifier) {
             // An in-memory id carries the bytes before its `#length`.
             let content = |id: &str| -> Vec<u8> {
@@ -162,10 +171,10 @@ fn lucene_files_agree(froe_store: &Path, oak_store: &Path, froe_data_store: &Pat
             let comparable = crate::content_edit_lucene_incremental::comparable;
             assert!(
                 comparable(name, &content(identifier)) == comparable(name, &content(oak)),
-                "{LUCENE}/:data/{name}: froe's bytes differ from Oak's beyond the timestamp"
+                "{LUCENE}/:data/{name}: froe's bytes differ from Oak's beyond host/clock diagnostics"
             );
         } else if is_descriptor {
-            // A record named by its digest: its `timestamp` makes it froe's.
+            // A record named by its digest: its variable diagnostics make it froe's.
             varying.push(record_path(identifier));
         } else {
             assert_eq!(identifier, oak, "{LUCENE}/:data/{name}: the ids differ");

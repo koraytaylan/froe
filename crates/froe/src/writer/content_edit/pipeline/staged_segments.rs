@@ -286,6 +286,7 @@ fn private_directory() -> Result<PathBuf> {
     crate::writer::identifier_generator::random_bytes(&mut random)?;
     let name = crate::sha256::lower_hex(&random);
     let directory = std::env::temp_dir().join(format!("froe-staged-{name}"));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {

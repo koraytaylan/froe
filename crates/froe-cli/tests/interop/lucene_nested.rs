@@ -172,10 +172,7 @@ fn seed_at_the_lane_checkpoint(repository: &froe::Repository, checkpoint: &str) 
         .expect("read the checkpoint")
         .expect("a checkpoint holds a root");
     for name in NESTED_DEFINITION.split('/').filter(|name| !name.is_empty()) {
-        match current.child_node(name).expect("descend the checkpoint") {
-            Some(child) => current = child,
-            None => return None,
-        }
+        current = current.child_node(name).expect("descend the checkpoint")?;
     }
     seed_of(&current)
 }
