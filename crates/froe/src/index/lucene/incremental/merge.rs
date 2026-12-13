@@ -574,14 +574,18 @@ fn copy_chunk_at<Directory: SegmentDirectory>(
     let Some(last) = documents.checked_sub(1) else {
         return Ok(0);
     };
+    let Some(&last_length) = chunk.lengths.get(last) else {
+        return Ok(0);
+    };
     let start = usize::try_from(chunk.base).unwrap_or(usize::MAX);
     let last_start: u64 = chunk.lengths[..last]
         .iter()
         .map(|length| u64::from(*length))
         .sum();
-    let last_end = last_start + u64::from(chunk.lengths[last]);
-    let no_deletion = gone
-        .get(start..start + documents)
+    let last_end = last_start + u64::from(last_length);
+    let no_deletion = start
+        .checked_add(documents)
+        .and_then(|end| gone.get(start..end))
         .is_some_and(|flags| flags.iter().all(|gone| !gone));
     let boundary = writer
         .stored_chunk_state()?
@@ -598,21 +602,82 @@ fn copy_chunk_at<Directory: SegmentDirectory>(
 fn document_values(
     values: &BTreeMap<i32, DecodedDocValues>,
     document: usize,
-) -> BTreeMap<i32, DocValue> {
+) -> Result<BTreeMap<i32, DocValue>> {
     let mut found = BTreeMap::new();
     for (number, decoded) in values {
         let value = match decoded {
-            DecodedDocValues::Numeric(all) => all[document].map(DocValue::Numeric),
-            DecodedDocValues::Sorted(all) => all[document].clone().map(DocValue::Sorted),
+            DecodedDocValues::Numeric(all) => all
+                .get(document)
+                .ok_or_else(|| Error::InvalidFormat {
+                    details: format!(
+                        "numeric doc values for field {number} missing document {document}"
+                    ),
+                })?
+                .map(DocValue::Numeric),
+            DecodedDocValues::Sorted(all) => all
+                .get(document)
+                .ok_or_else(|| Error::InvalidFormat {
+                    details: format!(
+                        "sorted doc values for field {number} missing document {document}"
+                    ),
+                })?
+                .clone()
+                .map(DocValue::Sorted),
             DecodedDocValues::SortedSet(all) => {
-                (!all[document].is_empty()).then(|| DocValue::SortedSet(all[document].clone()))
+                let set = all.get(document).ok_or_else(|| Error::InvalidFormat {
+                    details: format!(
+                        "sorted-set doc values for field {number} missing document {document}"
+                    ),
+                })?;
+                (!set.is_empty()).then(|| DocValue::SortedSet(set.clone()))
             }
         };
         if let Some(value) = value {
             found.insert(*number, value);
         }
     }
-    found
+    Ok(found)
+}
+
+/// Validates that decoded per-document vectors cover every document in `gone`.
+fn validate_segment_lengths(
+    gone_len: usize,
+    values: &BTreeMap<i32, DecodedDocValues>,
+    norms: &BTreeMap<i32, Vec<u8>>,
+    stored_len: usize,
+) -> Result<()> {
+    if stored_len < gone_len {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "stored document count {stored_len} is less than segment document count {gone_len}"
+            ),
+        });
+    }
+    for (field, all) in norms {
+        if all.len() < gone_len {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "norms count {} for field {field} is less than segment document count {gone_len}",
+                    all.len()
+                ),
+            });
+        }
+    }
+    for (field, decoded) in values {
+        let len = match decoded {
+            DecodedDocValues::Numeric(all) => all.len(),
+            DecodedDocValues::Sorted(all) => all.len(),
+            DecodedDocValues::SortedSet(all) => all.len(),
+        };
+        if len < gone_len {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "doc-values count {len} for field {field} is less than segment document count {gone_len}"
+                ),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Feeds one segment's live documents to the merged segment's writer and
@@ -626,6 +691,7 @@ fn feed_segment<Directory: SegmentDirectory>(
     let values = reader.doc_values()?;
     let norms = reader.norms()?;
     let stored = reader.stored_documents()?;
+    validate_segment_lengths(gone.len(), &values, &norms, stored.len())?;
     let chunks = match writer.stored_chunk_state()? {
         Some(_) => reader.stored_chunks()?,
         None => None,
@@ -653,18 +719,58 @@ fn feed_segment<Directory: SegmentDirectory>(
         if *is_gone {
             continue;
         }
-        let document_norms: BTreeMap<i32, u8> = norms
-            .iter()
-            .map(|(field, all)| (*field, all[document]))
-            .collect();
-        let stored_fields = (document >= copied_until).then(|| stored[document].fields.as_slice());
+        let mut document_norms = BTreeMap::new();
+        for (field, all) in &norms {
+            let norm = *all.get(document).ok_or_else(|| Error::InvalidFormat {
+                details: format!("norms for field {field} missing document {document}"),
+            })?;
+            document_norms.insert(*field, norm);
+        }
+        let stored_fields = if document >= copied_until {
+            let doc = stored.get(document).ok_or_else(|| Error::InvalidFormat {
+                details: format!("stored documents missing document {document}"),
+            })?;
+            Some(doc.fields.as_slice())
+        } else {
+            None
+        };
         writer.add_merged_document(
             stored_fields,
             postings.remove(&number).unwrap_or_default(),
-            &document_values(&values, document),
+            &document_values(&values, document)?,
             &document_norms,
         )?;
         live += 1;
     }
     Ok(live)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::{DecodedDocValues, document_values, validate_segment_lengths};
+    use crate::error::Error;
+
+    #[test]
+    fn document_values_and_validate_reject_mismatched_lengths() {
+        let values = BTreeMap::from([(0, DecodedDocValues::Numeric(vec![Some(1)]))]);
+        assert!(matches!(
+            document_values(&values, 1),
+            Err(Error::InvalidFormat { .. })
+        ));
+        assert!(matches!(
+            validate_segment_lengths(2, &values, &BTreeMap::new(), 2),
+            Err(Error::InvalidFormat { .. })
+        ));
+        assert!(matches!(
+            validate_segment_lengths(2, &BTreeMap::new(), &BTreeMap::new(), 1),
+            Err(Error::InvalidFormat { .. })
+        ));
+        let short_norms = BTreeMap::from([(0, vec![1u8])]);
+        assert!(matches!(
+            validate_segment_lengths(2, &BTreeMap::new(), &short_norms, 2),
+            Err(Error::InvalidFormat { .. })
+        ));
+    }
 }

@@ -27,6 +27,9 @@ use super::automaton::{Dfa, MAX_CODE_POINT, Nfa, TooComplex, code_points_of_unit
 /// around one expression, froe parses.
 pub(crate) const MAX_NESTING: usize = 200;
 
+/// The widest `<min-max>` decimal interval froe compiles.
+const MAX_INTERVAL_WIDTH: usize = 256;
+
 /// The Java exception constructing a `RegexpQuery` throws.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RegexpError {
@@ -609,6 +612,9 @@ fn interval(min: i32, max: i32, digits: usize) -> Result<Dfa, RegexpError> {
         return Err(RegexpError::IllegalArgument(None));
     }
     let width = if digits > 0 { digits } else { high.len() };
+    if width > MAX_INTERVAL_WIDTH {
+        return Err(RegexpError::TooComplex);
+    }
     let low: Vec<u8> = format!("{low:0>width$}").into_bytes();
     let high: Vec<u8> = format!("{high:0>width$}").into_bytes();
     let mut builder = IntervalBuilder {
@@ -616,7 +622,7 @@ fn interval(min: i32, max: i32, digits: usize) -> Result<Dfa, RegexpError> {
         initials: Vec::new(),
     };
     let leading_zeros = digits == 0;
-    let initial = builder.between(&low, &high, 0, leading_zeros)?;
+    let initial = builder.between(&low, &high, leading_zeros)?;
     if leading_zeros {
         for &state in &builder.initials {
             if state != initial {
@@ -645,74 +651,88 @@ impl IntervalBuilder {
     }
 
     fn any_of_right_length(&mut self, length: usize, at: usize) -> Result<usize, TooComplex> {
-        let state = self.nfa.add_state(length == at)?;
-        if length != at {
-            let next = self.any_of_right_length(length, at + 1)?;
+        let mut next = self.nfa.add_state(true)?;
+        for _ in at..length {
+            let state = self.nfa.add_state(false)?;
             self.digits(state, b'0', b'9', next);
+            next = state;
         }
-        Ok(state)
+        Ok(next)
     }
 
-    fn at_least(&mut self, low: &[u8], at: usize, zeros: bool) -> Result<usize, TooComplex> {
-        let state = self.nfa.add_state(low.len() == at)?;
-        if low.len() != at {
-            if zeros {
-                self.initials.push(state);
+    fn at_least(&mut self, low: &[u8], at: usize, mut zeros: bool) -> Result<usize, TooComplex> {
+        let mut states = Vec::with_capacity(low.len() - at + 1);
+        for pos in at..=low.len() {
+            let state = self.nfa.add_state(low.len() == pos)?;
+            if low.len() != pos {
+                if zeros {
+                    self.initials.push(state);
+                }
+                zeros = zeros && low[pos] == b'0';
             }
-            let digit = low[at];
-            let next = self.at_least(low, at + 1, zeros && digit == b'0')?;
+            states.push(state);
+        }
+        for (offset, &digit) in low[at..].iter().enumerate() {
+            let state = states[offset];
+            let next = states[offset + 1];
             self.digits(state, digit, digit, next);
             if digit < b'9' {
-                let any = self.any_of_right_length(low.len(), at + 1)?;
+                let any = self.any_of_right_length(low.len(), at + offset + 1)?;
                 self.digits(state, digit + 1, b'9', any);
             }
         }
-        Ok(state)
+        Ok(states[0])
     }
 
     fn at_most(&mut self, high: &[u8], at: usize) -> Result<usize, TooComplex> {
-        let state = self.nfa.add_state(high.len() == at)?;
-        if high.len() != at {
-            let digit = high[at];
-            let next = self.at_most(high, at + 1)?;
+        let mut next = self.nfa.add_state(true)?;
+        for pos in (at..high.len()).rev() {
+            let digit = high[pos];
+            let state = self.nfa.add_state(false)?;
             self.digits(state, digit, digit, next);
             if digit > b'0' {
-                let any = self.any_of_right_length(high.len(), at + 1)?;
+                let any = self.any_of_right_length(high.len(), pos + 1)?;
                 self.digits(state, b'0', digit - 1, any);
             }
+            next = state;
         }
-        Ok(state)
+        Ok(next)
     }
 
-    fn between(
-        &mut self,
-        low: &[u8],
-        high: &[u8],
-        at: usize,
-        zeros: bool,
-    ) -> Result<usize, TooComplex> {
-        let state = self.nfa.add_state(low.len() == at)?;
-        if low.len() == at {
-            return Ok(state);
-        }
-        if zeros {
-            self.initials.push(state);
-        }
-        let (from, to) = (low[at], high[at]);
-        if from == to {
-            let next = self.between(low, high, at + 1, zeros && from == b'0')?;
-            self.digits(state, from, from, next);
-        } else {
-            let lower = self.at_least(low, at + 1, zeros && from == b'0')?;
-            self.digits(state, from, from, lower);
-            let upper = self.at_most(high, at + 1)?;
-            self.digits(state, to, to, upper);
-            if from + 1 < to {
-                let any = self.any_of_right_length(low.len(), at + 1)?;
-                self.digits(state, from + 1, to - 1, any);
+    fn between(&mut self, low: &[u8], high: &[u8], mut zeros: bool) -> Result<usize, TooComplex> {
+        let mut prefix_states = Vec::new();
+        let mut at = 0;
+        let end_state = loop {
+            let state = self.nfa.add_state(low.len() == at)?;
+            if low.len() == at {
+                break state;
             }
+            if zeros {
+                self.initials.push(state);
+            }
+            let (from, to) = (low[at], high[at]);
+            if from == to {
+                prefix_states.push((state, from));
+                zeros = zeros && from == b'0';
+                at += 1;
+            } else {
+                let lower = self.at_least(low, at + 1, zeros && from == b'0')?;
+                self.digits(state, from, from, lower);
+                let upper = self.at_most(high, at + 1)?;
+                self.digits(state, to, to, upper);
+                if from + 1 < to {
+                    let any = self.any_of_right_length(low.len(), at + 1)?;
+                    self.digits(state, from + 1, to - 1, any);
+                }
+                break state;
+            }
+        };
+        let mut next = end_state;
+        for (state, digit) in prefix_states.into_iter().rev() {
+            self.digits(state, digit, digit, next);
+            next = state;
         }
-        Ok(state)
+        Ok(next)
     }
 }
 
@@ -800,5 +820,12 @@ mod tests {
         assert_eq!(parse(&units(&stars)), Err(RegexpError::TooDeep));
         let long = "a|".repeat(10 * MAX_NESTING) + "b";
         assert!(parse(&units(&long)).is_ok());
+    }
+
+    #[test]
+    fn huge_padded_interval_returns_too_complex_without_stack_overflow() {
+        let zeros = "0".repeat(90_000);
+        let pattern = format!("<{zeros}1-{zeros}2>");
+        assert_eq!(compile(&pattern), Err(RegexpError::TooComplex));
     }
 }

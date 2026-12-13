@@ -227,7 +227,7 @@ fn walk_block(
     terms: &mut Vec<TermEntry>,
     depth: usize,
 ) -> Result<()> {
-    if depth > 64 * 1024 {
+    if depth > 1024 {
         return Err(input.malformed("the dictionary's blocks do not end"));
     }
     let mut at = usize::try_from(block).map_err(|_| input.malformed("a block past the file"))?;
@@ -262,7 +262,10 @@ fn walk_block(
             let mut term = prefix.to_vec();
             term.extend_from_slice(suffix);
             if sub_block {
-                let delta = u64::try_from(suffix_input.vlong()?).unwrap_or(u64::MAX);
+                let delta = u64::try_from(suffix_input.vlong()?)
+                    .ok()
+                    .filter(|&delta| delta > 0)
+                    .ok_or_else(|| input.malformed("a non-positive sub-block delta"))?;
                 let child = (at as u64)
                     .checked_sub(delta)
                     .ok_or_else(|| input.malformed("a sub-block before the file"))?;
@@ -316,7 +319,10 @@ fn decode_term(
 ) -> Result<TermState> {
     let document_frequency = statistics.vint()?;
     let total_term_frequency = if shape.frequencies {
-        statistics.vlong()? + i64::from(document_frequency)
+        statistics
+            .vlong()?
+            .checked_add(i64::from(document_frequency))
+            .ok_or_else(|| statistics.malformed("total term frequency overflow"))?
     } else {
         -1
     };
@@ -569,4 +575,71 @@ fn read_positions(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ByteInput, Shape, TermState, decode_term, walk_block};
+    use crate::index::lucene::codec::data_output::CodecOutput;
+
+    #[test]
+    fn walk_block_rejects_zero_sub_block_delta_without_stack_overflow() {
+        let mut block = CodecOutput::new(Vec::new());
+        // code = (1 << 1) | 1 => entry_count = 1, last_in_floor = true
+        block.write_vint((1 << 1) | 1).expect("code");
+        // suffix_code = (suffix_len << 1) | 0 => is_leaf = false
+        let mut suffixes = CodecOutput::new(Vec::new());
+        // entry 0: sub_block = true (code = (1 << 1) | 1), suffix = b"a", delta = 0
+        suffixes.write_vint((1 << 1) | 1).expect("entry code");
+        suffixes.write_bytes(b"a").expect("suffix");
+        suffixes.write_vlong(0).expect("delta = 0");
+        let suffix_bytes = suffixes.into_inner();
+        block
+            .write_vint((suffix_bytes.len() as i32) << 1)
+            .expect("suffix_code");
+        block.write_bytes(&suffix_bytes).expect("suffixes");
+        block.write_vint(0).expect("statistics length");
+        block.write_vint(0).expect("metadata length");
+        let bytes = block.into_inner();
+
+        let mut input = ByteInput::new("_0.tim", &bytes);
+        let shape = Shape {
+            long_count: 1,
+            frequencies: false,
+            positions: false,
+            offsets: false,
+            payloads: false,
+        };
+        let mut terms = Vec::new();
+        assert!(walk_block(&mut input, 0, &[], shape, &mut terms, 0).is_err());
+    }
+
+    #[test]
+    fn decode_term_rejects_total_term_frequency_overflow() {
+        let mut stats = CodecOutput::new(Vec::new());
+        stats.write_vint(1).expect("document_frequency");
+        stats
+            .write_vlong(i64::MAX)
+            .expect("total_term_frequency delta");
+        let stats_bytes = stats.into_inner();
+        let mut stats_input = ByteInput::new("statistics", &stats_bytes);
+        let mut meta_input = ByteInput::new("metadata", &[0, 0]);
+        let shape = Shape {
+            long_count: 1,
+            frequencies: true,
+            positions: false,
+            offsets: false,
+            payloads: false,
+        };
+        assert!(
+            decode_term(
+                &mut stats_input,
+                &mut meta_input,
+                shape,
+                &TermState::default(),
+                true
+            )
+            .is_err()
+        );
+    }
 }
