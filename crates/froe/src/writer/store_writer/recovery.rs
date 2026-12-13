@@ -214,64 +214,16 @@ pub(super) fn recover_archive_number(
     let target_name = &install_target_generation(directory, generations).file_name;
     let temporary_name = format!("{target_name}.recovering");
     let temporary_path = directory.join(&temporary_name);
-    let _ = std::fs::remove_file(&temporary_path);
-    let write_replacement =
-        || -> Result<()> {
-            let mut writer = TarArchiveWriter::new(directory, &temporary_name);
-            for (identifier, bytes) in &recovered {
-                let (generation, references, binary_references) =
-                    if let Some(parsed) = parsed_segments.get(identifier) {
-                        // Fail closed when a blob identifier cannot be
-                        // resolved: publishing an incomplete catalog would let
-                        // AEM's blob garbage collection delete a
-                        // still-referenced binary.
-                        let segment = provider.segment(*identifier)?;
-                        let binary_references = read_blob_identifiers(&provider, &segment)
-                            .map_err(|error| Error::InvalidFormat {
-                                details: format!(
-                                    "cannot rebuild the binary references catalog while \
-                                     recovering {target_name}: an external blob identifier in \
-                                     segment {identifier} does not resolve within the recovered \
-                                     segments ({error}); refusing to publish an incomplete \
-                                     catalog, which could let blob garbage collection delete \
-                                     referenced binaries"
-                                ),
-                            })?;
-                        (
-                            GarbageCollectionGeneration {
-                                generation: parsed.generation,
-                                full_generation: parsed.full_generation,
-                                is_compacted: parsed.is_compacted,
-                            },
-                            parsed.referenced_segments.clone(),
-                            binary_references,
-                        )
-                    } else {
-                        (
-                            GarbageCollectionGeneration {
-                                generation: 0,
-                                full_generation: 0,
-                                is_compacted: false,
-                            },
-                            Vec::new(),
-                            Vec::new(),
-                        )
-                    };
-                writer.write_segment(
-                    *identifier,
-                    bytes,
-                    generation,
-                    &references,
-                    &binary_references,
-                )?;
-            }
-            writer.close()?;
-            Ok(())
-        };
-    if let Err(error) = write_replacement() {
-        let _ = std::fs::remove_file(&temporary_path);
-        return Err(error);
-    }
+    ensure_recovery_staging_absent(&temporary_path, &temporary_name)?;
+    write_recovery_replacement(
+        directory,
+        target_name,
+        &temporary_name,
+        &temporary_path,
+        &recovered,
+        &parsed_segments,
+        &provider,
+    )?;
     if let Err(error) = inherit_replaced_archive_metadata(directory, target_name, &temporary_path) {
         let _ = std::fs::remove_file(&temporary_path);
         return Err(error);
@@ -292,6 +244,95 @@ pub(super) fn recover_archive_number(
     }
     authorize_before_install(authorize, &temporary_path)?;
     install_recovered_archive(directory, generations, target_name, &temporary_path)
+}
+
+fn ensure_recovery_staging_absent(temporary_path: &Path, temporary_name: &str) -> Result<()> {
+    match std::fs::symlink_metadata(temporary_path) {
+        Ok(_) => Err(Error::InvalidFormat {
+            details: format!(
+                "{temporary_name} already exists as the residue of an interrupted rebuild; \
+                 refusing to overwrite it — move it aside to retry"
+            ),
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn write_recovery_replacement(
+    directory: &Path,
+    target_name: &str,
+    temporary_name: &str,
+    temporary_path: &Path,
+    recovered: &[(SegmentIdentifier, Vec<u8>)],
+    parsed_segments: &HashMap<SegmentIdentifier, Arc<ParsedSegment>>,
+    provider: &ArchiveSegmentsProvider<'_>,
+) -> Result<()> {
+    let mut created_staging_file = false;
+    let mut write_replacement = || -> Result<()> {
+        let mut writer =
+            TarArchiveWriter::new_exclusive_staged(directory, temporary_name, target_name);
+        for (identifier, bytes) in recovered {
+            let (generation, references, binary_references) =
+                if let Some(parsed) = parsed_segments.get(identifier) {
+                    // Fail closed when a blob identifier cannot be
+                    // resolved: publishing an incomplete catalog would let
+                    // AEM's blob garbage collection delete a
+                    // still-referenced binary.
+                    let segment = provider.segment(*identifier)?;
+                    let binary_references =
+                        read_blob_identifiers(provider, &segment).map_err(|error| {
+                            Error::InvalidFormat {
+                                details: format!(
+                                    "cannot rebuild the binary references catalog while \
+                                 recovering {target_name}: an external blob identifier in \
+                                 segment {identifier} does not resolve within the recovered \
+                                 segments ({error}); refusing to publish an incomplete \
+                                 catalog, which could let blob garbage collection delete \
+                                 referenced binaries"
+                                ),
+                            }
+                        })?;
+                    (
+                        GarbageCollectionGeneration {
+                            generation: parsed.generation,
+                            full_generation: parsed.full_generation,
+                            is_compacted: parsed.is_compacted,
+                        },
+                        parsed.referenced_segments.clone(),
+                        binary_references,
+                    )
+                } else {
+                    (
+                        GarbageCollectionGeneration {
+                            generation: 0,
+                            full_generation: 0,
+                            is_compacted: false,
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                };
+            let write_result = writer.write_segment(
+                *identifier,
+                bytes,
+                generation,
+                &references,
+                &binary_references,
+            );
+            created_staging_file |= writer.created_file().is_some();
+            write_result?;
+        }
+        writer.close()?;
+        Ok(())
+    };
+    if let Err(error) = write_replacement() {
+        if created_staging_file {
+            let _ = std::fs::remove_file(temporary_path);
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Scans every generation letter of one archive number in ascending
@@ -543,5 +584,90 @@ mod tests {
             "the regenerated archive has a valid index"
         );
         repository.content_root().expect("content root resolves");
+    }
+
+    fn truncate_archive_trailers(path: &std::path::Path) {
+        let full = std::fs::read(path).expect("read archive");
+        let trailer_start = full
+            .windows(4)
+            .position(|window| window == b".brf")
+            .map(|position| (position / 512) * 512)
+            .expect("brf trailer present");
+        let mut truncated = full[..trailer_start].to_vec();
+        truncated.extend_from_slice(&[0u8; 1024]);
+        std::fs::write(path, &truncated).expect("truncate archive");
+    }
+
+    #[test]
+    fn existing_recovering_residue_refuses_open_without_deleting_it() {
+        let directory = TestDirectory::new("preserve-recovering-residue");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        truncate_archive_trailers(&directory.path.join("data00000a.tar"));
+
+        let residue_path = directory.path.join("data00000a.tar.recovering");
+        let sentinel = b"interrupted rebuild residue";
+        std::fs::write(&residue_path, sentinel).expect("write recovering residue");
+
+        let Err(error) = WritableRepository::open(&directory.path) else {
+            panic!("existing .recovering residue must refuse WritableRepository::open");
+        };
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat refusal, got {error:?}"
+        );
+        assert!(
+            error.to_string().contains("data00000a.tar.recovering"),
+            "refusal should name the existing residue: {error}"
+        );
+        assert_eq!(
+            std::fs::read(&residue_path).expect("residue still present"),
+            sentinel,
+            "the pre-existing .recovering residue must not be deleted or overwritten"
+        );
+    }
+
+    #[test]
+    fn recovered_archive_writes_canonical_trailer_entry_names() {
+        let directory = TestDirectory::new("recovery-canonical-trailers");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let archive_path = directory.path.join("data00000a.tar");
+        truncate_archive_trailers(&archive_path);
+
+        {
+            let store = WritableRepository::open(&directory.path).expect("recovering open");
+            store.close().expect("close");
+        }
+
+        let bytes = std::fs::read(&archive_path).expect("read recovered archive");
+        let mut offset = 0usize;
+        let mut entry_names = Vec::new();
+        while let Some(header) = crate::tar_archive::entry_header::TarEntryHeader::parse(
+            bytes.get(offset..).unwrap_or_default(),
+        ) {
+            entry_names.push(header.name.clone());
+            offset += header.occupied_bytes() as usize;
+        }
+        assert!(
+            entry_names.iter().any(|name| name == "data00000a.tar.brf"),
+            "expected data00000a.tar.brf in {entry_names:?}"
+        );
+        assert!(
+            entry_names.iter().any(|name| name == "data00000a.tar.gph"),
+            "expected data00000a.tar.gph in {entry_names:?}"
+        );
+        assert!(
+            entry_names.iter().any(|name| name == "data00000a.tar.idx"),
+            "expected data00000a.tar.idx in {entry_names:?}"
+        );
+        assert!(
+            !entry_names.iter().any(|name| name.contains(".recovering")),
+            "recovered archive must not embed .recovering trailer names: {entry_names:?}"
+        );
     }
 }
