@@ -141,7 +141,8 @@ pub(super) fn current_apply_credentials() -> Result<ApplyCredentials> {
 pub(super) struct PlannedRewrites<'plan> {
     pub(super) upgrades_manifest: bool,
     pub(super) segment_plan: Option<&'plan StandaloneSegmentCompactionPlan>,
-    pub(super) moves_checkpoint_head: bool,
+    pub(super) residue_sweep: Option<&'plan StandaloneSegmentCompactionPlan>,
+    pub(super) inherits_newest_archive: bool,
     pub(super) rewrites_journal: bool,
 }
 
@@ -153,7 +154,8 @@ pub(super) fn planned_metadata_sources(
     let PlannedRewrites {
         upgrades_manifest,
         segment_plan,
-        moves_checkpoint_head,
+        residue_sweep,
+        inherits_newest_archive,
         rewrites_journal,
     } = rewrites;
     let mut metadata_sources = BTreeSet::new();
@@ -163,8 +165,8 @@ pub(super) fn planned_metadata_sources(
     if rewrites_journal {
         metadata_sources.insert("journal.log".to_owned());
     }
-    if let Some(segment_plan) = segment_plan {
-        metadata_sources.extend(segment_plan.archives.iter().filter_map(|archive| {
+    for sweep in [segment_plan, residue_sweep].into_iter().flatten() {
+        metadata_sources.extend(sweep.archives.iter().filter_map(|archive| {
             if let PlannedArchiveSweep::Rewrite { file_name, .. } = archive {
                 Some(file_name.clone())
             } else {
@@ -172,9 +174,10 @@ pub(super) fn planned_metadata_sources(
             }
         }));
     }
-    if moves_checkpoint_head {
-        let dispositions: HashMap<&str, &PlannedArchiveSweep> = segment_plan
+    if inherits_newest_archive {
+        let dispositions: HashMap<&str, &PlannedArchiveSweep> = [segment_plan, residue_sweep]
             .into_iter()
+            .flatten()
             .flat_map(|plan| plan.archives.iter())
             .map(|archive| (archive.file_name(), archive))
             .collect();
@@ -272,6 +275,30 @@ pub(crate) fn validate_metadata_source_apply_identity(directory: &Path) -> Resul
 }
 
 #[cfg(unix)]
+pub(super) fn planned_metadata_sources_for_plan(
+    directory: &Path,
+    plan: &CompactionPlan,
+) -> Result<BTreeSet<String>> {
+    let compaction_rewrites_journal = plan.effective_compaction_kind.is_some()
+        && !super::journal::scan_raw_journal(directory)?
+            .lines()
+            .is_empty();
+    let rewrites_journal = compaction_rewrites_journal
+        || (plan.tasks.contains(&MaintenanceTask::Journal) && plan.journal.removed_lines != 0);
+    planned_metadata_sources(
+        directory,
+        PlannedRewrites {
+            upgrades_manifest: plan.manifest_upgrade,
+            segment_plan: plan.segment_plan.as_ref(),
+            residue_sweep: plan.residue_sweep.as_ref(),
+            inherits_newest_archive: !plan.checkpoints.names.is_empty()
+                || plan.effective_compaction_kind.is_some(),
+            rewrites_journal,
+        },
+    )
+}
+
+#[cfg(unix)]
 pub(super) fn planned_apply_identity_issue(
     directory: &Path,
     plan: &CompactionPlan,
@@ -286,16 +313,7 @@ pub(super) fn planned_apply_identity_issue(
         credentials,
     );
 
-    for name in planned_metadata_sources(
-        directory,
-        PlannedRewrites {
-            upgrades_manifest: plan.manifest_upgrade,
-            segment_plan: plan.segment_plan.as_ref(),
-            moves_checkpoint_head: !plan.checkpoints.names.is_empty(),
-            rewrites_journal: plan.tasks.contains(&MaintenanceTask::Journal)
-                && plan.journal.removed_lines != 0,
-        },
-    )? {
+    for name in planned_metadata_sources_for_plan(directory, plan)? {
         let path = directory.join(&name);
         let metadata = std::fs::symlink_metadata(&path)?;
         if let Some(issue) = metadata_source_apply_identity_issue(
@@ -813,7 +831,8 @@ mod tests {
             PlannedRewrites {
                 upgrades_manifest: false,
                 segment_plan: None,
-                moves_checkpoint_head: true,
+                residue_sweep: None,
+                inherits_newest_archive: true,
                 rewrites_journal: false,
             },
         )
@@ -895,7 +914,8 @@ mod tests {
             PlannedRewrites {
                 upgrades_manifest: false,
                 segment_plan: plan.segment_plan.as_ref(),
-                moves_checkpoint_head: true,
+                residue_sweep: None,
+                inherits_newest_archive: true,
                 rewrites_journal: false,
             },
         )
@@ -936,6 +956,30 @@ mod tests {
             targets,
             vec!["data00000a.tar".to_owned()],
             "the preflight inspects the file the rebuild would replace"
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn compaction_plan_preflight_includes_newest_archive_and_journal() {
+        let directory = TestDirectory::repository("compaction-preflight-sources");
+        std::fs::copy(
+            directory.path.join("data00000a.tar"),
+            directory.path.join("data00001a.tar"),
+        )
+        .expect("create second archive number");
+        let plan = plan_compaction(
+            &directory.path,
+            &CompactionOptions::default()
+                .with_tasks([])
+                .with_compaction(crate::writer::compaction::CompactionKind::Full),
+        )
+        .expect("plan compaction-only");
+        assert!(plan.checkpoints.names.is_empty() && plan.journal.removed_lines == 0);
+        let sources =
+            planned_metadata_sources_for_plan(&directory.path, &plan).expect("metadata sources");
+        assert_eq!(
+            sources,
+            BTreeSet::from(["data00001a.tar".to_owned(), "journal.log".to_owned()])
         );
     }
 }
