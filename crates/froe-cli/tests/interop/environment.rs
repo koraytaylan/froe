@@ -81,16 +81,25 @@ pub(crate) fn the_workflow_pulls_the_images_the_suite_names() {
     // The suite never pulls (`PULL_NEVER`), so the workflow's explicit pull
     // is what puts the image there; pulling anything else would leave the
     // suite to fail on a missing image, or verify one it does not name.
-    let workflow = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../.github/workflows/interop.yml");
-    let text = std::fs::read_to_string(&workflow).expect("read the interop workflow");
+    let workflows =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows");
+    let interop = workflows.join("interop.yml");
+    let interop_text = std::fs::read_to_string(&interop).expect("read the interop workflow");
     for image in [PINNED_SLING_IMAGE, FLOATING_SLING_IMAGE] {
         assert!(
-            text.contains(&format!("'{image}'")),
+            interop_text.contains(&format!("'{image}'")),
             "{} does not pull {image}",
-            workflow.display()
+            interop.display()
         );
     }
+
+    let release = workflows.join("release.yml");
+    let release_text = std::fs::read_to_string(&release).expect("read the release workflow");
+    assert!(
+        release_text.contains(&format!("podman pull {PINNED_SLING_IMAGE}")),
+        "{} does not pull {PINNED_SLING_IMAGE}",
+        release.display()
+    );
 }
 
 /// How long to wait for Sling to finish booting.

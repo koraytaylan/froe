@@ -42,6 +42,9 @@ jobs:
       - run: crates/froe/tests/fixtures/clean-room/lint-probes.sh
       - run: cargo test --workspace
       - run: cargo test --workspace --release
+      - run: cargo test -p froe-export --no-default-features
+      - run: cargo check -p froe-export --no-default-features --features parquet
+      - run: cargo check -p froe-export --no-default-features --features sqlite
       - run: cargo clippy --workspace --all-targets
       - run: cargo doc --workspace --no-deps
 

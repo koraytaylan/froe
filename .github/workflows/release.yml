@@ -73,8 +73,13 @@ jobs:
           shared-key: gate-${{ matrix.os }}-${{ matrix.rust }}
           save-if: false
       - run: cargo fmt --all -- --check
+      - run: scripts/oversized-files.sh
+      - run: crates/froe/tests/fixtures/clean-room/lint-probes.sh
       - run: cargo test --workspace
       - run: cargo test --workspace --release
+      - run: cargo test -p froe-export --no-default-features
+      - run: cargo check -p froe-export --no-default-features --features parquet
+      - run: cargo check -p froe-export --no-default-features --features sqlite
       - run: cargo clippy --workspace --all-targets
       - run: cargo doc --workspace --no-deps
 
@@ -85,10 +90,14 @@ jobs:
   interop:
     needs: version
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal
+      # The suite starts every Sling container with --pull=never, so a
+      # missing image fails rather than being fetched mid-run.
+      - name: Pull the Sling image
+        run: timeout 900 podman pull docker.io/apache/sling@sha256:8722cd66ae0758e50784ac21df836c8f8d9e443d105e1a4292a4cb7f810a8cc9
       - name: Run the interop suite
         run: scripts/interop-fixture.sh
         env:
@@ -103,6 +112,7 @@ jobs:
           if-no-files-found: warn
 
   changelog:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -140,6 +150,7 @@ jobs:
             RELEASE_NOTES.md
 
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -229,7 +240,8 @@ jobs:
               artifacts/froe-*.tar.gz \
               artifacts/froe-*.zip \
               artifacts/SHA256SUMS \
-              artifacts/CHANGELOG.md
+              artifacts/CHANGELOG.md \
+              artifacts/interop-run-record.txt
           else
             gh release create "$GITHUB_REF_NAME" \
               --title "froe $GITHUB_REF_NAME" \
@@ -237,7 +249,8 @@ jobs:
               artifacts/froe-*.tar.gz \
               artifacts/froe-*.zip \
               artifacts/SHA256SUMS \
-              artifacts/CHANGELOG.md
+              artifacts/CHANGELOG.md \
+              artifacts/interop-run-record.txt
           fi
 
   publish-crates:
@@ -268,7 +281,7 @@ jobs:
             # for names of four or more characters is
             # <first two>/<next two>/<name>.
             index_url="https://index.crates.io/${crate:0:2}/${crate:2:2}/${crate}"
-            if curl --silent --fail "$index_url" | grep --quiet "\"vers\":\"${version}\""; then
+            if curl --silent --fail "$index_url" | grep -Fq "\"vers\":\"${version}\""; then
               echo "${crate} ${version} is already on crates.io; skipping"
             else
               cargo publish -p "$crate"
