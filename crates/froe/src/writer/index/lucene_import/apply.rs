@@ -142,7 +142,18 @@ pub(crate) fn apply_prepared(
     prepared: &PreparedLuceneImport,
     observer: &mut dyn ProgressObserver,
 ) -> Result<LuceneImportOutcome> {
+    if prepared.plan.is_empty() {
+        let repository = crate::store::Repository::open(&prepared.directory)?;
+        let head = repository.head_record_identifier();
+        return Ok(LuceneImportOutcome {
+            indexes: Vec::new(),
+            checkpoint: prepared.plan.checkpoint.clone(),
+            head_before: head,
+            head_after: head,
+        });
+    }
     prepared.recheck_before_mutation()?;
+    WritableRepository::upgrade_manifest_atomically_if_version_one(&prepared.directory)?;
     let data_store = prepared.data_store.as_ref().map(DataStore::writing);
     // The files read back, before publication and after, are in it.
     let _scope =

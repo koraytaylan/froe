@@ -414,14 +414,21 @@ pub(crate) fn decide_manifest_upgrade(
     pending_repairs: &[CompactionAction],
     checkpoints: &CheckpointPlan,
     segment_plan: Option<&StandaloneSegmentCompactionPlan>,
+    residue_sweep: Option<&StandaloneSegmentCompactionPlan>,
+    effective_compaction_kind: Option<CompactionKind>,
 ) -> Result<bool> {
-    let writes_v2 = !pending_repairs.is_empty()
-        || !checkpoints.names.is_empty()
-        || segment_plan.as_ref().is_some_and(|plan| {
+    let plan_rewrites = |plan: Option<&StandaloneSegmentCompactionPlan>| {
+        plan.is_some_and(|plan| {
             plan.archives
                 .iter()
                 .any(|archive| matches!(archive, PlannedArchiveSweep::Rewrite { .. }))
-        });
+        })
+    };
+    let writes_v2 = !pending_repairs.is_empty()
+        || !checkpoints.names.is_empty()
+        || effective_compaction_kind.is_some()
+        || plan_rewrites(segment_plan)
+        || plan_rewrites(residue_sweep);
     let manifest_upgrade =
         writes_v2 && crate::store::read_manifest_store_version(&directory.join("manifest"))? < 2;
     if manifest_upgrade {
@@ -453,14 +460,16 @@ fn decide_manifest_upgrade_and_reserve_journal_names(
     directory: &Path,
     options: &CompactionOptions,
     state: &RepositoryState,
-    segment_plan: Option<&StandaloneSegmentCompactionPlan>,
+    segment_work: &SegmentWork,
 ) -> Result<bool> {
     let manifest_upgrade = decide_manifest_upgrade(
         directory,
         options,
         &state.pending_repairs,
         &state.checkpoints,
-        segment_plan,
+        segment_work.segment_plan.as_ref(),
+        segment_work.residue_sweep.as_ref(),
+        segment_work.effective_compaction_kind,
     )?;
     if options.contains(MaintenanceTask::Journal) && state.journal_analysis.plan.removed_lines != 0
     {
@@ -607,7 +616,7 @@ fn gather_plan_facts(
         directory,
         options,
         &state,
-        segment_work.segment_plan.as_ref(),
+        &segment_work,
     )?;
     Ok(GatheredPlanFacts {
         repository,

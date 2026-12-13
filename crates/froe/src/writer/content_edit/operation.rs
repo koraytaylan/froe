@@ -373,6 +373,7 @@ impl PreparedEdit {
             });
         }
         self.recheck_before_mutation()?;
+        WritableRepository::upgrade_manifest_atomically_if_version_one(&self.directory)?;
         let store = WritableRepository::open_prepared(
             &self.directory,
             self.repository_lock.clone(),
@@ -611,3 +612,56 @@ pub fn apply_edit(
 #[cfg(test)]
 #[path = "operation_guard_tests.rs"]
 mod guard_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::{EditOptions, PreparedEdit, apply_edit};
+    use crate::writer::content_edit::fixture::operations;
+    use crate::writer::content_edit::operation_tests::{Scratch, write_edit_fixture};
+
+    const SET_TITLE: &str = r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Welcome"}}"#;
+
+    #[test]
+    fn content_edit_upgrades_version_one_manifest_atomically_when_writing() {
+        let scratch = Scratch::new("v1-manifest-upgrade");
+        write_edit_fixture(&scratch.0);
+        let manifest_path = scratch.0.join("manifest");
+        std::fs::write(&manifest_path, b"custom.property=kept\nstore.version=1\n")
+            .expect("install version-1 manifest");
+
+        let outcome =
+            apply_edit(&scratch.0, operations(&[SET_TITLE]), EditOptions::default()).unwrap();
+        assert!(outcome.moved_the_head());
+        assert_eq!(
+            crate::store::read_manifest_store_version(&manifest_path).expect("read manifest"),
+            2
+        );
+        let text = std::fs::read_to_string(&manifest_path).expect("read manifest text");
+        assert!(
+            text.contains("custom.property=kept"),
+            "custom property must be preserved: {text}"
+        );
+    }
+
+    #[test]
+    fn noop_content_edit_does_not_upgrade_version_one_manifest() {
+        let scratch = Scratch::new("v1-manifest-noop");
+        write_edit_fixture(&scratch.0);
+        let manifest_path = scratch.0.join("manifest");
+        let v1_bytes = b"custom.property=kept\nstore.version=1\n";
+        std::fs::write(&manifest_path, v1_bytes).expect("install version-1 manifest");
+
+        let noop = operations(&[
+            r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Home"}}"#,
+        ]);
+        let prepared =
+            PreparedEdit::prepare(&scratch.0, noop, EditOptions::default()).expect("prepare");
+        assert!(prepared.plan().is_empty());
+        let outcome = prepared.apply().expect("apply noop");
+        assert!(!outcome.moved_the_head());
+        assert_eq!(
+            std::fs::read(&manifest_path).expect("manifest bytes"),
+            v1_bytes
+        );
+    }
+}

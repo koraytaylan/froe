@@ -238,6 +238,7 @@ pub(crate) fn apply_prepared(
     }
 
     prepared.recheck_before_mutation()?;
+    WritableRepository::upgrade_manifest_atomically_if_version_one(&prepared.directory)?;
     let data_store = prepared
         .data_store
         .as_ref()

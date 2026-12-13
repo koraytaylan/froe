@@ -55,7 +55,7 @@ pub(super) fn apply_prepared(
     reject_changed_directory(&directory, &plan, &repository_lock)?;
     let gc_log_before = read_optional_regular_file(&directory.join("gc.log"))?;
     let archive_bytes_before = archive_file_bytes(&directory)?;
-    if plan.segment_plan.is_some() && plan.manifest_upgrade {
+    if (plan.segment_plan.is_some() || plan.residue_sweep.is_some()) && plan.manifest_upgrade {
         // This is the final all-source gate before even the manifest may be
         // replaced. Version-two stores do this once inside the segment apply;
         // only the one-time manifest transition needs an additional pass so a

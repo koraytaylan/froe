@@ -472,6 +472,85 @@ impl WritableRepository {
             writer_identifier,
         )
     }
+
+    /// Atomically upgrades a `store.version=1` manifest to version 2 while
+    /// preserving the existing properties and file metadata.
+    pub(crate) fn upgrade_manifest_atomically_if_version_one(directory: &Path) -> Result<()> {
+        let manifest_path = directory.join("manifest");
+        let metadata = std::fs::symlink_metadata(&manifest_path)?;
+        if !metadata.file_type().is_file() {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a regular file", manifest_path.display()),
+            });
+        }
+        if crate::store::read_manifest_store_version(&manifest_path)? >= 2 {
+            return Ok(());
+        }
+        let source = std::fs::read(&manifest_path)?;
+        let output = manifest_upgrade_bytes(&source);
+        let (temporary_path, mut temporary) = create_exclusive_manifest_staging(directory)?;
+        let mut guard = UncommittedManifestUpgrade {
+            path: temporary_path.clone(),
+            committed: false,
+        };
+        temporary.write_all(&output)?;
+        preserve_file_metadata(&temporary, &metadata)?;
+        temporary.sync_all()?;
+        drop(temporary);
+        std::fs::rename(&temporary_path, &manifest_path)?;
+        guard.committed = true;
+        sync_directory_strict(directory)?;
+        if crate::store::read_manifest_store_version(&manifest_path)? != 2 {
+            return Err(Error::InvalidFormat {
+                details: "atomic manifest upgrade did not install store.version=2".to_owned(),
+            });
+        }
+        Ok(())
+    }
+}
+
+struct UncommittedManifestUpgrade {
+    path: PathBuf,
+    committed: bool,
+}
+
+impl Drop for UncommittedManifestUpgrade {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
+    let mut output = source.to_vec();
+    if !output.is_empty() {
+        match output.last() {
+            Some(b'\n') => output.push(b'\n'),
+            Some(_) => output.extend_from_slice(b"\n\n"),
+            None => unreachable!("non-empty output has a final byte"),
+        }
+    }
+    output.extend_from_slice(b"# upgraded atomically by froe cleanup\nstore.version=2\n");
+    output
+}
+
+fn create_exclusive_manifest_staging(directory: &Path) -> Result<(PathBuf, File)> {
+    for counter in 0..1000u16 {
+        let path = directory.join(format!("manifest.cleaning.{counter:03}"));
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+        {
+            Ok(file) => return Ok((path, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::InvalidFormat {
+        details: "all numbered names for manifest.cleaning (000-999) are occupied".to_owned(),
+    })
 }
 
 #[cfg(test)]
