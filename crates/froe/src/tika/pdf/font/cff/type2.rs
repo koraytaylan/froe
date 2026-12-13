@@ -13,6 +13,10 @@ use crate::tika::pdf::font::java::int_to_float;
 /// recurses on the Java stack (a `StackOverflowError` far deeper, at a
 /// depth that depends on the thread).
 const SUBR_DEPTH_LIMIT: usize = 200;
+/// Maximum items in a parsed Type 2 charstring sequence.
+const SEQUENCE_LIMIT: usize = 1 << 20;
+/// Maximum total subroutine calls in a single Type 2 charstring parse.
+const MAX_SUBR_CALLS: usize = 100_000;
 
 /// `TYPE2_VOCABULARY.get(key)`: keys compare by their first value (and
 /// the second for an escaped command), so a mask command keeps its name.
@@ -101,6 +105,8 @@ struct Parser<'a> {
     global_subrs: Option<&'a [Vec<u8>]>,
     /// `localSubrIndex`.
     local_subrs: Option<&'a [Vec<u8>]>,
+    /// Total `callsubr`/`callgsubr` invocations so far.
+    subr_calls: usize,
 }
 
 /// `new Type2CharStringParser(…).parse(bytes, globalSubrIndex,
@@ -116,6 +122,7 @@ pub(super) fn parse(
         sequence: Vec::new(),
         global_subrs,
         local_subrs,
+        subr_calls: 0,
     };
     parser.parse(bytes, 0)?;
     Ok(parser.sequence)
@@ -150,20 +157,39 @@ impl Parser<'_> {
                 (10, Some(subrs), _) | (29, _, Some(subrs)) => self.call(subrs, depth)?,
                 (0..=27 | 29..=31, _, _) => {
                     let command = self.read_command(first, &mut input)?;
-                    self.sequence.push(Item::Command(command));
+                    self.push_item(Item::Command(command))?;
                 }
                 _ => {
                     let number = read_number(first, &mut input)?;
-                    self.sequence.push(Item::Number(number));
+                    self.push_item(Item::Number(number))?;
                 }
             }
         }
         Ok(())
     }
 
+    /// Appends `item` to `sequence`, refusing past [`SEQUENCE_LIMIT`].
+    fn push_item(&mut self, item: Item) -> PdfResult<()> {
+        if self.sequence.len() >= SEQUENCE_LIMIT {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "Type 2 charstring sequence length exceeds limit".to_owned(),
+            ));
+        }
+        self.sequence.push(item);
+        Ok(())
+    }
+
     /// `callsubr` / `callgsubr`: pops the (`Integer`) operand, parses the
     /// biased subroutine if it exists and drops a trailing `return`.
     fn call(&mut self, subrs: &[Vec<u8>], depth: usize) -> PdfResult<()> {
+        if self.subr_calls >= MAX_SUBR_CALLS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Hang,
+                "Type 2 charstring subroutine calls exceed limit".to_owned(),
+            ));
+        }
+        self.subr_calls += 1;
         let operand = match self.sequence.pop() {
             Some(Item::Number(Number::Integer(operand))) => operand,
             Some(_) => {
@@ -525,5 +551,45 @@ mod tests {
         assert_eq!(converted[1], Item::Number(Number::Float(150.0)));
         assert_eq!(type2_name(&[19, 255]), Some("hintmask"));
         assert_eq!(type2_name(&[12]), Some("escape"));
+    }
+
+    #[test]
+    fn binary_tree_subroutine_chain_hits_call_limit() {
+        let mut local_subrs = Vec::with_capacity(30);
+        for i in 0..29_u8 {
+            let next = 32 + i + 1;
+            local_subrs.push(vec![next, 10, next, 10, 11]);
+        }
+        local_subrs.push(vec![11]);
+        let charstring = [32, 10, 14];
+        let err = parse(&charstring, None, Some(&local_subrs)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::tika::pdf::cos::PdfError::Undecidable(crate::tika::Undecidable::Hang, _)
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn subroutine_expansion_hits_sequence_limit() {
+        let mut local_subrs = Vec::with_capacity(16);
+        for i in 0..15_u8 {
+            let next = 32 + i + 1;
+            local_subrs.push(vec![next, 10, next, 10, 11]);
+        }
+        let mut leaf = vec![139; 100];
+        leaf.push(11);
+        local_subrs.push(leaf);
+        let charstring = [32, 10, 14];
+        let err = parse(&charstring, None, Some(&local_subrs)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                crate::tika::pdf::cos::PdfError::Undecidable(crate::tika::Undecidable::Heap, _)
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }
