@@ -178,6 +178,8 @@ pub(crate) struct Document<'m> {
     /// For an embedded parse ([`Document::recording`]), what it records
     /// instead of writing.
     recording: Option<Recording>,
+    /// Current recursive embedded-document dispatch depth.
+    pub(crate) embedded_depth: usize,
     /// The stream the parser reads.
     pub(crate) input: Input,
 }
@@ -196,6 +198,7 @@ impl<'m> Document<'m> {
             passed_characters: 0,
             bytes_read: 0,
             recording: None,
+            embedded_depth: 0,
             input: Input::default(),
         }
     }

@@ -16,7 +16,7 @@ pub(crate) use entry::{EntryStream, parse_embedded_entry};
 
 use super::oakstream::BlobStream;
 use super::sink::{Document, Halt, Step};
-use super::{ExtractionError, Metadata, Options, detect, mime};
+use super::{ExtractionError, Metadata, Options, Undecidable, detect, mime};
 use super::{
     afm, anpa, applefile, audio, chm, class, dbf, dcxml, dif, fictionbook, flatodf, flv, idml,
     isatab, jbig2, mbox, midi, mif, mp3, msowner, odf, onenote, pdf, rtf, spreadsheetml, ttf,
@@ -379,6 +379,9 @@ pub(crate) fn parse_embedded_raw_body(
     embedded_body(document, content, metadata, options, true)
 }
 
+/// Maximum recursive embedded-document dispatch depth.
+pub(super) const MAX_EMBEDDED_DEPTH: usize = 64;
+
 /// [`parse_embedded_body`], replaying raw when `raw`.
 fn embedded_body(
     document: &mut Document<'_>,
@@ -387,6 +390,12 @@ fn embedded_body(
     options: Options<'_>,
     raw: bool,
 ) -> Step {
+    if document.embedded_depth >= MAX_EMBEDDED_DEPTH {
+        return Err(Halt::undecidable(
+            Undecidable::StackDepth,
+            "embedded document nesting exceeds parser stack depth limit",
+        ));
+    }
     let media_type = metadata
         .get("Content-Type")
         .unwrap_or(detect::OCTET_STREAM)
@@ -398,6 +407,7 @@ fn embedded_body(
     let parser = choose_parser(metadata, &media_type);
     let outcome = {
         let mut embedded = Document::recording(metadata);
+        embedded.embedded_depth = document.embedded_depth + 1;
         let embedded_options = Options {
             write_limit: None,
             ..options

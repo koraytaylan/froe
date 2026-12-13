@@ -11,7 +11,7 @@ use crate::tika::metadata::Metadata;
 use crate::tika::oakstream::BlobStream;
 use crate::tika::sink::{Document, Halt, Input, InputEnd, Step};
 use crate::tika::zip::DataEnd;
-use crate::tika::{ExtractionError, Options, anpa, detect, mif};
+use crate::tika::{ExtractionError, Options, Undecidable, anpa, detect, mif};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -121,6 +121,12 @@ pub(crate) fn parse_embedded_entry(
     options: Options<'_>,
     stream: &EntryStream<'_>,
 ) -> Step {
+    if document.embedded_depth >= super::MAX_EMBEDDED_DEPTH {
+        return Err(Halt::undecidable(
+            Undecidable::StackDepth,
+            "embedded document nesting exceeds parser stack depth limit",
+        ));
+    }
     let media_type = metadata
         .get("Content-Type")
         .unwrap_or(detect::OCTET_STREAM)
@@ -134,6 +140,7 @@ pub(crate) fn parse_embedded_entry(
     let length = content.len() as u64;
     let (outcome, mut events, mut read_at, asked_past) = {
         let mut embedded = Document::recording(metadata);
+        embedded.embedded_depth = document.embedded_depth + 1;
         embedded.input = Input {
             end: stream.end,
             past_end: Rc::new(Cell::new(stream.end == InputEnd::Ends)),
