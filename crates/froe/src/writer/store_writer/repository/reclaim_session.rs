@@ -337,8 +337,8 @@ impl WritableRepository {
         Ok(())
     }
 
-    /// Opens the archives this session wrote: everything active that is not
-    /// a base archive.
+    /// Opens the archives this session wrote, ignoring base archives and any
+    /// superseded alternate-generation archives of base archive numbers.
     ///
     /// Sorted newest number first, because the mark phase walks archives in
     /// that order. Only names matching the Oak archive pattern participate;
@@ -347,9 +347,28 @@ impl WritableRepository {
         &self,
         base_names: &std::collections::HashSet<String>,
     ) -> Result<Vec<TarArchiveReader>> {
+        let session_written_names: std::collections::HashSet<String> = self
+            .session_segment_writes
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .map(|write| write.archive_file_name.to_string())
+            .collect();
+        let max_base_archive_number = self
+            .base_archives
+            .iter()
+            .filter_map(|archive| ArchiveFileName::parse(archive.file_name()))
+            .map(|parsed| parsed.archive_number)
+            .max();
         let mut session_archives = Vec::new();
         for file_name in crate::store::list_archive_file_names(&self.directory)? {
-            if ArchiveFileName::parse(&file_name).is_none() || base_names.contains(&file_name) {
+            let Some(parsed) = ArchiveFileName::parse(&file_name) else {
+                continue;
+            };
+            if base_names.contains(&file_name)
+                || !session_written_names.contains(&file_name)
+                || max_base_archive_number.is_some_and(|max_base| parsed.archive_number <= max_base)
+            {
                 continue;
             }
             let path = self.directory.join(&file_name);
@@ -630,5 +649,75 @@ impl WritableRepository {
         // before the caller proceeds to the journal rewrite.
         sync_directory_strict(&self.directory)?;
         Ok(sweep_outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::writer::compaction::{CompactionKind, deep_copy_super_root_with_progress};
+    use crate::writer::repository_lock::RepositoryLock;
+    use crate::writer::segment_builder::GarbageCollectionGeneration;
+    use crate::writer::store_writer::WritableRepository;
+    use crate::writer::store_writer::test_support::{TestDirectory, open_prepared_store};
+
+    #[test]
+    fn stale_alternate_generation_archive_is_not_opened_as_session_archive() {
+        let directory = TestDirectory::new("stale-alternate-session-archive");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        // Promote data00000a.tar to data00000b.tar and leave a non-empty stale
+        // alternate data00000a.tar with garbage bytes alongside it.
+        std::fs::rename(
+            directory.path.join("data00000a.tar"),
+            directory.path.join("data00000b.tar"),
+        )
+        .expect("promote active archive to generation b");
+        std::fs::write(directory.path.join("data00000a.tar"), vec![0xAAu8; 4096])
+            .expect("write non-empty stale alternate");
+
+        let repository_lock =
+            std::sync::Arc::new(RepositoryLock::acquire(&directory.path).expect("lock"));
+        let mut store = open_prepared_store(&directory.path, repository_lock);
+
+        let target = GarbageCollectionGeneration {
+            generation: 1,
+            full_generation: 1,
+            is_compacted: true,
+        };
+        let mut writer = store.record_writer(target);
+        let (compacted_head, _) = deep_copy_super_root_with_progress(
+            &store,
+            &mut writer,
+            store.head(),
+            &std::collections::BTreeSet::new(),
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect("deep copy");
+        writer.finish().expect("finish copy");
+        assert!(store.compare_and_set_head(store.head(), compacted_head));
+        store.flush().expect("flush compacted head");
+
+        let base_names = store.base_archive_names();
+        assert_eq!(
+            base_names,
+            std::collections::HashSet::from(["data00000b.tar".to_owned()])
+        );
+        let opened = store
+            .open_session_archives(&base_names)
+            .expect("open_session_archives ignores stale alternate letter");
+        let opened_names: Vec<&str> = opened
+            .iter()
+            .map(crate::tar_archive::archive::TarArchiveReader::file_name)
+            .collect();
+        assert_eq!(opened_names, vec!["data00001a.tar"]);
+        drop(opened);
+
+        // Full reclamation also completes without opening data00000a.tar as a session archive.
+        store
+            .reclaim_old_generations(target, CompactionKind::Full)
+            .expect("reclamation succeeds with stale alternate present");
+        store.close().expect("close");
     }
 }
