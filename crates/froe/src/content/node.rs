@@ -422,7 +422,7 @@ impl<'provider> NodeState<'provider> {
         let property_template = &template.properties[property_index];
         let values = if property_template.is_multiple {
             let counted = read_counted_list(self.provider, value_identifier)?;
-            let mut values = Vec::with_capacity(counted.size as usize);
+            let mut values = Vec::with_capacity((counted.size as usize).min(1 << 16));
             if let Some(body) = counted.body {
                 for element in uncounted_list_entries(self.provider, body, u64::from(counted.size))?
                 {
@@ -865,6 +865,37 @@ mod tests {
             1,
             "enumerating a leaf child map must not re-read the record already \
              opened to leave the diff chain"
+        );
+    }
+
+    #[test]
+    fn corrupt_maximum_size_counted_list_property_fails_without_huge_preallocation() {
+        let segment = data_segment_identifier(5);
+        let mut counted = (crate::content::list::MAXIMUM_LIST_SIZE as u32)
+            .to_be_bytes()
+            .to_vec();
+        counted.extend_from_slice(&identifier_bytes(11));
+
+        let records: Vec<(u32, u8, Vec<u8>)> = vec![
+            (1, 4, small_string_record("tags")),
+            // Truncated bucket body for a list declaring MAXIMUM_LIST_SIZE entries.
+            (11, 2, vec![0x01]),
+            (12, 3, counted),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(1), &[-1]),
+            ),
+            (30, 7, node_record(30, 20, &[12])),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let node = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let err = node.property("tags").unwrap_err();
+        assert!(
+            matches!(err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {err:?}"
         );
     }
 }
