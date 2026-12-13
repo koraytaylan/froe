@@ -155,6 +155,30 @@ pub struct ExportDirectoryLock {
 /// Fails with [`std::io::ErrorKind::WouldBlock`] while another export
 /// holds the lock.
 pub fn lock_export_directory(directory: &Path) -> froe::Result<ExportDirectoryLock> {
+    let lock_path = directory.join(EXPORT_LOCK_FILE_NAME);
+    let pre_metadata = match std::fs::symlink_metadata(&lock_path) {
+        Ok(metadata) => {
+            if metadata.file_type().is_symlink() {
+                return Err(froe::Error::InvalidFormat {
+                    details: format!(
+                        "export lock file {} is a symlink; refusing to follow it",
+                        lock_path.display()
+                    ),
+                });
+            }
+            if !metadata.file_type().is_file() {
+                return Err(froe::Error::InvalidFormat {
+                    details: format!(
+                        "export lock file {} is not a regular file",
+                        lock_path.display()
+                    ),
+                });
+            }
+            Some(metadata)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => return Err(froe::Error::InputOutput(error)),
+    };
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true);
     #[cfg(unix)]
@@ -162,7 +186,42 @@ pub fn lock_export_directory(directory: &Path) -> froe::Result<ExportDirectoryLo
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let file = options.open(directory.join(EXPORT_LOCK_FILE_NAME))?;
+    let file = options.open(&lock_path)?;
+    let fd_metadata = file.metadata()?;
+    if !fd_metadata.file_type().is_file() {
+        return Err(froe::Error::InvalidFormat {
+            details: format!(
+                "export lock file {} is not a regular file",
+                lock_path.display()
+            ),
+        });
+    }
+    let post_metadata = std::fs::symlink_metadata(&lock_path)?;
+    if post_metadata.file_type().is_symlink() || !post_metadata.file_type().is_file() {
+        return Err(froe::Error::InvalidFormat {
+            details: format!(
+                "export lock file {} changed into a symlink or non-regular file",
+                lock_path.display()
+            ),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (fd_metadata.dev(), fd_metadata.ino()) != (post_metadata.dev(), post_metadata.ino())
+            || pre_metadata
+                .as_ref()
+                .is_some_and(|pre| (pre.dev(), pre.ino()) != (fd_metadata.dev(), fd_metadata.ino()))
+        {
+            return Err(froe::Error::InvalidFormat {
+                details: format!(
+                    "export lock file {} was replaced while opening",
+                    lock_path.display()
+                ),
+            });
+        }
+    }
+    let _ = pre_metadata;
     file.try_lock().map_err(|error| match error {
         std::fs::TryLockError::WouldBlock => froe::Error::InputOutput(std::io::Error::new(
             std::io::ErrorKind::WouldBlock,
@@ -404,6 +463,28 @@ mod tests {
         );
         drop(lock);
         super::lock_export_directory(&directory).expect("the released lock relocks");
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_export_lock_is_refused() {
+        let directory =
+            std::env::temp_dir().join(format!("froe-output-lock-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create");
+        let target = directory.join("unrelated.txt");
+        std::fs::write(&target, b"keep").expect("write target");
+        std::os::unix::fs::symlink(&target, directory.join(super::EXPORT_LOCK_FILE_NAME))
+            .expect("symlink");
+
+        let Err(error) = super::lock_export_directory(&directory) else {
+            panic!("symlink lock file must be refused");
+        };
+        assert!(
+            matches!(error, froe::Error::InvalidFormat { .. }),
+            "unexpected error: {error:?}"
+        );
         let _ = std::fs::remove_dir_all(&directory);
     }
 }

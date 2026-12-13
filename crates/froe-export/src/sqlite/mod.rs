@@ -6,9 +6,10 @@
 //!
 //! * **strings** — `(id, value)`, every string in the export stored once:
 //!   node names, primary types, property names, textual values, and
-//!   external blob references all share this dictionary. Uniqueness is
-//!   guaranteed by the sink (an in-memory map), so the table carries no
-//!   `UNIQUE` index — that index would duplicate every string's bytes.
+//!   external blob references all share this dictionary. The table
+//!   enforces `UNIQUE` on `value`, while the sink keeps a bounded
+//!   in-memory cache of recently interned strings to avoid repeated
+//!   round-trips for hot names and types.
 //! * **nodes** — `(id, parent_id, name_id, depth, primary_type_id)`,
 //!   `id` assigned in document order. The full path is never stored:
 //!   `parent_id` plus `name_id` reconstruct it, and the recursive view
@@ -347,6 +348,16 @@ impl SqliteSink {
 
 impl ExportSink for SqliteSink {
     fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
+        if node.depth > self.ancestry.len() {
+            return Err(froe::Error::InvalidFormat {
+                details: format!(
+                    "node {} has depth {} without an ancestor at depth {}",
+                    node.path,
+                    node.depth,
+                    node.depth - 1
+                ),
+            });
+        }
         self.node_count += 1;
         let node_id = self.node_count;
         self.ancestry.truncate(node.depth);
@@ -687,5 +698,29 @@ mod tests {
                 .expect("index");
             assert!(present, "{index} must exist with create_indexes");
         }
+    }
+
+    #[test]
+    fn write_node_with_skipped_depth_returns_error() {
+        use super::{SqliteExportOptions, SqliteSink};
+        use crate::export::{ExportSink, ExportedNode};
+
+        let directory = TestDirectory::new("skipped-depth");
+        populate(&directory.store());
+        let db = directory.path.join("out.db");
+        let mut sink = SqliteSink::create(&directory.store(), &db, SqliteExportOptions::default())
+            .expect("create sqlite sink");
+
+        let error = sink
+            .write_node(&ExportedNode {
+                path: "/content/orphan",
+                depth: 2,
+                properties: &[],
+            })
+            .expect_err("skipped depth must return InvalidFormat error");
+        assert!(
+            matches!(error, froe::Error::InvalidFormat { .. }),
+            "unexpected error: {error:?}"
+        );
     }
 }

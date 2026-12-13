@@ -630,3 +630,51 @@ pub(crate) fn the_external_binary_census_matches_the_export() {
         "the census must print the oracle's figures.\nexpected: {expected}\nstdout:\n{stdout}"
     );
 }
+
+#[test]
+pub(crate) fn footer_intact_row_corrupt_parquet_base_auto_rebuilds() {
+    use std::io::Seek as _;
+
+    let directory = TestDirectory::new("parquet-row-corrupt-rebuild");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+    populate(&store);
+    let output = directory.path.join("export");
+
+    let first = parquet_export(&store, &output, &[]);
+    assert!(first.contains("exported 2 nodes"), "{first}");
+
+    // Advance the store so refresh enters merge_tables, and corrupt the
+    // row payload of nodes.parquet while keeping its header magic and
+    // stamped footer intact.
+    revise(&store);
+    let nodes_path = output.join("nodes.parquet");
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&nodes_path)
+            .expect("open nodes.parquet");
+        file.seek(std::io::SeekFrom::Start(4)).expect("seek");
+        file.write_all(&[0xff; 16]).expect("corrupt row bytes");
+        file.flush().expect("flush");
+    }
+    assert!(
+        froe_export::read_export_provenance(&nodes_path)
+            .expect("read footer")
+            .is_some(),
+        "footer stamp must remain readable"
+    );
+
+    let rebuilt = parquet_export(&store, &output, &[]);
+    assert!(
+        rebuilt.contains("exporting from scratch") && rebuilt.contains("exported "),
+        "row-corrupt base must fall back to full rebuild instead of looping: {rebuilt}"
+    );
+
+    let current = parquet_export(&store, &output, &[]);
+    assert!(
+        current.contains("already current"),
+        "rebuilt export must be current and uncorrupted: {current}"
+    );
+}

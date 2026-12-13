@@ -250,6 +250,7 @@ pub(crate) fn run_parquet_export(
             depth,
             output_directory,
             RebuildReason::OperatorRequested,
+            None,
             reporter,
         )?
         else {
@@ -262,6 +263,7 @@ pub(crate) fn run_parquet_export(
     // between the refresh attempt and the fallback's lock; a few
     // rounds settle it either way.
     for _attempt in 0..4 {
+        let base_snapshot = BaseFilesSnapshot::capture(output_directory);
         let started = std::time::Instant::now();
         let refresh = {
             let _step = ReportedStep::refreshing(reporter);
@@ -332,6 +334,7 @@ pub(crate) fn run_parquet_export(
                     depth,
                     output_directory,
                     RebuildReason::RefreshUnavailable,
+                    Some(&base_snapshot),
                     reporter,
                 )? {
                     FullExport::Completed(run) => return Ok(run),
@@ -380,6 +383,53 @@ pub(crate) enum FullExport {
     RefreshInstead,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+struct FileFingerprint {
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    #[cfg(unix)]
+    device: u64,
+    #[cfg(unix)]
+    inode: u64,
+}
+
+impl FileFingerprint {
+    fn of(path: &Path) -> Option<Self> {
+        let metadata = std::fs::symlink_metadata(path).ok()?;
+        if !metadata.file_type().is_file() {
+            return None;
+        }
+        Some(Self {
+            len: metadata.len(),
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            device: std::os::unix::fs::MetadataExt::dev(&metadata),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&metadata),
+        })
+    }
+}
+
+/// Identity snapshot of the two Parquet tables, used to distinguish a
+/// rival writer's replacement from the exact same footer-valid,
+/// row-corrupt base that `refresh_parquet_export` just rejected.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct BaseFilesSnapshot {
+    nodes: Option<FileFingerprint>,
+    properties: Option<FileFingerprint>,
+}
+
+impl BaseFilesSnapshot {
+    fn capture(output_directory: &Path) -> Self {
+        Self {
+            nodes: FileFingerprint::of(&output_directory.join(froe_export::NODES_FILE_NAME)),
+            properties: FileFingerprint::of(
+                &output_directory.join(froe_export::PROPERTIES_FILE_NAME),
+            ),
+        }
+    }
+}
+
 /// Exports the Parquet tables from scratch into `output_directory`.
 /// The new files are written under temporary names and atomically
 /// moved over any existing export only once complete: a failure before
@@ -392,20 +442,26 @@ pub(crate) enum FullExport {
 /// lock — a verdict the earlier refresh attempt reached before its own
 /// lock was released cannot be trusted by the time this lock is held.
 /// Finding a valid, refreshable export there defers to a refresh round
-/// rather than bulldozing it with a staler full export.
+/// rather than bulldozing it with a staler full export, unless
+/// `rejected_base` proves the files under the lock are the exact base
+/// that the preceding refresh just rejected.
 pub(crate) fn run_full_parquet_export(
     repository: &Repository,
     path: &str,
     depth: Option<usize>,
     output_directory: &Path,
     reason: RebuildReason,
+    rejected_base: Option<&BaseFilesSnapshot>,
     reporter: &Reporter,
 ) -> froe::Result<FullExport> {
     let _lock = froe_export::lock_export_directory(output_directory)?;
     if reason == RebuildReason::RefreshUnavailable
         && !authorize_replacement(repository, output_directory, path, depth)?
     {
-        return Ok(FullExport::RefreshInstead);
+        let current_base = BaseFilesSnapshot::capture(output_directory);
+        if rejected_base != Some(&current_base) {
+            return Ok(FullExport::RefreshInstead);
+        }
     }
     for file_name in [
         froe_export::NODES_FILE_NAME,

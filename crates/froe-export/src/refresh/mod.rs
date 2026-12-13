@@ -206,7 +206,7 @@ pub fn refresh_parquet_export(
         },
     ) {
         Ok(()) => {}
-        Err(error) => {
+        Err(error @ froe::Error::SegmentNotFound { .. }) => {
             // Validation resolved the stamped revision moments ago, so
             // this is a segment vanishing mid-refresh — a compaction
             // racing us. The base is unusable but undeniably ours.
@@ -219,6 +219,7 @@ pub fn refresh_parquet_export(
                 replaceable: true,
             });
         }
+        Err(error) => return Err(error),
     }
     if root_removed {
         return Ok(ParquetRefresh::Missing);
@@ -235,7 +236,7 @@ pub fn refresh_parquet_export(
     apply_ranges(
         repository,
         &provenance,
-        &base,
+        base,
         revision,
         &revision_text,
         &ranges,
@@ -256,7 +257,7 @@ pub fn refresh_parquet_export(
 pub(crate) fn apply_ranges(
     repository: &Repository,
     provenance: &ExportProvenance,
-    base: &[::parquet::file::reader::SerializedFileReader<std::fs::File>; 2],
+    base: [::parquet::file::reader::SerializedFileReader<std::fs::File>; 2],
     revision: RecordIdentifier,
     revision_text: &str,
     ranges: &[DirtyRange],
@@ -295,7 +296,7 @@ pub(crate) fn apply_ranges(
         options,
         on_node,
     )?;
-    let [base_nodes, base_properties] = base;
+    let [base_nodes, base_properties] = &base;
     let new_provenance =
         ExportProvenance::new(revision_text.to_owned(), provenance.root_path(), depth);
     match merge_tables(
@@ -322,6 +323,7 @@ pub(crate) fn apply_ranges(
             });
         }
     }
+    drop(base);
     replace_export_output(&merged_nodes, &output_directory.join(NODES_FILE_NAME))?;
     replace_export_output(
         &merged_properties,
