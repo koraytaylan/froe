@@ -20,7 +20,7 @@ use froe::writer::index::{
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
-use crate::output::count_noun;
+use crate::output::{count_noun, sanitize_terminal_path, sanitize_terminal_text};
 use crate::progress::Reporter;
 
 /// One mebibyte, for the `--sort-budget-mebibytes` conversion.
@@ -188,11 +188,16 @@ fn report_pinning_checkpoints(directory: &Path) {
         );
         return;
     }
+    let formatted_names = names
+        .iter()
+        .map(|name| sanitize_terminal_text(name))
+        .collect::<Vec<_>>()
+        .join(", ");
     println!(
         "the replaced index records stay live through {}: {}. They are reclaimed only by a \
          `froe compact` run after those are released.",
         count_noun(names.len() as u64, "checkpoint", "checkpoints"),
-        names.join(", "),
+        formatted_names,
     );
 }
 
@@ -220,7 +225,10 @@ fn describe_the_work(plan: &ReindexPlan) -> String {
 /// Prints the plan: one line per definition, then the warnings and the work
 /// directory the run will spill into.
 fn print_plan(plan: &ReindexPlan) {
-    println!("reindex plan for {}", plan.directory.display());
+    println!(
+        "reindex plan for {}",
+        sanitize_terminal_path(&plan.directory)
+    );
     for action in &plan.actions {
         println!("  {}", render_action(action));
     }
@@ -228,14 +236,17 @@ fn print_plan(plan: &ReindexPlan) {
         println!("  (no definition is flagged for reindex)");
     }
     for warning in &plan.warnings {
-        println!("  warning: {warning}");
+        println!(
+            "  warning: {}",
+            sanitize_terminal_text(&warning.to_string())
+        );
     }
     // A **proxy**, and the word is deliberate: for a Lucene definition it
     // rests on two byte totals a counting walk can produce without
     // analyzing anything, and `docs/index.md` §5.3 records the basis.
     println!(
         "  work directory {} ({} as a proxy for one definition's spill)",
-        plan.work_directory.display(),
+        sanitize_terminal_path(&plan.work_directory),
         froe::format_byte_size(plan.work_directory_estimate_bytes),
     );
     if !plan.is_empty() {
@@ -255,7 +266,11 @@ fn render_action(action: &ReindexAction) -> String {
             entries,
             entry_bytes,
         } => {
-            let mut line = format!("rebuild {path} from {}", render_state(state));
+            let mut line = format!(
+                "rebuild {} from {}",
+                sanitize_terminal_text(path),
+                render_state(state)
+            );
             let _ = write!(
                 line,
                 ": {}, {} to sort",
@@ -273,7 +288,11 @@ fn render_action(action: &ReindexAction) -> String {
             indexed_bytes,
             binary_text_policy,
         } => {
-            let mut line = format!("rebuild {path} from {}", render_state(state));
+            let mut line = format!(
+                "rebuild {} from {}",
+                sanitize_terminal_text(path),
+                render_state(state)
+            );
             let _ = write!(
                 line,
                 ": {}, {}, {} stored and {} indexed, binary text {binary_text_policy}",
@@ -288,23 +307,35 @@ fn render_action(action: &ReindexAction) -> String {
             path,
             lane,
             hidden_children,
-        } => format!(
-            "reset {path}: lane {lane} cannot be resolved, so {} removed for Oak's own \
-             replay to rebuild",
-            if hidden_children.is_empty() {
+        } => {
+            let children = if hidden_children.is_empty() {
                 "nothing".to_owned()
             } else {
-                hidden_children.join(", ")
-            }
-        ),
+                hidden_children
+                    .iter()
+                    .map(|child| sanitize_terminal_text(child))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            format!(
+                "reset {}: lane {} cannot be resolved, so {children} removed for Oak's own \
+                 replay to rebuild",
+                sanitize_terminal_text(path),
+                sanitize_terminal_text(lane),
+            )
+        }
         ReindexAction::NothingToDo { path, reason } => {
-            format!("nothing to do for {path}: {reason}")
+            format!(
+                "nothing to do for {}: {}",
+                sanitize_terminal_text(path),
+                sanitize_terminal_text(&reason.to_string())
+            )
         }
         // `ReindexAction` is `#[non_exhaustive]`: a later froe writes
         // variants this one cannot name, and saying so beats saying nothing.
         other => format!(
             "{}: an action this froe version cannot describe",
-            other.path()
+            sanitize_terminal_text(other.path())
         ),
     }
 }
@@ -314,10 +345,17 @@ fn render_state(state: &IndexingState) -> String {
     match state {
         IndexingState::Head => "the head".to_owned(),
         IndexingState::LaneCheckpoint { lane, checkpoint } => {
-            format!("lane {lane}'s checkpoint {checkpoint}")
+            format!(
+                "lane {}'s checkpoint {}",
+                sanitize_terminal_text(lane),
+                sanitize_terminal_text(checkpoint)
+            )
         }
         IndexingState::ResetForReplay { lane } => {
-            format!("lane {lane}, which cannot be resolved")
+            format!(
+                "lane {}, which cannot be resolved",
+                sanitize_terminal_text(lane)
+            )
         }
     }
 }
@@ -329,6 +367,7 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
     let mut nothing = 0u64;
     let mut rebuilt_a_lucene_index = false;
     for (path, report) in &outcome.definitions {
+        let sanitized_path = sanitize_terminal_text(path);
         match report {
             DefinitionReport::Rebuilt {
                 entries,
@@ -337,7 +376,7 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
             } => {
                 rebuilt += 1;
                 println!(
-                    "  {path}: {}, {}, {}",
+                    "  {sanitized_path}: {}, {}, {}",
                     count_noun(*entries, "entry", "entries"),
                     count_noun(*distinct_keys, "distinct key", "distinct keys"),
                     count_noun(*nodes_written, "index node", "index nodes"),
@@ -352,7 +391,7 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
                 rebuilt += 1;
                 rebuilt_a_lucene_index = true;
                 println!(
-                    "  {path}: {}, {} visited, {} in {}",
+                    "  {sanitized_path}: {}, {} visited, {} in {}",
                     count_noun(*documents, "document", "documents"),
                     count_noun(*nodes_visited, "node", "nodes"),
                     froe::format_byte_size(*segment_bytes),
@@ -364,20 +403,33 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
                 retained_hidden_children,
             } => {
                 reset += 1;
-                let mut line = format!(
-                    "  {path}: reset, removed {}",
-                    removed_hidden_children.join(", ")
-                );
+                let removed = removed_hidden_children
+                    .iter()
+                    .map(|child| sanitize_terminal_text(child))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut line = format!("  {sanitized_path}: reset, removed {removed}");
                 if !retained_hidden_children.is_empty() {
-                    let _ = write!(line, ", kept {}", retained_hidden_children.join(", "));
+                    let retained = retained_hidden_children
+                        .iter()
+                        .map(|child| sanitize_terminal_text(child))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    let _ = write!(line, ", kept {retained}");
                 }
                 println!("{line}");
             }
             DefinitionReport::NothingToDo { reason } => {
                 nothing += 1;
-                println!("  {path}: nothing to do: {reason}");
+                println!(
+                    "  {sanitized_path}: nothing to do: {}",
+                    sanitize_terminal_text(&reason.to_string())
+                );
             }
-            other => println!("  {path}: {other:?}"),
+            other => println!(
+                "  {sanitized_path}: {}",
+                sanitize_terminal_text(&format!("{other:?}"))
+            ),
         }
     }
 

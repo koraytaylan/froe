@@ -29,7 +29,9 @@ use froe::index::{IndexType, IndexWarning, lucene};
 use froe::progress::ProgressObserver as _;
 use froe::store::Repository;
 
-use crate::output::{sanitize_terminal_text, write_diagnostic_handling_observed_broken_pipe};
+use crate::output::{
+    sanitize_terminal_path, sanitize_terminal_text, write_diagnostic_handling_observed_broken_pipe,
+};
 use crate::progress::{Reporter, format_count};
 
 /// How many faults of one kind a verdict names before it summarizes the
@@ -837,30 +839,37 @@ pub(crate) fn print_index_dump(
         return Ok(());
     }
 
-    println!("dumped to {}", outcome.directory.display());
+    println!("dumped to {}", sanitize_terminal_path(&outcome.directory));
     for index in &outcome.indexes {
         let bytes: u64 = index.files.iter().map(|(_, size)| size).sum();
         println!(
             "  {} -> {}/: {}, {}",
-            index.path,
-            index.directory,
+            sanitize_terminal_text(&index.path),
+            sanitize_terminal_text(&index.directory),
             crate::output::count_noun(index.files.len() as u64, "file", "files"),
             froe::format_byte_size(bytes),
         );
         for skipped in &index.skipped_directories {
             println!(
-                "    skipped {skipped}: a composite mount's index data, which this dump \
-                 does not claim as its own"
+                "    skipped {}: a composite mount's index data, which this dump \
+                 does not claim as its own",
+                sanitize_terminal_text(skipped)
             );
         }
     }
 
     match (&outcome.checkpoint, &outcome.no_checkpoint_reason) {
         (Some(checkpoint), _) => {
-            println!("recorded checkpoint {checkpoint}; this directory can be imported");
+            println!(
+                "recorded checkpoint {}; this directory can be imported",
+                sanitize_terminal_text(checkpoint)
+            );
         }
         (None, Some(reason)) => {
-            println!("no indexer-info.properties was written: {reason}");
+            println!(
+                "no indexer-info.properties was written: {}",
+                sanitize_terminal_text(&reason.to_string())
+            );
             println!(
                 "the files are a backup and cannot be imported; dump one lane at a time \
                  with --index to produce an importable directory"

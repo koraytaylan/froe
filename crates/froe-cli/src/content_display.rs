@@ -49,33 +49,75 @@ pub(crate) fn print_node(repository: &Repository, path: &str) -> froe::Result<bo
 }
 
 /// `froe tree`: the tree under a path, one indented line per node.
-/// Iterative traversal, so a large `--depth` over a deep (or, in a
-/// corrupt store, cyclic) tree cannot overflow the stack.
+/// Iterative traversal with active-ancestor cycle detection, so a large
+/// `--depth` over a deep tree cannot overflow the stack and a corrupt
+/// cyclic pointer returns `Error::InvalidFormat` instead of looping,
+/// while legitimate shared subtrees (DAGs) still render normally.
 pub(crate) fn print_tree(repository: &Repository, path: &str, depth: usize) -> froe::Result<bool> {
+    enum TreeStep<'provider> {
+        Visit {
+            node: NodeState<'provider>,
+            name: String,
+            level: usize,
+        },
+        Leave {
+            record: froe::segment::record::RecordIdentifier,
+        },
+    }
+
     let Some(root) = repository.node_at_path(path)? else {
         return Ok(false);
     };
-    let mut stack: Vec<(NodeState<'_>, String, usize)> = vec![(root, normalized_path(path), 0)];
-    while let Some((node, name, level)) = stack.pop() {
-        let primary_type =
-            node.property("jcr:primaryType")?
-                .and_then(|property| match property.values {
-                    PropertyValues::Single(PropertyValue::Name(name)) => Some(name),
-                    _ => None,
-                });
-        let indentation = level * 2;
-        let name = sanitize_terminal_text(&name);
-        match primary_type {
-            Some(primary_type) => println!(
-                "{:indentation$}{name}  [{}]",
-                "",
-                sanitize_terminal_text(&primary_type)
-            ),
-            None => println!("{:indentation$}{name}", ""),
-        }
-        if level < depth {
-            for (child_name, child) in node.child_node_entries()?.into_iter().rev() {
-                stack.push((child, child_name, level + 1));
+
+    let mut stack = vec![TreeStep::Visit {
+        node: root,
+        name: normalized_path(path),
+        level: 0,
+    }];
+    let mut ancestors = std::collections::HashSet::new();
+    while let Some(step) = stack.pop() {
+        match step {
+            TreeStep::Leave { record } => {
+                ancestors.remove(&record);
+            }
+            TreeStep::Visit { node, name, level } => {
+                let record = node.record_identifier();
+                if !ancestors.insert(record) {
+                    return Err(froe::Error::InvalidFormat {
+                        details: format!(
+                            "the node at {} is its own ancestor, so the tree cannot be \
+                             rendered; this is corruption, not deep content",
+                            sanitize_terminal_text(&name)
+                        ),
+                    });
+                }
+                stack.push(TreeStep::Leave { record });
+
+                let primary_type =
+                    node.property("jcr:primaryType")?
+                        .and_then(|property| match property.values {
+                            PropertyValues::Single(PropertyValue::Name(name)) => Some(name),
+                            _ => None,
+                        });
+                let indentation = level * 2;
+                let display_name = sanitize_terminal_text(&name);
+                match primary_type {
+                    Some(primary_type) => println!(
+                        "{:indentation$}{display_name}  [{}]",
+                        "",
+                        sanitize_terminal_text(&primary_type)
+                    ),
+                    None => println!("{:indentation$}{display_name}", ""),
+                }
+                if level < depth {
+                    for (child_name, child) in node.child_node_entries()?.into_iter().rev() {
+                        stack.push(TreeStep::Visit {
+                            node: child,
+                            name: child_name,
+                            level: level + 1,
+                        });
+                    }
+                }
             }
         }
     }

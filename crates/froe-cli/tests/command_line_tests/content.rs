@@ -262,3 +262,191 @@ pub(crate) fn get_fails_with_a_message_for_what_is_not_there() {
         assert!(stderr.starts_with("froe: "), "{arguments:?}: {stderr}");
     }
 }
+
+fn independent_crc32(bytes: &[u8]) -> u32 {
+    let mut crc = u32::MAX;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let low_bit_mask = 0u32.wrapping_sub(crc & 1);
+            crc = (crc >> 1) ^ (0xedb8_8320 & low_bit_mask);
+        }
+    }
+    !crc
+}
+
+fn patch_node_child_to_self(
+    entry_data: &mut [u8],
+    content_id: froe::segment::record::RecordIdentifier,
+    child_id: froe::segment::record::RecordIdentifier,
+) {
+    let seg_ref_count = i32::from_be_bytes(entry_data[10..14].try_into().unwrap()) as usize;
+    let record_count = i32::from_be_bytes(entry_data[18..22].try_into().unwrap()) as usize;
+    let table_start = 32 + seg_ref_count * 16;
+    let mut content_pos = None;
+    for index in 0..record_count {
+        let base = table_start + index * 9;
+        let rec_num = u32::from_be_bytes(entry_data[base..base + 4].try_into().unwrap());
+        if rec_num == content_id.record_number {
+            let offset =
+                u32::from_be_bytes(entry_data[base + 5..base + 9].try_into().unwrap()) as usize;
+            content_pos = Some(entry_data.len() - (262_144 - offset));
+            break;
+        }
+    }
+    let pos = content_pos.expect("content record in table");
+    let expected_child_slot = [0u8, 0u8]
+        .into_iter()
+        .chain(child_id.record_number.to_be_bytes())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &entry_data[pos + 12..pos + 18],
+        expected_child_slot.as_slice(),
+        "child slot mismatch"
+    );
+    entry_data[pos + 14..pos + 18].copy_from_slice(&content_id.record_number.to_be_bytes());
+}
+
+fn patch_tar_segment_to_self_cycle(
+    tar_path: &std::path::Path,
+    content_id: froe::segment::record::RecordIdentifier,
+    child_id: froe::segment::record::RecordIdentifier,
+) {
+    let tar_bytes = std::fs::read(tar_path).expect("read tar");
+    let target_prefix = content_id.segment.to_string();
+    let mut new_tar = Vec::new();
+    let mut cursor = 0usize;
+    let mut patched_target = false;
+    while cursor + 512 <= tar_bytes.len() {
+        let header_slice = &tar_bytes[cursor..cursor + 512];
+        if header_slice.iter().all(|&b| b == 0) {
+            break;
+        }
+        let raw_name = &header_slice[..100];
+        let name_end = raw_name.iter().position(|&b| b == 0).unwrap_or(100);
+        let entry_name = std::str::from_utf8(&raw_name[..name_end]).expect("tar entry name");
+        let size_octal = std::str::from_utf8(&header_slice[124..135])
+            .expect("octal size")
+            .trim_matches(['\0', ' ']);
+        let entry_size = usize::from_str_radix(size_octal, 8).expect("parse tar entry size");
+        let padded_size = entry_size.div_ceil(512) * 512;
+        let data_start = cursor + 512;
+        let mut entry_data = tar_bytes[data_start..data_start + entry_size].to_vec();
+        cursor = data_start + padded_size;
+
+        // Skip tar metadata files (.idx, .gph, .cfa) so the patched segment CRC is read cleanly.
+        if std::path::Path::new(entry_name)
+            .extension()
+            .is_some_and(|ext| {
+                ext.eq_ignore_ascii_case("idx")
+                    || ext.eq_ignore_ascii_case("gph")
+                    || ext.eq_ignore_ascii_case("cfa")
+            })
+        {
+            continue;
+        }
+
+        let mut header = header_slice.to_vec();
+        if entry_name.starts_with(&target_prefix) {
+            patch_node_child_to_self(&mut entry_data, content_id, child_id);
+            let updated_name = format!(
+                "{}.{:08x}",
+                content_id.segment,
+                independent_crc32(&entry_data)
+            );
+            header[..100].fill(0);
+            header[..updated_name.len()].copy_from_slice(updated_name.as_bytes());
+            header[148..156].copy_from_slice(b"        ");
+            let header_checksum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+            header[148..156].copy_from_slice(format!("{header_checksum:06o}\0 ").as_bytes());
+            patched_target = true;
+        }
+
+        new_tar.extend_from_slice(&header);
+        new_tar.extend_from_slice(&entry_data);
+        new_tar.resize(new_tar.len() + (padded_size - entry_size), 0);
+    }
+    assert!(patched_target, "target segment entry must exist in tar");
+    new_tar.extend_from_slice(&[0u8; 1024]);
+    std::fs::write(tar_path, new_tar).expect("write cyclic tar");
+}
+
+#[test]
+pub(crate) fn tree_refuses_cyclic_content() {
+    let directory = TestDirectory::new("tree-cycle");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+
+    let (content_id, child_id) = {
+        let store = WritableRepository::open(&store_path).expect("open");
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        let child = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("child");
+        let content = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "loop".to_owned(),
+                    node: child,
+                },
+                &[],
+            )
+            .expect("content");
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "content".to_owned(),
+                    node: content,
+                },
+                &[],
+            )
+            .expect("root");
+        let head = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .expect("super root");
+        writer.finish().expect("finish");
+        let prev = store.head();
+        assert!(store.compare_and_set_head(prev, head));
+        store.flush().expect("flush");
+        store.close().expect("close");
+        (content, child)
+    };
+
+    assert_eq!(content_id.segment, child_id.segment);
+    patch_tar_segment_to_self_cycle(&store_path.join("data00000a.tar"), content_id, child_id);
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "tree",
+            store_path.to_str().expect("store path"),
+            "/content",
+            "--depth",
+            "5",
+        ])
+        .output()
+        .expect("run froe tree");
+
+    assert!(
+        !run.status.success(),
+        "cyclic tree must fail instead of looping, stdout:\n{}",
+        String::from_utf8_lossy(&run.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        stderr.contains("own ancestor"),
+        "expected cycle error, got stderr: {stderr}"
+    );
+}

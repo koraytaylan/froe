@@ -598,3 +598,42 @@ pub(crate) fn reporting_never_reaches_the_standard_output_of_an_import_plan() {
         }
     }
 }
+
+#[test]
+pub(crate) fn dump_and_import_sanitize_hostile_paths() {
+    let directory = TestDirectory::new("transport-sanitize");
+    let store = directory.path.join("store-\u{1b}-\u{202e}");
+    let dump_dir = directory.path.join("dump-\u{1b}-\u{202e}");
+    std::fs::create_dir_all(&store).expect("create hostile store");
+    build_store(&store);
+
+    let dump = froe_dump(&store, &["--output", dump_dir.to_str().expect("utf-8")]);
+    assert_eq!(dump.status.code(), Some(0), "{}", dump.stderr);
+    assert!(
+        !dump.stdout.as_bytes().contains(&0x1b) && !dump.stdout.contains('\u{202e}'),
+        "raw controls reached dump stdout:\n{}",
+        dump.stdout
+    );
+    assert!(
+        dump.stdout.contains(r"\u{1b}") && dump.stdout.contains(r"\u{202e}"),
+        "expected sanitized escapes in dump stdout:\n{}",
+        dump.stdout
+    );
+
+    let input = dump_dir.join("index-dumps");
+    let import = froe_import(
+        &store,
+        &["--input", input.to_str().expect("utf-8"), "--dry-run"],
+    );
+    assert_eq!(import.status.code(), Some(0), "{}", import.stderr);
+    assert!(
+        !import.stdout.as_bytes().contains(&0x1b) && !import.stdout.contains('\u{202e}'),
+        "raw controls reached import stdout:\n{}",
+        import.stdout
+    );
+    assert!(
+        import.stdout.contains(r"\u{1b}") && import.stdout.contains(r"\u{202e}"),
+        "expected sanitized escapes in import stdout:\n{}",
+        import.stdout
+    );
+}

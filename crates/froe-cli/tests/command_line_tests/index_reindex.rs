@@ -800,3 +800,55 @@ pub(crate) fn a_pre_extracted_directory_without_the_policy_is_refused() {
         run.stderr
     );
 }
+
+#[test]
+pub(crate) fn reindex_help_lists_oak_for_binary_text() {
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args(["index", "reindex", "--help"])
+        .output()
+        .expect("run reindex --help");
+
+    assert!(run.status.success(), "help must exit 0");
+    let stdout = String::from_utf8(run.stdout).expect("utf-8 help");
+    assert!(
+        stdout.contains("marker|skip|oak"),
+        "expected marker|skip|oak in --help output:\n{stdout}"
+    );
+}
+
+#[test]
+pub(crate) fn reindex_plan_sanitizes_hostile_paths_and_checkpoint_names() {
+    let directory = TestDirectory::new("reindex-sanitize");
+    let store = directory.path.join("store-\u{1b}-\u{202e}");
+    let work = directory.path.join("work-\u{1b}-\u{202e}");
+    std::fs::create_dir_all(&store).expect("create hostile store");
+    std::fs::create_dir_all(&work).expect("create hostile work");
+    build_store(&store, Subject::FlaggedLucene);
+
+    let run = froe_reindex(
+        &store,
+        &[
+            "--dry-run",
+            "--binary-text",
+            "marker",
+            "--work-directory",
+            work.to_str().expect("path"),
+        ],
+    );
+    assert!(run.status.success(), "{}", run.stderr);
+    assert!(
+        !run.stdout.as_bytes().contains(&0x1b),
+        "raw ESC reached stdout:\n{}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains('\u{202e}'),
+        "raw bidi reached stdout:\n{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains(r"\u{1b}") && run.stdout.contains(r"\u{202e}"),
+        "expected sanitized escapes in stdout:\n{}",
+        run.stdout
+    );
+}

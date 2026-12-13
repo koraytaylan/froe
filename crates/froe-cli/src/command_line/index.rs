@@ -233,7 +233,7 @@ pub(crate) enum IndexAction {
         /// A binary on a node with no `jcr:mimeType` is never indexed
         /// whatever you choose here, because Oak's own extraction stops
         /// there first.
-        #[arg(long, value_name = "marker|skip")]
+        #[arg(long, value_name = "marker|skip|oak")]
         binary_text: Option<BinaryTextChoice>,
         /// Read Oak's own pre-extracted text store first, and fall back to
         /// `--binary-text` for a blob it does not cover.

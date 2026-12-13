@@ -16,7 +16,7 @@ use froe::writer::index::lucene_import::{
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
-use crate::output::count_noun;
+use crate::output::{count_noun, sanitize_terminal_path, sanitize_terminal_text};
 use crate::progress::Reporter;
 
 /// The parsed command line, one field per flag.
@@ -96,12 +96,15 @@ pub(crate) fn run_import(
 /// Prints the plan: what each definition will receive, and what the import
 /// changes about it.
 fn print_plan(plan: &LuceneImportPlan) {
-    println!("import plan for {}", plan.directory.display());
-    println!("  from {}", plan.input.display());
+    println!(
+        "import plan for {}",
+        sanitize_terminal_path(&plan.directory)
+    );
+    println!("  from {}", sanitize_terminal_path(&plan.input));
     println!(
         "  the index data reflects checkpoint {}, which is the state every listed lane resumes \
          from",
-        plan.checkpoint
+        sanitize_terminal_text(&plan.checkpoint)
     );
     for import in &plan.imports {
         print_planned_import(import);
@@ -111,8 +114,9 @@ fn print_plan(plan: &LuceneImportPlan) {
     }
     for path in &plan.definitions_without_directories {
         println!(
-            "  note: {path} is described in index-definitions.json but has no index directory; \
-             it is ignored, as oak-run's importer ignores it"
+            "  note: {} is described in index-definitions.json but has no index directory; \
+             it is ignored, as oak-run's importer ignores it",
+            sanitize_terminal_text(path)
         );
     }
     if !plan.is_empty() {
@@ -126,20 +130,28 @@ fn print_plan(plan: &LuceneImportPlan) {
 
 /// One definition's plan lines.
 fn print_planned_import(import: &PlannedImport) {
-    let mut line = format!("  {}", import.path);
+    let mut line = format!("  {}", sanitize_terminal_text(&import.path));
     let _ = write!(
         line,
         ": {}, {} from {}",
         count_noun(import.file_count as u64, "file", "files"),
         froe::format_byte_size(import.byte_count),
-        import.directory.display(),
+        sanitize_terminal_path(&import.directory),
     );
     println!("{line}");
     for (jcr_name, source) in &import.mappings {
-        println!("    {jcr_name} <- {}", source.display());
+        println!(
+            "    {} <- {}",
+            sanitize_terminal_text(jcr_name),
+            sanitize_terminal_path(source)
+        );
     }
     for (jcr_name, reason) in &import.skipped_mappings {
-        println!("    {jcr_name}: skipped, {reason}");
+        println!(
+            "    {}: skipped, {}",
+            sanitize_terminal_text(jcr_name),
+            sanitize_terminal_text(reason)
+        );
     }
     println!(
         "    reindexCount will be set to {}, reindex cleared, corrupt and indexImportState \
@@ -157,7 +169,7 @@ fn print_summary(outcome: &LuceneImportOutcome) {
     let mut line = format!(
         "imported {} at checkpoint {}",
         count_noun(outcome.indexes.len() as u64, "index", "indexes"),
-        outcome.checkpoint,
+        sanitize_terminal_text(&outcome.checkpoint),
     );
     if outcome.moved_the_head() {
         let _ = write!(
@@ -176,19 +188,26 @@ fn print_imported_index(index: &ImportedIndex) {
     let bytes: u64 = index.files.iter().map(|(_, length)| *length).sum();
     println!(
         "  {}: {}, {}, reindexCount {}, uid {}",
-        index.path,
+        sanitize_terminal_text(&index.path),
         count_noun(index.files.len() as u64, "file", "files"),
         froe::format_byte_size(bytes),
         index.reindex_count,
-        index.unique_identifier,
+        sanitize_terminal_text(&index.unique_identifier),
     );
     if !index.dropped_hidden_children.is_empty() {
-        println!(
-            "    dropped {}, as Oak's own definition updater drops them",
-            index.dropped_hidden_children.join(", ")
-        );
+        let dropped = index
+            .dropped_hidden_children
+            .iter()
+            .map(|child| sanitize_terminal_text(child))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("    dropped {dropped}, as Oak's own definition updater drops them");
     }
     for (jcr_name, reason) in &index.skipped_mappings {
-        println!("    {jcr_name}: skipped, {reason}");
+        println!(
+            "    {}: skipped, {}",
+            sanitize_terminal_text(jcr_name),
+            sanitize_terminal_text(reason)
+        );
     }
 }
