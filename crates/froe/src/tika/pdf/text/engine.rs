@@ -17,6 +17,8 @@ use super::state::GraphicsState;
 
 /// `DrawObject`'s nesting limit: deeper forms are skipped.
 const MAX_FORM_LEVEL: i32 = 50;
+/// Total Form `XObject` invocations across a document to bound exponential expansion.
+const MAX_FORM_INVOCATIONS: usize = 4_096;
 
 /// The stream engine's state for one document.
 pub(crate) struct Engine<'a> {
@@ -30,6 +32,8 @@ pub(crate) struct Engine<'a> {
     resources: Option<Rc<Resources>>,
     /// `level`: form nesting.
     level: i32,
+    /// Total Form `XObject` invocations across the document.
+    form_invocations: usize,
     /// `LegacyPDFStreamEngine.pageRotation`.
     pub(crate) page_rotation: i32,
     /// `LegacyPDFStreamEngine.pageSize`: the crop box.
@@ -51,6 +55,7 @@ impl<'a> Engine<'a> {
             stack: vec![GraphicsState::new()],
             resources: None,
             level: 0,
+            form_invocations: 0,
             page_rotation: 0,
             page_size: Rectangle::LETTER,
             translate_matrix: None,
@@ -202,10 +207,17 @@ impl<'a> Engine<'a> {
             .expect("resources are set while operators run")
     }
 
-    /// `increaseLevel` and the depth check; `false` past the limit.
-    pub(crate) fn enter_form(&mut self) -> bool {
+    /// `increaseLevel` and the depth/invocation checks; `false` past `MAX_FORM_LEVEL`.
+    pub(crate) fn enter_form(&mut self) -> PdfResult<bool> {
+        if self.form_invocations >= MAX_FORM_INVOCATIONS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Hang,
+                "Form XObject invocations exceed limit".into(),
+            ));
+        }
+        self.form_invocations += 1;
         self.level += 1;
-        self.level <= MAX_FORM_LEVEL
+        Ok(self.level <= MAX_FORM_LEVEL)
     }
 
     /// `decreaseLevel`.
@@ -278,4 +290,75 @@ fn default_font_dictionary() -> Object {
     dictionary.set("BaseFont", Object::Name(Rc::from("Helvetica")));
     dictionary.set("Encoding", Object::Name(Rc::from("WinAnsiEncoding")));
     Object::Dictionary(Rc::new(dictionary))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable, parse};
+
+    fn minimal_self_referencing_form_pdf() -> Vec<u8> {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+
+        let page_contents = b"/F1 Do";
+        let form_contents = b"/F1 Do /F1 Do";
+        let objects = [
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /XObject << /F1 5 0 R >> >> /Contents 4 0 R >>\nendobj\n".to_vec(),
+            format!(
+                "4 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
+                page_contents.len(),
+                std::str::from_utf8(page_contents).unwrap(),
+            )
+            .into_bytes(),
+            format!(
+                "5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << /XObject << /F1 5 0 R >> >> /Length {} >>\nstream\n{}\nendstream\nendobj\n",
+                form_contents.len(),
+                std::str::from_utf8(form_contents).unwrap(),
+            )
+            .into_bytes(),
+        ];
+        for obj in &objects {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj);
+        }
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for off in offsets {
+            pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        pdf
+    }
+
+    #[test]
+    fn exponential_form_xobject_recursion_hits_hang_limit() {
+        let pdf = minimal_self_referencing_form_pdf();
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse(&pdf, "application/pdf", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Hang,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
 }

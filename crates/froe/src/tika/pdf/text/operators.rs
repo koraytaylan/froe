@@ -193,7 +193,8 @@ impl Engine<'_> {
         let Some(XObject::Form(stream, kind)) = resources.x_object(name, self.objects)? else {
             return Ok(());
         };
-        let result = if self.enter_form() {
+        let entered = self.enter_form()?;
+        let result = if entered {
             self.show_form(&stream, kind)
         } else {
             Ok(())
