@@ -242,9 +242,9 @@ impl ReporterInner {
 /// a long silent phase still shows time passing rather than a frozen
 /// terminal.
 pub(crate) struct Ticker {
-    /// Dropping the sender wakes the thread's `recv_timeout` with a
-    /// disconnect, which is how it learns to stop.
-    pub(crate) _stop: mpsc::Sender<()>,
+    /// Sending on (or dropping) this channel wakes the thread's
+    /// `recv_timeout`, which is how it learns to stop immediately.
+    pub(crate) stop: mpsc::Sender<()>,
     pub(crate) stopped: Arc<AtomicBool>,
     pub(crate) thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -258,11 +258,11 @@ impl Ticker {
         let thread = std::thread::Builder::new()
             .name("froe-progress".to_owned())
             .spawn(move || {
-                while !thread_stopped.load(Ordering::Relaxed) {
+                while !thread_stopped.load(Ordering::Acquire) {
                     if receiver.recv_timeout(TICK_INTERVAL).is_ok() {
                         continue;
                     }
-                    if thread_stopped.load(Ordering::Relaxed) {
+                    if thread_stopped.load(Ordering::Acquire) {
                         break;
                     }
                     let Ok(mut state) = thread_inner.state.lock() else {
@@ -275,7 +275,7 @@ impl Ticker {
             })
             .ok();
         Self {
-            _stop: sender,
+            stop: sender,
             stopped,
             thread,
         }
@@ -284,11 +284,12 @@ impl Ticker {
 
 impl Drop for Ticker {
     fn drop(&mut self) {
-        self.stopped.store(true, Ordering::Relaxed);
+        self.stopped.store(true, Ordering::Release);
+        let _ = self.stop.send(());
         if let Some(thread) = self.thread.take() {
-            // The thread wakes at most one tick later; joining keeps it
-            // from drawing over whatever the process prints on its way
-            // out.
+            // Signaling `stop` wakes `recv_timeout` immediately; joining
+            // keeps the ticker from drawing over whatever the process
+            // prints on its way out.
             let _ = thread.join();
         }
     }
@@ -559,6 +560,21 @@ mod tests {
         assert!(
             visible.trim().is_empty(),
             "a prompt must find the line erased, not a bar under it: {visible:?}"
+        );
+    }
+
+    #[test]
+    fn dropping_ticker_wakes_immediately() {
+        let captured = SharedBuffer::new();
+        let reporter = reporter(Style::Animated, &captured);
+        // Let the ticker thread enter `recv_timeout`.
+        std::thread::sleep(Duration::from_millis(10));
+        let started = Instant::now();
+        drop(reporter);
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "Ticker::drop waited {elapsed:?} instead of waking immediately"
         );
     }
 }

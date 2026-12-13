@@ -179,17 +179,36 @@ pub(crate) fn without_sigpipe_masked<Value>(work: impl FnOnce() -> Value) -> Val
     impl Drop for RestoreMask {
         fn drop(&mut self) {
             // SAFETY: both sets were initialized before this guard was
-            // built. `sigpending` only reads, and `sigwait` consumes at
-            // most the SIGPIPE this guard itself blocked — it cannot
-            // block, because it runs only when that signal is already
-            // pending. The mask is then returned to exactly what it was.
+            // built. SIGPIPE is drained only when it was unmasked on
+            // entry, so a caller's own blocked SIGPIPE is never stolen;
+            // the mask is then returned to exactly what it was.
             unsafe {
-                let mut pending: libc::sigset_t = std::mem::zeroed();
-                if libc::sigpending(&raw mut pending) == 0
-                    && libc::sigismember(&raw const pending, libc::SIGPIPE) == 1
-                {
-                    let mut consumed: libc::c_int = 0;
-                    libc::sigwait(&raw const self.blocked, &raw mut consumed);
+                if libc::sigismember(&raw const self.previous, libc::SIGPIPE) == 0 {
+                    #[cfg(target_os = "linux")]
+                    {
+                        let zero = libc::timespec {
+                            tv_sec: 0,
+                            tv_nsec: 0,
+                        };
+                        while libc::sigtimedwait(
+                            &raw const self.blocked,
+                            std::ptr::null_mut(),
+                            &raw const zero,
+                        ) == -1
+                            && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR)
+                        {
+                        }
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        let mut pending: libc::sigset_t = std::mem::zeroed();
+                        if libc::sigpending(&raw mut pending) == 0
+                            && libc::sigismember(&raw const pending, libc::SIGPIPE) == 1
+                        {
+                            let mut consumed: libc::c_int = 0;
+                            libc::sigwait(&raw const self.blocked, &raw mut consumed);
+                        }
+                    }
                 }
                 libc::pthread_sigmask(
                     libc::SIG_SETMASK,
@@ -560,5 +579,47 @@ mod tests {
             captured.text()
         );
         let _unused = Rc::new(());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_sigpipe_masked_preserves_caller_sigpipe_mask() {
+        struct Reset(libc::sigset_t);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                unsafe {
+                    libc::pthread_sigmask(
+                        libc::SIG_SETMASK,
+                        &raw const self.0,
+                        std::ptr::null_mut(),
+                    );
+                }
+            }
+        }
+
+        unsafe {
+            let mut blocked: libc::sigset_t = std::mem::zeroed();
+            assert_eq!(libc::sigemptyset(&raw mut blocked), 0);
+            assert_eq!(libc::sigaddset(&raw mut blocked, libc::SIGPIPE), 0);
+            let mut previous: libc::sigset_t = std::mem::zeroed();
+            assert_eq!(
+                libc::pthread_sigmask(libc::SIG_BLOCK, &raw const blocked, &raw mut previous),
+                0
+            );
+            let _reset = Reset(previous);
+
+            super::without_sigpipe_masked(|| {});
+
+            let mut current: libc::sigset_t = std::mem::zeroed();
+            assert_eq!(
+                libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &raw mut current),
+                0
+            );
+            assert_eq!(
+                libc::sigismember(&raw const current, libc::SIGPIPE),
+                1,
+                "already-masked SIGPIPE must remain masked after without_sigpipe_masked"
+            );
+        }
     }
 }
