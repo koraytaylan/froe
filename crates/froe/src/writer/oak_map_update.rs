@@ -137,16 +137,17 @@ pub(crate) fn updated_children<Sink: SegmentSink>(
     // `getChildNode` finds by it. A count of one over entries the edits
     // all removed (two of one key counted once) leaves no name: Oak's
     // `iterator().next()` throws (observed: JspRun E5).
-    let name = stored
+    let surviving = stored
         .iter()
-        .map(|entry| entry.name.clone())
-        .find(|name| !edits.contains_key(name))
+        .find_map(|entry| {
+            (!edits.contains_key(&entry.name)).then(|| (entry.name.clone(), entry.value))
+        })
         .or_else(|| {
             edits
                 .iter()
-                .find_map(|(name, edit)| edit.map(|_| name.clone()))
+                .find_map(|(name, edit)| edit.map(|node| (name.clone(), node)))
         });
-    let Some(name) = name else {
+    let Some((name, stored_value)) = surviving else {
         return Err(crate::error::Error::IndexingStopped {
             rule: None,
             exception: Some("java.util.NoSuchElementException".to_owned()),
@@ -155,10 +156,7 @@ pub(crate) fn updated_children<Sink: SegmentSink>(
     };
     let node = match edits.get(&name) {
         Some(Some(node)) => *node,
-        _ => raw::entry(provider, map, &name)?.map_or_else(
-            || unreachable!("a stored name finds an entry"),
-            |entry| entry.value,
-        ),
+        _ => raw::entry(provider, map, &name)?.map_or(stored_value, |entry| entry.value),
     };
     Ok(ChildNodesToWrite::One { name, node })
 }
@@ -376,5 +374,83 @@ fn write<Sink: SegmentSink>(
             let size = size as u32;
             writer.write_map_branch_of(level, size, &written)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::updated_children;
+    use crate::content::map::raw;
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::hashing::map_entry_hash;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+    use crate::writer::commit::ChildEdits;
+    use crate::writer::record_writer::ChildNodesToWrite;
+    use crate::writer::record_writer::test_support::new_writer;
+
+    fn small_string_record(text: &str) -> Vec<u8> {
+        let mut bytes = vec![text.len() as u8];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn raw_leaf_record(entries: &[(u32, u32, u32)]) -> Vec<u8> {
+        let mut sorted = entries.to_vec();
+        sorted.sort_by_key(|&(hash, _, _)| hash);
+        let mut bytes = (sorted.len() as u32).to_be_bytes().to_vec();
+        for &(hash, _, _) in &sorted {
+            bytes.extend_from_slice(&hash.to_be_bytes());
+        }
+        for &(_, key, value) in &sorted {
+            bytes.extend_from_slice(&identifier_bytes(key));
+            bytes.extend_from_slice(&identifier_bytes(value));
+        }
+        bytes
+    }
+
+    #[test]
+    fn removing_sibling_of_hash_mismatched_child_keeps_surviving_entry_without_panic() {
+        let segment = data_segment_identifier(1);
+        let mismatched_hash = map_entry_hash("weird") ^ 0x1234_5678;
+        let normal_hash = map_entry_hash("normal");
+        assert_ne!(mismatched_hash, map_entry_hash("weird"));
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record("weird")),
+                    (2, 4, small_string_record("normal")),
+                    (3, 4, small_string_record("weird-node")),
+                    (4, 4, small_string_record("normal-node")),
+                    (
+                        10,
+                        0,
+                        raw_leaf_record(&[(mismatched_hash, 1, 3), (normal_hash, 2, 4)]),
+                    ),
+                ],
+            ),
+        );
+        let map = RecordIdentifier::new(segment, 10);
+        let stored = raw::entries(&provider, map).expect("stored entries");
+        let edits = ChildEdits::from([("normal".to_owned(), None)]);
+        let mut writer = new_writer();
+
+        let result =
+            updated_children(&provider, &mut writer, map, &stored, &edits).expect("no panic");
+        assert!(matches!(
+            result,
+            ChildNodesToWrite::One { ref name, node }
+                if name == "weird" && node == RecordIdentifier::new(segment, 3)
+        ));
     }
 }
