@@ -11,7 +11,9 @@ use std::rc::Rc;
 
 use crate::tika::sink::Document;
 use crate::tika::xml::sax::ByteStream;
-use crate::tika::zip::{EntryEnd, ZipEntry, ZipInputStream};
+use crate::tika::zip::{
+    EntryEnd, MAX_INFLATED_BYTES, MAX_STREAMED_BYTES, ZipEntry, ZipError, ZipInputStream,
+};
 
 /// The longest entry `IOUtils.toString` is taken to hold: a `String` of
 /// as many chars (twice the bytes) and the buffers it grows through, past
@@ -228,6 +230,10 @@ impl Entry<'_, '_> {
         }
         match data.end {
             EntryEnd::Complete => Ok(data.bytes),
+            EntryEnd::Throws(error) if error.is_inflate_limit() => Err(Halt::undecidable(
+                Undecidable::Heap,
+                "zip entry inflated bytes exceed limit",
+            )),
             EntryEnd::Throws(error) => Err(Halt::failed(error.to_string())),
         }
     }
@@ -268,6 +274,19 @@ impl Entry<'_, '_> {
             match read {
                 Ok(Some(count)) => {
                     delivered += count;
+                    let limit = if keeping {
+                        MAX_INFLATED_BYTES
+                    } else {
+                        MAX_STREAMED_BYTES
+                    };
+                    if delivered > limit {
+                        entry.reads.push((delivered as u64, self.zip.position()));
+                        entry.end = Err(Halt::undecidable(
+                            Undecidable::Heap,
+                            "zip entry inflated bytes exceed limit",
+                        ));
+                        break;
+                    }
                     if keeping {
                         entry.bytes.extend_from_slice(&chunk[..count]);
                     }
@@ -337,9 +356,7 @@ pub(crate) fn each_entry<'d>(
 ) -> Step {
     let mut zip = ZipInputStream::new(content);
     zip.watch_end(Rc::clone(&document.input.past_end));
-    let mut next = zip
-        .next_entry()
-        .map_err(|error| Halt::failed(error.to_string()))?;
+    let mut next = zip.next_entry().map_err(|error| zip_halt(&error))?;
     if next.is_none() {
         return Err(Halt::failed(
             "java.io.IOException: No entries found in ZipInputStream",
@@ -353,9 +370,16 @@ pub(crate) fn each_entry<'d>(
             position,
         };
         each(&entry, &mut stream, document)?;
-        next = zip
-            .next_entry()
-            .map_err(|error| Halt::failed(error.to_string()))?;
+        next = zip.next_entry().map_err(|error| zip_halt(&error))?;
     }
     Ok(())
+}
+
+/// Maps a [`ZipError`] from `ZipInputStream::next_entry` to a [`Halt`].
+fn zip_halt(error: &ZipError) -> Halt {
+    if error.is_inflate_limit() {
+        Halt::undecidable(Undecidable::Heap, "zip entry inflated bytes exceed limit")
+    } else {
+        Halt::failed(error.to_string())
+    }
 }

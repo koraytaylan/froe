@@ -53,8 +53,10 @@ pub(super) fn parse_picture(
         })
     });
     let delivered = stream.reads.last().map_or(0, |&(delivered, _)| delivered);
-    if stream.end.is_err() && delivered < DETECTOR_PREFIX as u64 && is_picture {
-        // The detector's read of its prefix throws.
+    if stream.end.as_ref().is_err_and(Halt::is_refusal)
+        || (stream.end.is_err() && delivered < DETECTOR_PREFIX as u64 && is_picture)
+    {
+        // Refusal (e.g., inflation limit) or the detector's prefix read threw.
         return stream.end;
     }
     let bytes = &stream.bytes;

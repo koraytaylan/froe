@@ -190,10 +190,17 @@ impl<'a> ZipInputStream<'a> {
         Ok(entry)
     }
 
-    /// `closeEntry()`: reads the rest of the current entry.
+    /// `closeEntry()`: reads the rest of the current entry up to
+    /// [`super::MAX_INFLATED_BYTES`].
     fn close_entry(&mut self) -> Result<(), ZipError> {
         let mut buffer = [0u8; SKIP_BUFFER];
-        while self.read(&mut buffer)?.is_some() {}
+        let mut skipped = 0_u64;
+        while let Some(count) = self.read(&mut buffer)? {
+            skipped = skipped.saturating_add(count as u64);
+            if skipped > super::MAX_INFLATED_BYTES as u64 {
+                return Err(ZipError::inflate_limit());
+            }
+        }
         Ok(())
     }
 
@@ -402,7 +409,7 @@ impl<'a> ZipInputStream<'a> {
     }
 
     /// The rest of the current entry, read 8,192 bytes at a time, holding
-    /// at most `limit` bytes of it.
+    /// at most `limit` bytes of it and stopping past [`super::MAX_INFLATED_BYTES`].
     pub(crate) fn read_to_end(&mut self, limit: usize) -> EntryData {
         let mut data = EntryData {
             bytes: Vec::new(),
@@ -410,12 +417,17 @@ impl<'a> ZipInputStream<'a> {
             end: EntryEnd::Complete,
         };
         let mut buffer = vec![0u8; 8192];
+        let cap = limit.min(super::MAX_INFLATED_BYTES);
         loop {
             match self.read(&mut buffer) {
                 Ok(Some(count)) => {
-                    let keep = count.min(limit.saturating_sub(data.bytes.len()));
+                    let keep = count.min(cap.saturating_sub(data.bytes.len()));
                     data.bytes.extend_from_slice(&buffer[..keep]);
                     data.length += count as u64;
+                    if data.length > super::MAX_INFLATED_BYTES as u64 {
+                        data.end = EntryEnd::Throws(ZipError::inflate_limit());
+                        return data;
+                    }
                 }
                 Ok(None) => return data,
                 Err(error) => {
@@ -451,5 +463,70 @@ fn apply_zip64_extra(entry: &mut ZipEntry, extra: &[u8]) {
             entry.compressed_size = u64_at(extra, offset + 8) as i64;
         }
         offset += length;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checksum::Crc32;
+    use crate::zlib::{CompressionLevel, Deflater, FlushMode, Wrapper};
+
+    fn deflated_bomb_zip(uncompressed_bytes: usize) -> Vec<u8> {
+        let mut deflater = Deflater::new(CompressionLevel::BEST_COMPRESSION, Wrapper::Raw);
+        let mut crc = Crc32::new();
+        let zeros = vec![0_u8; 65_536];
+        let mut compressed = Vec::new();
+        let mut out = [0_u8; 16_384];
+        let mut remaining = uncompressed_bytes;
+        while remaining > 0 {
+            let chunk = remaining.min(zeros.len());
+            crc.update(&zeros[..chunk]);
+            deflater.set_input(&zeros[..chunk]);
+            while !deflater.needs_input() {
+                let n = deflater.deflate(&mut out, FlushMode::None).unwrap();
+                compressed.extend_from_slice(&out[..n]);
+            }
+            remaining -= chunk;
+        }
+        deflater.finish();
+        while !deflater.finished() {
+            let n = deflater.deflate(&mut out, FlushMode::None).unwrap();
+            compressed.extend_from_slice(&out[..n]);
+        }
+
+        let name = b"bomb.bin";
+        let mut zip = Vec::new();
+        zip.extend_from_slice(&LOCAL_HEADER.to_le_bytes());
+        zip.extend_from_slice(&20_u16.to_le_bytes());
+        zip.extend_from_slice(&0_u16.to_le_bytes());
+        zip.extend_from_slice(&DEFLATED.to_le_bytes());
+        zip.extend_from_slice(&[0_u8; 4]);
+        zip.extend_from_slice(&crc.finish().to_le_bytes());
+        zip.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&(uncompressed_bytes as u32).to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0_u16.to_le_bytes());
+        zip.extend_from_slice(name);
+        zip.extend_from_slice(&compressed);
+        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[0_u8; 18]);
+        zip
+    }
+
+    #[test]
+    fn read_to_end_and_close_entry_stop_deflate_bomb_at_cap() {
+        let bomb = deflated_bomb_zip(100 * 1024 * 1024);
+
+        let mut zip = ZipInputStream::new(&bomb);
+        assert!(zip.next_entry().unwrap().is_some());
+        let data = zip.read_to_end(usize::MAX);
+        assert!(matches!(data.end, EntryEnd::Throws(ref err) if err.is_inflate_limit()));
+        assert!(data.bytes.len() <= super::super::MAX_INFLATED_BYTES);
+
+        let mut zip = ZipInputStream::new(&bomb);
+        assert!(zip.next_entry().unwrap().is_some());
+        let err = zip.next_entry().unwrap_err();
+        assert!(err.is_inflate_limit(), "unexpected error: {err:?}");
     }
 }

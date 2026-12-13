@@ -60,6 +60,14 @@ impl ZipError {
             message: None,
         }
     }
+
+    pub(crate) fn inflate_limit() -> Self {
+        Self::new(IO_EXCEPTION, INFLATE_LIMIT_MESSAGE)
+    }
+
+    pub(crate) fn is_inflate_limit(&self) -> bool {
+        self.class == IO_EXCEPTION && self.message.as_deref() == Some(INFLATE_LIMIT_MESSAGE)
+    }
 }
 
 impl fmt::Display for ZipError {
@@ -77,6 +85,11 @@ pub(crate) const ZIP_EXCEPTION: &str = "java.util.zip.ZipException";
 pub(crate) const EOF_EXCEPTION: &str = "java.io.EOFException";
 pub(crate) const IO_EXCEPTION: &str = "java.io.IOException";
 pub(crate) const ILLEGAL_ARGUMENT: &str = "java.lang.IllegalArgumentException";
+/// Maximum total inflated bytes accepted for buffered ZIP entries or archives (64 MiB).
+pub(crate) const MAX_INFLATED_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum total inflated bytes streamed through an unbuffered entry (384 MiB).
+pub(crate) const MAX_STREAMED_BYTES: usize = 384 * 1024 * 1024;
+const INFLATE_LIMIT_MESSAGE: &str = "inflated entry exceeds limit";
 
 /// What `getNextEntry` returns: the local header's view of an entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,9 +116,14 @@ pub fn read_archive(archive: &[u8]) -> Result<Vec<(String, Vec<u8>)>, ZipError> 
     let mut zip = ZipInputStream::new(archive);
     let mut entries = Vec::new();
     let mut buffer = vec![0u8; 8192];
+    let mut total_inflated = 0_usize;
     while let Some(entry) = zip.next_entry()? {
         let mut data = Vec::new();
         while let Some(count) = zip.read(&mut buffer)? {
+            total_inflated = total_inflated.saturating_add(count);
+            if total_inflated > MAX_INFLATED_BYTES {
+                return Err(ZipError::inflate_limit());
+            }
             data.extend_from_slice(&buffer[..count]);
         }
         entries.push((entry.name, data));
