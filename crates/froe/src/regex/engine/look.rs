@@ -51,7 +51,7 @@ impl<'a> Search<'a> {
             // Java's `int` arithmetic: the window's ends wrap, and the
             // farthest start is bounded below by 0 (spec §6.6).
             let position = at as i32;
-            let nearest = position.wrapping_sub(behind.minimum);
+            let nearest = position.wrapping_sub(behind.minimum).min(position);
             let farthest = position.wrapping_sub(behind.maximum).max(0);
             if nearest < farthest {
                 Vec::new()

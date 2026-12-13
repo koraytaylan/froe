@@ -156,7 +156,7 @@ impl<'a> Search<'a> {
             if self.program.anchored_at_start && start > 0 {
                 return Ok(None);
             }
-            if start + self.program.minimum_length > self.text.len() {
+            if start.saturating_add(self.program.minimum_length) > self.text.len() {
                 // Too close to the end for any match: not attempted.
                 return Ok(None);
             }
@@ -326,5 +326,31 @@ impl<'a> Search<'a> {
             stamps.resize(self.text.len() + 1, 0);
         }
         stamps[at] = self.attempt;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::regex::Pattern;
+
+    #[test]
+    fn find_from_saturates_minimum_length_without_overflow() {
+        let pattern = Pattern::compile("(((a{2147483647}){2147483647}){4})").expect("compiles");
+        let input: Vec<u16> = "a".encode_utf16().collect();
+        let mut matcher = pattern.matcher(&input);
+        assert_eq!(matcher.find_from(1), Ok(false));
+    }
+
+    #[test]
+    fn zero_width_huge_minimum_repeat_terminates_immediately() {
+        let pattern = Pattern::compile("(?:){2147483647}").expect("compiles");
+        assert_eq!(pattern.matcher(&[]).matches(), Ok(true));
+    }
+
+    #[test]
+    fn look_behind_with_wrapped_minimum_clamps_nearest_to_position() {
+        let pattern = Pattern::compile("(?<=a{1100000000,}a{1100000000,}|b)").expect("compiles");
+        let input: Vec<u16> = "b".encode_utf16().collect();
+        assert_eq!(pattern.matcher(&input).find(), Ok(true));
     }
 }

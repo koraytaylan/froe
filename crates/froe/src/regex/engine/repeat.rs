@@ -99,6 +99,9 @@ impl<'a> Search<'a> {
                 }
                 return Ok(false);
             };
+            if end == position {
+                break;
+            }
             position = end;
         }
         let outcome = match repeat.greed {
