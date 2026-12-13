@@ -208,7 +208,7 @@ pub(crate) fn read_chunk<Source: Read + Seek>(
     let total = usize::try_from(total).unwrap_or(usize::MAX);
     let compressed_start = data.position()?;
     let bytes = if version >= 1 && chunk_size > 0 && total >= 2 * chunk_size {
-        let mut bytes = Vec::with_capacity(total);
+        let mut bytes = Vec::with_capacity(total.min(1 << 20));
         while bytes.len() < total {
             let slice = chunk_size.min(total - bytes.len());
             bytes.extend(chunks.decompress(data, slice)?);
@@ -265,7 +265,7 @@ fn lz4_decompress<Source: Read + Seek>(
     data: &mut Reader<Source>,
     length: usize,
 ) -> LuceneResult<Vec<u8>> {
-    let mut out: Vec<u8> = Vec::with_capacity(length);
+    let mut out: Vec<u8> = Vec::with_capacity(length.min(1 << 20));
     while out.len() < length {
         let token = data.read_byte()?;
         let mut literals = usize::from(token >> 4);
@@ -397,5 +397,30 @@ mod tests {
             .map(|document| format!("/content/node/{document}"))
             .collect();
         assert_eq!(texts.into_values().collect::<Vec<_>>(), expected);
+    }
+
+    #[test]
+    fn corrupt_large_chunk_length_fails_without_upfront_oom() {
+        use crate::index::lucene::codec::data_output::CodecOutput;
+
+        let mut fdt = CodecOutput::new(Vec::new());
+        fdt.write_header("Lucene41StoredFieldsData", 1)
+            .expect("header");
+        fdt.write_vint(1024).expect("chunk size");
+        fdt.write_vint(1).expect("packed version");
+        // Chunk with base=0, count=1, field_counts=[1], length=100_000_000,
+        // and ~400_000 trailing dummy bytes so expansion_bound (255) passes
+        // but decompress immediately hits invalid LZ4 data without allocating 100MB.
+        fdt.write_vint(0).expect("base");
+        fdt.write_vint(1).expect("count");
+        fdt.write_vint(1).expect("field_counts");
+        fdt.write_vint(100_000_000).expect("length");
+        // Token 0x10 -> 1 literal, 0-distance match -> immediate error
+        let mut payload = vec![0x10, b'a', 0, 0];
+        payload.resize(400_000, 0);
+        fdt.write_bytes(&payload).expect("payload");
+        let bytes = fdt.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.fdt", bytes.len() as u64);
+        assert!(super::read_all_chunks(StoredChunks::Lz4, &mut reader).is_err());
     }
 }

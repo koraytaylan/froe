@@ -297,7 +297,7 @@ fn open_compressing(
             fdx_header.version
         )));
     }
-    let index = read_chunk_index(&mut fdx, max_doc)?;
+    let index = read_chunk_index(&mut fdx, data.length(), max_doc)?;
     Ok(Format::Compressing {
         chunks,
         version,
@@ -312,14 +312,17 @@ fn open_compressing(
 /// `getStartPointer` computes them.
 fn read_chunk_index<Source: Read + Seek>(
     reader: &mut Reader<Source>,
+    fdt_length: u64,
     max_doc: i32,
 ) -> Result<Vec<(i32, i64)>, SearchError> {
     let packed_version = reader.read_variable_int().map_err(from_lucene)?;
     if !(PACKED_VERSION_START..=PACKED_VERSION_BYTE_ALIGNED).contains(&packed_version) {
         return Err(corrupt(format!("Unsupported version: {packed_version}")));
     }
-    // Every chunk holds a document, so a valid index has at most `maxDoc`.
-    let chunk_bound = usize::try_from(max_doc).unwrap_or(0);
+    // Every chunk holds a document and occupies at least 4 bytes in `.fdt`
+    // (`docBase`, `numBufferedDocs`, and two `saveInts` headers).
+    let fdt_bound = usize::try_from(fdt_length / 4).unwrap_or(usize::MAX);
+    let chunk_bound = usize::try_from(max_doc).unwrap_or(0).min(fdt_bound);
     let mut index = Vec::new();
     loop {
         let chunk_count = reader.read_variable_int().map_err(from_lucene)?;
@@ -389,7 +392,15 @@ fn read_packed<Source: Read + Seek>(
             ))
         })?
     } else {
-        (count * bits as usize).div_ceil(64) * 8
+        count
+            .checked_mul(bits as usize)
+            .map(|total| total.div_ceil(64))
+            .and_then(|longs| longs.checked_mul(8))
+            .ok_or_else(|| {
+                corrupt(format!(
+                    "{count} packed values of {bits} bits overflow .fdx"
+                ))
+            })?
     };
     let remaining = reader.remaining().map_err(from_lucene)?;
     if bytes as u64 > remaining {
@@ -596,5 +607,45 @@ pub(super) mod tests {
             matches!(&error, SearchError::Corrupt(message) if message.contains("doc counts differ")),
             "{error}"
         );
+    }
+
+    #[test]
+    fn rejects_zero_bit_fdx_chunks_exceeding_fdt_bound_and_packed_overflow() {
+        use std::io::Cursor;
+
+        use crate::index::lucene::codec::data_output::CodecOutput;
+        use crate::index::lucene::read::Reader;
+
+        let mut fdx = CodecOutput::new(Vec::new());
+        fdx.write_vint(super::PACKED_VERSION_BYTE_ALIGNED)
+            .expect("packed version");
+        fdx.write_vint(1_000_000).expect("chunk_count");
+        fdx.write_vint(0).expect("doc_base");
+        fdx.write_vint(1).expect("average_documents");
+        fdx.write_vint(0).expect("bits = 0");
+        fdx.write_vlong(0).expect("start_pointer");
+        fdx.write_vlong(0).expect("average_size");
+        fdx.write_vint(0).expect("bits = 0");
+        let fdx_bytes = fdx.into_inner();
+        let mut reader = Reader::new(Cursor::new(&fdx_bytes), "_0.fdx", fdx_bytes.len() as u64);
+        let error = super::read_chunk_index(&mut reader, 64, i32::MAX)
+            .expect_err("should reject chunk_count beyond fdt bound");
+        assert!(matches!(error, SearchError::Corrupt(_)), "{error}");
+
+        let mut empty = Reader::new(Cursor::new(&[]), "_0.fdx", 0);
+        assert!(matches!(
+            super::read_packed(&mut empty, super::PACKED_VERSION_START, usize::MAX, 2),
+            Err(SearchError::Corrupt(_))
+        ));
+        let mut empty = Reader::new(Cursor::new(&[]), "_0.fdx", 0);
+        assert!(matches!(
+            super::read_packed(
+                &mut empty,
+                super::PACKED_VERSION_BYTE_ALIGNED,
+                usize::MAX,
+                2
+            ),
+            Err(SearchError::Corrupt(_))
+        ));
     }
 }

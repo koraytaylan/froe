@@ -291,8 +291,12 @@ fn find_term<Source: Read + Seek>(
         .variable_long()
         .ok_or_else(|| block_failure(reader, "an unreadable root code"))?;
         let root = u64::try_from(output).unwrap_or(0) >> 2;
+        let long_count = usize::try_from(long_count)
+            .ok()
+            .filter(|&count| (1..=3).contains(&count))
+            .ok_or_else(|| block_failure(reader, "invalid long count in terms dictionary"))?;
         let shape = TermShape {
-            long_count: usize::try_from(long_count).unwrap_or(0),
+            long_count,
             frequencies: has_frequencies(field),
             positions: has_positions(field),
             offsets: has_offsets(field),
@@ -440,15 +444,20 @@ fn decode_term(
     for at in 0..=ordinal {
         let document_frequency = statistics.variable_int()?;
         let total_term_frequency = if shape.frequencies {
-            statistics.variable_long()? + i64::from(document_frequency)
+            statistics
+                .variable_long()?
+                .checked_add(i64::from(document_frequency))?
         } else {
             -1
         };
-        let mut longs = Vec::with_capacity(shape.long_count);
-        for _ in 0..shape.long_count {
-            longs.push(metadata.variable_long()?);
+        let mut longs = [0i64; 3];
+        if shape.long_count == 0 || shape.long_count > longs.len() {
+            return None;
         }
-        document_start = document_start.wrapping_add(u64::try_from(*longs.first()?).ok()?);
+        for slot in longs.iter_mut().take(shape.long_count) {
+            *slot = metadata.variable_long()?;
+        }
+        document_start = document_start.wrapping_add(u64::try_from(longs[0]).ok()?);
         let singleton = if document_frequency == 1 {
             Some(metadata.variable_int()?)
         } else {
@@ -513,7 +522,7 @@ fn read_documents<Source: Read + Seek>(
             if code & 1 == 0 {
                 reader.read_variable_int()?;
             }
-            code >> 1
+            ((code as u32) >> 1) as i32
         } else {
             code
         };
@@ -541,4 +550,60 @@ fn read_packed_block<Source: Read + Seek>(
     let bytes = reader.read_exact(length)?;
     formats.decode(width, &bytes, &mut values);
     Ok(values)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{FoundTerm, TermShape, decode_term, read_documents};
+    use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::read::Reader;
+
+    #[test]
+    fn decode_term_rejects_huge_long_count_and_ttf_overflow() {
+        let shape = TermShape {
+            long_count: usize::MAX,
+            frequencies: false,
+            positions: false,
+            offsets: false,
+        };
+        assert!(decode_term(&[1], &[0], 0, &shape).is_none());
+
+        let mut stats = CodecOutput::new(Vec::new());
+        stats.write_vint(1).expect("doc freq");
+        stats.write_vlong(i64::MAX).expect("ttf delta");
+        let stats_bytes = stats.into_inner();
+        let shape_freq = TermShape {
+            long_count: 1,
+            frequencies: true,
+            positions: false,
+            offsets: false,
+        };
+        assert!(decode_term(&stats_bytes, &[0, 0], 0, &shape_freq).is_none());
+    }
+
+    #[test]
+    fn read_documents_uses_unsigned_shift_for_tail_doc_deltas() {
+        let mut doc = CodecOutput::new(Vec::new());
+        doc.write_header("Lucene41PostingsWriterDoc", 0)
+            .expect("header");
+        // ForUtil table: PackedInts version 1, then 32 FORMAT_PACKED entries.
+        doc.write_vint(1).expect("packed ints version");
+        for bits in 1..=32 {
+            doc.write_vint(bits - 1).expect("format");
+        }
+        let doc_start = doc.position();
+        // code = -1 as i32 (0xFFFF_FFFF): odd (no freq), unsigned >> 1 == i32::MAX
+        doc.write_vint(-1).expect("code");
+        let bytes = doc.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.doc", bytes.len() as u64);
+        let found = FoundTerm {
+            document_frequency: 1,
+            document_start: doc_start,
+            singleton: None,
+        };
+        let docs = read_documents(&mut reader, &found, true).expect("reads");
+        assert_eq!(docs, vec![i32::MAX]);
+    }
 }

@@ -201,11 +201,15 @@ impl FlagFormat {
     }
 }
 
+struct Aliases {
+    declared_len: usize,
+    entries: Vec<Vec<u16>>,
+}
+
 /// What reading the affix file accumulates.
 struct AffixReader {
     format: FlagFormat,
-    aliases: Option<Vec<Option<Vec<u16>>>>,
-    alias_count: usize,
+    aliases: Option<Aliases>,
     strict: bool,
 }
 
@@ -233,7 +237,6 @@ impl Dictionary {
         let mut reader = AffixReader {
             format: FlagFormat::Single,
             aliases: None,
-            alias_count: 0,
             strict,
         };
         dictionary.read_affixes(&charset.decode_until_failure(rest), &mut reader)?;
@@ -394,6 +397,7 @@ fn encoding_line(affix: &[u8]) -> Result<(String, &[u8]), BuildError> {
 impl AffixReader {
     /// `parseAlias`.
     fn parse_alias(&mut self, line: &[u16]) -> Result<(), BuildError> {
+        const MAX_ALIASES: usize = 65_536;
         let arguments = split_whitespace(line);
         let value = argument(&arguments, 1)?;
         match &mut self.aliases {
@@ -405,15 +409,24 @@ impl AffixReader {
                         count.to_string(),
                     ))
                 })?;
-                self.aliases = Some(vec![None; count]);
+                if count > MAX_ALIASES {
+                    return Err(parse_exception(&units(&format!(
+                        "AF alias count {count} exceeds limit {MAX_ALIASES}"
+                    ))));
+                }
+                self.aliases = Some(Aliases {
+                    declared_len: count,
+                    entries: Vec::new(),
+                });
             }
             Some(aliases) => {
-                let length = aliases.len();
-                let slot = aliases
-                    .get_mut(self.alias_count)
-                    .ok_or_else(|| thrown(array_index(self.alias_count as i64, length)))?;
-                *slot = Some(value.to_vec());
-                self.alias_count += 1;
+                if aliases.entries.len() >= aliases.declared_len {
+                    return Err(thrown(array_index(
+                        aliases.entries.len() as i64,
+                        aliases.declared_len,
+                    )));
+                }
+                aliases.entries.push(value.to_vec());
             }
         }
         Ok(())
@@ -422,26 +435,30 @@ impl AffixReader {
     /// The flags a `/` part names: through the aliases once any alias
     /// line has been read.
     fn flags_of(&self, part: &[u16]) -> Result<Vec<u16>, BuildError> {
-        if self.alias_count == 0 {
+        let Some(aliases) = &self.aliases else {
+            return self.format.parse_flags(part);
+        };
+        if aliases.entries.is_empty() {
             return self.format.parse_flags(part);
         }
         let id = integer(part)?;
-        let aliases = self.aliases.as_deref().unwrap_or_default();
         // `aliases[id - 1]` in `int` arithmetic; the
         // `IndexOutOfBoundsException` becomes the cause of an
         // `IllegalArgumentException`.
         let index = id.wrapping_sub(1);
-        let alias = usize::try_from(index)
+        let resolved = usize::try_from(index)
             .ok()
-            .and_then(|index| aliases.get(index))
+            .filter(|&at| at < aliases.declared_len)
             .ok_or_else(|| {
                 thrown(
                     JavaException::illegal_argument(format!("Bad flag alias number:{id}"))
-                        .caused_by(array_index(i64::from(index), aliases.len())),
+                        .caused_by(array_index(i64::from(index), aliases.declared_len)),
                 )
-            })?
-            .as_ref()
-            // A declared alias no `AF` line gave: `parseFlags(null)`.
+            })?;
+        // A declared alias no `AF` line gave: `parseFlags(null)`.
+        let alias = aliases
+            .entries
+            .get(resolved)
             .ok_or_else(|| thrown(JavaException::null_pointer()))?;
         self.format.parse_flags(alias)
     }
@@ -574,5 +591,10 @@ mod tests {
     fn the_dictionary_count_line_must_be_an_integer() {
         assert!(read("SET UTF-8\n", "x\n").is_err());
         assert!(read("SET UTF-8\n", "").is_err());
+    }
+
+    #[test]
+    fn oversized_af_alias_count_is_rejected_without_oom() {
+        assert!(read("SET UTF-8\nAF 2147483647\n", "0\n").is_err());
     }
 }
