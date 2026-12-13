@@ -230,14 +230,11 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
     // `checkpoints`, both rendered separately, so only the line is emitted.
     renderer.emit_node(&repository.head(), SUPER_ROOT_PATH, output, &mut summary)?;
 
-    let checkpoints = repository.checkpoints()?;
-    let mut checkpoint_names = HashSet::with_capacity(checkpoints.len());
+    let mut sorted = repository.checkpoints()?;
     // Sorted, because the checkpoints map is stored by hash and a digest
     // that followed it would reorder whenever a checkpoint was added.
-    let mut sorted = checkpoints;
     sorted.sort_by(|left, right| left.0.as_bytes().cmp(right.0.as_bytes()));
     for (name, node) in &sorted {
-        checkpoint_names.insert(name.clone());
         summary.checkpoints += 1;
         let path = format!("{CHECKPOINT_PATH_PREFIX}/{}", escape(name));
         renderer.walk_excluding(node, &path, &[], output, &mut summary)?;
@@ -311,6 +308,39 @@ fn excluded(path: &str, prefixes: &[String]) -> bool {
         path.strip_prefix(prefix.as_str())
             .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
     })
+}
+
+fn double_bits_for_equality(value: f64) -> u64 {
+    if value.is_nan() {
+        0x7FF8_0000_0000_0000
+    } else {
+        value.to_bits()
+    }
+}
+
+fn property_value_agrees(left: &PropertyValue, right: &PropertyValue) -> bool {
+    match (left, right) {
+        (PropertyValue::Double(left_value), PropertyValue::Double(right_value)) => {
+            double_bits_for_equality(*left_value) == double_bits_for_equality(*right_value)
+        }
+        _ => left == right,
+    }
+}
+
+fn property_values_agree(left: &PropertyValues, right: &PropertyValues) -> bool {
+    match (left, right) {
+        (PropertyValues::Single(left_value), PropertyValues::Single(right_value)) => {
+            property_value_agrees(left_value, right_value)
+        }
+        (PropertyValues::Multiple(left_values), PropertyValues::Multiple(right_values)) => {
+            left_values.len() == right_values.len()
+                && left_values
+                    .iter()
+                    .zip(right_values.iter())
+                    .all(|(l, r)| property_value_agrees(l, r))
+        }
+        _ => false,
+    }
 }
 
 impl Renderer<'_> {
@@ -439,7 +469,8 @@ impl Renderer<'_> {
         for property in &properties {
             let found = node.property(&property.name)?;
             let agrees = found.as_ref().is_some_and(|found| {
-                found.property_type == property.property_type && found.values == property.values
+                found.property_type == property.property_type
+                    && property_values_agree(&found.values, &property.values)
             });
             if !agrees {
                 summary.record_lookup_failure(format!(
@@ -667,5 +698,84 @@ mod tests {
         let single = "/a\ttags=String:alpha\n";
         let multiple = "/a\ttags=String[]:alpha\n";
         assert_eq!(compare_digests(single, multiple).changed, vec!["/a"]);
+    }
+
+    #[test]
+    fn double_nan_lookup_probe_agrees_bitwise() {
+        use crate::content::property::PropertyType;
+        use crate::store::Repository;
+        use crate::writer::record_writer::{
+            ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite,
+        };
+        use crate::writer::store_writer::WritableRepository;
+
+        let path = std::env::temp_dir().join(format!("froe-digest-nan-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create test repo");
+
+        {
+            let store = WritableRepository::open(&path).expect("open");
+            let generation = store.writing_generation().expect("generation");
+            let mut writer = store.record_writer(generation);
+            let single_nan = writer.write_string("NaN").expect("nan");
+            let multi_nan = writer.write_string("NaN").expect("nan multi");
+            let multi_one = writer.write_string("1.0").expect("one multi");
+            let content = writer
+                .write_node(
+                    Some("nt:unstructured"),
+                    &[],
+                    &ChildNodesToWrite::Zero,
+                    &[
+                        PropertyToWrite {
+                            name: "single_nan".to_owned(),
+                            property_type: PropertyType::Double,
+                            values: PropertyValuesToWrite::Single(single_nan),
+                        },
+                        PropertyToWrite {
+                            name: "multi_nan".to_owned(),
+                            property_type: PropertyType::Double,
+                            values: PropertyValuesToWrite::Multiple(vec![multi_nan, multi_one]),
+                        },
+                    ],
+                )
+                .expect("content");
+            let root = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "content".to_owned(),
+                        node: content,
+                    },
+                    &[],
+                )
+                .expect("root");
+            let head = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "root".to_owned(),
+                        node: root,
+                    },
+                    &[],
+                )
+                .expect("super root");
+            writer.finish().expect("finish");
+            let previous = store.head();
+            assert!(store.compare_and_set_head(previous, head));
+            store.close().expect("close");
+        }
+
+        let repository = Repository::open(&path).expect("open repository");
+        let mut rendered = Vec::new();
+        let summary = super::digest_repository(&repository, &mut rendered).expect("digest");
+        let _ = std::fs::remove_dir_all(&path);
+
+        assert!(
+            summary.is_clean(),
+            "expected clean digest for Double(NaN), got lookup failures: {:?}",
+            summary.reported_lookup_failures
+        );
     }
 }
