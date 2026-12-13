@@ -115,6 +115,17 @@ pub(crate) struct EditFlags {
     pub(crate) output: EditOutput,
 }
 
+fn is_bidi_format_char(character: char) -> bool {
+    matches!(
+        character,
+        '\u{061c}'
+            | '\u{200e}'
+            | '\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}'
+    )
+}
+
 /// A JSON string literal.
 fn json_string(text: &str) -> String {
     let mut quoted = String::with_capacity(text.len() + 2);
@@ -126,7 +137,7 @@ fn json_string(text: &str) -> String {
             '\n' => quoted.push_str("\\n"),
             '\r' => quoted.push_str("\\r"),
             '\t' => quoted.push_str("\\t"),
-            control if (control as u32) < 0x20 => {
+            control if control.is_control() || is_bidi_format_char(control) => {
                 let _ = write!(quoted, "\\u{:04x}", control as u32);
             }
             other => quoted.push(other),
@@ -136,11 +147,70 @@ fn json_string(text: &str) -> String {
     quoted
 }
 
-/// One value of `froe set` in the edit format: numbers and booleans as
-/// they are, a binary as a file, everything else as a string.
+fn is_valid_json_integer(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    if digits == "0" {
+        return true;
+    }
+    let mut bytes = digits.bytes();
+    bytes
+        .next()
+        .is_some_and(|first| matches!(first, b'1'..=b'9'))
+        && bytes.all(|byte| byte.is_ascii_digit())
+}
+
+fn is_valid_json_number(text: &str) -> bool {
+    let rest = text.strip_prefix('-').unwrap_or(text);
+    let (mantissa, exponent) = match rest.find(['e', 'E']) {
+        Some(pos) => (&rest[..pos], Some(&rest[pos + 1..])),
+        None => (rest, None),
+    };
+    let (integer, fraction) = match mantissa.split_once('.') {
+        Some((int_part, frac_part)) => (int_part, Some(frac_part)),
+        None => (mantissa, None),
+    };
+    let integer_ok = if integer == "0" {
+        true
+    } else {
+        let mut bytes = integer.bytes();
+        bytes
+            .next()
+            .is_some_and(|first| matches!(first, b'1'..=b'9'))
+            && bytes.all(|byte| byte.is_ascii_digit())
+    };
+    let fraction_ok = fraction
+        .is_none_or(|frac| !frac.is_empty() && frac.bytes().all(|byte| byte.is_ascii_digit()));
+    let exponent_ok = exponent.is_none_or(|exp| {
+        let digits = exp.strip_prefix(['+', '-']).unwrap_or(exp);
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+    });
+    integer_ok && fraction_ok && exponent_ok
+}
+
+/// One value of `froe set` in the edit format: validated numbers and
+/// booleans as they are (with non-finite doubles encoded as strings), a
+/// binary as a file, everything else — including invalid numbers/booleans
+/// — as a quoted JSON string so commas cannot inject array elements.
 fn value_json(property_type: &str, text: &str) -> String {
     match property_type {
-        "Long" | "Double" | "Boolean" => text.to_owned(),
+        "Long" => {
+            if is_valid_json_integer(text) && text.parse::<i64>().is_ok() {
+                text.to_owned()
+            } else {
+                json_string(text)
+            }
+        }
+        "Double" => match text {
+            "NaN" | "Infinity" | "-Infinity" => json_string(text),
+            _ if is_valid_json_number(text) && text.parse::<f64>().is_ok_and(f64::is_finite) => {
+                text.to_owned()
+            }
+            _ => json_string(text),
+        },
+        "Boolean" => match text {
+            "true" | "false" => text.to_owned(),
+            _ => json_string(text),
+        },
         "Binary" => format!("{{\"file\":{}}}", json_string(text)),
         _ => json_string(text),
     }
@@ -813,4 +883,39 @@ fn json_report(
     }
     json.push_str("]}");
     json
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{json_string, one_shot, set_line};
+
+    #[test]
+    fn json_string_escapes_c1_controls_and_bidi_characters() {
+        let encoded = json_string("a\u{007f}\u{009b}\u{202e}\u{2066}b");
+        assert_eq!(encoded, r#""a\u007f\u009b\u202e\u2066b""#);
+    }
+
+    #[test]
+    fn set_line_accepts_special_doubles_and_rejects_json_injection() {
+        for special in ["NaN", "Infinity", "-Infinity"] {
+            let line = set_line("/content/page", "d", "Double", &[special.to_owned()], false);
+            one_shot(&line).unwrap_or_else(|error| panic!("{special} failed: {error}"));
+        }
+
+        let injected = set_line("/content/page", "d", "Double", &["1, 2".to_owned()], true);
+        let err = one_shot(&injected).expect_err("comma injection must be rejected");
+        assert!(err.contains("not a double"), "unexpected error: {err}");
+
+        let injected_long = set_line("/content/page", "l", "Long", &["1, 2".to_owned()], true);
+        assert!(one_shot(&injected_long).is_err());
+
+        let injected_bool = set_line(
+            "/content/page",
+            "b",
+            "Boolean",
+            &["true, false".to_owned()],
+            true,
+        );
+        assert!(one_shot(&injected_bool).is_err());
+    }
 }

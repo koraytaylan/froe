@@ -695,3 +695,45 @@ pub(crate) fn an_empty_user_is_refused() {
     assert!(!run.success);
     assert!(run.stderr.contains("--user"), "{}", run.stderr);
 }
+
+#[test]
+pub(crate) fn set_handles_special_doubles_and_rejects_comma_injection() {
+    let (_directory, store) = edit_store("edit-double-special");
+    for special in ["NaN", "Infinity", "-Infinity"] {
+        let dry = froe(
+            &[
+                "set",
+                "--type",
+                "Double",
+                "--dry-run",
+                "--",
+                "/content/page",
+                "metric",
+                special,
+            ],
+            &store,
+            None,
+        );
+        assert!(dry.success, "{special} failed: {}", dry.stderr);
+    }
+
+    let injected = froe(
+        &[
+            "set",
+            "/content/page",
+            "metrics",
+            "1, 2",
+            "--type",
+            "Double",
+            "--multiple",
+            "--dry-run",
+        ],
+        &store,
+        None,
+    );
+    assert!(
+        !injected.success,
+        "comma-injected Double must be rejected, stdout: {}",
+        injected.stdout
+    );
+}
