@@ -254,9 +254,10 @@ impl<Record: SpillRecord> SortedRuns<Record> {
     /// remaining one when the iterator is dropped.
     pub(crate) fn into_sorted(mut self) -> Result<SortedPass<'static, Record>> {
         self.spill()?;
-        let spilled = std::mem::take(&mut self.spilled);
-        let runs = self.reduce_to_fan_in(spilled)?;
-        SortedPass::over_owned(&runs)
+        self.reduce_to_fan_in()?;
+        let pass = SortedPass::over_owned(&self.spilled)?;
+        self.spilled.clear();
+        Ok(pass)
     }
 
     /// The sorted sequence, walkable more than once.
@@ -267,8 +268,8 @@ impl<Record: SpillRecord> SortedRuns<Record> {
     /// each cursor is exhausted.
     pub(crate) fn into_sorted_passes(mut self) -> Result<SortedPasses<Record>> {
         self.spill()?;
-        let spilled = std::mem::take(&mut self.spilled);
-        let runs = self.reduce_to_fan_in(spilled)?;
+        self.reduce_to_fan_in()?;
+        let runs = std::mem::take(&mut self.spilled);
         Ok(SortedPasses {
             runs,
             resident: Vec::new(),
@@ -288,23 +289,65 @@ impl<Record: SpillRecord> SortedRuns<Record> {
     /// exists for, which is what
     /// `a_merge_pass_holds_one_record_a_cursor_rather_than_its_whole_group`
     /// pins.
-    fn reduce_to_fan_in(&mut self, mut runs: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
-        while runs.len() > MAXIMUM_FAN_IN {
+    fn reduce_to_fan_in(&mut self) -> Result<()> {
+        while self.spilled.len() > MAXIMUM_FAN_IN {
             record_merge_pass();
-            let mut reduced = Vec::with_capacity(runs.len().div_ceil(MAXIMUM_FAN_IN));
-            for group in runs.chunks(MAXIMUM_FAN_IN) {
+            let mut input_guard = SpillGuard::new(std::mem::take(&mut self.spilled));
+            let mut reduced_guard =
+                SpillGuard::new_with_capacity(input_guard.paths.len().div_ceil(MAXIMUM_FAN_IN));
+            while !input_guard.paths.is_empty() {
+                let chunk_len = input_guard.paths.len().min(MAXIMUM_FAN_IN);
                 let path = self.location.run_path(self.next_run_number);
                 self.next_run_number += 1;
-                let merged = SortedPass::<Record>::over_borrowed(group)?;
-                write_run(&path, merged)?;
-                for input in group {
+                {
+                    let merged =
+                        SortedPass::<Record>::over_borrowed(&input_guard.paths[..chunk_len])?;
+                    write_run(&path, merged)?;
+                }
+                reduced_guard.push(path);
+                for input in input_guard.paths.drain(..chunk_len) {
                     let _ = std::fs::remove_file(input);
                 }
-                reduced.push(path);
             }
-            runs = reduced;
+            self.spilled = reduced_guard.into_paths();
         }
-        Ok(runs)
+        Ok(())
+    }
+}
+
+struct SpillGuard {
+    paths: Vec<PathBuf>,
+}
+
+impl SpillGuard {
+    fn new(paths: Vec<PathBuf>) -> Self {
+        Self { paths }
+    }
+
+    fn new_with_capacity(capacity: usize) -> Self {
+        Self {
+            paths: Vec::with_capacity(capacity),
+        }
+    }
+
+    fn push(&mut self, path: PathBuf) {
+        self.paths.push(path);
+    }
+
+    fn disarm(&mut self) {
+        self.paths.clear();
+    }
+
+    fn into_paths(mut self) -> Vec<PathBuf> {
+        std::mem::take(&mut self.paths)
+    }
+}
+
+impl Drop for SpillGuard {
+    fn drop(&mut self) {
+        for path in &self.paths {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 
@@ -397,6 +440,7 @@ impl<'records, Record: SpillRecord> SortedPass<'records, Record> {
     }
 
     fn open(runs: &[PathBuf], owned: bool) -> Result<Self> {
+        let mut owned_guard = SpillGuard::new(if owned { runs.to_vec() } else { Vec::new() });
         let mut cursors = Vec::with_capacity(runs.len());
         let mut heap = BinaryHeap::with_capacity(runs.len());
         for path in runs {
@@ -409,6 +453,7 @@ impl<'records, Record: SpillRecord> SortedPass<'records, Record> {
             }
             cursors.push(cursor);
         }
+        owned_guard.disarm();
         record_open_files(cursors.len());
         Ok(Self {
             heap,
@@ -491,14 +536,17 @@ impl<Record: SpillRecord> Eq for HeapEntry<Record> {}
 struct RunCursor {
     path: PathBuf,
     reader: Option<BufReader<File>>,
+    remaining_bytes: u64,
 }
 
 impl RunCursor {
     fn open(path: &Path) -> Result<Self> {
         let file = File::open(path)?;
+        let remaining_bytes = file.metadata()?.len();
         Ok(Self {
             path: path.to_path_buf(),
             reader: Some(BufReader::with_capacity(SPILL_BUFFER_BYTES, file)),
+            remaining_bytes,
         })
     }
 
@@ -507,22 +555,46 @@ impl RunCursor {
             return Ok(None);
         };
         let mut length = [0u8; 4];
-        match reader.read_exact(&mut length) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
-                // Closed here rather than at drop: a cursor that reached the
-                // end has released its descriptor, and the accounting has to
-                // say so or a multi-pass merge appears to hold every file it
-                // ever opened.
-                self.reader = None;
-                record_closed_file();
-                return Ok(None);
+        let mut read = 0usize;
+        while read < 4 {
+            match reader.read(&mut length[read..]) {
+                Ok(0) => break,
+                Ok(bytes_read) => read += bytes_read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(Error::InputOutput(error)),
             }
-            Err(error) => return Err(Error::InputOutput(error)),
         }
-        let length = u32::from_le_bytes(length) as usize;
-        let mut bytes = vec![0u8; length];
+        if read == 0 {
+            // Closed here rather than at drop: a cursor that reached the
+            // end has released its descriptor, and the accounting has to
+            // say so or a multi-pass merge appears to hold every file it
+            // ever opened.
+            self.reader = None;
+            record_closed_file();
+            return Ok(None);
+        }
+        if read < 4 {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "truncated record length prefix in spill file {} ({read} of 4 bytes)",
+                    self.path.display()
+                ),
+            });
+        }
+        self.remaining_bytes = self.remaining_bytes.saturating_sub(4);
+        let declared_length = u32::from_le_bytes(length);
+        if u64::from(declared_length) > self.remaining_bytes {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "spill record in {} declares {declared_length} bytes with only {} bytes remaining",
+                    self.path.display(),
+                    self.remaining_bytes
+                ),
+            });
+        }
+        let mut bytes = vec![0u8; declared_length as usize];
         reader.read_exact(&mut bytes)?;
+        self.remaining_bytes -= u64::from(declared_length);
         Record::decode(&bytes).map(Some)
     }
 
@@ -575,6 +647,7 @@ fn write_run<Record: SpillRecord>(
                 Error::InputOutput(error)
             }
         })?;
+    let mut created_guard = SpillGuard::new(vec![path.to_path_buf()]);
     let mut writer = BufWriter::with_capacity(SPILL_BUFFER_BYTES, file);
     let mut buffer = Vec::new();
     for record in records {
@@ -597,6 +670,7 @@ fn write_run<Record: SpillRecord>(
     // Rewound so a caller that reopens by path reads from the start; the
     // handle itself is dropped here.
     let _ = file.seek(SeekFrom::Start(0));
+    created_guard.disarm();
     Ok(())
 }
 
@@ -667,3 +741,170 @@ pub(crate) fn merge_passes() -> usize {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hardening_tests {
+    use super::{MAXIMUM_FAN_IN, RunCursor, RunLocation, SortBudget, SortedRuns, SpillRecord};
+    use crate::error::{Error, Result};
+
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+    struct TestRecord(u32);
+
+    impl SpillRecord for TestRecord {
+        fn encode(&self, buffer: &mut Vec<u8>) {
+            buffer.extend_from_slice(&self.0.to_be_bytes());
+        }
+
+        fn decode(bytes: &[u8]) -> Result<Self> {
+            let arr: [u8; 4] = bytes.try_into().map_err(|_| Error::InvalidFormat {
+                details: format!("expected 4 bytes, got {}", bytes.len()),
+            })?;
+            Ok(Self(u32::from_be_bytes(arr)))
+        }
+
+        fn resident_size(&self) -> usize {
+            4
+        }
+    }
+
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "froe-sort-hardening-{name}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create temp dir");
+            Self(path)
+        }
+
+        fn run_files(&self) -> Vec<std::path::PathBuf> {
+            std::fs::read_dir(&self.0)
+                .expect("read temp dir")
+                .map(|entry| entry.expect("dir entry").path())
+                .collect()
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn truncated_length_prefix_of_one_two_or_three_bytes_returns_error() {
+        let dir = TempDir::new("truncated-prefix");
+        for trailing_bytes in 1usize..=3 {
+            let path = dir.0.join(format!("truncated-{trailing_bytes}.run"));
+            let mut content = Vec::new();
+            content.extend_from_slice(&4u32.to_le_bytes());
+            content.extend_from_slice(&42u32.to_be_bytes());
+            content.extend(std::iter::repeat_n(0xAAu8, trailing_bytes));
+            std::fs::write(&path, content).expect("write run");
+
+            let mut cursor = RunCursor::open(&path).expect("open");
+            assert_eq!(
+                cursor.next_record::<TestRecord>().expect("first record"),
+                Some(TestRecord(42))
+            );
+            let err = cursor.next_record::<TestRecord>().unwrap_err();
+            assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+        }
+    }
+
+    #[test]
+    fn huge_length_prefix_returns_error_without_huge_allocation() {
+        let dir = TempDir::new("huge-length");
+        let path = dir.0.join("huge.run");
+        let mut content = Vec::new();
+        content.extend_from_slice(&u32::MAX.to_le_bytes());
+        content.extend_from_slice(&[1, 2, 3, 4]);
+        std::fs::write(&path, content).expect("write run");
+
+        let mut cursor = RunCursor::open(&path).expect("open");
+        let err = cursor.next_record::<TestRecord>().unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+    }
+
+    #[test]
+    fn error_during_sorted_pass_open_cleans_up_all_spill_files() {
+        let dir = TempDir::new("open-cleanup");
+        let location = RunLocation::new(&dir.0, "open-err");
+        let mut runs = SortedRuns::new(location, SortBudget::of_bytes(1));
+        runs.push(TestRecord(3)).expect("push");
+        runs.push(TestRecord(1)).expect("push");
+        runs.push(TestRecord(2)).expect("push");
+        assert!(runs.spilled.len() >= 2);
+
+        // Corrupt the second spilled run so SortedPass::open fails.
+        std::fs::write(&runs.spilled[1], [0x01, 0x02]).expect("corrupt run");
+        let err = runs.into_sorted().err().expect("open must fail");
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+        assert!(
+            dir.run_files().is_empty(),
+            "expected no spill files left behind, found {:?}",
+            dir.run_files()
+        );
+    }
+
+    #[test]
+    fn error_during_merge_cleans_up_all_spill_files() {
+        let dir = TempDir::new("merge-cleanup");
+        let location = RunLocation::new(&dir.0, "merge-err");
+        let mut runs = SortedRuns::new(location, SortBudget::of_bytes(1));
+        for value in 0..(MAXIMUM_FAN_IN as u32 + 5) {
+            runs.push(TestRecord(value)).expect("push");
+        }
+        assert!(runs.spilled.len() > MAXIMUM_FAN_IN);
+
+        // Corrupt a run in the second fan-in group so the first group's merged
+        // output is already written before reduce_to_fan_in fails.
+        std::fs::write(
+            &runs.spilled[MAXIMUM_FAN_IN],
+            [0xFF, 0xFF, 0xFF, 0xFF, 0x01],
+        )
+        .expect("corrupt run");
+        let err = runs.into_sorted().err().expect("merge must fail");
+        assert!(matches!(err, Error::InvalidFormat { .. }), "got {err:?}");
+        assert!(
+            dir.run_files().is_empty(),
+            "expected no spill files left behind after failed merge, found {:?}",
+            dir.run_files()
+        );
+    }
+
+    #[test]
+    fn error_in_write_run_cleans_up_partial_file_without_deleting_existing() {
+        let dir = TempDir::new("write-cleanup");
+        let new_path = dir.0.join("partial.run");
+        let err = super::write_run(
+            &new_path,
+            [
+                Ok(TestRecord(1)),
+                Err(Error::InvalidFormat {
+                    details: "injected write failure".to_owned(),
+                }),
+            ]
+            .into_iter(),
+        )
+        .unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }));
+        assert!(
+            !new_path.exists(),
+            "failed write_run must unlink newly created file"
+        );
+
+        let existing_path = dir.0.join("existing.run");
+        std::fs::write(&existing_path, b"keep-me").expect("write existing");
+        let err = super::write_run(&existing_path, [Ok(TestRecord(1))].into_iter()).unwrap_err();
+        assert!(matches!(err, Error::InvalidFormat { .. }));
+        assert!(
+            existing_path.exists(),
+            "AlreadyExists error must not delete pre-existing file"
+        );
+    }
+}
