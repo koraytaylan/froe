@@ -66,22 +66,41 @@ fn arrow(line: &[u16], from: usize) -> Option<usize> {
     (line.get(at) == Some(&QUOTE)).then_some(at + 1)
 }
 
-/// The match from an opening quote at `start`: both groups' ranges.
-fn match_at(line: &[u16], start: usize) -> Option<((usize, usize), (usize, usize))> {
-    let first_limit = dot_limit(line, start + 1);
-    for first_end in (start + 1..first_limit).rev() {
-        if line[first_end] != QUOTE {
-            continue;
-        }
-        let Some(second_start) = arrow(line, first_end + 1) else {
-            continue;
-        };
-        let second_limit = dot_limit(line, second_start);
-        for second_end in (second_start..second_limit).rev() {
-            if line[second_end] == QUOTE && matches_tail(line, second_end + 1) {
-                return Some(((start + 1, first_end), (second_start, second_end)));
+/// Matches `"(.*)"\s*=>\s*"(.*)"\s*$` in O(L) time, preserving Java's
+/// leftmost-start, longest-first-group, longest-second-group order.
+fn find_rule_groups(line: &[u16]) -> Option<((usize, usize), (usize, usize))> {
+    // Only the last quote in the line can satisfy `matches_tail`, because any
+    // earlier quote has at least one later quote after it and `"` is neither
+    // `\s` nor a line terminator.
+    let last_quote = line.iter().rposition(|&unit| unit == QUOTE)?;
+    if !matches_tail(line, last_quote + 1) {
+        return None;
+    }
+    let min_second_start = line[..last_quote]
+        .iter()
+        .rposition(|&unit| is_line_terminator(unit))
+        .map_or(0, |index| index + 1);
+
+    let mut seg_start = 0;
+    while seg_start < line.len() {
+        let seg_end = dot_limit(line, seg_start);
+        if let Some(rel_start) = line[seg_start..seg_end]
+            .iter()
+            .position(|&unit| unit == QUOTE)
+        {
+            let start = seg_start + rel_start;
+            for first_end in (start + 1..seg_end).rev() {
+                if line[first_end] != QUOTE {
+                    continue;
+                }
+                if let Some(second_start) = arrow(line, first_end + 1)
+                    && (min_second_start..=last_quote).contains(&second_start)
+                {
+                    return Some(((start + 1, first_end), (second_start, last_quote)));
+                }
             }
         }
+        seg_start = seg_end + 1;
     }
     None
 }
@@ -149,10 +168,8 @@ fn parse_string(text: &[u16]) -> AnalysisResult<Vec<u16>> {
 
 /// One rule line: the key and its replacement, both unescaped.
 pub(crate) fn parse_rule(line: &[u16], mapping: &str) -> AnalysisResult<(Vec<u16>, Vec<u16>)> {
-    let found = (0..line.len())
-        .filter(|&start| line[start] == QUOTE)
-        .find_map(|start| match_at(line, start));
-    let Some(((first_start, first_end), (second_start, second_end))) = found else {
+    let Some(((first_start, first_end), (second_start, second_end))) = find_rule_groups(line)
+    else {
         return Err(JavaException::with_units(
             "java.lang.IllegalArgumentException",
             &quoted(
@@ -171,7 +188,9 @@ pub(crate) fn parse_rule(line: &[u16], mapping: &str) -> AnalysisResult<(Vec<u16
 #[cfg(test)]
 mod tests {
     use super::super::super::error::AnalysisError;
-    use super::{parse_hexadecimal, parse_rule};
+    use super::{
+        QUOTE, arrow, dot_limit, find_rule_groups, matches_tail, parse_hexadecimal, parse_rule,
+    };
     use crate::clean_room::{self, Case, Outcome, escape::escape_utf16};
 
     /// `HexProbe`'s result column: the int, `/`, and the `char` cast as hex.
@@ -226,5 +245,75 @@ mod tests {
         let (key, value) = parse_rule(&line, "mapping.txt").expect("a valid rule");
         assert_eq!(key, [0x41, 0xe9]);
         assert_eq!(value, [0xffff, 0xffff]);
+    }
+
+    /// Reference O(L^3) matcher for parity testing against `find_rule_groups`.
+    fn reference_find_rule_groups(line: &[u16]) -> Option<((usize, usize), (usize, usize))> {
+        (0..line.len())
+            .filter(|&start| line[start] == QUOTE)
+            .find_map(|start| {
+                let first_limit = dot_limit(line, start + 1);
+                for first_end in (start + 1..first_limit).rev() {
+                    if line[first_end] != QUOTE {
+                        continue;
+                    }
+                    let Some(second_start) = arrow(line, first_end + 1) else {
+                        continue;
+                    };
+                    let second_limit = dot_limit(line, second_start);
+                    for second_end in (second_start..second_limit).rev() {
+                        if line[second_end] == QUOTE && matches_tail(line, second_end + 1) {
+                            return Some(((start + 1, first_end), (second_start, second_end)));
+                        }
+                    }
+                }
+                None
+            })
+    }
+
+    /// Regression test: long invalid rules reject in linear time, and valid
+    /// multi-arrow / escaped-quote / multiline rules preserve exact Lucene parity.
+    #[test]
+    fn parse_rule_linear_on_invalid_rules_and_matches_reference() {
+        let invalid = format!("{}{}x", "\"=>\"".repeat(1000), " ".repeat(5000));
+        let invalid_units: Vec<u16> = invalid.encode_utf16().collect();
+        assert!(parse_rule(&invalid_units, "mapping.txt").is_err());
+
+        // Also test an invalid rule whose tail *does* satisfy `matches_tail`.
+        let invalid_with_valid_tail = format!("{}=>\"\n\"", "\"".repeat(2000));
+        let invalid_tail_units: Vec<u16> = invalid_with_valid_tail.encode_utf16().collect();
+        assert!(parse_rule(&invalid_tail_units, "mapping.txt").is_err());
+
+        // Valid multi-arrow rule with escaped quotes: greedy first group wins.
+        let multi_arrow: Vec<u16> =
+            r#""a\"=>\"b" => "c\"=>\"d" => "e\"f""#.encode_utf16().collect();
+        let (key, value) = parse_rule(&multi_arrow, "mapping.txt").expect("valid multi-arrow rule");
+        assert_eq!(String::from_utf16_lossy(&key), r#"a"=>"b" => "c"=>"d"#);
+        assert_eq!(String::from_utf16_lossy(&value), r#"e"f"#);
+
+        // Line-terminator, whitespace, and quote parity against reference matcher.
+        let tricky = [
+            "",
+            r#""""#,
+            r#""" => """#,
+            "\"a\"\n=>\"b\"",
+            "\"a\"\r\n=>\n\"b\"\r",
+            "\"a\"\u{0085}=>\"b\"",
+            "\"a\"=>\"b\"\u{2028}",
+            "\"a\"=>\"b\"\n   ",
+            "\"a\"=>\"b\"\n\"c\"",
+            "x\n\"a\"=>\"b\"\ny",
+            "\"a\"\n\"b\"=>\"c\"",
+            r#""\"=>\"" => "\"=>\"""#,
+            r#""a"=>"b"=>"c""#,
+        ];
+        for sample in tricky {
+            let units: Vec<u16> = sample.encode_utf16().collect();
+            assert_eq!(
+                find_rule_groups(&units),
+                reference_find_rule_groups(&units),
+                "mismatch on {sample:?}"
+            );
+        }
     }
 }
