@@ -29,6 +29,9 @@ const SUBR_DEPTH_LIMIT: usize = 500;
 /// in an `OutOfMemoryError` at a size the heap decides.
 const SEQUENCE_LIMIT: usize = 1 << 22;
 
+/// Maximum total subroutine calls in a single Type 1 charstring parse.
+const MAX_SUBR_CALLS: usize = 100_000;
+
 /// The `Subrs` array: its declared size, and the entries `dup … put`
 /// filled (the rest are `null`).
 #[derive(Debug, Default)]
@@ -153,7 +156,8 @@ fn remove_integer(sequence: &mut Vec<Item>) -> PdfResult<i32> {
 /// `new Type1CharStringParser(…).parse(bytes, subrs)`.
 pub(crate) fn parse(bytes: &[u8], subrs: &Subrs) -> PdfResult<Vec<Item>> {
     let mut sequence = Vec::new();
-    parse_into(bytes, subrs, &mut sequence, 0)?;
+    let mut subr_calls = 0;
+    parse_into(bytes, subrs, &mut sequence, 0, &mut subr_calls)?;
     Ok(sequence)
 }
 
@@ -163,6 +167,7 @@ fn parse_into(
     subrs: &Subrs,
     sequence: &mut Vec<Item>,
     depth: usize,
+    subr_calls: &mut usize,
 ) -> PdfResult<()> {
     let mut input = Input { bytes, position: 0 };
     while input.has_remaining() {
@@ -175,7 +180,7 @@ fn parse_into(
         }
         let first = input.read_unsigned_byte()?;
         if first == CALL_SUBR {
-            call_subr(subrs, sequence, depth)?;
+            call_subr(subrs, sequence, depth, subr_calls)?;
         } else if first == TWO_BYTE && input.peek_unsigned_byte(0)? == CALL_OTHER_SUBR {
             input.skip_byte();
             call_other_subr(&mut input, sequence)?;
@@ -192,7 +197,19 @@ fn parse_into(
 
 /// `callsubr`: expands the subroutine in place (dropping its `return`),
 /// or drops the integers before an operand out of range.
-fn call_subr(subrs: &Subrs, sequence: &mut Vec<Item>, depth: usize) -> PdfResult<()> {
+fn call_subr(
+    subrs: &Subrs,
+    sequence: &mut Vec<Item>,
+    depth: usize,
+    subr_calls: &mut usize,
+) -> PdfResult<()> {
+    if *subr_calls >= MAX_SUBR_CALLS {
+        return Err(PdfError::Undecidable(
+            crate::tika::Undecidable::Hang,
+            "Type 1 charstring subroutine calls exceed limit".to_owned(),
+        ));
+    }
+    *subr_calls += 1;
     let Item::Number(Number::Integer(operand)) = remove_last(sequence)? else {
         return Ok(());
     };
@@ -209,7 +226,7 @@ fn call_subr(subrs: &Subrs, sequence: &mut Vec<Item>, depth: usize) -> PdfResult
                     "Type 1 subroutines nested deeper than the port follows".to_owned(),
                 ));
             }
-            parse_into(subr, subrs, sequence, depth + 1)?;
+            parse_into(subr, subrs, sequence, depth + 1, subr_calls)?;
             match sequence.last() {
                 Some(Item::Command(command)) if command.values().first() == Some(&RETURN) => {
                     sequence.pop();
@@ -341,6 +358,25 @@ mod tests {
         assert!(matches!(
             parse(&[150, 151, 141, 142, 12, 16], &subrs),
             Err(PdfError::Io(_))
+        ));
+    }
+
+    #[test]
+    fn binary_subr_dag_hits_call_limit() {
+        let mut subrs = Subrs {
+            size: 40,
+            ..Subrs::default()
+        };
+        for i in 0..39_u8 {
+            let next = 139 + i + 1;
+            subrs
+                .entries
+                .insert(usize::from(i), vec![next, 10, next, 10, 11]);
+        }
+        subrs.entries.insert(39, vec![11]);
+        assert!(matches!(
+            parse(&[139, 10], &subrs),
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Hang, _))
         ));
     }
 }
