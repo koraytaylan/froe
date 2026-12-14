@@ -123,6 +123,133 @@ impl CidRange {
     }
 }
 
+/// Maximum `first_end - first_start` span indexed per-byte; wider spans
+/// are stored once in `wide` so full-first-byte ranges avoid 256x fan-out.
+const WIDE_FIRST_BYTE_SPAN: u8 = 15;
+
+/// Rectangular byte-range bounds for an `N`-byte codespace range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct RectRange<const N: usize> {
+    /// Inclusive lower bound per byte.
+    start: [u8; N],
+    /// Inclusive upper bound per byte.
+    end: [u8; N],
+}
+
+impl<const N: usize> RectRange<N> {
+    /// Whether `bytes[..N]` lies within `start[i]..=end[i]` for every byte.
+    fn matches(&self, bytes: &[u8]) -> bool {
+        (0..N).all(|i| self.start[i] <= bytes[i] && bytes[i] <= self.end[i])
+    }
+
+    /// Whether `self` completely covers `other`.
+    fn subsumes(&self, other: &Self) -> bool {
+        (0..N).all(|i| self.start[i] <= other.start[i] && other.end[i] <= self.end[i])
+    }
+
+    /// Merges `other` into `self` when they agree on `N - 1` axes and
+    /// overlap or touch on the remaining axis.
+    fn merge_adjacent(&mut self, other: &Self) -> bool {
+        let mut diff_axis = None;
+        for i in 0..N {
+            if self.start[i] != other.start[i] || self.end[i] != other.end[i] {
+                if diff_axis.is_some() {
+                    return false;
+                }
+                diff_axis = Some(i);
+            }
+        }
+        let Some(axis) = diff_axis else {
+            return true;
+        };
+        if self.start[axis] <= other.end[axis].saturating_add(1)
+            && other.start[axis] <= self.end[axis].saturating_add(1)
+        {
+            self.start[axis] = self.start[axis].min(other.start[axis]);
+            self.end[axis] = self.end[axis].max(other.end[axis]);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Deduplicates, drops subsumed entries, and merges adjacent single-axis ranges.
+fn coalesce_rect_ranges<const N: usize>(ranges: &mut Vec<RectRange<N>>) {
+    if ranges.len() <= 1 {
+        return;
+    }
+    ranges.sort_unstable();
+    let mut coalesced: Vec<RectRange<N>> = Vec::with_capacity(ranges.len());
+    for candidate in ranges.drain(..) {
+        if let Some(last) = coalesced.last_mut() {
+            if last.subsumes(&candidate) {
+                continue;
+            }
+            if candidate.subsumes(last) {
+                *last = candidate;
+                continue;
+            }
+            if last.merge_adjacent(&candidate) {
+                continue;
+            }
+        }
+        coalesced.push(candidate);
+    }
+    *ranges = coalesced;
+}
+
+/// Indexed `N`-byte codespace ranges (`N` in 2..=4).
+#[derive(Clone, Debug)]
+struct MultiByteIndex<const N: usize> {
+    /// Narrow first-byte ranges (`end[0] - start[0] <= WIDE_FIRST_BYTE_SPAN`).
+    by_first_byte: Box<[Vec<RectRange<N>>; 256]>,
+    /// Wide first-byte ranges stored once without 256x replication.
+    wide: Vec<RectRange<N>>,
+}
+
+impl<const N: usize> MultiByteIndex<N> {
+    /// An empty `N`-byte dispatch table.
+    fn new() -> Self {
+        Self {
+            by_first_byte: Box::new(std::array::from_fn(|_| Vec::new())),
+            wide: Vec::new(),
+        }
+    }
+
+    /// Inserts a valid `N`-byte range into either `by_first_byte` or `wide`.
+    fn insert(&mut self, range: &CodespaceRange) {
+        let mut start = [0u8; N];
+        let mut end = [0u8; N];
+        start.copy_from_slice(&range.start[..N]);
+        end.copy_from_slice(&range.end[..N]);
+        let rect = RectRange { start, end };
+        if end[0] - start[0] > WIDE_FIRST_BYTE_SPAN {
+            self.wide.push(rect);
+        } else {
+            for byte in start[0]..=end[0] {
+                self.by_first_byte[usize::from(byte)].push(rect);
+            }
+        }
+    }
+
+    /// Coalesces buckets and wide ranges after all inserts.
+    fn finish(&mut self) {
+        coalesce_rect_ranges(&mut self.wide);
+        for bucket in &mut *self.by_first_byte {
+            coalesce_rect_ranges(bucket);
+        }
+    }
+
+    /// Whether any indexed `N`-byte range matches `bytes[..N]`.
+    fn matches(&self, bytes: &[u8]) -> bool {
+        self.by_first_byte[usize::from(bytes[0])]
+            .iter()
+            .any(|rect| rect.matches(bytes))
+            || self.wide.iter().any(|rect| rect.matches(bytes))
+    }
+}
+
 /// Indexed codespace ranges for O(1) lookup by `(code_length, first_byte)`.
 #[derive(Clone, Debug)]
 struct CodespaceIndex {
@@ -130,9 +257,12 @@ struct CodespaceIndex {
     has_zero: bool,
     /// For 1-byte codes: whether `first_byte` matches any 1-byte range.
     one_byte: [bool; 256],
-    /// For 2-, 3-, and 4-byte codes (slots 0, 1, 2): indices into
-    /// `CMap::codespace_ranges` grouped by `first_byte`.
-    multi_byte: [Option<Box<[Vec<usize>; 256]>>; 3],
+    /// For 2-byte codes.
+    two_byte: Option<MultiByteIndex<2>>,
+    /// For 3-byte codes.
+    three_byte: Option<MultiByteIndex<3>>,
+    /// For 4-byte codes.
+    four_byte: Option<MultiByteIndex<4>>,
     /// Indices into `CMap::codespace_ranges` for lengths greater than 4.
     overflow: Vec<usize>,
 }
@@ -142,14 +272,16 @@ impl Default for CodespaceIndex {
         Self {
             has_zero: false,
             one_byte: [false; 256],
-            multi_byte: [None, None, None],
+            two_byte: None,
+            three_byte: None,
+            four_byte: None,
             overflow: Vec::new(),
         }
     }
 }
 
 impl CodespaceIndex {
-    /// Builds the dispatch index over `ranges`, deduplicating identical ranges.
+    /// Builds the dispatch index over `ranges`, deduplicating and coalescing ranges.
     fn build(ranges: &[CodespaceRange]) -> Self {
         let mut index = Self::default();
         let mut seen = HashSet::with_capacity(ranges.len());
@@ -165,20 +297,35 @@ impl CodespaceIndex {
             if range.start.iter().zip(&range.end).any(|(s, e)| s > e) {
                 continue;
             }
-            let (first_start, first_end) = (range.start[0], range.end[0]);
-            if len == 1 {
-                for byte in first_start..=first_end {
-                    index.one_byte[usize::from(byte)] = true;
+            match len {
+                1 => {
+                    for byte in range.start[0]..=range.end[0] {
+                        index.one_byte[usize::from(byte)] = true;
+                    }
                 }
-            } else if len <= 4 {
-                let table = index.multi_byte[len - 2]
-                    .get_or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())));
-                for byte in first_start..=first_end {
-                    table[usize::from(byte)].push(slot);
-                }
-            } else {
-                index.overflow.push(slot);
+                2 => index
+                    .two_byte
+                    .get_or_insert_with(MultiByteIndex::new)
+                    .insert(range),
+                3 => index
+                    .three_byte
+                    .get_or_insert_with(MultiByteIndex::new)
+                    .insert(range),
+                4 => index
+                    .four_byte
+                    .get_or_insert_with(MultiByteIndex::new)
+                    .insert(range),
+                _ => index.overflow.push(slot),
             }
+        }
+        if let Some(table) = &mut index.two_byte {
+            table.finish();
+        }
+        if let Some(table) = &mut index.three_byte {
+            table.finish();
+        }
+        if let Some(table) = &mut index.four_byte {
+            table.finish();
         }
         index
     }
@@ -188,11 +335,18 @@ impl CodespaceIndex {
         match count {
             0 => self.has_zero,
             1 => self.one_byte[usize::from(bytes[0])],
-            2..=4 => self.multi_byte[count - 2].as_ref().is_some_and(|table| {
-                table[usize::from(bytes[0])]
-                    .iter()
-                    .any(|&slot| ranges[slot].is_full_match(bytes, count))
-            }),
+            2 => self
+                .two_byte
+                .as_ref()
+                .is_some_and(|table| table.matches(bytes)),
+            3 => self
+                .three_byte
+                .as_ref()
+                .is_some_and(|table| table.matches(bytes)),
+            4 => self
+                .four_byte
+                .as_ref()
+                .is_some_and(|table| table.matches(bytes)),
             _ => self
                 .overflow
                 .iter()
@@ -499,4 +653,46 @@ fn index_out_of_bounds(index: i64, length: usize) -> PdfError {
     PdfError::Runtime(format!(
         "java.lang.ArrayIndexOutOfBoundsException: Index {index} out of bounds for length {length}"
     ))
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::{CodespaceIndex, CodespaceRange};
+
+    #[test]
+    fn wide_four_byte_ranges_build_without_256x_fanout_and_match_accurately() {
+        // 4,000 identical <00000000> <FF0FFFFF> ranges deduplicate to a single wide entry.
+        let identical =
+            vec![
+                CodespaceRange::new(&[0x00, 0x00, 0x00, 0x00], &[0xFF, 0x0F, 0xFF, 0xFF]).unwrap();
+                4_000
+            ];
+        let index = CodespaceIndex::build(&identical);
+        let four = index.four_byte.as_ref().expect("four-byte index");
+        assert!(four.by_first_byte.iter().all(Vec::is_empty));
+        assert_eq!(four.wide.len(), 1);
+        assert!(index.matches(&identical, &[0x00, 0x00, 0x00, 0x00], 4));
+        assert!(index.matches(&identical, &[0xFF, 0x0F, 0xAB, 0xCD], 4));
+        assert!(!index.matches(&identical, &[0x10, 0x10, 0x00, 0x00], 4));
+
+        // 4,000 distinct non-adjacent wide ranges do not replicate 256x across buckets.
+        let distinct: Vec<CodespaceRange> = (0..4_000_u16)
+            .map(|i| {
+                let tail = (i * 2).to_be_bytes();
+                CodespaceRange::new(
+                    &[0x00, 0x00, tail[0], tail[1]],
+                    &[0xFF, 0x0F, tail[0], tail[1]],
+                )
+                .unwrap()
+            })
+            .collect();
+        let distinct_index = CodespaceIndex::build(&distinct);
+        let four_distinct = distinct_index.four_byte.as_ref().expect("four-byte index");
+        assert!(four_distinct.by_first_byte.iter().all(Vec::is_empty));
+        assert_eq!(four_distinct.wide.len(), 4_000);
+        assert!(distinct_index.matches(&distinct, &[0x00, 0x00, 0x00, 0x00], 4));
+        assert!(distinct_index.matches(&distinct, &[0xFE, 0x0F, 0x1F, 0x3E], 4));
+        assert!(!distinct_index.matches(&distinct, &[0x00, 0x00, 0x00, 0x01], 4));
+        assert!(!distinct_index.matches(&distinct, &[0x00, 0x10, 0x00, 0x00], 4));
+    }
 }

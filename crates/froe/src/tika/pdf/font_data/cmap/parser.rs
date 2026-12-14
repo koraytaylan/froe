@@ -15,6 +15,9 @@ const MAX_DEPTH: usize = 256;
 /// Java would fill its heap for hours on a hostile range).
 const MAX_RANGE_MAPPINGS: i64 = 1 << 21;
 
+/// Maximum distinct codespace ranges accepted per `CMap`.
+const MAX_CODESPACE_RANGES: usize = 4_096;
+
 /// `tokenParserByteBuffer.length`: the longest hex string.
 const HEX_BUFFER: usize = 512;
 
@@ -256,6 +259,12 @@ impl Parser<'_> {
             };
             self.account_mappings(1, "codespace_ranges")?;
             result.add_codespace_range(CodespaceRange::new(&start, &end)?);
+            if result.codespace_ranges.len() > MAX_CODESPACE_RANGES {
+                return Err(PdfError::Undecidable(
+                    crate::tika::Undecidable::Heap,
+                    format!("CMap codespace_ranges exceeds {MAX_CODESPACE_RANGES} limit"),
+                ));
+            }
         }
         Ok(())
     }
@@ -832,5 +841,69 @@ mod tests {
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn codespace_ranges_exceeding_max_return_undecidable_heap() {
+        use std::fmt::Write as _;
+
+        let mut cmap = String::from("4097 begincodespacerange\n");
+        for index in 0..4_097_u16 {
+            writeln!(cmap, "<{index:04X}> <{index:04X}>").unwrap();
+        }
+        cmap.push_str("endcodespacerange\nendcmap\n");
+
+        let err = parse(cmap.as_bytes()).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn four_thousand_wide_codespace_ranges_parse_and_match_accurately() {
+        use std::fmt::Write as _;
+
+        // 4,000 distinct wide ranges with full 0x00..=0xFF first-byte span,
+        // plus a 1-byte range so `read_code` distinguishes 4-byte matches from fallback.
+        let mut cmap = String::from("4001 begincodespacerange\n<00> <00>\n");
+        for index in 0..4_000_u16 {
+            let tail = index * 2;
+            writeln!(cmap, "<0000{tail:04X}> <FF0F{tail:04X}>").unwrap();
+        }
+        cmap.push_str("endcodespacerange\nendcmap\n");
+
+        let parsed = parse(cmap.as_bytes()).unwrap();
+        assert_eq!(parsed.codespace_ranges.len(), 4_001);
+
+        let mut pos = 0;
+        // Matches 1-byte <00> <00> first.
+        assert_eq!(
+            parsed
+                .read_code(&[0x00, 0x05, 0x00, 0x04], &mut pos)
+                .unwrap(),
+            0x00
+        );
+        assert_eq!(pos, 1);
+
+        // Matches 4-byte wide range at tail = 0x0004.
+        pos = 0;
+        assert_eq!(
+            parsed
+                .read_code(&[0xAB, 0x05, 0x00, 0x04], &mut pos)
+                .unwrap(),
+            0xAB05_0004_u32.cast_signed()
+        );
+        assert_eq!(pos, 4);
+
+        // Odd tail does not match any 4-byte range; falls back to minCodeLength (1).
+        pos = 0;
+        assert_eq!(
+            parsed
+                .read_code(&[0xAB, 0x05, 0x00, 0x05], &mut pos)
+                .unwrap(),
+            0xAB
+        );
+        assert_eq!(pos, 1);
     }
 }
