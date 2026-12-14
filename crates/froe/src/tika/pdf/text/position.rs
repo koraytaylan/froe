@@ -3,11 +3,19 @@
 
 #![expect(clippy::float_cmp, reason = "Java compares the floats exactly")]
 
+use std::borrow::Cow;
+
+use crate::tika::Undecidable;
+use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::page::FontHandle;
 
 use super::matrix::Matrix;
 use super::strings::trim;
 use super::unicode::{diacritic_nfkc, is_diacritic_type};
+
+/// Maximum diacritics merged into a single [`TextPosition`] before refusing
+/// an unbounded diacritic-stacking input.
+const MAX_DIACRITICS_PER_POSITION: usize = 4_096;
 
 /// `TextPosition`'s fields as `LegacyPDFStreamEngine.showGlyph` sets them.
 #[derive(Clone, Debug)]
@@ -40,6 +48,8 @@ pub(crate) struct TextPosition {
     pub(crate) widths: Vec<f32>,
     /// `unicode`, as UTF-16 units.
     pub(crate) unicode: Vec<u16>,
+    /// Number of diacritics merged into this position so far.
+    merged_diacritics: usize,
 }
 
 /// What `TextPosition`'s constructor takes, `charCodes` and
@@ -124,6 +134,7 @@ impl TextPosition {
             font_size: glyph.font_size,
             widths: vec![glyph.individual_width],
             unicode: glyph.unicode,
+            merged_diacritics: 0,
         };
         #[expect(
             clippy::cast_precision_loss,
@@ -264,9 +275,9 @@ impl TextPosition {
 
     /// `mergeDiacritic(diacritic)`: inserts the combining form after the
     /// glyph it overlaps most.
-    pub(crate) fn merge_diacritic(&mut self, diacritic: &Self) {
+    pub(crate) fn merge_diacritic(&mut self, diacritic: &Self) -> PdfResult<()> {
         if diacritic.unicode.len() > 1 {
-            return;
+            return Ok(());
         }
         let start = diacritic.x_direction_adjusted();
         let end = start + diacritic.widths[0];
@@ -279,7 +290,7 @@ impl TextPosition {
             let current_end = current_start + self.widths[index];
             if start < current_start && end <= current_end {
                 if index == 0 {
-                    self.insert_diacritic(index, diacritic);
+                    self.insert_diacritic(index, diacritic)?;
                 } else {
                     let overlap_next = (end - current_start) / self.widths[index];
                     let overlap_previous = (current_start - start) / self.widths[index - 1];
@@ -288,45 +299,117 @@ impl TextPosition {
                     } else {
                         index - 1
                     };
-                    self.insert_diacritic(at, diacritic);
+                    self.insert_diacritic(at, diacritic)?;
                 }
-                return;
+                return Ok(());
             } else if start < current_start || end <= current_end || index == length - 1 {
-                self.insert_diacritic(index, diacritic);
-                return;
+                self.insert_diacritic(index, diacritic)?;
+                return Ok(());
             }
             current_start += self.widths[index];
         }
+        Ok(())
     }
 
     /// `insertDiacritic(i, diacritic)`.
-    fn insert_diacritic(&mut self, index: usize, diacritic: &Self) {
-        let mut widths = Vec::with_capacity(self.widths.len() + 1);
-        widths.extend_from_slice(&self.widths[..=index]);
-        widths.push(0.0);
-        widths.extend_from_slice(&self.widths[index + 1..]);
-        let mut text = self.unicode[..=index].to_vec();
-        let mut after = index + 1;
-        if index + 1 < self.unicode.len()
-            && (0xD800..=0xDBFF).contains(&self.unicode[index])
-            && (0xDC00..=0xDFFF).contains(&self.unicode[index + 1])
-        {
-            text.push(self.unicode[index + 1]);
-            after += 1;
+    fn insert_diacritic(&mut self, index: usize, diacritic: &Self) -> PdfResult<()> {
+        if self.merged_diacritics >= MAX_DIACRITICS_PER_POSITION {
+            return Err(PdfError::Undecidable(
+                Undecidable::Heap,
+                "TextPosition diacritic merge count exceeds limit".to_owned(),
+            ));
         }
-        text.extend(combine_diacritic(diacritic.unicode[0]));
-        text.extend_from_slice(&self.unicode[after.min(self.unicode.len())..]);
-        self.unicode = text;
-        self.widths = widths;
+        self.merged_diacritics += 1;
+        if index + 1 == self.widths.len() {
+            self.widths.push(0.0);
+        } else {
+            self.widths.insert(index + 1, 0.0);
+        }
+        let mut insert_at = index + 1;
+        if insert_at < self.unicode.len()
+            && (0xD800..=0xDBFF).contains(&self.unicode[index])
+            && (0xDC00..=0xDFFF).contains(&self.unicode[insert_at])
+        {
+            insert_at += 1;
+        }
+        let combining = combine_diacritic(diacritic.unicode[0]);
+        if insert_at == self.unicode.len() {
+            self.unicode.extend_from_slice(&combining);
+        } else if combining.len() == 1 {
+            self.unicode.insert(insert_at, combining[0]);
+        } else {
+            self.unicode
+                .splice(insert_at..insert_at, combining.iter().copied());
+        }
+        Ok(())
     }
 }
 
 /// `combineDiacritic(str)`: the table's combining mark, else NFKC trimmed.
 /// `str` is a diacritic's text, which `isDiacritic` and `mergeDiacritic`
 /// make one unit of a diacritic type, so the NFKC table has it.
-fn combine_diacritic(unit: u16) -> Vec<u16> {
-    if let Some(&(_, combining)) = DIACRITICS.iter().find(|(spacing, _)| *spacing == unit) {
-        return vec![combining];
+fn combine_diacritic(unit: u16) -> Cow<'static, [u16]> {
+    if let Some((_, combining)) = DIACRITICS.iter().find(|(spacing, _)| *spacing == unit) {
+        return Cow::Borrowed(std::slice::from_ref(combining));
     }
-    trim(&diacritic_nfkc(unit)).to_vec()
+    Cow::Owned(trim(&diacritic_nfkc(unit)).to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::{Glyph, MAX_DIACRITICS_PER_POSITION, TextPosition};
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError};
+    use crate::tika::pdf::page::FontHandle;
+    use crate::tika::pdf::text::matrix::Matrix;
+
+    fn test_font() -> FontHandle {
+        let mut dict = Dictionary::new();
+        dict.set("Subtype", Object::Name("Type1".into()));
+        dict.set("BaseFont", Object::Name("Helvetica".into()));
+        FontHandle::load(&Object::Dictionary(Rc::new(dict)), &Objects::default()).unwrap()
+    }
+
+    fn make_position(font: &FontHandle, x: f32, width: f32, units: Vec<u16>) -> TextPosition {
+        TextPosition::new(Glyph {
+            rotation: 0,
+            page_width: 612.0,
+            page_height: 792.0,
+            text_matrix: Matrix::new(12.0, 0.0, 0.0, 12.0, x, 700.0),
+            end_x: x + width,
+            end_y: 700.0,
+            max_height: 12.0,
+            individual_width: width,
+            space_width: 3.0,
+            unicode: units,
+            font: font.clone(),
+            font_size: 12.0,
+        })
+    }
+
+    #[test]
+    fn merges_spacing_diacritic_and_preserves_surrogate_pairs() {
+        let font = test_font();
+        let mut base = make_position(&font, 10.0, 10.0, vec![0xD83D, 0xDE00]);
+        // Spacing circumflex `^` (U+005E) maps to combining U+0302.
+        let diacritic = make_position(&font, 12.0, 0.0, vec![0x005E]);
+        base.merge_diacritic(&diacritic).unwrap();
+        assert_eq!(base.unicode, vec![0xD83D, 0xDE00, 0x0302]);
+        assert_eq!(base.widths, vec![10.0, 0.0]);
+    }
+
+    #[test]
+    fn merging_past_diacritic_cap_returns_undecidable_heap() {
+        let font = test_font();
+        let mut base = make_position(&font, 10.0, 10.0, vec![u16::from(b'a')]);
+        let diacritic = make_position(&font, 12.0, 0.0, vec![0x0301]);
+        for _ in 0..MAX_DIACRITICS_PER_POSITION {
+            base.merge_diacritic(&diacritic).unwrap();
+        }
+        assert_eq!(base.unicode.len(), 1 + MAX_DIACRITICS_PER_POSITION);
+        let err = base.merge_diacritic(&diacritic).unwrap_err();
+        assert!(matches!(err, PdfError::Undecidable(Undecidable::Heap, _)));
+    }
 }

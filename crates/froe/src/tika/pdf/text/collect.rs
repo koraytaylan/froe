@@ -191,9 +191,9 @@ impl Collector {
             return Ok(());
         };
         if text.is_diacritic() && previous.contains(&text) {
-            previous.merge_diacritic(&text);
+            previous.merge_diacritic(&text)?;
         } else if previous.is_diacritic() && text.contains(previous) {
-            text.merge_diacritic(previous);
+            text.merge_diacritic(previous)?;
             list.pop();
             list.push(text);
         } else {
@@ -269,6 +269,55 @@ mod tests {
             if let Err(err) =
                 collector.begin_marked_content(Some("Span"), Some(&properties), &objects)
             {
+                hit = Some(err);
+                break;
+            }
+        }
+        assert!(matches!(
+            hit,
+            Some(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
+    }
+
+    #[test]
+    fn tens_of_thousands_of_overlapping_diacritics_hit_heap_limit() {
+        use crate::tika::pdf::page::{FontHandle, Page};
+        use crate::tika::pdf::text::matrix::Matrix;
+        use crate::tika::pdf::text::position::{Glyph, TextPosition};
+
+        let objects = Objects::default();
+        let mut font_dict = Dictionary::new();
+        font_dict.set("Subtype", Object::Name("Type1".into()));
+        font_dict.set("BaseFont", Object::Name("Helvetica".into()));
+        let font = FontHandle::load(&Object::Dictionary(Rc::new(font_dict)), &objects).unwrap();
+
+        let make = |x: f32, width: f32, unit: u16| {
+            TextPosition::new(Glyph {
+                rotation: 0,
+                page_width: 612.0,
+                page_height: 792.0,
+                text_matrix: Matrix::new(12.0, 0.0, 0.0, 12.0, x, 700.0),
+                end_x: x + width,
+                end_y: 700.0,
+                max_height: 12.0,
+                individual_width: width,
+                space_width: 3.0,
+                unicode: vec![unit],
+                font: font.clone(),
+                font_size: 12.0,
+            })
+        };
+
+        let mut collector = Collector::new();
+        let page = Page::new(Object::Dictionary(Rc::new(Dictionary::new())));
+        collector.start_page(&page, &objects).unwrap();
+        collector
+            .process_text_position(make(10.0, 10.0, u16::from(b'a')))
+            .unwrap();
+
+        let mut hit = None;
+        for _ in 0..50_000 {
+            if let Err(err) = collector.process_text_position(make(12.0, 0.0, 0x0301)) {
                 hit = Some(err);
                 break;
             }
