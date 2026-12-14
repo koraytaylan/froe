@@ -1,13 +1,13 @@
 //! Where the head is and how it moves: the compare-and-set a caller
 //! commits through, and the persisted value a rollback restores.
 
-use super::{File, NodeState, Path, RecordIdentifier, Result, WritableRepository};
+use super::{NodeState, Path, RecordIdentifier, Result, WritableRepository, open_journal_append};
 
 /// Whether appending a journal entry first needs a line separator.
 pub(in crate::writer::store_writer) fn journal_needs_separator(path: &Path) -> Result<bool> {
     use std::io::{Read, Seek, SeekFrom};
 
-    let mut file = File::open(path)?;
+    let mut file = crate::index::lucene::check::open_regular_file_no_follow(path)?;
     let length = file.metadata()?.len();
     if length == 0 {
         return Ok(false);
@@ -54,10 +54,7 @@ impl WritableRepository {
         let mut state = self.lock_write_state();
         state.head = head;
         state.persisted_head = Some(head);
-        state.journal_file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.directory.join("journal.log"))?;
+        state.journal_file = open_journal_append(&self.directory.join("journal.log"), true)?;
         Ok(())
     }
 
@@ -158,5 +155,28 @@ mod tests {
             .content_root()
             .expect("content root remains readable");
         assert_eq!(repository.checkpoints().expect("checkpoints").len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn journal_needs_separator_and_reset_persisted_head_reject_symlinks() {
+        let directory = TestDirectory::new("head-symlink-journal");
+        let store = WritableRepository::open(&directory.path).expect("bootstrap");
+        let head = store.head();
+
+        let outside = directory.path.join("outside.log");
+        std::fs::write(&outside, b"outside").expect("write outside");
+        let symlink_path = directory.path.join("symlink-journal.log");
+        std::os::unix::fs::symlink(&outside, &symlink_path).expect("symlink");
+        journal_needs_separator(&symlink_path)
+            .expect_err("journal_needs_separator must reject symlinks");
+
+        let journal_path = directory.path.join("journal.log");
+        std::fs::remove_file(&journal_path).expect("remove journal.log");
+        std::os::unix::fs::symlink(&outside, &journal_path).expect("symlink journal.log");
+        store
+            .reset_persisted_head(head)
+            .expect_err("reset_persisted_head must reject symlinked journal.log");
+        assert_eq!(std::fs::read(&outside).expect("read outside"), b"outside");
     }
 }

@@ -249,14 +249,7 @@ impl WritableRepository {
             })?;
             state.next_archive_number = archive_number.checked_add(1);
             let file_name = format!("data{archive_number:05}a.tar");
-            state.tar_writer = Some(if self.seal_archive_before_head {
-                // Prepared cleanup must never truncate unexplained residue
-                // that appeared after planning, even at the otherwise-next
-                // archive number.
-                TarArchiveWriter::new_exclusive(&self.directory, &file_name)
-            } else {
-                TarArchiveWriter::new(&self.directory, &file_name)
-            });
+            state.tar_writer = Some(TarArchiveWriter::new_exclusive(&self.directory, &file_name));
         }
         let tar_writer = state
             .tar_writer
@@ -720,5 +713,29 @@ mod tests {
         );
 
         store.close().expect("close");
+    }
+
+    #[test]
+    fn persist_segment_creates_new_archive_exclusively() {
+        let directory = TestDirectory::new("persist-exclusive");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let store = WritableRepository::open(&directory.path).expect("reopen");
+        let next_archive = directory.path.join("data00001a.tar");
+        std::fs::write(&next_archive, b"occupied").expect("plant archive");
+
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        writer.write_string("hello").expect("write string");
+        writer
+            .finish()
+            .err()
+            .expect("persist_segment must refuse occupied archive path");
+        assert_eq!(
+            std::fs::read(&next_archive).expect("read planted"),
+            b"occupied"
+        );
     }
 }

@@ -252,7 +252,18 @@ impl TarArchiveWriter {
             } else {
                 options.create(true).truncate(true);
             }
-            self.file = Some(options.open(&self.path)?);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                options.custom_flags(libc::O_NOFOLLOW);
+            }
+            let opened = options.open(&self.path)?;
+            if !opened.metadata()?.file_type().is_file() {
+                return Err(Error::InvalidFormat {
+                    details: format!("{} is not a regular file", self.path.display()),
+                });
+            }
+            self.file = Some(opened);
             #[cfg(test)]
             if self.path.file_name() != Some(std::ffi::OsStr::new(&self.file_name)) {
                 crate::writer::fault_injection::fail_if_armed("sweep.staging-write-after-create")?;
@@ -739,5 +750,44 @@ mod tests {
     fn entry_header_rejects_sizes_exceeding_eleven_octal_digits() {
         assert!(super::entry_header("ok.seg", super::MAX_TAR_ENTRY_SIZE).is_ok());
         assert!(super::entry_header("too-big.seg", super::MAX_TAR_ENTRY_SIZE + 1).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_segment_rejects_symlink_destination() {
+        let directory = TestDirectory::new("tar-symlink-refuse");
+        let outside = directory.path.join("outside.tar");
+        std::fs::write(&outside, b"preserve-me").expect("write outside");
+
+        let symlink_path = directory.path.join("data00000a.tar");
+        std::os::unix::fs::symlink(&outside, &symlink_path).expect("symlink existing");
+
+        let mut writer = TarArchiveWriter::new(&directory.path, "data00000a.tar");
+        writer
+            .write_segment(
+                data_identifier(1),
+                &[0xAAu8; 32],
+                test_generation(),
+                &[],
+                &[],
+            )
+            .expect_err("TarArchiveWriter::new must reject symlink destination");
+        assert_eq!(
+            std::fs::read(&outside).expect("read outside"),
+            b"preserve-me"
+        );
+
+        let dangling = directory.path.join("data00000b.tar");
+        std::os::unix::fs::symlink(directory.path.join("nonexistent.tar"), &dangling)
+            .expect("dangling symlink");
+        let mut excl = TarArchiveWriter::new_exclusive(&directory.path, "data00000b.tar");
+        excl.write_segment(
+            data_identifier(2),
+            &[0xBBu8; 32],
+            test_generation(),
+            &[],
+            &[],
+        )
+        .expect_err("TarArchiveWriter::new_exclusive must reject dangling symlink");
     }
 }

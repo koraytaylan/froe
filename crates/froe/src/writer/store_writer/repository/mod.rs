@@ -250,19 +250,7 @@ impl WritableRepository {
             });
         }
 
-        let mut journal_options = std::fs::OpenOptions::new();
-        journal_options.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            journal_options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let journal_file = journal_options.open(&journal_path)?;
-        if !journal_file.metadata()?.file_type().is_file() {
-            return Err(Error::InvalidFormat {
-                details: format!("{} is not a regular file", journal_path.display()),
-            });
-        }
+        let journal_file = open_journal_append(&journal_path, true)?;
 
         let store = Self {
             directory: directory.to_owned(),
@@ -334,21 +322,18 @@ impl WritableRepository {
         crate::writer::identifier_generator::verify_entropy_source()?;
 
         let journal_path = directory.join("journal.log");
-        let journal_file = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&journal_path)
-            .map_err(|source| {
-                if source.kind() == std::io::ErrorKind::NotFound {
-                    Error::InvalidFormat {
-                        details: format!(
-                            "journal file {} does not exist; cleanup never bootstraps a store",
-                            journal_path.display()
-                        ),
-                    }
-                } else {
-                    Error::InputOutput(source)
+        let journal_file = open_journal_append(&journal_path, false).map_err(|source| {
+            if source.kind() == std::io::ErrorKind::NotFound {
+                Error::InvalidFormat {
+                    details: format!(
+                        "journal file {} does not exist; cleanup never bootstraps a store",
+                        journal_path.display()
+                    ),
                 }
-            })?;
+            } else {
+                Error::InputOutput(source)
+            }
+        })?;
 
         // Preserve every on-disk generation exactly as planned. The normal
         // writer open deliberately repairs/deletes here; doing that behind a
@@ -554,6 +539,29 @@ pub(super) fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
     output
 }
 
+/// Opens `journal_path` for appending without following symlinks, verifying
+/// the opened descriptor is a regular file.
+pub(super) fn open_journal_append(journal_path: &Path, create: bool) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.append(true);
+    if create {
+        options.create(true);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(journal_path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", journal_path.display()),
+        ));
+    }
+    Ok(file)
+}
+
 pub(super) fn create_exclusive_manifest_staging(directory: &Path) -> Result<(PathBuf, File)> {
     for counter in 0..1000u16 {
         let path = directory.join(format!("manifest.cleaning.{counter:03}"));
@@ -736,6 +744,32 @@ mod tests {
         assert!(
             !journal_path.exists() && std::fs::symlink_metadata(&journal_path).is_err(),
             "refusal must not create an empty journal.log on disk"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_prepared_rejects_symlinked_journal_log() {
+        let directory = TestDirectory::new("open-prepared-symlink-journal");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let journal_path = directory.path.join("journal.log");
+        let outside = directory.path.join("outside-journal.log");
+        std::fs::write(&outside, b"untouched\n").expect("write outside");
+        std::fs::remove_file(&journal_path).expect("remove journal.log");
+        std::os::unix::fs::symlink(&outside, &journal_path).expect("symlink journal.log");
+
+        let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+        let result = WritableRepository::open_prepared(&directory.path, lock, 1);
+        assert!(
+            result.is_err(),
+            "open_prepared must reject a symlinked journal.log"
+        );
+        assert_eq!(
+            std::fs::read(&outside).expect("read outside"),
+            b"untouched\n"
         );
     }
 }
