@@ -512,3 +512,57 @@ fn constant_value_fields_intern_large_dynamic_constant_via_rc() {
     let text = out.to_string_lossy();
     assert!(text.contains("static final Object f = f : Ljava/lang/Object;"));
 }
+
+#[test]
+fn interleaved_source_debug_extension_and_deprecated_jumps_halt_within_budget() {
+    let pairs = 2_000_usize;
+    let payload_len = 1_000_000_usize;
+    let mut class = Vec::new();
+    class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes());
+    class.extend_from_slice(&55_u16.to_be_bytes());
+    class.extend_from_slice(&7_u16.to_be_bytes()); // cp_count
+    push_utf8(&mut class, "DebugBomb"); // #1
+    class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+    push_utf8(&mut class, "java/lang/Object"); // #3
+    class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+    push_utf8(&mut class, "SourceDebugExtension"); // #5
+    push_utf8(&mut class, "Deprecated"); // #6
+    class.extend_from_slice(&0x0021_u16.to_be_bytes());
+    class.extend_from_slice(&2_u16.to_be_bytes());
+    class.extend_from_slice(&4_u16.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes()); // interfaces
+    class.extend_from_slice(&0_u16.to_be_bytes()); // fields
+    class.extend_from_slice(&0_u16.to_be_bytes()); // methods
+    class.extend_from_slice(&((pairs * 2) as u16).to_be_bytes()); // class attributes_count
+
+    let forward_len = (pairs * 6 + payload_len - 6) as i32;
+    let backward_len = -((pairs * 6 + payload_len) as i32);
+    assert!(pairs * usize::try_from(forward_len).unwrap() > 2_000_000_000);
+    for _ in 0..pairs {
+        class.extend_from_slice(&5_u16.to_be_bytes()); // SourceDebugExtension
+        class.extend_from_slice(&forward_len.to_be_bytes());
+    }
+    class.resize(class.len() + payload_len, b'A');
+    for _ in 0..pairs {
+        class.extend_from_slice(&6_u16.to_be_bytes()); // Deprecated
+        class.extend_from_slice(&backward_len.to_be_bytes());
+    }
+
+    let mut metadata = Metadata::new();
+    let options = Options {
+        write_limit: None,
+        charsets: &JdkCharsets,
+    };
+    let err = parse_class(&class, "application/java-vm", &mut metadata, options).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ExtractionError::Undecidable {
+                cause: Undecidable::Hang,
+                ..
+            }
+        ),
+        "expected Undecidable::Hang, got {err:?}"
+    );
+}

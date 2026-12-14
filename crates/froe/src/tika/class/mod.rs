@@ -155,6 +155,35 @@ struct Member {
     end: i32,
 }
 
+/// Maximum cumulative `SourceDebugExtension` bytes decoded across a class.
+const MAX_SOURCE_DEBUG_BYTES: usize = 64 << 20;
+
+/// Decodes a `SourceDebugExtension` attribute while enforcing the
+/// cumulative [`MAX_SOURCE_DEBUG_BYTES`] budget across the class.
+fn read_source_debug_extension(
+    reader: &Reader<'_>,
+    attribute: i32,
+    length: i32,
+    decoded_bytes: &mut usize,
+) -> Step {
+    if i64::from(length) > reader.len() - i64::from(attribute) {
+        return fail("IllegalArgumentException: SourceDebugExtension length");
+    }
+    let Ok(buffer) = usize::try_from(length) else {
+        return fail("NegativeArraySizeException");
+    };
+    let total = decoded_bytes.saturating_add(buffer);
+    if total > MAX_SOURCE_DEBUG_BYTES {
+        return Err(Halt::undecidable(
+            Undecidable::Hang,
+            "cumulative SourceDebugExtension bytes exceed 64 MiB",
+        ));
+    }
+    *decoded_bytes = total;
+    reader.utf(attribute, length, buffer)?;
+    Ok(())
+}
+
 /// `ClassReader.accept(visitor, SKIP_FRAMES | SKIP_CODE)`.
 fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
     let header = reader.header;
@@ -171,6 +200,7 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
     let mut at = Attributes::default();
     let first = reader.first_attribute_offset()?;
     let count = reader.u16(first.wrapping_sub(2))?;
+    let mut source_debug_bytes = 0usize;
     attribute_loop(count, first, |mut attribute| {
         let mut kept = 0;
         let name = reader.utf8(attribute)?;
@@ -197,13 +227,7 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
         } else if is(name, "Synthetic") {
             access |= ACC_SYNTHETIC;
         } else if is(name, "SourceDebugExtension") {
-            if i64::from(length) > reader.len() - i64::from(attribute) {
-                return fail("IllegalArgumentException: SourceDebugExtension length");
-            }
-            let Ok(buffer) = usize::try_from(length) else {
-                return fail("NegativeArraySizeException");
-            };
-            reader.utf(attribute, length, buffer)?;
+            read_source_debug_extension(reader, attribute, length, &mut source_debug_bytes)?;
         } else if is(name, "RuntimeInvisibleAnnotations") {
             at.annotations[1] = attribute;
         } else if is(name, "RuntimeInvisibleTypeAnnotations") {
