@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use crate::content::node::{NodeState, PropertyValues};
 use crate::content::property::PropertyValue;
 use crate::content::provider::SegmentProvider;
+use crate::content::template::Template;
 use crate::error::Result;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
@@ -269,15 +270,26 @@ fn node_matches(
     if query.has_properties.is_empty() && query.property_values.is_empty() {
         return Ok(true);
     }
-    let properties = node.properties()?;
-    for property_name in &query.has_properties {
-        if !properties
-            .iter()
-            .any(|property| property.name == *property_name)
-        {
-            return Ok(false);
+
+    if !query.has_properties.is_empty() {
+        let template = node.template()?;
+        for property_name in &query.has_properties {
+            if !template_has_property(&template, property_name) {
+                return Ok(false);
+            }
         }
     }
+
+    if query.property_values.is_empty() {
+        return Ok(true);
+    }
+
+    let properties = node.properties_matching(|name, _| {
+        query
+            .property_values
+            .iter()
+            .any(|(wanted, _)| wanted == name)
+    })?;
     for (property_name, expected_value) in &query.property_values {
         let Some(property) = properties
             .iter()
@@ -290,6 +302,14 @@ fn node_matches(
         }
     }
     Ok(true)
+}
+
+/// Whether `template` exposes a property named `name`, including synthesized
+/// `jcr:primaryType` and `jcr:mixinTypes`.
+fn template_has_property(template: &Template, name: &str) -> bool {
+    (name == "jcr:primaryType" && template.primary_type.is_some())
+        || (name == "jcr:mixinTypes" && template.has_mixin_types)
+        || template.property_by_name(name).is_some()
 }
 
 /// Whether a property carries the given string value, as a single value
@@ -472,5 +492,188 @@ mod tests {
             "windowed parallel search must visit in archive probe order"
         );
         assert_ne!(first.matches, Vec::new());
+    }
+
+    fn populate_with_over_64mib_string(directory: &std::path::Path) {
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::content::value::{BLOCK_SIZE, MEDIUM_VALUE_LIMIT};
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::writer::segment_builder::GarbageCollectionGeneration;
+        use crate::writer::tar_writer::TarArchiveWriter;
+
+        let small_string = |text: &str| -> Vec<u8> {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let local_id = |record_number: u32| -> [u8; 6] {
+            let mut bytes = [0u8; 6];
+            bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+            bytes
+        };
+        let repeated_ids = |record_number: u32, count: usize| -> Vec<u8> {
+            let id = local_id(record_number);
+            let mut bytes = Vec::with_capacity(count * id.len());
+            for _ in 0..count {
+                bytes.extend_from_slice(&id);
+            }
+            bytes
+        };
+
+        let segment = data_segment_identifier(1);
+        let huge_len = 64 * 1024 * 1024u64 + BLOCK_SIZE;
+        let top_entries = huge_len.div_ceil(BLOCK_SIZE).div_ceil(255) as usize;
+        let mut huge_string_record = ((huge_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        huge_string_record.extend_from_slice(&local_id(11));
+
+        let name_bucket = [local_id(1), local_id(2)].concat();
+        let value_bucket = [local_id(3), local_id(12)].concat();
+        let node_bytes = [local_id(30), local_id(20), local_id(14)].concat();
+
+        let records = vec![
+            (1, 4, small_string("marker")),
+            (2, 4, small_string("huge")),
+            (3, 4, small_string("target")),
+            (4, 5, vec![b'a'; BLOCK_SIZE as usize]),
+            (5, 4, small_string("nt:unstructured")),
+            (6, 4, small_string("mix:referenceable")),
+            (10, 2, repeated_ids(4, 255)),
+            (11, 2, repeated_ids(10, top_entries)),
+            (12, 4, huge_string_record),
+            (13, 2, name_bucket),
+            (14, 2, value_bucket),
+            (
+                20,
+                6,
+                template_record(Some(5), &[6], &TemplateArity::Zero, Some(13), &[1, 1]),
+            ),
+            (30, 7, node_bytes),
+        ];
+
+        std::fs::create_dir_all(directory).expect("create test directory");
+        std::fs::write(directory.join("manifest"), b"store.version=2\n").expect("write manifest");
+        let mut writer = TarArchiveWriter::new(directory, "data00000a.tar");
+        writer
+            .write_segment(
+                segment,
+                &synthetic_data_segment(&[], &records),
+                GarbageCollectionGeneration {
+                    generation: 1,
+                    full_generation: 1,
+                    is_compacted: true,
+                },
+                &[],
+                &[],
+            )
+            .expect("write synthetic segment");
+        assert!(writer.close().expect("close tar archive"));
+    }
+
+    #[test]
+    fn search_nodes_handles_has_properties_and_values_alongside_over_64mib_string() {
+        use crate::content::node::NodeState;
+        use crate::store::{ArchiveSet, open_all_archives};
+
+        let directory = TestDirectory::new("over-64mib");
+        populate_with_over_64mib_string(&directory.path);
+
+        let by_marker_presence = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                has_properties: vec!["marker".to_owned()],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("has_properties marker");
+        assert_eq!(by_marker_presence.matches.len(), 1);
+        assert_eq!(by_marker_presence.unreadable_nodes, 0);
+
+        // Sanity-check that full property materialization on this node really fails.
+        let archives = ArchiveSet::new(open_all_archives(&directory.path).expect("archives"));
+        assert!(matches!(
+            NodeState::new(&archives, by_marker_presence.matches[0].record).properties(),
+            Err(crate::error::Error::InvalidFormat { .. })
+        ));
+
+        let by_huge_presence = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                has_properties: vec!["huge".to_owned()],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("has_properties huge");
+        assert_eq!(by_huge_presence.matches.len(), 1);
+        assert_eq!(by_huge_presence.unreadable_nodes, 0);
+
+        let by_synthesized_presence = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                has_properties: vec!["jcr:primaryType".to_owned(), "jcr:mixinTypes".to_owned()],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("has_properties synthesized");
+        assert_eq!(by_synthesized_presence.matches.len(), 1);
+        assert_eq!(by_synthesized_presence.unreadable_nodes, 0);
+
+        let by_missing_presence = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                has_properties: vec!["absent".to_owned()],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("has_properties absent");
+        assert_eq!(by_missing_presence.matches, Vec::new());
+        assert_eq!(by_missing_presence.unreadable_nodes, 0);
+
+        let by_marker_value = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                property_values: vec![("marker".to_owned(), "target".to_owned())],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("property_values marker");
+        assert_eq!(by_marker_value.matches.len(), 1);
+        assert_eq!(by_marker_value.unreadable_nodes, 0);
+
+        let by_primary_type_value = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                property_values: vec![("jcr:primaryType".to_owned(), "nt:unstructured".to_owned())],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("property_values jcr:primaryType");
+        assert_eq!(by_primary_type_value.matches.len(), 1);
+        assert_eq!(by_primary_type_value.unreadable_nodes, 0);
+
+        let by_combined = search_nodes(
+            &directory.path,
+            &SearchQuery {
+                has_properties: vec!["huge".to_owned(), "jcr:primaryType".to_owned()],
+                property_values: vec![
+                    ("marker".to_owned(), "target".to_owned()),
+                    ("jcr:primaryType".to_owned(), "nt:unstructured".to_owned()),
+                ],
+                ..SearchQuery::default()
+            },
+            0,
+        )
+        .expect("combined query");
+        assert_eq!(by_combined.matches.len(), 1);
+        assert_eq!(by_combined.unreadable_nodes, 0);
     }
 }
