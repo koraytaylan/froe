@@ -26,14 +26,12 @@ const LOAD_LIMIT: u64 = 1 << 22;
 /// A range at most this long is stored CID by CID.
 const EXPAND_LIMIT: i64 = 64;
 
-/// A range kept as one entry.
-#[derive(Clone, Debug)]
-struct Range<V> {
-    /// The first CID.
-    first: i32,
-    /// The last CID.
+/// A range entry kept in [`RangeMap::ranges`], keyed by its `first` CID.
+#[derive(Clone, Copy, Debug)]
+struct RangeEntry<V> {
+    /// The inclusive last CID of this disjoint interval.
     last: i32,
-    /// The value of each CID.
+    /// The value of each CID in `first..=last`.
     value: V,
     /// When it was put.
     sequence: usize,
@@ -44,8 +42,8 @@ struct Range<V> {
 pub(crate) struct RangeMap<V> {
     /// Single CIDs and short ranges: value and when it was put.
     singles: HashMap<i32, (V, usize)>,
-    /// Long ranges, in the order they were put.
-    ranges: Vec<Range<V>>,
+    /// Long ranges as disjoint, non-empty intervals (`first → RangeEntry`).
+    ranges: BTreeMap<i32, RangeEntry<V>>,
     /// The number of puts so far.
     puts: usize,
     /// The CIDs put so far, as disjoint, non-adjacent runs (first → last).
@@ -61,7 +59,7 @@ impl<V: Copy> RangeMap<V> {
     fn new() -> Self {
         Self {
             singles: HashMap::new(),
-            ranges: Vec::new(),
+            ranges: BTreeMap::new(),
             puts: 0,
             covered: BTreeMap::new(),
             distinct: 0,
@@ -104,14 +102,57 @@ impl<V: Copy> RangeMap<V> {
                 self.singles.insert(cid, (value, sequence));
             }
         } else {
-            self.ranges.push(Range {
-                first,
+            self.insert_interval(first, last, value, sequence);
+        }
+        Ok(())
+    }
+
+    /// Inserts `first..=last` into `self.ranges`, splitting any overlapping
+    /// intervals so all stored intervals remain disjoint and non-empty.
+    fn insert_interval(&mut self, first: i32, last: i32, value: V, sequence: usize) {
+        let mut overlapping = Vec::new();
+        for (&r_first, &r_entry) in self.ranges.range(..=last).rev() {
+            if r_entry.last < first {
+                break;
+            }
+            overlapping.push((r_first, r_entry));
+        }
+        for &(r_first, _) in &overlapping {
+            self.ranges.remove(&r_first);
+        }
+        // `overlapping` is ordered descending by `r_first`.
+        if let Some(&(left_first, left_entry)) = overlapping.last()
+            && left_first < first
+        {
+            self.ranges.insert(
+                left_first,
+                RangeEntry {
+                    last: first - 1,
+                    value: left_entry.value,
+                    sequence: left_entry.sequence,
+                },
+            );
+        }
+        if let Some(&(_, right_entry)) = overlapping.first()
+            && right_entry.last > last
+        {
+            self.ranges.insert(
+                last + 1,
+                RangeEntry {
+                    last: right_entry.last,
+                    value: right_entry.value,
+                    sequence: right_entry.sequence,
+                },
+            );
+        }
+        self.ranges.insert(
+            first,
+            RangeEntry {
                 last,
                 value,
                 sequence,
-            });
-        }
-        Ok(())
+            },
+        );
     }
 
     /// Adds `first..=last` to the CIDs put so far: the ones new to the map
@@ -155,19 +196,30 @@ impl<V: Copy> RangeMap<V> {
     /// `get(cid)`: the value of the last put that covered the CID.
     pub(crate) fn get(&self, cid: i32) -> Option<V> {
         let single = self.singles.get(&cid).copied();
-        for range in self.ranges.iter().rev() {
-            if single.is_some_and(|(_, sequence)| sequence > range.sequence) {
-                break;
+        let range = self
+            .ranges
+            .range(..=cid)
+            .next_back()
+            .and_then(|(_, entry)| (cid <= entry.last).then_some((entry.value, entry.sequence)));
+        match (single, range) {
+            (Some((single_value, single_seq)), Some((range_value, range_seq))) => {
+                Some(if single_seq > range_seq {
+                    single_value
+                } else {
+                    range_value
+                })
             }
-            if (range.first..=range.last).contains(&cid) {
-                return Some(range.value);
-            }
+            (Some((single_value, _)), None) => Some(single_value),
+            (None, Some((range_value, _))) => Some(range_value),
+            (None, None) => None,
         }
-        single.map(|(value, _)| value)
     }
 
     /// The keys in the order `keySet()` (and `values()`) iterates them.
     pub(crate) fn hash_order(&self) -> Vec<i32> {
+        if self.first_puts.is_empty() {
+            return Vec::new();
+        }
         let mut order = JavaHashSet::new();
         for &(first, last) in &self.first_puts {
             for cid in first..=last {
@@ -394,5 +446,39 @@ mod tests {
             vec![(10, 20), (5, 5), (0, 4), (6, 9), (21, 30)]
         );
         assert_eq!(map.covered.len(), 1);
+    }
+
+    #[test]
+    fn overlapping_ranges_coalesce_to_disjoint_intervals() {
+        let mut map = RangeMap::new();
+        map.put_range(0, 100_000, 500.0).unwrap();
+        for _ in 0..50_000 {
+            map.put_range(0, 100, 500.0).unwrap();
+        }
+        assert!(map.ranges.len() <= 2, "ranges len: {}", map.ranges.len());
+        assert_eq!(map.get(0), Some(500.0));
+        assert_eq!(map.get(100), Some(500.0));
+        assert_eq!(map.get(101), Some(500.0));
+        assert_eq!(map.get(100_000), Some(500.0));
+        assert_eq!(map.get(100_001), None);
+    }
+
+    #[test]
+    fn interval_splitting_respects_singles_sequence() {
+        let mut map = RangeMap::new();
+        map.put_range(0, 1000, 1.0).unwrap();
+        map.put(500, 2.0);
+        map.put_range(0, 100, 3.0).unwrap();
+        assert_eq!(map.get(500), Some(2.0));
+        assert_eq!(map.get(50), Some(3.0));
+        assert_eq!(map.get(200), Some(1.0));
+
+        map.put_range(400, 600, 4.0).unwrap();
+        assert_eq!(map.get(500), Some(4.0));
+        assert_eq!(map.get(399), Some(1.0));
+        assert_eq!(map.get(601), Some(1.0));
+
+        map.put(500, 5.0);
+        assert_eq!(map.get(500), Some(5.0));
     }
 }

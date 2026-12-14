@@ -448,3 +448,52 @@ impl Cid {
         Ok(self.program()?.font_bounding_box())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    use super::load_descendant;
+    use crate::tika::pdf::cos::{Dictionary, Object, Objects};
+
+    #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "regression checks exact Java float parity"
+    )]
+    fn overlapping_w_ranges_compute_average_and_widths_in_milliseconds() {
+        let mut w_entries = Vec::with_capacity(3 + 50_000 * 3);
+        w_entries.extend([
+            Object::Integer(0),
+            Object::Integer(100_000),
+            Object::Integer(500),
+        ]);
+        for _ in 0..50_000 {
+            w_entries.extend([
+                Object::Integer(0),
+                Object::Integer(100),
+                Object::Integer(500),
+            ]);
+        }
+
+        let mut dictionary = Dictionary::new();
+        dictionary.set("Subtype", Object::Name(Rc::from("CIDFontType2")));
+        dictionary.set("W", Object::Array(Rc::new(w_entries)));
+
+        let start = Instant::now();
+        let cid = load_descendant(&dictionary, &Objects::default()).expect("load_descendant");
+        let average = cid.average_font_width().expect("average_font_width");
+        assert_eq!(average, 500.0);
+        assert_eq!(cid.width_for_cid(0).unwrap(), 500.0);
+        assert_eq!(cid.width_for_cid(100).unwrap(), 500.0);
+        assert_eq!(cid.width_for_cid(50_000).unwrap(), 500.0);
+        assert_eq!(cid.width_for_cid(100_000).unwrap(), 500.0);
+        assert_eq!(cid.width_for_cid(100_001).unwrap(), 1000.0);
+        assert!(
+            start.elapsed().as_secs() < 2,
+            "unexpectedly slow: {:?}",
+            start.elapsed()
+        );
+    }
+}
