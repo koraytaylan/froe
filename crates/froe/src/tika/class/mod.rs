@@ -681,11 +681,14 @@ fn read_member(
             access |= ACC_SYNTHETIC;
         } else if field && is(attribute, "ConstantValue") {
             let index = reader.u16(current)?;
-            value = if index == 0 {
+            let constant = if index == 0 {
                 None
             } else {
                 reader.constant(index)?
             };
+            if access & ACC_STATIC != 0 {
+                value = constant;
+            }
         } else if field && is(attribute, "Signature") {
             reader.utf8(current)?;
         } else if !field && is(attribute, "Exceptions") {

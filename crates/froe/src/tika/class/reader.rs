@@ -19,6 +19,10 @@ pub(super) type JString = Vec<u16>;
 /// cached on [`Reader`].
 const MAX_UTF8_BYTES: usize = 64 << 20;
 
+/// Maximum cumulative newly-allocated UTF-16 units across decoded
+/// constant-pool entries cached by [`Reader::constant`].
+const MAX_CONSTANT_UNITS: usize = MAX_UTF8_BYTES / 2;
+
 /// The class file and the constant pool's layout.
 pub(super) struct Reader<'a> {
     bytes: &'a [u8],
@@ -41,6 +45,10 @@ pub(super) struct Reader<'a> {
     utf8_cache: RefCell<HashMap<i32, Rc<[u16]>>>,
     /// Cumulative decoded UTF-16 byte size across `utf8_cache`.
     utf8_bytes: Cell<usize>,
+    /// Interned decoded [`Reader::constant`] entries by constant pool index.
+    constants: RefCell<HashMap<i32, Option<Rc<[u16]>>>>,
+    /// Cumulative newly-allocated UTF-16 units across `constants`.
+    constant_units: Cell<usize>,
     /// `getFirstAttributeOffset()`, once computed.
     first_attribute: Option<i32>,
 }
@@ -138,6 +146,8 @@ impl<'a> Reader<'a> {
             dynamic_units: Cell::new(0),
             utf8_cache: RefCell::new(HashMap::new()),
             utf8_bytes: Cell::new(0),
+            constants: RefCell::new(HashMap::new()),
+            constant_units: Cell::new(0),
             first_attribute: None,
         };
         let version = reader.u16(6)? as u16 as i16;
@@ -386,6 +396,19 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Charges `units` newly-allocated UTF-16 units against [`MAX_CONSTANT_UNITS`].
+    fn charge_constant_units(&self, units: usize) -> Step {
+        let total = self.constant_units.get().saturating_add(units);
+        if total > MAX_CONSTANT_UNITS {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "decoded constant-pool entries exceed 64 MiB heap limit",
+            ));
+        }
+        self.constant_units.set(total);
+        Ok(())
+    }
+
     /// `readConst(index, charBuffer)` as the field's `ConstantValue`,
     /// already `toString`-ed; `None` for a null value.
     pub(super) fn constant(&self, index: i32) -> Step<Option<Rc<[u16]>>> {
@@ -394,19 +417,24 @@ impl<'a> Reader<'a> {
 
     /// [`Reader::constant`] inside the dynamic constants `building`.
     fn constant_in(&self, index: i32, building: &mut Vec<i32>) -> Step<Option<Rc<[u16]>>> {
+        if let Some(cached) = self.constants.borrow().get(&index) {
+            return Ok(cached.clone());
+        }
         let offset = self.offset_of(index)?;
         let text = |text: String| -> Step<Option<Rc<[u16]>>> {
-            Ok(Some(Rc::from(text.encode_utf16().collect::<Vec<u16>>())))
+            let units: Vec<u16> = text.encode_utf16().collect();
+            self.charge_constant_units(units.len())?;
+            Ok(Some(Rc::from(units)))
         };
-        match self.byte(offset.wrapping_sub(1))? {
-            3 => text(self.int(offset)?.to_string()),
+        let decoded = match self.byte(offset.wrapping_sub(1))? {
+            3 => text(self.int(offset)?.to_string())?,
             4 => text(super::super::javanum::float_to_string(f32::from_bits(
                 self.int(offset)? as u32,
-            ))),
-            5 => text(self.long(offset)?.to_string()),
+            )))?,
+            5 => text(self.long(offset)?.to_string())?,
             6 => text(super::super::javanum::double_to_string(f64::from_bits(
                 self.long(offset)? as u64,
-            ))),
+            )))?,
             // `Type.getObjectType(name).toString()`: the descriptor.
             7 => {
                 let Some(name) = self.utf8(offset)? else {
@@ -416,24 +444,29 @@ impl<'a> Reader<'a> {
                     return fail("StringIndexOutOfBoundsException");
                 }
                 if name[0] == u16::from(b'[') {
-                    return Ok(Some(name));
+                    Some(name)
+                } else {
+                    let len = name.len().saturating_add(2);
+                    self.charge_constant_units(len)?;
+                    let mut descriptor = Vec::with_capacity(len);
+                    descriptor.push(u16::from(b'L'));
+                    descriptor.extend_from_slice(&name);
+                    descriptor.push(u16::from(b';'));
+                    Some(Rc::from(descriptor))
                 }
-                let mut descriptor = Vec::with_capacity(name.len() + 2);
-                descriptor.push(u16::from(b'L'));
-                descriptor.extend_from_slice(&name);
-                descriptor.push(u16::from(b';'));
-                Ok(Some(Rc::from(descriptor)))
             }
-            8 => self.utf8(offset),
+            8 => self.utf8(offset)?,
             // `Type.getMethodType(descriptor).toString()`.
             16 => match self.utf8(offset)? {
-                Some(descriptor) => Ok(Some(descriptor)),
-                None => fail("NullPointerException"),
+                Some(descriptor) => Some(descriptor),
+                None => return fail("NullPointerException"),
             },
-            15 => self.handle(offset).map(|handle| Some(Rc::from(handle))),
-            17 => self.dynamic(index, building).map(Some),
-            _ => fail("IllegalArgumentException: constant tag"),
-        }
+            15 => Some(Rc::from(self.handle(offset)?)),
+            17 => Some(self.dynamic(index, building)?),
+            _ => return fail("IllegalArgumentException: constant tag"),
+        };
+        self.constants.borrow_mut().insert(index, decoded.clone());
+        Ok(decoded)
     }
 
     /// `readConstantDynamic(index, charBuffer)` as `ConstantDynamic.toString`:
@@ -533,8 +566,22 @@ impl<'a> Reader<'a> {
         let name = self.utf8(name_and_type)?;
         let descriptor = self.utf8(name_and_type.wrapping_add(2))?;
         let interface = self.byte(reference.wrapping_sub(1))? == 11;
+        let suffix = format!(" ({kind}{})", if interface { " itf" } else { "" });
+        let null_len = 4_usize;
+        let total_len = owner
+            .as_deref()
+            .map_or(null_len, <[u16]>::len)
+            .saturating_add(1)
+            .saturating_add(name.as_deref().map_or(null_len, <[u16]>::len))
+            .saturating_add(descriptor.as_deref().map_or(null_len, <[u16]>::len))
+            .saturating_add(suffix.encode_utf16().count());
+        self.charge_constant_units(total_len)?;
         let null = || "null".encode_utf16().collect::<JString>();
-        let mut out = owner.as_deref().map_or_else(null, <[u16]>::to_vec);
+        let mut out = Vec::with_capacity(total_len);
+        match owner.as_deref() {
+            Some(owner) => out.extend_from_slice(owner),
+            None => out.extend(null()),
+        }
         out.push(u16::from(b'.'));
         match name.as_deref() {
             Some(name) => out.extend_from_slice(name),
@@ -544,7 +591,7 @@ impl<'a> Reader<'a> {
             Some(descriptor) => out.extend_from_slice(descriptor),
             None => out.extend(null()),
         }
-        out.extend(format!(" ({kind}{})", if interface { " itf" } else { "" }).encode_utf16());
+        out.extend(suffix.encode_utf16());
         Ok(out)
     }
 

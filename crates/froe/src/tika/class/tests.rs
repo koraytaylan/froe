@@ -566,3 +566,87 @@ fn interleaved_source_debug_extension_and_deprecated_jumps_halt_within_budget() 
         "expected Undecidable::Hang, got {err:?}"
     );
 }
+
+fn build_method_handle_fields_class(handle_count: u16, field_access: u16) -> Vec<u8> {
+    let huge = "H".repeat(60_000);
+    let mut class = Vec::new();
+    class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes());
+    class.extend_from_slice(&55_u16.to_be_bytes());
+    let cp_count = 12 + handle_count;
+    class.extend_from_slice(&cp_count.to_be_bytes());
+    push_utf8(&mut class, "HandleBomb"); // #1
+    class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+    push_utf8(&mut class, "java/lang/Object"); // #3
+    class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+    push_utf8(&mut class, "ConstantValue"); // #5
+    push_utf8(&mut class, "f"); // #6
+    push_utf8(&mut class, "I"); // #7
+    push_utf8(&mut class, &huge); // #8
+    class.extend_from_slice(&[7, 0, 8]); // #9 Class(#8)
+    class.extend_from_slice(&[12, 0, 8, 0, 8]); // #10 NameAndType(#8, #8)
+    class.extend_from_slice(&[10, 0, 9, 0, 10]); // #11 Methodref(#9, #10)
+    for _ in 0..handle_count {
+        class.extend_from_slice(&[15, 6, 0, 11]); // #12.. MethodHandle(6, #11)
+    }
+    class.extend_from_slice(&0x0021_u16.to_be_bytes());
+    class.extend_from_slice(&2_u16.to_be_bytes());
+    class.extend_from_slice(&4_u16.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes()); // interfaces
+    let field_count = if handle_count == 1 {
+        u16::MAX
+    } else {
+        handle_count
+    };
+    class.extend_from_slice(&field_count.to_be_bytes());
+    for idx in 0..field_count {
+        let handle_idx = if handle_count == 1 { 12 } else { 12 + idx };
+        class.extend_from_slice(&field_access.to_be_bytes());
+        class.extend_from_slice(&6_u16.to_be_bytes()); // name "f"
+        class.extend_from_slice(&7_u16.to_be_bytes()); // descriptor "I"
+        class.extend_from_slice(&1_u16.to_be_bytes()); // attributes_count
+        class.extend_from_slice(&5_u16.to_be_bytes()); // ConstantValue
+        class.extend_from_slice(&2_u32.to_be_bytes());
+        class.extend_from_slice(&handle_idx.to_be_bytes());
+    }
+    class.extend_from_slice(&0_u16.to_be_bytes()); // methods
+    class.extend_from_slice(&0_u16.to_be_bytes()); // class attrs
+    class
+}
+
+#[test]
+fn non_static_fields_intern_and_drop_large_method_handle_constant() {
+    // 1. 65,535 non-static fields referencing one ~180K-unit CONSTANT_MethodHandle:
+    //    Reader::constant interns it via Rc, and read_member drops non-static values.
+    let class = build_method_handle_fields_class(1, 0x0001);
+    let reader = Reader::new(&class).expect("valid class");
+    let first = reader.constant(12).expect("handle").expect("non-null");
+    let second = reader.constant(12).expect("handle").expect("non-null");
+    assert!(Rc::ptr_eq(&first, &second));
+    assert!(first.len() >= 180_000);
+
+    let mut metadata = Metadata::new();
+    let options = Options {
+        write_limit: None,
+        charsets: &JdkCharsets,
+    };
+    let out = parse_class(&class, "application/java-vm", &mut metadata, options)
+        .expect("65,535 non-static MethodHandle fields complete cleanly");
+    assert!(out.to_string_lossy().contains("public int f;"));
+
+    // 2. 300 distinct CONSTANT_MethodHandle entries (~180K units each = 54M units > 32M limit)
+    //    halt cleanly with Undecidable::Heap instead of allocating gigabytes.
+    let distinct = build_method_handle_fields_class(300, 0x0001);
+    let mut metadata = Metadata::new();
+    let err = parse_class(&distinct, "application/java-vm", &mut metadata, options).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ExtractionError::Undecidable {
+                cause: Undecidable::Heap,
+                ..
+            }
+        ),
+        "expected Undecidable::Heap, got {err:?}"
+    );
+}
