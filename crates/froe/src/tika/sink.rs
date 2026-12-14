@@ -127,6 +127,8 @@ const MAXIMUM_DEPTH: usize = 100;
 const OUTPUT_THRESHOLD: u64 = 1_000_000;
 const MAXIMUM_RATIO: u64 = 100;
 const MAXIMUM_PACKAGE_ENTRY_DEPTH: usize = 10;
+/// Maximum number of body events buffered in one [`Recording`].
+const MAX_RECORDED_EVENTS: usize = 2_000_000;
 
 /// An event an embedded parse's `XHTMLContentHandler` sends on from
 /// inside its body, as `EmbeddedContentHandler(BodyContentHandler(..))`
@@ -146,7 +148,7 @@ pub(crate) enum BodyEvent {
     Whitespace(Vec<u16>),
 }
 
-/// The state of a [`Document::recording`].
+/// The state of a [`Document::recording_for`].
 #[derive(Debug, Default)]
 struct Recording {
     /// The body events recorded so far.
@@ -159,6 +161,14 @@ struct Recording {
     in_body: bool,
     /// Whether the characters being passed are ignorable whitespace.
     passing_whitespace: bool,
+    /// Remaining UTF-16 character headroom from the parent document's
+    /// `write_limit`, if any.
+    char_limit: Option<usize>,
+    /// UTF-16 characters recorded in `events` so far (only while `in_body`).
+    recorded_chars: usize,
+    /// Whether `char_limit` has been exceeded so later calls halt without
+    /// growing `events`.
+    limit_reached: bool,
 }
 
 /// One parse's output: the handler chain and the metadata it reads.
@@ -175,7 +185,7 @@ pub(crate) struct Document<'m> {
     /// The input bytes the parser has read so far, which
     /// `SecureContentHandler` weighs the output against.
     pub(crate) bytes_read: u64,
-    /// For an embedded parse ([`Document::recording`]), what it records
+    /// For an embedded parse ([`Document::recording_for`]), what it records
     /// instead of writing.
     recording: Option<Recording>,
     /// Current recursive embedded-document dispatch depth.
@@ -203,21 +213,48 @@ impl<'m> Document<'m> {
         }
     }
 
+    /// Test-only un-bounded [`Self::recording_for`].
+    #[cfg(test)]
+    pub(crate) fn recording(metadata: &'m mut Metadata) -> Self {
+        Self::recording_with_limit(metadata, None)
+    }
+
     /// The output of an embedded parse, whose handler is
     /// `EmbeddedContentHandler(BodyContentHandler(container's handler))`:
     /// its `XHTMLContentHandler`, `SafeContentHandler` and
     /// `SecureContentHandler` (with its own depth and character counts) run
-    /// as for any parse, but there is no write limit, and the events from
-    /// inside the body are recorded for [`Document::replay`] on the
-    /// container's document instead of written; `startDocument`,
-    /// `endDocument` and everything in the head are dropped.
-    pub(crate) fn recording(metadata: &'m mut Metadata) -> Self {
+    /// as for any parse, bounded by `parent`'s remaining `write_limit`
+    /// headroom so an embedded parse cannot record unbounded text or events
+    /// past what the container will accept; the events from inside the body
+    /// are recorded for [`Document::replay`] on the container's document
+    /// instead of written; `startDocument`, `endDocument` and everything in
+    /// the head are dropped.
+    pub(crate) fn recording_for(metadata: &'m mut Metadata, parent: &Document<'_>) -> Self {
+        Self::recording_with_limit(metadata, parent.remaining_write_limit())
+    }
+
+    fn recording_with_limit(metadata: &'m mut Metadata, char_limit: Option<usize>) -> Self {
         let mut document = Self::new(metadata, None);
-        document.recording = Some(Recording::default());
+        document.recording = Some(Recording {
+            char_limit,
+            ..Recording::default()
+        });
         document
     }
 
-    /// The body events a [`Document::recording`] has recorded so far.
+    /// Remaining UTF-16 character headroom under `write_limit`, if any.
+    fn remaining_write_limit(&self) -> Option<usize> {
+        match &self.recording {
+            Some(recording) => recording
+                .char_limit
+                .map(|limit| limit.saturating_sub(recording.recorded_chars)),
+            None => self
+                .write_limit
+                .map(|limit| limit.saturating_sub(self.text.len())),
+        }
+    }
+
+    /// The body events a [`Document::recording_for`] has recorded so far.
     pub(crate) fn take_body_events(&mut self) -> Vec<BodyEvent> {
         self.recording
             .as_mut()
@@ -225,7 +262,7 @@ impl<'m> Document<'m> {
             .unwrap_or_default()
     }
 
-    /// The body events a [`Document::recording`] has recorded so far, each
+    /// The body events a [`Document::recording_for`] has recorded so far, each
     /// with where the parser's reads stood when it came: the bytes read
     /// and whether a read had asked past the data.
     pub(crate) fn take_body_events_read_at(&mut self) -> (Vec<BodyEvent>, Vec<(u64, bool)>) {
@@ -274,14 +311,24 @@ impl<'m> Document<'m> {
     }
 
     /// Records `event` when recording and inside the body.
-    fn record(&mut self, event: BodyEvent) {
+    fn record(&mut self, event: BodyEvent) -> Step {
         let read_at = (self.bytes_read, self.input.past_end.get());
         if let Some(recording) = self.recording.as_mut()
             && recording.in_body
         {
+            if recording.limit_reached {
+                return Err(Halt::WriteLimit);
+            }
+            if recording.events.len() >= MAX_RECORDED_EVENTS {
+                return Err(Halt::undecidable(
+                    super::Undecidable::Heap,
+                    "embedded document body events exceed froe's recording limit",
+                ));
+            }
             recording.events.push(event);
             recording.read_at.push(read_at);
         }
+        Ok(())
     }
 
     /// What Oak indexes once the parser returned `outcome`, as the Java
@@ -330,7 +377,7 @@ impl<'m> Document<'m> {
             self.ignorable_whitespace(&[u16::from(b'\t')])?;
         }
         self.enter(name == "div" && class == Some("package-entry"))?;
-        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)));
+        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)))?;
         Ok(())
     }
 
@@ -340,7 +387,7 @@ impl<'m> Document<'m> {
             return Ok(());
         }
         self.leave();
-        self.record(BodyEvent::End(name.to_owned()));
+        self.record(BodyEvent::End(name.to_owned()))?;
         if ENDLINE.contains(&name) {
             self.newline()?;
         }
@@ -375,14 +422,14 @@ impl<'m> Document<'m> {
     /// `SecureContentHandler` sees it.
     pub(crate) fn start_raw(&mut self, name: &str, class: Option<&str>) -> Step {
         self.enter(name == "div" && class == Some("package-entry"))?;
-        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)));
+        self.record(BodyEvent::Start(name.to_owned(), class.map(str::to_owned)))?;
         Ok(())
     }
 
     /// `endElement` to the handler below `XHTMLContentHandler`.
     pub(crate) fn end_raw(&mut self, name: &str) {
         self.leave();
-        self.record(BodyEvent::End(name.to_owned()));
+        let _ = self.record(BodyEvent::End(name.to_owned()));
     }
 
     /// [`Document::replay`] into the handler below `XHTMLContentHandler`:
@@ -521,14 +568,8 @@ impl<'m> Document<'m> {
         {
             return Err(Halt::failed("Zip bomb detected!"));
         }
-        if let Some(recording) = self.recording.as_ref() {
-            let event = if recording.passing_whitespace {
-                BodyEvent::Whitespace(units.to_vec())
-            } else {
-                BodyEvent::Characters(units.to_vec())
-            };
-            self.record(event);
-            return Ok(());
+        if self.recording.is_some() {
+            return self.pass_recording(units);
         }
         match self.write_limit {
             Some(limit) if self.text.len() + units.len() > limit => {
@@ -541,6 +582,47 @@ impl<'m> Document<'m> {
                 Ok(())
             }
         }
+    }
+
+    /// Records `units` up to the parent's remaining `write_limit` headroom
+    /// (plus one unit so replay still hits `Halt::WriteLimit` with exact
+    /// parity) and caps total buffered events.
+    fn pass_recording(&mut self, units: &[u16]) -> Step {
+        let Some(recording) = self.recording.as_ref() else {
+            return Ok(());
+        };
+        if !recording.in_body {
+            return Ok(());
+        }
+        if recording.limit_reached {
+            return Err(Halt::WriteLimit);
+        }
+        let passing_whitespace = recording.passing_whitespace;
+        let (kept, hit_limit) = match recording.char_limit {
+            Some(limit) if recording.recorded_chars.saturating_add(units.len()) > limit => {
+                let room = limit.saturating_sub(recording.recorded_chars);
+                let take = room.saturating_add(1).min(units.len());
+                (&units[..take], true)
+            }
+            _ => (units, false),
+        };
+        let kept_len = kept.len();
+        let event = if passing_whitespace {
+            BodyEvent::Whitespace(kept.to_vec())
+        } else {
+            BodyEvent::Characters(kept.to_vec())
+        };
+        self.record(event)?;
+        if let Some(recording) = self.recording.as_mut() {
+            recording.recorded_chars = recording.recorded_chars.saturating_add(kept_len);
+            if hit_limit {
+                recording.limit_reached = true;
+            }
+        }
+        if hit_limit {
+            return Err(Halt::WriteLimit);
+        }
+        Ok(())
     }
 }
 
@@ -666,5 +748,66 @@ mod tests {
             }
         }
         assert!(matches!(outcome, Err(Halt::Error(_))));
+    }
+
+    /// `Document::recording_for` caps recorded characters and `Recording::events`
+    /// under a small `write_limit` while preserving exact replay parity.
+    #[test]
+    fn recording_for_bounds_events_under_write_limit() {
+        let mut outer_meta = Metadata::new();
+        let mut outer = Document::new(&mut outer_meta, Some(10));
+        outer.start("p").unwrap();
+        outer.characters(&units("ab")).unwrap();
+
+        let mut inner_meta = Metadata::new();
+        let mut inner = Document::recording_for(&mut inner_meta, &outer);
+        inner.start("p").unwrap();
+        let huge = vec![u16::from(b'x'); 100_000];
+        let step = inner.characters(&huge);
+        assert_eq!(step, Err(Halt::WriteLimit));
+        // Subsequent calls after `limit_reached` also halt without growing `events`.
+        assert_eq!(inner.start("span"), Err(Halt::WriteLimit));
+        assert_eq!(inner.characters(&units("tail")), Err(Halt::WriteLimit));
+
+        let rec = inner.recording.as_ref().unwrap();
+        assert_eq!(rec.events.len(), 2);
+        assert!(rec.recorded_chars <= 5);
+
+        let events = inner.take_body_events();
+        assert_eq!(outer.replay(&events), Err(Halt::WriteLimit));
+        assert_eq!(
+            outer.finish(Err(Halt::WriteLimit)).unwrap(),
+            "\n\n\n\nabxxxx"
+        );
+    }
+
+    /// `Recording::events` is capped at `MAX_RECORDED_EVENTS` even without a `write_limit`.
+    #[test]
+    fn recording_caps_events_at_max_recorded_events() {
+        let mut metadata = Metadata::new();
+        let mut inner = Document::recording(&mut metadata);
+        inner.start("div").unwrap();
+        let mut outcome = Ok(());
+        for _ in 0..=MAX_RECORDED_EVENTS {
+            outcome = inner.start("span");
+            if outcome.is_err() {
+                break;
+            }
+            outcome = inner.end("span");
+            if outcome.is_err() {
+                break;
+            }
+        }
+        assert!(matches!(
+            outcome,
+            Err(Halt::Error(ExtractionError::Undecidable {
+                cause: super::super::Undecidable::Heap,
+                ..
+            }))
+        ));
+        assert_eq!(
+            inner.recording.as_ref().unwrap().events.len(),
+            MAX_RECORDED_EVENTS
+        );
     }
 }

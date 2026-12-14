@@ -350,7 +350,7 @@ pub(crate) fn text_and_csv_finds_no_charset(content: &[u8], metadata: &Metadata)
 /// `EmbeddedContentHandler(BodyContentHandler(..))`.
 ///
 /// The embedded parse runs with its own handler chain and no write limit
-/// ([`Document::recording`]); its body events then reach `document`'s
+/// ([`Document::recording_for`]); its body events then reach `document`'s
 /// chain ([`Document::replay`]), where the container's write limit and
 /// `SecureContentHandler` apply and propagate. The embedded parse's own
 /// failure — a `TikaException`, which is also what `CompositeParser` makes
@@ -406,7 +406,7 @@ fn embedded_body(
     }
     let parser = choose_parser(metadata, &media_type);
     let outcome = {
-        let mut embedded = Document::recording(metadata);
+        let mut embedded = Document::recording_for(metadata, document);
         embedded.embedded_depth = document.embedded_depth + 1;
         let embedded_options = Options {
             write_limit: None,

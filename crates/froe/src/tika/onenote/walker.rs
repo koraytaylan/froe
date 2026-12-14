@@ -55,6 +55,9 @@ const MAXIMUM_WALK_DEPTH: usize = 256;
 /// Maximum cumulative `IOException` stream exception records kept in
 /// metadata across the walk (including quiet-node replays).
 const MAX_STREAM_EXCEPTIONS: usize = 10_000;
+/// Maximum cumulative `walk_node` visits across a single `Walker::walk`
+/// so an emitting DAG cannot force exponential traversal.
+const MAX_WALK_VISITS: usize = 2_000_000;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
@@ -132,6 +135,8 @@ pub(super) struct Walker<'w, 'm, 'a> {
     deepest: usize,
     /// `IOException`s recorded in the metadata so far.
     stream_exceptions: usize,
+    /// Cumulative `walk_node` visits so far.
+    walk_visits: usize,
     /// Walks that wrote nothing, by node and author flags: the walk is
     /// exponential in a chain of objects that refer to the next one twice,
     /// and a walk that writes nothing is repeated without being redone.
@@ -164,6 +169,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
             events: 0,
             deepest: 0,
             stream_exceptions: 0,
+            walk_visits: 0,
             quiet: HashMap::new(),
         }
     }
@@ -184,6 +190,13 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
     /// `walkFileNode`, with the recursion bounds froe needs: a node met
     /// again inside its own walk repeats forever.
     fn walk_node(&mut self, node: &'w FileNode) -> Outcome {
+        self.walk_visits += 1;
+        if self.walk_visits > MAX_WALK_VISITS {
+            return Err(Fault::undecidable(
+                Undecidable::Hang,
+                "OneNoteParser: node walk visits exceed froe's traversal budget",
+            ));
+        }
         let key = std::ptr::from_ref(node) as usize;
         let repeated = self.stack.iter().find(|(seen, _)| *seen == key).copied();
         if let Some((_, events_then)) = repeated
@@ -705,5 +718,55 @@ mod tests {
         walker.walk().unwrap();
         assert_eq!(walker.collected.authors.as_slice().len(), 1);
         assert_eq!(walker.collected.authors.as_slice()[0].len(), CHUNK_LEN);
+    }
+
+    #[test]
+    fn emitting_fifty_level_dag_hits_max_walk_visits() {
+        use super::property;
+
+        const LEVELS: usize = 50;
+        let guid = |n: usize| ExtendedGuid {
+            guid: [0; 16],
+            number: n as i64,
+        };
+        let mut children = Vec::with_capacity(LEVELS);
+        let mut objects = HashMap::new();
+        for level in 0..LEVELS {
+            objects.insert(guid(level), vec![level]);
+            let mut node = FileNode::default();
+            if level + 1 < LEVELS {
+                node.property_set = Some(vec![PropertyValue {
+                    property_type: 1,
+                    compact_ids: vec![guid(level + 1), guid(level + 1)],
+                    ..PropertyValue::default()
+                }]);
+            } else {
+                node.property_set = Some(vec![PropertyValue {
+                    property_id: property::TEXT_EXTENDED_ASCII,
+                    raw_data: ChunkReference { start: 0, count: 1 },
+                    ..PropertyValue::default()
+                }]);
+            }
+            children.push(node);
+        }
+        let root = FileNodeList {
+            has_header: true,
+            children,
+        };
+        let backing = b"x";
+        let mut file = FileAccess::new(backing);
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        document.bytes_read = 25_000;
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
+        let err = walker.walk().unwrap_err();
+        assert!(
+            matches!(err, Fault::Undecidable(Undecidable::Hang, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }

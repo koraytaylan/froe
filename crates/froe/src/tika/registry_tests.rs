@@ -95,3 +95,45 @@ fn embedded_xml_replays_raw_or_formatted() {
     assert_eq!(parse(true), " x\u{85}\n");
     assert_eq!(parse(false), "\n\n\n\n x\u{FFFD}\n\n");
 }
+
+/// An embedded `OneNote` or text payload parsed under a small `write_limit`
+/// halts promptly with exact write-limit parity.
+#[test]
+fn embedded_payload_under_small_write_limit_halts_promptly() {
+    use crate::java_charset::JdkCharsets;
+
+    let mut container = Metadata::new();
+    let mut document = Document::new(&mut container, Some(12));
+    let mut metadata = Metadata::new();
+    metadata.set_name("Content-Type", "text/plain; charset=UTF-8");
+    let options = Options {
+        write_limit: Some(12),
+        charsets: &JdkCharsets,
+    };
+    let content = vec![b'a'; 1_000_000];
+    let step = parse_embedded_body(&mut document, &content, &mut metadata, options);
+    assert_eq!(step, Err(Halt::WriteLimit));
+    assert_eq!(document.finish(step).unwrap(), "\n\n\n\naaaaaaaa");
+
+    // Also verify an embedded OneNote payload emitting text under a small write limit.
+    let mut onenote_bytes = vec![0_u8; 300];
+    onenote_bytes[32] = 1;
+    onenote_bytes[48..64].copy_from_slice(&[
+        0x2F, 0xE9, 0x8D, 0x63, 0xD4, 0xA6, 0xC1, 0x4B, 0x9A, 0x36, 0xB3, 0xFC, 0x25, 0x11, 0xA5,
+        0xB7,
+    ]);
+    for _ in 0..10_000 {
+        onenote_bytes.extend_from_slice(b"OneNote body line\0");
+    }
+    let mut on_container = Metadata::new();
+    let mut on_doc = Document::new(&mut on_container, Some(10));
+    let mut on_meta = Metadata::new();
+    on_meta.set_name("Content-Type", "application/onenote; format=one");
+    let on_options = Options {
+        write_limit: Some(10),
+        charsets: &JdkCharsets,
+    };
+    let on_step = parse_embedded_body(&mut on_doc, &onenote_bytes, &mut on_meta, on_options);
+    assert_eq!(on_step, Err(Halt::WriteLimit));
+    assert_eq!(on_doc.finish(on_step).unwrap().to_string_lossy().len(), 10);
+}

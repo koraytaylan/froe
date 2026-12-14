@@ -139,7 +139,7 @@ pub(crate) fn parse_embedded_entry(
     let follows = follows(parser);
     let length = content.len() as u64;
     let (outcome, mut events, mut read_at, asked_past) = {
-        let mut embedded = Document::recording(metadata);
+        let mut embedded = Document::recording_for(metadata, document);
         embedded.embedded_depth = document.embedded_depth + 1;
         embedded.input = Input {
             end: stream.end,
