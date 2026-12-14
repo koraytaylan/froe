@@ -46,7 +46,7 @@ pub(crate) fn apply_standalone_segment_cleanup(
     // fresh, lazy provider over the exact active set and certify every source
     // before the first mutation; recovered/indexless archives and incomplete
     // graph/BRF metadata are never eligible for standalone cleanup.
-    let repository = crate::store::Repository::open_with_progress(directory, observer)?;
+    let repository = crate::store::Repository::open_regular_with_progress(directory, observer)?;
     reject_duplicate_active_segments(repository.archives())?;
     certify_active_archives_with_progress(&repository, repository.archives(), observer)?;
     apply_standalone_segment_cleanup_from_archives(

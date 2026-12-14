@@ -540,7 +540,7 @@ fn gather_plan_facts(
     observer: &mut dyn ProgressObserver,
     warnings: &mut Vec<String>,
 ) -> Result<GatheredPlanFacts> {
-    let repository = Repository::open_with_progress(directory, observer)?;
+    let repository = Repository::open_regular_with_progress(directory, observer)?;
     let current_head = repository.head_record_identifier();
 
     // An index-less active archive blocks every generation decision, and

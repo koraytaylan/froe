@@ -381,7 +381,7 @@ impl PreparedEdit {
         )?;
         let head_before = store.head();
         let journal_lines_before =
-            crate::journal::read_journal(&self.directory.join("journal.log"))?.len();
+            crate::journal::read_journal_regular_file(&self.directory.join("journal.log"))?.len();
         let published = self.write_and_publish(&store, head_before);
         if published.is_err() {
             let current = store.head();

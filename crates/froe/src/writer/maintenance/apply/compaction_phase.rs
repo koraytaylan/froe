@@ -362,7 +362,7 @@ pub(crate) fn verify_applied_state(state: &mut AppliedState<'_>) -> Result<Recor
     } = state;
     let directory = *directory;
     let expected_head_after = *expected_head_after;
-    let final_repository = Repository::open_with_progress(directory, observer)?;
+    let final_repository = Repository::open_regular_with_progress(directory, observer)?;
     let head_after = final_repository.head_record_identifier();
     if head_after != expected_head_after {
         return Err(Error::InvalidFormat {

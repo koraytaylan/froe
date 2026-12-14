@@ -144,8 +144,8 @@ pub(super) fn install_target_generation<'a>(
     generations
         .iter()
         .find(|generation| {
-            std::fs::metadata(directory.join(&generation.file_name))
-                .is_ok_and(|metadata| metadata.len() != 0)
+            std::fs::symlink_metadata(directory.join(&generation.file_name))
+                .is_ok_and(|metadata| metadata.is_file() && metadata.len() != 0)
         })
         .unwrap_or(&generations[0])
 }

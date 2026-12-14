@@ -4,10 +4,10 @@
 use super::archive_numbering::physical_archive_names;
 use super::recovery::{
     any_recoverable_segment, recover_archive_number, select_writable_generation,
+    validate_archive_file_names_regular,
 };
 use super::startup::{RepairedArchive, existing_staging_residue, install_target_generation};
 use crate::error::{Error, Result};
-use crate::tar_archive::archive::TarArchiveReader;
 use crate::tar_archive::file_name::{ArchiveFileName, select_newest_file_generations};
 use std::fmt::Write as _;
 use std::path::Path;
@@ -178,12 +178,9 @@ pub(crate) fn repair_indexless_archive_numbers(
     // directory listing happened to yield first. Repairing into that is a
     // nondeterministic, irreversible rewrite of a store that the very next
     // `Repository::open` refuses outright.
-    select_newest_file_generations(
-        &names
-            .iter()
-            .map(|name| name.file_name.clone())
-            .collect::<Vec<_>>(),
-    )?;
+    let file_names: Vec<String> = names.iter().map(|name| name.file_name.clone()).collect();
+    select_newest_file_generations(&file_names)?;
+    validate_archive_file_names_regular(directory, &file_names)?;
     let mut by_number: std::collections::BTreeMap<u32, Vec<ArchiveFileName>> =
         std::collections::BTreeMap::new();
     for parsed in names {
@@ -221,9 +218,11 @@ pub(crate) fn repair_indexless_archive_numbers(
                     .iter()
                     .rev()
                     .find_map(|candidate| {
-                        TarArchiveReader::open(&directory.join(&candidate.file_name))
-                            .ok()
-                            .and_then(|reader| reader.recovery_reason().map(str::to_owned))
+                        crate::store::open_regular_archive_no_follow(
+                            &directory.join(&candidate.file_name),
+                        )
+                        .ok()
+                        .and_then(|reader| reader.recovery_reason().map(str::to_owned))
                     })
                     .unwrap_or_else(|| "the index could not be read".to_owned());
                 // `recover_archive_number` unlinks its own staging file before
@@ -298,4 +297,51 @@ pub(super) fn unfinished_repair_refusal(
         );
     }
     Error::InvalidFormat { details }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::{VersionTwoAlreadyEstablished, repair_indexless_archive_numbers};
+    use crate::progress::DiscardedProgress;
+    use crate::writer::store_writer::WritableRepository;
+    use crate::writer::store_writer::test_support::TestDirectory;
+
+    #[test]
+    fn repair_indexless_archive_numbers_refuses_symlinked_tar_without_following() {
+        let directory = TestDirectory::new("repair-symlink-tar");
+        let outside = TestDirectory::new("repair-symlink-outside");
+        std::fs::create_dir_all(&outside.path).expect("create outside dir");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+
+        let external_tar = outside.path.join("indexless.tar");
+        let mut bytes = std::fs::read(directory.path.join("data00000a.tar")).expect("read tar");
+        // Corrupt the trailing index magic so the target archive is indexless.
+        let tail = bytes.len() - 4;
+        bytes[tail..].copy_from_slice(b"XXXX");
+        std::fs::write(&external_tar, &bytes).expect("write external indexless tar");
+
+        std::fs::remove_file(directory.path.join("data00000a.tar")).expect("remove regular tar");
+        std::os::unix::fs::symlink(&external_tar, directory.path.join("data00000a.tar"))
+            .expect("symlink indexless tar");
+
+        let mut authorize = VersionTwoAlreadyEstablished;
+        let error = repair_indexless_archive_numbers(
+            &directory.path,
+            &mut DiscardedProgress,
+            &mut authorize,
+        )
+        .expect_err("repair_indexless_archive_numbers must refuse symlinked .tar");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(
+            std::fs::read(&external_tar).expect("external tar untouched"),
+            bytes,
+            "external symlink target must remain unmodified"
+        );
+    }
 }

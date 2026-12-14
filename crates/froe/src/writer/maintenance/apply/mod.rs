@@ -60,7 +60,7 @@ pub(super) fn apply_prepared(
         // replaced. Version-two stores do this once inside the segment apply;
         // only the one-time manifest transition needs an additional pass so a
         // bad source cannot leave even a compatible metadata upgrade behind.
-        let repository = Repository::open_with_progress(&directory, observer)?;
+        let repository = Repository::open_regular_with_progress(&directory, observer)?;
         reject_duplicate_active_segments(&repository)?;
         certify_active_archives_with_progress(&repository, repository.archives(), observer)?;
     }

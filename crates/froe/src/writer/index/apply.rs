@@ -412,7 +412,7 @@ fn build_and_publish(
     head_before: RecordIdentifier,
 ) -> Result<PublishedRun> {
     let journal_lines_before =
-        crate::journal::read_journal(&prepared.directory.join("journal.log"))?.len();
+        crate::journal::read_journal_regular_file(&prepared.directory.join("journal.log"))?.len();
 
     let mut rebuilt = {
         let mut writer = store.record_writer(store.writing_generation()?);

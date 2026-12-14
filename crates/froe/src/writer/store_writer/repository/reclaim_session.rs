@@ -238,7 +238,8 @@ impl WritableRepository {
         observer: &mut dyn crate::progress::ProgressObserver,
     ) -> Result<crate::store::Repository> {
         let base_names = self.base_archive_names();
-        let repository = crate::store::Repository::open_with_progress(&self.directory, observer)?;
+        let repository =
+            crate::store::Repository::open_regular_with_progress(&self.directory, observer)?;
         reject_duplicate_active_segments(repository.archives())?;
         let base_archives: Vec<&TarArchiveReader> = repository
             .archives()

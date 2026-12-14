@@ -50,7 +50,7 @@ pub(crate) fn rewrite_journal_for_run(
         }
     } else if options.contains(MaintenanceTask::Journal) {
         repository_lock.validate_path_identity(directory)?;
-        let repository = Repository::open_with_progress(directory, observer)?;
+        let repository = Repository::open_regular_with_progress(directory, observer)?;
         let head = repository.head_record_identifier();
         verify_exact_super_root(&repository, head, observer)?;
         let raw = scan_raw_journal(directory)?;

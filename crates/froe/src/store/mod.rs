@@ -29,7 +29,7 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{JournalEntry, read_journal};
+use crate::journal::{JournalEntry, read_journal, read_journal_regular_file};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
@@ -89,16 +89,43 @@ impl Repository {
         directory: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
+        Self::open_with_progress_mode(directory, observer, false)
+    }
+
+    /// Opens the segment store in `directory` read-only while verifying every
+    /// `.tar` archive and `journal.log` is a regular file opened with
+    /// `O_NOFOLLOW` on Unix.
+    pub(crate) fn open_regular(directory: &Path) -> Result<Self> {
+        Self::open_regular_with_progress(directory, &mut DiscardedProgress)
+    }
+
+    /// Opens the segment store in `directory` read-only, exactly like
+    /// [`Self::open_regular`], reporting the archive scan to `observer`.
+    pub(crate) fn open_regular_with_progress(
+        directory: &Path,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        Self::open_with_progress_mode(directory, observer, true)
+    }
+
+    fn open_with_progress_mode(
+        directory: &Path,
+        observer: &mut dyn ProgressObserver,
+        require_regular_files: bool,
+    ) -> Result<Self> {
         if !directory.is_dir() {
             return Err(Error::InvalidFormat {
                 details: format!("{} is not a directory", directory.display()),
             });
         }
 
-        let archive_file_names = list_archive_file_names(directory)?;
-        check_manifest(directory, ArchivePresence::of(&archive_file_names))?;
-
-        let archives = open_archives_newest_valid_first(directory, &archive_file_names, observer)?;
+        let archives = if require_regular_files {
+            open_regular_archives_no_follow_with_progress(directory, observer)?
+        } else {
+            let archive_file_names = list_archive_file_names(directory)?;
+            check_manifest(directory, ArchivePresence::of(&archive_file_names))?;
+            open_archives_newest_valid_first(directory, &archive_file_names, observer)?
+        };
 
         // Reserved up front from the archives' own entry counts. Growing a
         // map of this size by doubling holds the old and new tables at once
@@ -114,7 +141,12 @@ impl Repository {
             }
         }
 
-        let journal_entries = read_journal(&directory.join("journal.log"))?;
+        let journal_path = directory.join("journal.log");
+        let journal_entries = if require_regular_files {
+            read_journal_regular_file(&journal_path)?
+        } else {
+            read_journal(&journal_path)?
+        };
         let head_record_identifier = journal_entries
             .iter()
             .filter_map(JournalEntry::record_identifier)
@@ -327,4 +359,110 @@ where
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(key.clone(), value.clone());
     Ok(value)
+}
+
+/// Opens a single `.tar` archive read-only while verifying it is a regular
+/// file, using `O_NOFOLLOW` on Unix, and verifying `(dev, ino)` identity
+/// between `symlink_metadata` and the opened file descriptor.
+pub(crate) fn open_regular_archive_no_follow(path: &Path) -> Result<TarArchiveReader> {
+    let link_metadata = std::fs::symlink_metadata(path)?;
+    if !link_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "archive {} changed file identity while opening",
+                    path.display()
+                ),
+            });
+        }
+    }
+    TarArchiveReader::open_file(path, &file)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::Repository;
+    use crate::writer::store_writer::WritableRepository;
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("froe-store-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn open_regular_refuses_symlinked_archive_and_journal_without_following() {
+        let store = TempDir::new("open-regular-symlinks");
+        let outside = TempDir::new("open-regular-outside");
+        std::fs::create_dir_all(&outside.path).expect("create outside dir");
+        {
+            let writer = WritableRepository::open(&store.path).expect("bootstrap");
+            writer.close().expect("close");
+        }
+
+        // Replace journal.log with a symlink to an external copy of journal.log.
+        let external_journal = outside.path.join("journal.log");
+        std::fs::copy(store.path.join("journal.log"), &external_journal).expect("copy journal");
+        std::fs::remove_file(store.path.join("journal.log")).expect("remove journal");
+        std::os::unix::fs::symlink(&external_journal, store.path.join("journal.log"))
+            .expect("symlink journal");
+
+        assert!(
+            Repository::open_regular(&store.path).is_err(),
+            "open_regular must refuse symlinked journal.log"
+        );
+
+        // Restore regular journal.log and replace data00000a.tar with a symlink
+        // to an external copy of data00000a.tar.
+        std::fs::remove_file(store.path.join("journal.log")).expect("remove journal symlink");
+        std::fs::copy(&external_journal, store.path.join("journal.log")).expect("restore journal");
+
+        let external_tar = outside.path.join("data00000a.tar");
+        std::fs::copy(store.path.join("data00000a.tar"), &external_tar).expect("copy tar");
+        std::fs::remove_file(store.path.join("data00000a.tar")).expect("remove tar");
+        std::os::unix::fs::symlink(&external_tar, store.path.join("data00000a.tar"))
+            .expect("symlink tar");
+
+        assert!(
+            Repository::open_regular(&store.path).is_err(),
+            "open_regular must refuse symlinked .tar archive"
+        );
+    }
 }

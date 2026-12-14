@@ -493,7 +493,7 @@ impl WritableRepository {
         // opening binds the journal head but indexes all active segments, so
         // finalized session segments remain addressable before their new head
         // is appended to the journal.
-        let provider = crate::store::Repository::open(&self.directory)?;
+        let provider = crate::store::Repository::open_regular(&self.directory)?;
         let archives = provider.archives();
         reject_duplicate_active_segments(archives)?;
         let base_names: std::collections::HashSet<&str> = self

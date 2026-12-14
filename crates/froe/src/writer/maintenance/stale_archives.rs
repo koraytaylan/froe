@@ -42,14 +42,10 @@ pub(super) fn plan_stale_archives(
         let mut indexed_but_incomplete = None;
         for candidate in &group {
             let path = directory.join(&candidate.file_name);
-            if std::fs::symlink_metadata(&path)?.len() == 0 {
+            if regular_archive_metadata(&path)?.len() == 0 {
                 continue;
             }
-            let Some(opened) =
-                archive_reader_for_letter(directory, &candidate.file_name, repository)
-            else {
-                continue;
-            };
+            let opened = archive_reader_for_letter(directory, &candidate.file_name, repository)?;
             if opened.reader().is_recovered() {
                 continue;
             }
@@ -73,7 +69,7 @@ pub(super) fn plan_stale_archives(
         if let Some(winner) = winner {
             for candidate in &group {
                 if candidate.file_name != winner {
-                    let metadata = std::fs::symlink_metadata(directory.join(&candidate.file_name))?;
+                    let metadata = regular_archive_metadata(&directory.join(&candidate.file_name))?;
                     let bytes = metadata.len();
                     stale.push(StaleArchive {
                         file_name: candidate.file_name.clone(),
@@ -93,7 +89,7 @@ pub(super) fn plan_stale_archives(
         } else {
             let mut nonempty = Vec::new();
             for candidate in &group {
-                let metadata = std::fs::symlink_metadata(directory.join(&candidate.file_name))?;
+                let metadata = regular_archive_metadata(&directory.join(&candidate.file_name))?;
                 let bytes = metadata.len();
                 if bytes == 0 {
                     stale.push(StaleArchive {
@@ -149,20 +145,29 @@ impl OpenedArchive<'_> {
     }
 }
 
+fn regular_archive_metadata(path: &Path) -> Result<std::fs::Metadata> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    Ok(metadata)
+}
+
 fn archive_reader_for_letter<'repository>(
     directory: &Path,
     file_name: &str,
     repository: &'repository Repository,
-) -> Option<OpenedArchive<'repository>> {
+) -> Result<OpenedArchive<'repository>> {
     if let Some(selected) = repository
         .archives()
         .iter()
         .find(|archive| archive.file_name() == file_name)
     {
-        return Some(OpenedArchive::Selected(selected));
+        return Ok(OpenedArchive::Selected(selected));
     }
-    TarArchiveReader::open(&directory.join(file_name))
-        .ok()
+    crate::store::open_regular_archive_no_follow(&directory.join(file_name))
         .map(OpenedArchive::Other)
 }
 
@@ -715,6 +720,52 @@ mod tests {
         assert_eq!(
             std::fs::read(&damaged).expect("damaged bytes"),
             b"not a complete tar archive"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_stale_archives_refuses_symlinked_tar_without_following() {
+        let directory = TestDirectory::repository("stale-symlink-tar");
+        let outside = TestDirectory::new("stale-symlink-outside");
+        std::fs::create_dir_all(&outside.path).expect("create outside dir");
+        let external_tar = outside.path.join("external.tar");
+        std::fs::copy(directory.path.join("data00000a.tar"), &external_tar).expect("copy tar");
+
+        // Case 1: a non-selected candidate letter (b) is a symlink added after
+        // opening the repository.
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let candidate_link = directory.path.join("data00000b.tar");
+        std::os::unix::fs::symlink(&external_tar, &candidate_link).expect("symlink candidate");
+        let mut warnings = Vec::new();
+        assert!(
+            super::plan_stale_archives(
+                &directory.path,
+                &repository,
+                &mut warnings,
+                &mut crate::progress::DiscardedProgress,
+            )
+            .is_err(),
+            "plan_stale_archives must refuse a symlinked candidate .tar"
+        );
+
+        // Case 2: the newer letter (b) is valid and selected, and the superseded
+        // letter (a) is a symlink.
+        std::fs::remove_file(&candidate_link).expect("remove candidate symlink");
+        std::fs::copy(&external_tar, &candidate_link).expect("copy regular b");
+        let repository_with_b = Repository::open(&directory.path).expect("open with b");
+        std::fs::remove_file(directory.path.join("data00000a.tar")).expect("remove regular a");
+        std::os::unix::fs::symlink(&external_tar, directory.path.join("data00000a.tar"))
+            .expect("symlink superseded a");
+        assert!(
+            super::plan_stale_archives(
+                &directory.path,
+                &repository_with_b,
+                &mut warnings,
+                &mut crate::progress::DiscardedProgress,
+            )
+            .is_err(),
+            "plan_stale_archives must refuse a symlinked superseded .tar"
         );
     }
 }
