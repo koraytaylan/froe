@@ -201,10 +201,14 @@ impl WritableRepository {
         // holds. The ordering has no on-disk consequence in the success
         // path.
         let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
-        let journal_file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(directory.join("journal.log"))?;
+        let mut journal_options = std::fs::OpenOptions::new();
+        journal_options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            journal_options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let journal_file = journal_options.open(directory.join("journal.log"))?;
 
         // Writing needs collision-safe segment identifiers; without the
         // operating system entropy source there is no safe way to write.
@@ -509,9 +513,9 @@ impl WritableRepository {
     }
 }
 
-struct UncommittedManifestUpgrade {
-    path: PathBuf,
-    committed: bool,
+pub(super) struct UncommittedManifestUpgrade {
+    pub(super) path: PathBuf,
+    pub(super) committed: bool,
 }
 
 impl Drop for UncommittedManifestUpgrade {
@@ -522,7 +526,7 @@ impl Drop for UncommittedManifestUpgrade {
     }
 }
 
-fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
+pub(super) fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
     let mut output = source.to_vec();
     if !output.is_empty() {
         match output.last() {
@@ -535,14 +539,17 @@ fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
     output
 }
 
-fn create_exclusive_manifest_staging(directory: &Path) -> Result<(PathBuf, File)> {
+pub(super) fn create_exclusive_manifest_staging(directory: &Path) -> Result<(PathBuf, File)> {
     for counter in 0..1000u16 {
         let path = directory.join(format!("manifest.cleaning.{counter:03}"));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        match options.open(&path) {
             Ok(file) => return Ok((path, file)),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error.into()),
@@ -672,5 +679,25 @@ mod tests {
             "a second writable session must be refused"
         );
         store.close().expect("close");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_open_rejects_symlinked_journal_log() {
+        let directory = TestDirectory::new("symlinked-journal");
+        let outside = directory.path.join("outside-journal.log");
+        std::fs::write(&outside, b"untouched\n").expect("write outside target");
+        std::os::unix::fs::symlink(&outside, directory.path.join("journal.log"))
+            .expect("create journal.log symlink");
+
+        assert!(
+            WritableRepository::open(&directory.path).is_err(),
+            "WritableRepository::open must reject a symlinked journal.log"
+        );
+        assert_eq!(
+            std::fs::read(&outside).expect("read outside target"),
+            b"untouched\n",
+            "symlinked journal.log target must not be modified"
+        );
     }
 }

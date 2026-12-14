@@ -2,15 +2,23 @@
 //! generations, and the residue an interrupted session left.
 
 use super::archive_numbering::physical_archive_names;
+use super::file_identity::{
+    FileAccess, open_regular_file_no_follow, preserve_file_metadata, sync_directory_strict,
+};
 use super::recovery::open_archive_numbers_for_writing;
-use crate::error::Result;
+use super::repository::{
+    UncommittedManifestUpgrade, create_exclusive_manifest_staging, manifest_upgrade_bytes,
+};
+use crate::error::{Error, Result};
 use crate::tar_archive::archive::TarArchiveReader;
 use crate::tar_archive::file_name::{ArchiveFileName, select_newest_file_generations};
+use std::io::{Read as _, Write as _};
 use std::path::Path;
 
-/// Rewrites the manifest with `store.version=2` after validating it with
-/// the same rules as the read path (archives without a manifest are the
-/// legacy format; versions above 2 are from a newer Oak).
+/// Validates the store manifest with the same rules as the read path and
+/// installs or upgrades it atomically to `store.version=2` when absent or
+/// at version 1, preserving existing properties and leaving version-2
+/// manifests intact.
 pub(super) fn check_and_update_manifest(directory: &Path) -> Result<()> {
     #[allow(
         clippy::case_sensitive_file_extension_comparisons,
@@ -27,11 +35,57 @@ pub(super) fn check_and_update_manifest(directory: &Path) -> Result<()> {
     } else {
         crate::store::ArchivePresence::Absent
     };
-    crate::store::check_manifest(directory, archives)?;
-    std::fs::write(
-        directory.join("manifest"),
-        "#written by froe\nstore.version=2\n",
-    )?;
+    let manifest_path = directory.join("manifest");
+    match std::fs::symlink_metadata(&manifest_path) {
+        Ok(metadata) => {
+            if !metadata.file_type().is_file() {
+                return Err(Error::InvalidFormat {
+                    details: format!("{} is not a regular file", manifest_path.display()),
+                });
+            }
+            crate::store::check_manifest(directory, archives)?;
+            let mut file = open_regular_file_no_follow(&manifest_path, FileAccess::ReadOnly)?;
+            let mut source = String::new();
+            file.read_to_string(&mut source)?;
+            if crate::store::parse_manifest_store_version(&source)? >= 2 {
+                return Ok(());
+            }
+            let output = manifest_upgrade_bytes(source.as_bytes());
+            write_manifest_bytes_atomically(directory, &manifest_path, &output, Some(&metadata))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            crate::store::check_manifest(directory, archives)?;
+            write_manifest_bytes_atomically(
+                directory,
+                &manifest_path,
+                b"#written by froe\nstore.version=2\n",
+                None,
+            )
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn write_manifest_bytes_atomically(
+    directory: &Path,
+    manifest_path: &Path,
+    bytes: &[u8],
+    preserve_from: Option<&std::fs::Metadata>,
+) -> Result<()> {
+    let (temporary_path, mut temporary) = create_exclusive_manifest_staging(directory)?;
+    let mut guard = UncommittedManifestUpgrade {
+        path: temporary_path.clone(),
+        committed: false,
+    };
+    temporary.write_all(bytes)?;
+    if let Some(metadata) = preserve_from {
+        preserve_file_metadata(&temporary, metadata)?;
+    }
+    temporary.sync_all()?;
+    drop(temporary);
+    std::fs::rename(&temporary_path, manifest_path)?;
+    guard.committed = true;
+    sync_directory_strict(directory)?;
     Ok(())
 }
 
@@ -291,5 +345,61 @@ mod tests {
             .expect("and still writable")
             .close()
             .expect("close");
+    }
+
+    #[test]
+    fn writable_open_preserves_custom_manifest_keys_for_v2_and_v1_upgrades() {
+        let directory = TestDirectory::new("manifest-preserve-keys");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+
+        let manifest_path = directory.path.join("manifest");
+        let custom_v2 = "custom.key=kept-v2\nstore.version=2\n";
+        std::fs::write(&manifest_path, custom_v2).expect("write custom v2 manifest");
+        {
+            let store = WritableRepository::open(&directory.path).expect("reopen v2");
+            store.close().expect("close");
+        }
+        assert_eq!(
+            std::fs::read_to_string(&manifest_path).expect("read v2 manifest"),
+            custom_v2,
+            "existing store.version=2 manifest must be left intact"
+        );
+
+        let custom_v1 = "custom.key=kept-v1\nstore.version=1\n";
+        std::fs::write(&manifest_path, custom_v1).expect("write custom v1 manifest");
+        {
+            let store = WritableRepository::open(&directory.path).expect("upgrade v1");
+            store.close().expect("close");
+        }
+        let upgraded = std::fs::read_to_string(&manifest_path).expect("read upgraded manifest");
+        assert!(
+            upgraded.contains("custom.key=kept-v1"),
+            "v1->v2 manifest upgrade must preserve custom keys: {upgraded}"
+        );
+        assert_eq!(
+            crate::store::read_manifest_store_version(&manifest_path).expect("parse version"),
+            2
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_open_rejects_dangling_manifest_symlink() {
+        let directory = TestDirectory::new("manifest-dangling-symlink");
+        let target = directory.path.join("outside-manifest.txt");
+        std::os::unix::fs::symlink(&target, directory.path.join("manifest"))
+            .expect("create dangling manifest symlink");
+
+        assert!(
+            WritableRepository::open(&directory.path).is_err(),
+            "WritableRepository::open must reject a symlinked manifest"
+        );
+        assert!(
+            !target.exists(),
+            "dangling manifest symlink target must not be created"
+        );
     }
 }
