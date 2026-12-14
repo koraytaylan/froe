@@ -288,15 +288,70 @@ pub(super) fn recovery_backup_file_bytes(directory: &Path) -> Result<u64> {
     Ok(bytes)
 }
 
+const MAX_GC_LOG_BYTES: u64 = 64 * 1024 * 1024;
+
 pub(super) fn read_optional_regular_file(path: &Path) -> Result<Option<Vec<u8>>> {
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_file() => Ok(Some(std::fs::read(path)?)),
-        Ok(_) => Err(Error::InvalidFormat {
+    use std::io::Read as _;
+
+    let link_metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !link_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
             details: format!("{} is not a regular file", path.display()),
-        }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
+        });
     }
+
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("{} is not a regular file", path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(Error::InvalidFormat {
+                details: format!("{} changed file identity while opening", path.display()),
+            });
+        }
+    }
+    if file_metadata.len() > MAX_GC_LOG_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "{} exceeds maximum size of {MAX_GC_LOG_BYTES} bytes",
+                path.display()
+            ),
+        });
+    }
+
+    let mut bytes = Vec::new();
+    file.take(MAX_GC_LOG_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_GC_LOG_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "{} exceeds maximum size of {MAX_GC_LOG_BYTES} bytes",
+                path.display()
+            ),
+        });
+    }
+    Ok(Some(bytes))
 }
 
 #[cfg(test)]
@@ -524,5 +579,55 @@ mod tests {
             b"do not follow"
         );
         assert!(path.is_symlink());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_optional_regular_file_refuses_symlinks_and_oversized_files() {
+        let directory = TestDirectory::new("read-optional-regular-file");
+
+        let target = directory.path.join("outside-gc.log");
+        std::fs::write(&target, b"gc-entry\n").expect("write target");
+        let symlink_path = directory.path.join("gc.log");
+        std::os::unix::fs::symlink(&target, &symlink_path).expect("symlink gc.log");
+
+        let symlink_error = read_optional_regular_file(&symlink_path)
+            .expect_err("symlinked gc.log must be refused");
+        assert!(
+            matches!(symlink_error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat for symlinked gc.log, got {symlink_error:?}"
+        );
+
+        let dangling_path = directory.path.join("dangling.log");
+        std::os::unix::fs::symlink(directory.path.join("missing.log"), &dangling_path)
+            .expect("dangling symlink");
+        let dangling_error = read_optional_regular_file(&dangling_path)
+            .expect_err("dangling symlink must be refused");
+        assert!(
+            matches!(dangling_error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat for dangling symlink, got {dangling_error:?}"
+        );
+
+        let oversized_path = directory.path.join("oversized.log");
+        let oversized_file = File::create(&oversized_path).expect("create oversized file");
+        oversized_file
+            .set_len(MAX_GC_LOG_BYTES + 1)
+            .expect("extend sparse oversized file");
+        let oversized_error = read_optional_regular_file(&oversized_path)
+            .expect_err("oversized gc.log must be refused");
+        assert!(
+            matches!(oversized_error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat for oversized gc.log, got {oversized_error:?}"
+        );
+
+        assert_eq!(
+            read_optional_regular_file(&target).expect("regular file succeeds"),
+            Some(b"gc-entry\n".to_vec())
+        );
+        assert_eq!(
+            read_optional_regular_file(&directory.path.join("absent.log"))
+                .expect("absent file returns None"),
+            None
+        );
     }
 }
