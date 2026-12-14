@@ -58,6 +58,11 @@ use super::{STACK_DEPTH, on_sized_thread};
 /// larger ones were not measured.
 pub(super) const MEMBER_LIMIT: usize = 4000;
 
+/// Maximum cumulative recursive expansion steps in `add_to_union_list`.
+/// Bounds exponential branch expansion even when distinct `OR` branches
+/// collapse to equal flattened `AND` keys in `Target::set`.
+const MAX_UNION_EXPANSION_STEPS: usize = MEMBER_LIMIT * 4;
+
 /// `java.lang.StringIndexOutOfBoundsException`.
 const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
 
@@ -450,6 +455,7 @@ impl JavaHashed for Key<'_> {
 struct Target<'a> {
     set: JavaLinkedHashSet<Key<'a>>,
     oversized: bool,
+    steps: usize,
 }
 
 /// One `convertToUnion()` of a parsed constraint.
@@ -590,6 +596,7 @@ impl Conversion<'_> {
         let mut target = Target {
             set: JavaLinkedHashSet::new(),
             oversized: false,
+            steps: 0,
         };
         self.add_to_union_list(Node::Tree(this), &mut target);
         if target.oversized {
@@ -605,6 +612,12 @@ impl Conversion<'_> {
     /// `AndImpl.addToUnionList(target)` of the `AND` `this`.
     fn add_to_union_list<'a>(&mut self, this: Node<'a>, target: &mut Target<'a>) {
         if target.oversized {
+            return;
+        }
+        target.steps += 1;
+        if target.steps > MAX_UNION_EXPANSION_STEPS {
+            target.oversized = true;
+            target.set = JavaLinkedHashSet::new();
             return;
         }
         let and = self.pull_or_right(&this);
@@ -661,5 +674,86 @@ impl Conversion<'_> {
         let or = all.remove(position);
         all.push(or);
         self.new_and(all)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::NodeState;
+    use crate::content::property::PropertyType;
+    use crate::query::language::sql2::{Dialect, ParseOptions, parse};
+    use crate::writer::content_edit::fixture::{Node as FixtureNode, write, writer};
+
+    fn parse_query(statement: &str) -> Query {
+        let types = FixtureNode::typed("rep:NodeTypes").child(
+            "nt:base",
+            FixtureNode::typed("rep:NodeType")
+                .prop("jcr:nodeTypeName", PropertyType::Name, "nt:base")
+                .boolean("jcr:isMixin", false)
+                .names("rep:namedSingleValuedProperties", &["jcr:primaryType"]),
+        );
+        let root = FixtureNode::typed("rep:root").child(
+            "jcr:system",
+            FixtureNode::typed("rep:system").child("jcr:nodeTypes", types),
+        );
+        let mut w = writer();
+        let head = write(&mut w, &root);
+        let segments = w.finish().unwrap();
+        let state = NodeState::new(&segments, head);
+        let units: Vec<u16> = statement.encode_utf16().collect();
+        let options = ParseOptions {
+            dialect: Dialect::Sql2,
+            allow_literals: true,
+        };
+        match parse(&units, options, &state).expect(statement) {
+            Statement::Query(query) => query,
+            Statement::Union(_) => panic!("unexpected union: {statement}"),
+        }
+    }
+
+    #[test]
+    fn add_to_union_list_bounds_exponential_step_blowup() {
+        fn flatten_and(constraint: Constraint, out: &mut Vec<Constraint>) {
+            match constraint {
+                Constraint::And(children) => {
+                    for child in children {
+                        flatten_and(child, out);
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+
+        let factor = "([a] = 1 or ([a] = 1 and [a] = 1))";
+        let mut factors = vec![factor; 30];
+        factors.push("([b] = 1 or [b] = 2)");
+        let sql = format!("select * from [nt:base] where {}", factors.join(" and "));
+        let mut parsed = parse_query(&sql);
+
+        let start = std::time::Instant::now();
+        // Left-deep binary `AND` from SQL-2 parsing hits `MAX_UNION_EXPANSION_STEPS`
+        // at an inner `AND` (`Oversized`), which its parent `AND` turns into `Ok(None)`.
+        assert!(alternative(&parsed, &Settings::IMAGE).unwrap().is_none());
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "left-deep union expansion took {:?}",
+            start.elapsed()
+        );
+
+        // Flatten the `AND` spine into one 31-child `Constraint::And`: hits the
+        // step cap directly in `add_to_union_list` and returns `STACK_DEPTH`.
+        let mut flat = Vec::new();
+        flatten_and(parsed.constraint.take().unwrap(), &mut flat);
+        parsed.constraint = Some(Constraint::And(flat));
+
+        let start = std::time::Instant::now();
+        let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
+        assert_eq!(err.refusal, Some(STACK_DEPTH));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(15),
+            "flat union expansion took {:?}",
+            start.elapsed()
+        );
     }
 }
