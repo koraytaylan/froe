@@ -87,14 +87,13 @@ impl<'a> FileAccess<'a> {
         }
     }
 
-    /// `read(ByteBuffer)` into a buffer of `length` bytes: what is there is
-    /// consumed, and a buffer the file cannot fill throws once the file
-    /// is exhausted.
-    pub(super) fn read_exact(&mut self, length: usize) -> Outcome<Vec<u8>> {
+    /// Zero-copy [`Self::read_exact`]: borrows the consumed slice without
+    /// allocating, updating `position` and checking EOF identically.
+    pub(super) fn slice_exact(&mut self, length: usize) -> Outcome<&'a [u8]> {
         let start = self.position as usize;
         let available = self.bytes.len().saturating_sub(start);
         let taken = available.min(length);
-        let bytes = self.bytes[start..start + taken].to_vec();
+        let bytes = &self.bytes[start..start + taken];
         self.position += taken as i64;
         if taken < length {
             return Err(Fault::Io("End of stream reached earlier than expected"));
@@ -102,15 +101,28 @@ impl<'a> FileAccess<'a> {
         Ok(bytes)
     }
 
-    /// `ByteBuffer.allocate(length)` then `read`: a negative length is
-    /// `IllegalArgumentException`.
-    pub(super) fn read_allocated(&mut self, length: i32) -> Outcome<Vec<u8>> {
+    /// Zero-copy [`Self::read_allocated`]: borrows the slice after checking
+    /// for a negative length.
+    pub(super) fn slice_allocated(&mut self, length: i32) -> Outcome<&'a [u8]> {
         let Ok(length) = usize::try_from(length) else {
             return Err(Fault::thrown(format!(
                 "IllegalArgumentException: capacity < 0: ({length} < 0)"
             )));
         };
-        self.read_exact(length)
+        self.slice_exact(length)
+    }
+
+    /// `read(ByteBuffer)` into a buffer of `length` bytes: what is there is
+    /// consumed, and a buffer the file cannot fill throws once the file
+    /// is exhausted.
+    pub(super) fn read_exact(&mut self, length: usize) -> Outcome<Vec<u8>> {
+        self.slice_exact(length).map(<[u8]>::to_vec)
+    }
+
+    /// `ByteBuffer.allocate(length)` then `read`: a negative length is
+    /// `IllegalArgumentException`.
+    pub(super) fn read_allocated(&mut self, length: i32) -> Outcome<Vec<u8>> {
+        self.slice_allocated(length).map(<[u8]>::to_vec)
     }
 }
 

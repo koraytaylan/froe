@@ -67,9 +67,11 @@ pub(super) struct AuthorSet {
 
 impl AuthorSet {
     /// Inserts `bytes` if not already present, preserving first-seen order.
-    fn insert(&mut self, bytes: Vec<u8>) {
-        if self.seen.insert(bytes.clone()) {
-            self.ordered.push(bytes);
+    fn insert(&mut self, bytes: &[u8]) {
+        if !self.seen.contains(bytes) {
+            let owned = bytes.to_vec();
+            self.seen.insert(owned.clone());
+            self.ordered.push(owned);
         }
     }
 
@@ -305,7 +307,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         if length < 0 {
             return Err(Fault::thrown("IllegalArgumentException: capacity < 0"));
         }
-        let Ok(bytes) = self.file.read_exact(length as usize) else {
+        let Ok(bytes) = self.file.slice_exact(length as usize) else {
             // The `IOException` is recorded on the parent's metadata.
             self.stream_exception()?;
             return Ok(());
@@ -313,7 +315,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         let mut embedded_metadata = Metadata::new();
         parse_embedded(
             self.document,
-            &bytes,
+            bytes,
             &mut embedded_metadata,
             false,
             self.options,
@@ -410,7 +412,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         );
         if id == property::TEXT_EXTENDED_ASCII {
             let bytes = self.raw_bytes(value.raw_data)?;
-            let text = decode_fixed("US-ASCII", &bytes);
+            let text = decode_fixed("US-ASCII", bytes);
             return self.paragraph(&text);
         }
         if !is_binary {
@@ -423,22 +425,22 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
             return Err(Fault::thrown("TikaMemoryLimitException: binary property"));
         }
         if id == property::RICH_EDIT_TEXT_UNICODE {
-            let bytes = self.file.read_allocated(content.room() as i32)?;
-            return self.rich_text(&bytes);
+            let bytes = self.file.slice_allocated(content.room() as i32)?;
+            return self.rich_text(bytes);
         }
         Ok(())
     }
 
-    /// Positions to `raw_data` and reads `size()` bytes after the
+    /// Positions to `raw_data` and borrows `size()` bytes after the
     /// `TikaMemoryLimitException` check.
-    fn raw_bytes(&mut self, raw_data: ChunkReference) -> Outcome<Vec<u8>> {
+    fn raw_bytes(&mut self, raw_data: ChunkReference) -> Outcome<&'a [u8]> {
         let mut content = Cursor::at_file(self.file);
         content.reposition(self.file, raw_data)?;
         let size = content.room() as i32;
         if i64::from(size) > self.file.size() {
             return Err(Fault::thrown("TikaMemoryLimitException: property data"));
         }
-        self.file.read_allocated(size)
+        self.file.slice_allocated(size)
     }
 
     /// `handleRichEditTextUnicode`: the text before the first aligned
@@ -653,5 +655,55 @@ mod tests {
         let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
         walker.walk().unwrap();
         assert_eq!(walker.collected.authors.as_slice(), expected.as_slice());
+    }
+
+    #[test]
+    fn repeated_multi_mb_references_borrow_without_copy_churn() {
+        use super::property;
+
+        const NODES: usize = 2_500;
+        const CHUNK_LEN: usize = 2 * 1024 * 1024;
+        let backing = vec![0x41_u8; CHUNK_LEN];
+        let chunk = ChunkReference {
+            start: 0,
+            count: CHUNK_LEN as i64,
+        };
+        let mut children = Vec::with_capacity(NODES);
+        for index in 0..NODES {
+            let mut properties = vec![PropertyValue {
+                property_id: 0x1C00_0001,
+                property_type: 7,
+                raw_data: chunk,
+                ..PropertyValue::default()
+            }];
+            if index % 10 == 0 {
+                properties.push(PropertyValue {
+                    property_id: property::AUTHOR,
+                    raw_data: chunk,
+                    ..PropertyValue::default()
+                });
+            }
+            children.push(FileNode {
+                property_set: Some(properties),
+                file_data: Some(chunk),
+                ..FileNode::default()
+            });
+        }
+        let root = FileNodeList {
+            has_header: true,
+            children,
+        };
+        let objects = HashMap::new();
+        let mut file = FileAccess::new(&backing);
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
+        walker.walk().unwrap();
+        assert_eq!(walker.collected.authors.as_slice().len(), 1);
+        assert_eq!(walker.collected.authors.as_slice()[0].len(), CHUNK_LEN);
     }
 }
