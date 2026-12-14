@@ -76,9 +76,15 @@ pub(super) struct PredictorStream {
     current_row_data: usize,
     /// Whether the current row's predictor byte was read.
     predictor_read: bool,
+    /// Total input bytes fed into [`Self::write`].
+    input_bytes: usize,
     /// The underlying stream.
     output: Vec<u8>,
 }
+
+/// Maximum input bytes accepted for an empty-row PNG predictor before
+/// refusing as a hang (each byte produces zero output bytes).
+const MAX_EMPTY_ROW_INPUT: usize = 1 << 20;
 
 /// `java.lang.ArrayIndexOutOfBoundsException` as the JVM words it.
 fn out_of_bounds(index: i32, length: usize) -> PdfError {
@@ -154,12 +160,26 @@ impl PredictorStream {
             last_row: vec![0; length],
             current_row_data: 0,
             predictor_read: false,
+            input_bytes: 0,
             output: Vec::new(),
         })
     }
 
     /// `write(byte[], int, int)`.
     fn write(&mut self, bytes: &[u8]) -> PdfResult<()> {
+        self.input_bytes = self.input_bytes.saturating_add(bytes.len());
+        if self.current_row.is_empty() && self.input_bytes > MAX_EMPTY_ROW_INPUT {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Hang,
+                "a PNG predictor with empty rows exceeds the input byte limit".to_owned(),
+            ));
+        }
+        if self.input_bytes > MAXIMUM_DECODED.saturating_mul(2) {
+            return Err(super::heap(&format!(
+                "a predictor input beyond {} bytes",
+                MAXIMUM_DECODED.saturating_mul(2)
+            )));
+        }
         let mut offset = 0;
         while offset < bytes.len() {
             if self.predictor_per_row && self.current_row_data == 0 && !self.predictor_read {
@@ -407,4 +427,69 @@ fn png_paeth(bytes_per_pixel: i32, row: &mut [u8], last: &[u8]) -> PdfResult<()>
         store(row, p, (paeth + chosen) & 0xff)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::{MAXIMUM_DECODED, PredictorStream};
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, Stream};
+    use crate::tika::pdf::filter::decode_stream;
+    use crate::zlib::{CompressionLevel, Deflater, FlushMode, Wrapper};
+
+    /// Compresses `input` into a zlib-wrapped Flate stream.
+    fn deflate_zlib(input: &[u8]) -> Vec<u8> {
+        let mut deflater = Deflater::new(CompressionLevel::BEST_COMPRESSION, Wrapper::Zlib);
+        deflater.set_input(input);
+        deflater.finish();
+        let mut compressed = Vec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            let written = deflater.deflate(&mut chunk, FlushMode::None).unwrap();
+            compressed.extend_from_slice(&chunk[..written]);
+            if deflater.finished() {
+                break;
+            }
+        }
+        compressed
+    }
+
+    #[test]
+    fn empty_row_png_predictor_bomb_terminates_promptly_with_hang() {
+        // 20 MiB of zeros compressed into a tiny Flate stream with /Predictor 10 /Columns 0.
+        let zeros = vec![0u8; 20 << 20];
+        let compressed = deflate_zlib(&zeros);
+        assert!(compressed.len() < 64 * 1024);
+
+        let mut decode_parms = Dictionary::new();
+        decode_parms.set("Predictor", Object::Integer(10));
+        decode_parms.set("Columns", Object::Integer(0));
+
+        let mut dictionary = Dictionary::new();
+        dictionary.set("Filter", Object::Name(Rc::from("FlateDecode")));
+        dictionary.set("DecodeParms", Object::Dictionary(Rc::new(decode_parms)));
+
+        let stream = Stream {
+            dictionary,
+            data: Rc::from(compressed),
+        };
+        let err = decode_stream(&stream, &Objects::default()).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Hang, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn predictor_stream_enforces_overall_input_cap() {
+        let mut stream = PredictorStream::new(10, 1, 8, 1).unwrap();
+        stream.input_bytes = MAXIMUM_DECODED.saturating_mul(2);
+        let err = stream.write(&[0]).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
 }
