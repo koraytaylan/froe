@@ -67,8 +67,12 @@ pub struct RecoveryBackupSurvey {
 pub fn survey_recovery_backups(directory: &Path) -> Result<RecoveryBackupSurvey> {
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
+    collect_recovery_backup_survey(&directory)
+}
+
+fn collect_recovery_backup_survey(directory: &Path) -> Result<RecoveryBackupSurvey> {
     let mut survey = RecoveryBackupSurvey::default();
-    for entry in std::fs::read_dir(&directory)? {
+    for entry in std::fs::read_dir(directory)? {
         let entry = entry?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
@@ -77,6 +81,9 @@ pub fn survey_recovery_backups(directory: &Path) -> Result<RecoveryBackupSurvey>
             continue;
         }
         let metadata = std::fs::symlink_metadata(entry.path())?;
+        if !metadata.file_type().is_file() {
+            continue;
+        }
         survey.files += 1;
         survey.bytes = survey.bytes.saturating_add(metadata.len());
     }
@@ -148,5 +155,26 @@ mod tests {
             error.to_string().contains("is not a repository directory"),
             "unexpected refusal: {error}"
         );
+    }
+
+    #[test]
+    fn non_regular_recovery_backup_entries_are_skipped() {
+        let directory = TestDirectory::repository("survey-non-regular-backup");
+        std::fs::create_dir_all(directory.path.join("journal.log.bak.000"))
+            .expect("create directory named like backup");
+        #[cfg(unix)]
+        {
+            let outside = directory.path.join("outside.txt");
+            std::fs::write(&outside, b"outside-content").expect("write outside");
+            std::os::unix::fs::symlink(&outside, directory.path.join("journal.log.bak.001"))
+                .expect("create symlink named like backup");
+        }
+        std::fs::write(directory.path.join("journal.log.bak.002"), b"real")
+            .expect("write regular backup");
+
+        let backups = collect_recovery_backup_survey(&directory.path).expect("collect backups");
+        assert_eq!(backups, RecoveryBackupSurvey { files: 1, bytes: 4 });
+        survey_recovery_backups(&directory.path)
+            .expect_err("shape validation also rejects non-regular managed backup entry");
     }
 }
