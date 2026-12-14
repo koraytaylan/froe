@@ -28,6 +28,9 @@ mod union_conversion;
 
 pub(crate) use union_conversion::alternative;
 
+use std::cell::OnceCell;
+use std::rc::Rc;
+
 use crate::java_hash::{GenericJavaHashMap, GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
 use crate::query::QueryError;
 use crate::query::model::ast::{
@@ -510,81 +513,246 @@ pub(crate) fn concat(parent: &JavaText, sub: &JavaText) -> Result<JavaText, Quer
 /// conversion keeps the tree recursion-light along the left-deep chains
 /// the parser builds: a level takes over the set of the level below.
 pub(crate) fn simplify(constraint: Constraint) -> Constraint {
-    simplify_inner(constraint, false).into_hashed().constraint
+    into_constraint(&simplify_inner(constraint, false).into_polar(), false)
 }
 
-/// A constraint and its `hashCode()`, computed once.
-#[derive(Debug, Clone)]
-struct Hashed {
-    hash: i32,
+/// `List.hashCode()` over polar nodes in polarity `flip`.
+fn list_hash_polar<'p>(items: impl IntoIterator<Item = &'p PolarNode>, flip: bool) -> i32 {
+    items.into_iter().fold(1i32, |hash, item| {
+        hash.wrapping_mul(31)
+            .wrapping_add(item.hash_with_polarity(flip))
+    })
+}
+
+fn negate_leaf_constraint(constraint: &Constraint) -> Constraint {
+    match constraint {
+        Constraint::Not(child) => (**child).clone(),
+        Constraint::FullTextSearch { .. } => {
+            let mut copy = constraint.clone();
+            if let Constraint::FullTextSearch { negated, .. } = &mut copy {
+                *negated = !*negated;
+            }
+            copy
+        }
+        other => Constraint::Not(Box::new(other.clone())),
+    }
+}
+
+/// A simplified constraint paired with a polarity flag so De Morgan negation
+/// over `OR`/`AND` flips in O(1) without re-walking or re-hashing subtrees.
+#[derive(Clone)]
+struct PolarNode {
+    negated: bool,
+    node: Rc<Node>,
+}
+
+struct Node {
+    pos_hash: i32,
+    kind: NodeKind,
+}
+
+struct LeafData {
     constraint: Constraint,
+    negated: OnceCell<(i32, Constraint)>,
 }
 
-impl Hashed {
-    fn new(constraint: Constraint) -> Self {
-        Self {
-            hash: constraint.java_hash_code(),
-            constraint,
+enum NodeKind {
+    And {
+        items: Vec<PolarNode>,
+        negated: OnceCell<PolarNode>,
+    },
+    Or {
+        items: Vec<PolarNode>,
+        neg_hash: i32,
+    },
+    Leaf(Box<LeafData>),
+}
+
+enum Resolved<'a> {
+    /// `(is_and, items, flip)`
+    Group(bool, &'a [PolarNode], bool),
+    Leaf(&'a Constraint),
+}
+
+impl Node {
+    fn negated_leaf(leaf: &LeafData) -> &(i32, Constraint) {
+        leaf.negated.get_or_init(|| {
+            let c = negate_leaf_constraint(&leaf.constraint);
+            (c.java_hash_code(), c)
+        })
+    }
+
+    fn neg_hash(&self) -> i32 {
+        match &self.kind {
+            NodeKind::Or { neg_hash, .. } => *neg_hash,
+            NodeKind::And { items, negated } => negated
+                .get_or_init(|| negate_and_items(items))
+                .java_hash_code(),
+            NodeKind::Leaf(leaf) => Self::negated_leaf(leaf).0,
         }
     }
 }
 
-impl JavaHashed for Hashed {
-    fn java_hash_code(&self) -> i32 {
-        self.hash
+impl PolarNode {
+    fn leaf(constraint: Constraint, negated: bool) -> Self {
+        let pos_hash = constraint.java_hash_code();
+        let kind = NodeKind::Leaf(Box::new(LeafData {
+            constraint,
+            negated: OnceCell::new(),
+        }));
+        Self {
+            negated,
+            node: Rc::new(Node { pos_hash, kind }),
+        }
     }
 
-    fn java_equals(&self, other: &Self) -> bool {
-        self.constraint.java_equals(&other.constraint)
+    fn or(items: Vec<PolarNode>, negated: bool) -> Self {
+        let pos_hash = list_hash_polar(&items, false);
+        let neg_hash = list_hash_polar(&items, true);
+        let kind = NodeKind::Or { items, neg_hash };
+        Self {
+            negated,
+            node: Rc::new(Node { pos_hash, kind }),
+        }
+    }
+
+    fn negate(mut self) -> Self {
+        self.negated = !self.negated;
+        self
+    }
+
+    fn hash_with_polarity(&self, flip: bool) -> i32 {
+        if self.negated ^ flip {
+            self.node.neg_hash()
+        } else {
+            self.node.pos_hash
+        }
+    }
+
+    fn resolve(self) -> Self {
+        if self.negated
+            && let NodeKind::And { items, negated } = &self.node.kind
+        {
+            return negated.get_or_init(|| negate_and_items(items)).clone();
+        }
+        self
+    }
+
+    fn resolved_view(&self, flip: bool) -> Resolved<'_> {
+        match (self.negated ^ flip, &self.node.kind) {
+            (false, NodeKind::And { items, .. }) => Resolved::Group(true, items, false),
+            (true, NodeKind::Or { items, .. }) => Resolved::Group(true, items, true),
+            (false, NodeKind::Or { items, .. }) => Resolved::Group(false, items, false),
+            (true, NodeKind::And { items, negated }) => negated
+                .get_or_init(|| negate_and_items(items))
+                .resolved_view(false),
+            (false, NodeKind::Leaf(leaf)) => Resolved::Leaf(&leaf.constraint),
+            (true, NodeKind::Leaf(leaf)) => Resolved::Leaf(&Node::negated_leaf(leaf).1),
+        }
+    }
+
+    fn equals_with_polarity(&self, self_flip: bool, other: &Self, other_flip: bool) -> bool {
+        if (self.negated ^ self_flip) == (other.negated ^ other_flip)
+            && Rc::ptr_eq(&self.node, &other.node)
+        {
+            return true;
+        }
+        if self.hash_with_polarity(self_flip) != other.hash_with_polarity(other_flip) {
+            return false;
+        }
+        match (
+            self.resolved_view(self_flip),
+            other.resolved_view(other_flip),
+        ) {
+            (Resolved::Group(aa, a, af), Resolved::Group(ba, b, bf)) => {
+                aa == ba
+                    && a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(x, y)| x.equals_with_polarity(af, y, bf))
+            }
+            (Resolved::Leaf(a), Resolved::Leaf(b)) => a.java_equals(b),
+            _ => false,
+        }
     }
 }
 
-/// `List.hashCode()` over the children's hashes.
-fn list_hash<'h>(hashes: impl IntoIterator<Item = &'h Hashed>) -> i32 {
-    hashes.into_iter().fold(1i32, |hash, item| {
-        hash.wrapping_mul(31).wrapping_add(item.hash)
-    })
+impl JavaHashed for PolarNode {
+    fn java_hash_code(&self) -> i32 {
+        self.hash_with_polarity(false)
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self.equals_with_polarity(false, other, false)
+    }
+}
+
+fn negate_and_items(items: &[PolarNode]) -> PolarNode {
+    let mut state = OrState::default();
+    for item in items {
+        absorb_into_or(&mut state, Simple::One(item.clone().negate()));
+    }
+    Simple::Or(state).into_polar()
 }
 
 /// A simplified constraint, kept open so that the level above can take it
 /// over: an `AND`'s set, an `OR`'s state, or any other constraint.
 enum Simple {
     /// `AndImpl.simplify`'s set; one element means that element.
-    And(JavaLinkedHashSet<Hashed>),
+    And(JavaLinkedHashSet<PolarNode>),
     /// `OrImpl.simplify`'s state; one constraint means that constraint.
     Or(OrState),
     /// Every other result.
-    One(Hashed),
+    One(PolarNode),
 }
 
 impl Simple {
-    /// The constraint `simplify()` returns.
-    fn into_hashed(self) -> Hashed {
+    /// The polar node `simplify()` represents.
+    fn into_polar(self) -> PolarNode {
         match self {
             Self::And(set) => {
-                let mut items: Vec<Hashed> = set.into_keys().collect();
+                let mut items: Vec<PolarNode> = set.into_keys().collect();
                 if items.len() == 1 {
                     return items.pop().expect("one element");
                 }
-                let hash = list_hash(&items);
-                Hashed {
-                    hash,
-                    constraint: Constraint::And(items.into_iter().map(|i| i.constraint).collect()),
+                let pos_hash = list_hash_polar(&items, false);
+                let kind = NodeKind::And {
+                    items,
+                    negated: OnceCell::new(),
+                };
+                PolarNode {
+                    negated: false,
+                    node: Rc::new(Node { pos_hash, kind }),
                 }
             }
             Self::Or(state) => {
-                let mut items = state.into_constraints();
+                let mut items = state.into_polar_nodes();
                 if items.len() == 1 {
-                    return items.pop().expect("one element");
-                }
-                let hash = list_hash(&items);
-                Hashed {
-                    hash,
-                    constraint: Constraint::Or(items.into_iter().map(|i| i.constraint).collect()),
+                    items.pop().expect("one element")
+                } else {
+                    PolarNode::or(items, false)
                 }
             }
-            Self::One(hashed) => hashed,
+            Self::One(polar) => polar.resolve(),
         }
+    }
+}
+
+#[inline(never)]
+fn into_constraint(polar: &PolarNode, flip: bool) -> Constraint {
+    match polar.resolved_view(flip) {
+        Resolved::Group(is_and, items, child_flip) => {
+            let children = items
+                .iter()
+                .map(|item| into_constraint(item, child_flip))
+                .collect();
+            if is_and {
+                Constraint::And(children)
+            } else {
+                Constraint::Or(children)
+            }
+        }
+        Resolved::Leaf(constraint) => constraint.clone(),
     }
 }
 
@@ -596,7 +764,7 @@ impl Simple {
 /// no other constraint can equal a merged one (their texts differ).
 #[derive(Default)]
 struct OrState {
-    others: JavaLinkedHashSet<Hashed>,
+    others: JavaLinkedHashSet<PolarNode>,
     /// `in`, a `LinkedHashMap`: entries in insertion order.
     merged: Vec<(DynamicOperand, JavaLinkedHashSet<StaticOperand>)>,
     /// The entry of each operand (`DynamicOperandImpl.equals`, by text).
@@ -609,21 +777,24 @@ impl OrState {
     }
 
     /// `simplified.add(simple)`, then the merge.
-    fn add(&mut self, item: Hashed) {
-        match item.constraint {
-            Constraint::Comparison {
-                operand1,
-                operator: Operator::Equal,
-                operand2,
-            } => self.merge(operand1, [operand2]),
-            Constraint::In { operand1, operand2 } => self.merge(operand1, operand2),
-            constraint => {
-                self.others.insert(Hashed {
-                    hash: item.hash,
-                    constraint,
-                });
+    fn add(&mut self, item: PolarNode) {
+        let item = item.resolve();
+        if !item.negated
+            && let NodeKind::Leaf(leaf) = &item.node.kind
+        {
+            match &leaf.constraint {
+                Constraint::Comparison {
+                    operand1,
+                    operator: Operator::Equal,
+                    operand2,
+                } => return self.merge(operand1.clone(), [operand2.clone()]),
+                Constraint::In { operand1, operand2 } => {
+                    return self.merge(operand1.clone(), operand2.iter().cloned());
+                }
+                _ => {}
             }
         }
+        self.others.insert(item);
     }
 
     fn merge(&mut self, operand: DynamicOperand, values: impl IntoIterator<Item = StaticOperand>) {
@@ -652,8 +823,8 @@ impl OrState {
     }
 
     /// The constraints of the simplified `OR`, in order.
-    fn into_constraints(self) -> Vec<Hashed> {
-        let mut items: Vec<Hashed> = self.others.into_keys().collect();
+    fn into_polar_nodes(self) -> Vec<PolarNode> {
+        let mut items: Vec<PolarNode> = self.others.into_keys().collect();
         for (operand1, values) in self.merged {
             let mut values: Vec<StaticOperand> = values.into_keys().collect();
             let constraint = if values.len() == 1 {
@@ -668,13 +839,13 @@ impl OrState {
                     operand2: values,
                 }
             };
-            items.push(Hashed::new(constraint));
+            items.push(PolarNode::leaf(constraint, false));
         }
         items
     }
 }
 
-fn absorb_into_and(set: &mut JavaLinkedHashSet<Hashed>, child: Simple) {
+fn absorb_into_and(set: &mut JavaLinkedHashSet<PolarNode>, child: Simple) {
     match child {
         // The first level below hands over its set.
         Simple::And(nested) if set.is_empty() => *set = nested,
@@ -683,22 +854,22 @@ fn absorb_into_and(set: &mut JavaLinkedHashSet<Hashed>, child: Simple) {
                 set.insert(item);
             }
         }
-        // A child that collapsed into an `AND` (an `OR` of equal `AND`s)
-        // is unwound too: Oak tests the simplified constraint,
-        // `simple instanceof AndImpl`.
-        other => match other.into_hashed() {
-            Hashed {
-                constraint: Constraint::And(items),
-                ..
-            } => {
+        // A child that collapsed into an `AND` (an `OR` of equal `AND`s, or a
+        // negated `OR`) is unwound too: Oak tests `simple instanceof AndImpl`.
+        other => {
+            let polar = other.into_polar();
+            if let Resolved::Group(true, items, flip) = polar.resolved_view(false) {
                 for item in items {
-                    set.insert(Hashed::new(item));
+                    set.insert(if flip {
+                        item.clone().negate()
+                    } else {
+                        item.clone()
+                    });
                 }
+            } else {
+                set.insert(polar);
             }
-            simple => {
-                set.insert(simple);
-            }
-        },
+        }
     }
 }
 
@@ -706,20 +877,20 @@ fn absorb_into_or(state: &mut OrState, child: Simple) {
     match child {
         Simple::Or(nested) if state.is_empty() => *state = nested,
         Simple::Or(nested) => state.absorb(nested),
-        // A child that collapsed into an `OR` (an `AND` of equal `OR`s)
-        // is unwound too (`simple instanceof OrImpl`); its members are
-        // merged again.
-        other => match other.into_hashed() {
-            Hashed {
-                constraint: Constraint::Or(items),
-                ..
-            } => {
+        // A child that collapsed into an `OR` (an `AND` of equal `OR`s, or a
+        // negated `AND`) is unwound too (`simple instanceof OrImpl`).
+        other => {
+            let polar = other.into_polar();
+            if !polar.negated
+                && let NodeKind::Or { items, .. } = &polar.node.kind
+            {
                 for item in items {
-                    state.add(Hashed::new(item));
+                    state.add(item.clone());
                 }
+            } else {
+                state.add(polar);
             }
-            simple => state.add(simple),
-        },
+        }
     }
 }
 
@@ -755,83 +926,28 @@ fn simplify_inner(constraint: Constraint, negated: bool) -> Simple {
         Constraint::Not(child) => simplify_inner(*child, !negated),
         Constraint::In { operand1, operand2 } => {
             let simplified = simplify_in(operand1, operand2);
-            let constraint = if negated {
-                Constraint::Not(Box::new(simplified))
-            } else {
-                simplified
-            };
-            Simple::One(Hashed::new(constraint))
+            Simple::One(PolarNode::leaf(simplified, negated))
         }
-        Constraint::FullTextSearch {
-            selector_name,
-            relative_path,
-            property_name,
-            expression,
-            negated: fts_negated,
-        } => Simple::One(Hashed::new(Constraint::FullTextSearch {
-            selector_name,
-            relative_path,
-            property_name,
-            expression,
-            negated: fts_negated ^ negated,
-        })),
-        other => {
-            let constraint = if negated {
-                Constraint::Not(Box::new(other))
-            } else {
-                other
-            };
-            Simple::One(Hashed::new(constraint))
+        mut fts @ Constraint::FullTextSearch { .. } => {
+            if let Constraint::FullTextSearch {
+                negated: fts_negated,
+                ..
+            } = &mut fts
+            {
+                *fts_negated ^= negated;
+            }
+            Simple::One(PolarNode::leaf(fts, false))
         }
+        other => Simple::One(PolarNode::leaf(other, negated)),
     }
 }
 
 fn negate_or_state(state: OrState) -> Simple {
-    let items = state.into_constraints();
+    let mut items = state.into_polar_nodes();
     if items.len() == 1 {
-        let only = items.into_iter().next().expect("one element");
-        return negate_simplified(only.constraint);
-    }
-    let mut set = JavaLinkedHashSet::new();
-    for item in items {
-        absorb_into_and(&mut set, negate_simplified(item.constraint));
-    }
-    Simple::And(set)
-}
-
-/// Negates an already-simplified constraint (`ConstraintImpl.not()` followed by
-/// `simplify()` on the outer connective), without re-traversing subtrees.
-fn negate_simplified(constraint: Constraint) -> Simple {
-    match constraint {
-        Constraint::And(children) => {
-            let mut state = OrState::default();
-            for child in children {
-                absorb_into_or(&mut state, negate_simplified(child));
-            }
-            Simple::Or(state)
-        }
-        Constraint::Or(children) => {
-            let mut set = JavaLinkedHashSet::new();
-            for child in children {
-                absorb_into_and(&mut set, negate_simplified(child));
-            }
-            Simple::And(set)
-        }
-        Constraint::Not(child) => Simple::One(Hashed::new(*child)),
-        Constraint::FullTextSearch {
-            selector_name,
-            relative_path,
-            property_name,
-            expression,
-            negated,
-        } => Simple::One(Hashed::new(Constraint::FullTextSearch {
-            selector_name,
-            relative_path,
-            property_name,
-            expression,
-            negated: !negated,
-        })),
-        other => Simple::One(Hashed::new(Constraint::Not(Box::new(other)))),
+        Simple::One(items.pop().expect("one element").negate())
+    } else {
+        Simple::One(PolarNode::or(items, true))
     }
 }
 
@@ -859,77 +975,7 @@ fn simplify_in(operand1: DynamicOperand, mut operand2: Vec<StaticOperand>) -> Co
 }
 
 #[cfg(test)]
-mod regression_tests {
-    use std::time::Instant;
-
-    use super::*;
-    use crate::query::model::ast::work;
-    use crate::query::model::values::{PropertyType, PropertyValue, Value};
-
-    fn eq_one(index: usize) -> Constraint {
-        Constraint::Comparison {
-            operand1: DynamicOperand::PropertyValue {
-                selector_name: "s".to_owned(),
-                property_name: JavaText::from(format!("a_{index}")),
-                property_type: None,
-            },
-            operator: Operator::Equal,
-            operand2: StaticOperand::Literal(PropertyValue::single(
-                PropertyType::Long,
-                Value::Long(1),
-            )),
-        }
-    }
-
-    #[test]
-    fn deep_alternating_not_and_simplifies_linearly_with_de_morgan_parity() {
-        // Depth 1,999: NOT([a_0]=1 AND NOT([a_1]=1 AND ... AND [a_1999]=1))
-        let depth = 1_999;
-        let mut expr = eq_one(depth);
-        for k in (0..depth).rev() {
-            expr = Constraint::Not(Box::new(Constraint::And(vec![eq_one(k), expr])));
-        }
-
-        work::take();
-        let started = Instant::now();
-        let simplified = on_sized_thread(move || Ok(simplify(expr))).expect("simplifies");
-        let elapsed = started.elapsed();
-        let ops = work::take();
-
-        assert!(
-            elapsed.as_secs_f64() < 1.0,
-            "1,999-deep alternating NOT/AND took {elapsed:?}"
-        );
-        assert!(ops < 50_000, "expected linear work, got {ops} ops");
-
-        // Verify exact De Morgan equivalence across all 1,999 levels:
-        // outer NOT(AND) -> OR(NOT([a_0]=1), AND([a_1]=1, OR(NOT([a_2]=1), ...)))
-        let mut cursor = &simplified;
-        for k in 0..depth {
-            let negated = k % 2 == 0;
-            let children = match (negated, cursor) {
-                (true, Constraint::Or(children)) | (false, Constraint::And(children)) => children,
-                other => panic!("unexpected node at depth {k}: {other:?}"),
-            };
-            assert_eq!(children.len(), 2, "depth {k}");
-            let expected_head = if negated {
-                Constraint::Not(Box::new(eq_one(k)))
-            } else {
-                eq_one(k)
-            };
-            assert!(
-                children[0].java_equals(&expected_head),
-                "head mismatch at depth {k}"
-            );
-            cursor = &children[1];
-        }
-        // Innermost leaf [a_1999]=1 sits under an odd number (1999) of NOTs.
-        assert!(
-            cursor.java_equals(&Constraint::Not(Box::new(eq_one(depth)))),
-            "innermost leaf mismatch"
-        );
-    }
-}
+mod normalise_tests;
 
 #[cfg(test)]
 mod tests;
