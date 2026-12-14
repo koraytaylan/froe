@@ -86,7 +86,7 @@ pub(crate) fn big_decimal_long_value(text: &str) -> Option<i64> {
         None => (text, 0),
     };
     let negative = mantissa.starts_with('-');
-    let mantissa = mantissa.trim_start_matches(['-', '+']);
+    let mantissa = mantissa.strip_prefix(['-', '+']).unwrap_or(mantissa);
     let (integral, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
     let unscaled: Vec<u8> = integral.bytes().chain(fraction.bytes()).collect();
     if unscaled.is_empty() || !unscaled.iter().all(u8::is_ascii_digit) {
@@ -156,5 +156,16 @@ mod tests {
         assert_eq!(big_decimal_long_value("18446744073709551617.99"), Some(1));
         assert_eq!(big_decimal_long_value("1e63"), Some(i64::MIN));
         assert_eq!(big_decimal_long_value("1e64"), Some(0));
+    }
+
+    #[test]
+    fn big_decimal_long_value_rejects_repeated_leading_signs() {
+        assert_eq!(big_decimal_long_value("-1"), Some(-1));
+        assert_eq!(big_decimal_long_value("+1"), Some(1));
+        assert_eq!(big_decimal_long_value("--1"), None);
+        assert_eq!(big_decimal_long_value("+-1"), None);
+        assert_eq!(big_decimal_long_value("-+1"), None);
+        assert_eq!(big_decimal_long_value("++1"), None);
+        assert_eq!(big_decimal_long_value("--0"), None);
     }
 }
