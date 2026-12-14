@@ -197,10 +197,18 @@ struct Codes {
 
 impl Codes {
     /// Adds the codes `first..=last`, calling `each` with the bits of each
-    /// word (`word`) that were not in the set.
-    fn try_add(&mut self, first: u64, last: u64, mut each: impl FnMut(u64, u64) -> Step) -> Step {
+    /// word (`word`) that were not in the set, charging each visited word
+    /// to `budget`.
+    fn try_add(
+        &mut self,
+        first: u64,
+        last: u64,
+        budget: &mut Budget,
+        mut each: impl FnMut(&mut Budget, u64, u64) -> Step,
+    ) -> Step {
         let mut code = first;
         while code <= last {
+            budget.step()?;
             let word = code / 64;
             let low = code % 64;
             let high = (last - word * 64).min(63);
@@ -212,7 +220,7 @@ impl Codes {
             let new = mask & !self.bits[index];
             self.bits[index] |= new;
             self.count += u64::from(new.count_ones());
-            each(word, new)?;
+            each(budget, word, new)?;
             code = (word + 1) * 64;
         }
         Ok(())
@@ -220,9 +228,9 @@ impl Codes {
 
     /// `characterCodeToGlyphId.put` of the codes `first..=last`: the heap
     /// of the entries the new codes make.
-    fn put(&mut self, first: u64, last: u64) -> u64 {
+    fn put(&mut self, first: u64, last: u64, budget: &mut Budget) -> Step<u64> {
         let mut heap = 0;
-        let _ = self.try_add(first, last, |word, new| {
+        self.try_add(first, last, budget, |_budget, word, new| {
             if new != 0 {
                 heap += u64::from(new.count_ones()) * ENTRY;
                 // Codes below 128 box to `Integer`'s cache.
@@ -231,8 +239,8 @@ impl Codes {
                 }
             }
             Ok(())
-        });
-        heap
+        })?;
+        Ok(heap)
     }
 
     /// Adds the codes `first..=last`, calling `each` with every code that
@@ -244,8 +252,7 @@ impl Codes {
         budget: &mut Budget,
         mut each: impl FnMut(u64),
     ) -> Step {
-        self.try_add(first, last, |word, mut new| {
-            budget.step()?;
+        self.try_add(first, last, budget, |budget, word, mut new| {
             while new != 0 {
                 budget.step()?;
                 each(word * 64 + u64::from(new.trailing_zeros()));
@@ -253,6 +260,24 @@ impl Codes {
             }
             Ok(())
         })
+    }
+
+    /// `characterCodeToGlyphId.put` of a single `code` already charged to
+    /// `budget` by the caller: the heap of the entry if not already present.
+    fn put_code(&mut self, code: u64) -> u64 {
+        let word = code / 64;
+        let bit = 1_u64 << (code % 64);
+        let index = word as usize;
+        if self.bits.len() <= index {
+            self.bits.resize(index + 1, 0);
+        }
+        if self.bits[index] & bit != 0 {
+            return 0;
+        }
+        self.bits[index] |= bit;
+        self.count += 1;
+        // Codes below 128 box to `Integer`'s cache.
+        if word >= 2 { ENTRY + INTEGER } else { ENTRY }
     }
 
     /// The table of `new HashMap(initial)` once it holds the codes: none
@@ -312,7 +337,7 @@ fn subtable(
         0 => {
             data.take(256)?;
             let mut codes = Codes::default();
-            let entries = codes.put(0, 255);
+            let entries = codes.put(0, 255, budget)?;
             data.retain(array(256, 4) + MAP + entries + codes.table(256))
         }
         2 => format2(data, glyphs, budget),
@@ -340,7 +365,9 @@ fn subtable(
             // Every group that does not throw puts its codes (the
             // `is32` conversion gives back the code itself).
             let puts =
-                |codes: &mut Codes, (first, end, _): (u64, u64, u64)| (codes.put(first, end), 0);
+                |codes: &mut Codes, (first, end, _): (u64, u64, u64), budget: &mut Budget| {
+                    Ok((codes.put(first, end, budget)?, 0))
+                };
             run_groups(data, &mut groups[0], count, glyphs, ends, puts, budget).map(|_| ())
         }
         10 => {
@@ -395,19 +422,19 @@ fn format12_or_13(
         }
         None
     };
-    let puts = |codes: &mut Codes, (first, end, glyph): (u64, u64, u64)| {
+    let puts = |codes: &mut Codes, (first, end, glyph): (u64, u64, u64), budget: &mut Budget| {
         if end < first {
-            return (0, 0);
+            return Ok((0, 0));
         }
         if format == 13 {
-            return (codes.put(first, end), 0);
+            return Ok((codes.put(first, end, budget)?, 0));
         }
         // Format 12 leaves a group at its first glyph past the font's.
         if glyph >= glyphs {
-            return (0, 0);
+            return Ok((0, 0));
         }
         let last = end.min(first + (glyphs - 1 - glyph));
-        (codes.put(first, last), glyph + (last - first) + 1)
+        Ok((codes.put(first, last, budget)?, glyph + (last - first) + 1))
     };
     let top = run_groups(data, &mut groups[index], count, glyphs, ends, puts, budget)?;
     if format == 12 {
@@ -428,7 +455,7 @@ fn run_groups(
     count: u64,
     glyphs: u64,
     ends: impl Fn(&Data<'_>, u64) -> Option<Step>,
-    mut puts: impl FnMut(&mut Codes, (u64, u64, u64)) -> (u64, u64),
+    mut puts: impl FnMut(&mut Codes, (u64, u64, u64), &mut Budget) -> Step<(u64, u64)>,
     budget: &mut Budget,
 ) -> Step<u64> {
     let start = data.position;
@@ -445,7 +472,7 @@ fn run_groups(
         for position in (first..end).step_by(GROUP as usize) {
             budget.step()?;
             if let Some(group) = group_at(data, position) {
-                let (entries, past) = puts(&mut codes, group);
+                let (entries, past) = puts(&mut codes, group, budget)?;
                 heap += entries;
                 top = top.max(past);
             }
@@ -495,7 +522,7 @@ fn format2(data: &mut Data<'_>, glyphs: u64, budget: &mut Budget) -> Step {
                 glyph = (glyph + delta).rem_euclid(65536);
             }
             if (glyph as u64) < glyphs {
-                heap += codes.put(code, code);
+                heap += codes.put_code(code);
             }
         })?;
         data.retain(heap)?;
@@ -530,7 +557,7 @@ fn format4(data: &mut Data<'_>, glyphs: u64, budget: &mut Budget) -> Step {
             let low = (start + delta) & 0xFFFF;
             let high = (low + end - start).min(0xFFFF);
             largest = largest.max(Some(high));
-            let heap = codes.put(start, end);
+            let heap = codes.put(start, end, budget)?;
             data.retain(heap)?;
             continue;
         }
@@ -546,7 +573,7 @@ fn format4(data: &mut Data<'_>, glyphs: u64, budget: &mut Budget) -> Step {
             let glyph = short(values, code - start);
             if glyph != 0 {
                 largest = largest.max(Some((glyph + delta) & 0xFFFF));
-                heap += codes.put(code, code);
+                heap += codes.put_code(code);
             }
         })?;
         data.retain(heap)?;
@@ -572,7 +599,7 @@ fn format6(data: &mut Data<'_>, glyphs: u64, budget: &mut Budget) -> Step {
         largest = largest.max(short(values, index));
     }
     let mut codes = Codes::default();
-    let heap = codes.put(first, first + entries - 1);
+    let heap = codes.put(first, first + entries - 1, budget)?;
     data.retain(MAP + heap + codes.table(glyphs) + array(largest + 1, 4))
 }
 
@@ -675,6 +702,41 @@ mod tests {
         }
         for _ in 0..entries {
             cmap.extend_from_slice(&1_u16.to_be_bytes());
+        }
+
+        let err = read_cmap_with_one_glyph(&cmap).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Halt::Error(ExtractionError::Undecidable {
+                    cause: Undecidable::Hang,
+                    ..
+                })
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn crafted_format13_repeated_full_range_groups_halt_with_undecidable_hang() {
+        let groups = 300_u32;
+        let mut cmap = Vec::with_capacity(12 + 16 + usize::try_from(groups).unwrap() * 12);
+        // Header: version=0, numTables=1, record (3, 10, offset=12).
+        cmap.extend_from_slice(&0_u16.to_be_bytes());
+        cmap.extend_from_slice(&1_u16.to_be_bytes());
+        cmap.extend_from_slice(&3_u16.to_be_bytes());
+        cmap.extend_from_slice(&10_u16.to_be_bytes());
+        cmap.extend_from_slice(&12_u32.to_be_bytes());
+        // Format 13 subtable: format=13, reserved=0, length, language=0, numGroups.
+        cmap.extend_from_slice(&13_u16.to_be_bytes());
+        cmap.extend_from_slice(&0_u16.to_be_bytes());
+        cmap.extend_from_slice(&(16 + groups * 12).to_be_bytes());
+        cmap.extend_from_slice(&0_u32.to_be_bytes());
+        cmap.extend_from_slice(&groups.to_be_bytes());
+        for _ in 0..groups {
+            cmap.extend_from_slice(&0_u32.to_be_bytes());
+            cmap.extend_from_slice(&0x10_FFFF_u32.to_be_bytes());
+            cmap.extend_from_slice(&0_u32.to_be_bytes());
         }
 
         let err = read_cmap_with_one_glyph(&cmap).unwrap_err();
