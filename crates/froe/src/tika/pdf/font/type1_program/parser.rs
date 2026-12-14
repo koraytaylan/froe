@@ -448,6 +448,7 @@ impl Parser {
             return Ok(dictionary);
         }
         self.read_named(Kind::Name, "begin")?;
+        let mut slots: HashMap<String, usize> = HashMap::new();
         for _ in 0..length {
             if self.lexer.peek_token().is_none() {
                 break;
@@ -460,9 +461,12 @@ impl Parser {
             }
             let key = self.read_text(Kind::Literal)?;
             let value = self.read_dictionary_value()?;
-            match dictionary.iter_mut().find(|(existing, _)| *existing == key) {
-                Some(entry) => entry.1 = value,
-                None => dictionary.push((key, value)),
+            if let Some(&slot) = slots.get(&key) {
+                dictionary[slot].1 = value;
+            } else {
+                let slot = dictionary.len();
+                slots.insert(key.clone(), slot);
+                dictionary.push((key, value));
             }
         }
         self.read_named(Kind::Name, "end")?;
@@ -781,5 +785,35 @@ mod tests {
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn large_font_info_dictionary_preserves_order_and_overwrites_in_linear_time() {
+        use super::{Lexer, Parser};
+
+        let mut dict = String::from("50003 dict dup begin\n/ItalicAngle (bad) def\n");
+        for index in 0..50_000 {
+            writeln!(dict, "/k{index} {index} def").unwrap();
+        }
+        dict.push_str("/ItalicAngle 12.5 def\n/k0 999999 def\nend readonly def\n");
+
+        let mut parser = Parser {
+            lexer: Lexer::new(dict.as_bytes().to_vec()).unwrap(),
+            decrypted_bytes: 0,
+        };
+        let entries = parser.read_simple_dictionary().unwrap();
+        assert_eq!(entries.len(), 50_001);
+        assert_eq!(entries[0].0, "ItalicAngle");
+        assert_eq!(entries[0].1[0].float_value().unwrap(), 12.5);
+        assert_eq!(entries[1].0, "k0");
+        assert_eq!(entries[1].1[0].int_value().unwrap(), 999_999);
+        assert_eq!(entries[50_000].0, "k49999");
+        assert_eq!(entries[50_000].1[0].int_value().unwrap(), 49_999);
+
+        // Also parse through full Type 1 ASCII segment with /FontInfo.
+        let mut ascii = b"%!FontType1-1.0\n1 dict dup begin\n/FontInfo ".to_vec();
+        ascii.extend_from_slice(dict.as_bytes());
+        ascii.extend_from_slice(b"end\ncurrentfile eexec\n");
+        parse(ascii, &[]).unwrap();
     }
 }
