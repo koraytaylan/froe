@@ -199,12 +199,31 @@ pub(super) struct AttributeDecl {
 }
 
 /// An element in `DTDGrammar`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub(super) struct ElementDecl {
     /// `XMLElementDecl.type`: -1 until an `<!ELEMENT>` declares it.
     pub(super) kind: i32,
     /// Its attributes, the first definition of each, in order.
     pub(super) attributes: Vec<AttributeDecl>,
+    /// Maps each attribute raw name to its index in `attributes`.
+    pub(super) attribute_index: HashMap<String, usize>,
+}
+
+impl Default for ElementDecl {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ElementDecl {
+    /// An undeclared element entry before any `<!ELEMENT>` sets its kind.
+    pub(super) fn new() -> Self {
+        Self {
+            kind: -1,
+            attributes: Vec::new(),
+            attribute_index: HashMap::new(),
+        }
+    }
 }
 
 /// Which `XMLEntityHandler` the entity manager reports to.
@@ -421,6 +440,7 @@ pub(super) struct Parser<'p, 's> {
     pub(super) pe_stack: Vec<i32>,
     pub(super) seen_external_pe: bool,
     pub(super) in_dtd: bool,
+    pub(super) dtd_default_bytes: usize,
 
     // XMLDTDValidator, XMLNSDTDValidator
     pub(super) grammar: Option<HashMap<String, ElementDecl>>,
@@ -487,6 +507,7 @@ impl<'p, 's> Parser<'p, 's> {
             pe_stack: Vec::new(),
             seen_external_pe: false,
             in_dtd: false,
+            dtd_default_bytes: 0,
             grammar: None,
             validator: Vec::new(),
             in_element_content: false,

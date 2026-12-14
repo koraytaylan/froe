@@ -4,8 +4,13 @@
 //! parameter entities are never read (Tika turns them off).
 
 use super::chars;
-use super::state::{AttributeDecl, ElementDecl, EntityDecl, EntityHandler, NameType, Parser};
+use super::state::{
+    AttributeDecl, ELEMENT_ATTRIBUTE_LIMIT, EntityDecl, EntityHandler, NameType, Parser,
+};
 use super::{Error, Result};
+
+/// Maximum cumulative bytes stored across DTD `<!ATTLIST>` default values.
+const MAX_DTD_DEFAULT_BYTES: usize = 8 * 1024 * 1024;
 
 fn fatal<T>(key: &str) -> Result<T> {
     Err(Error::Fatal(key.to_owned()))
@@ -257,12 +262,7 @@ impl Parser<'_, '_> {
             3
         };
         let grammar = self.grammar.get_or_insert_with(Default::default);
-        let decl = grammar
-            .entry(name.to_owned())
-            .or_insert_with(|| ElementDecl {
-                kind: -1,
-                attributes: Vec::new(),
-            });
+        let decl = grammar.entry(name.to_owned()).or_default();
         if decl.kind == -1 {
             decl.kind = kind;
         }
@@ -303,13 +303,23 @@ impl Parser<'_, '_> {
                     normalize_default_value(&default)
                 }),
             };
+            if let Some(ref units) = default {
+                let bytes = units.len().saturating_mul(std::mem::size_of::<u16>());
+                self.dtd_default_bytes = self.dtd_default_bytes.saturating_add(bytes);
+                if self.dtd_default_bytes > MAX_DTD_DEFAULT_BYTES {
+                    return Err(Error::Undecidable(
+                        crate::tika::Undecidable::Heap,
+                        "DTD attribute default values exceed memory limit".into(),
+                    ));
+                }
+            }
             self.attribute_decl(
                 &element,
                 &name,
                 type_name,
                 default_type == Some("#REQUIRED"),
                 default,
-            );
+            )?;
             self.skip_separator(false, false)?;
         }
         self.dtd_markup_depth -= 1;
@@ -408,27 +418,24 @@ impl Parser<'_, '_> {
         type_name: &'static str,
         required: bool,
         default: Option<Vec<u16>>,
-    ) {
+    ) -> Result<()> {
         let grammar = self.grammar.get_or_insert_with(Default::default);
-        let decl = grammar
-            .entry(element.to_owned())
-            .or_insert_with(|| ElementDecl {
-                kind: -1,
-                attributes: Vec::new(),
-            });
-        if decl
-            .attributes
-            .iter()
-            .any(|attribute| attribute.name == name)
-        {
-            return;
+        let decl = grammar.entry(element.to_owned()).or_default();
+        if decl.attribute_index.contains_key(name) {
+            return Ok(());
         }
+        if decl.attributes.len() >= ELEMENT_ATTRIBUTE_LIMIT {
+            return fatal("ElementAttributeLimit");
+        }
+        let index = decl.attributes.len();
+        decl.attribute_index.insert(name.to_owned(), index);
         decl.attributes.push(AttributeDecl {
             name: name.to_owned(),
             type_name,
             required,
             default,
         });
+        Ok(())
     }
 
     /// `scanEntityDecl()`.

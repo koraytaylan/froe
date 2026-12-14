@@ -3,9 +3,13 @@
 //! namespaces itself) and `AbstractSAXParser`, which calls the
 //! `ContentHandler`.
 
+use std::collections::HashSet;
+
 use super::chars;
 use super::sax::Attribute;
-use super::state::{Attr, Parser, QName, TYPE_CHILDREN, XMLNS_URI};
+use super::state::{
+    Attr, ELEMENT_ATTRIBUTE_LIMIT, ElementDecl, Parser, QName, TYPE_CHILDREN, XMLNS_URI,
+};
 use super::{Error, Result};
 
 fn fatal<T>(key: &str) -> Result<T> {
@@ -73,15 +77,16 @@ impl Parser<'_, '_> {
     /// `XMLDTDValidator.handleStartElement` and
     /// `XMLNSDTDValidator.startNamespaceScope`.
     fn validator_start(&mut self, element: &mut QName, attributes: &mut Vec<Attr>) -> Result<()> {
-        let declaration = self
+        let kind = if let Some(declaration) = self
             .grammar
             .as_ref()
             .and_then(|grammar| grammar.get(&element.raw))
-            .cloned();
-        let kind = declaration.as_ref().map_or(-1, |decl| decl.kind);
-        if let Some(declaration) = &declaration {
-            add_defaults(attributes, declaration);
-        }
+        {
+            add_defaults(attributes, declaration)?;
+            declaration.kind
+        } else {
+            -1
+        };
         self.in_element_content = kind == TYPE_CHILDREN;
         self.validator.push((element.clone(), kind));
 
@@ -136,15 +141,16 @@ impl Parser<'_, '_> {
                 }
             }
         }
-        for (i, first) in attributes.iter().enumerate() {
-            let Some(uri) = &first.name.uri else { continue };
+        let mut seen_ns_attrs: HashSet<(&str, &str)> = HashSet::new();
+        for attribute in attributes.iter() {
+            let Some(uri) = attribute.name.uri.as_deref() else {
+                continue;
+            };
             if uri == XMLNS_URI {
                 continue;
             }
-            for second in &attributes[i + 1..] {
-                if first.name.local == second.name.local && second.name.uri.as_ref() == Some(uri) {
-                    return fatal("AttributeNSNotUnique");
-                }
+            if !seen_ns_attrs.insert((uri, attribute.name.local.as_str())) {
+                return fatal("AttributeNSNotUnique");
             }
         }
         Ok(())
@@ -208,25 +214,43 @@ impl Parser<'_, '_> {
 
 /// `addDTDDefaultAttrsAndValidate` without validation: the defaulted
 /// attributes, and the normalization of specified non-CDATA values.
-fn add_defaults(attributes: &mut Vec<Attr>, declaration: &super::state::ElementDecl) {
+fn add_defaults(attributes: &mut Vec<Attr>, declaration: &ElementDecl) -> Result<()> {
+    if declaration.attributes.is_empty() {
+        return Ok(());
+    }
+    for attribute in attributes.iter_mut() {
+        let Some(&index) = declaration.attribute_index.get(&attribute.name.raw) else {
+            continue;
+        };
+        let decl = &declaration.attributes[index];
+        attribute.type_name = decl.type_name;
+        if attribute.specified && decl.type_name != "CDATA" {
+            attribute.value = normalize_attr_value(&attribute.value);
+        }
+    }
+    let present: HashSet<&str> = attributes
+        .iter()
+        .map(|attr| attr.name.raw.as_str())
+        .collect();
+    let mut defaults = Vec::new();
     for decl in &declaration.attributes {
-        let cdata = decl.type_name == "CDATA";
-        let specified = (!cdata || decl.required || decl.default.is_some())
-            && attributes.iter().any(|attr| attr.name.raw == decl.name);
-        if specified || decl.required {
+        if decl.required {
             continue;
         }
         let Some(default) = &decl.default else {
             continue;
         };
-        if attributes.iter().any(|attr| attr.name.raw == decl.name) {
+        if present.contains(decl.name.as_str()) {
             continue;
+        }
+        if attributes.len() + defaults.len() >= ELEMENT_ATTRIBUTE_LIMIT {
+            return fatal("ElementAttributeLimit");
         }
         let (prefix, local) = match decl.name.split_once(':') {
             Some((prefix, local)) => (Some(prefix.to_owned()), local.to_owned()),
             None => (None, decl.name.clone()),
         };
-        attributes.push(Attr {
+        defaults.push(Attr {
             name: QName {
                 prefix,
                 local,
@@ -238,19 +262,8 @@ fn add_defaults(attributes: &mut Vec<Attr>, declaration: &super::state::ElementD
             specified: false,
         });
     }
-    for attribute in attributes.iter_mut() {
-        let Some(decl) = declaration
-            .attributes
-            .iter()
-            .find(|decl| decl.name == attribute.name.raw)
-        else {
-            continue;
-        };
-        attribute.type_name = decl.type_name;
-        if attribute.specified && decl.type_name != "CDATA" {
-            attribute.value = normalize_attr_value(&attribute.value);
-        }
-    }
+    attributes.extend(defaults);
+    Ok(())
 }
 
 /// `XMLDTDValidator.normalizeAttrValue`.
@@ -281,4 +294,119 @@ fn normalize_attr_value(value: &[u16]) -> Vec<u16> {
         buffer.pop();
     }
     buffer
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::*;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::Undecidable;
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, ContentHandler, SaxError};
+    use crate::tika::xml::state::AttributeDecl;
+
+    struct Sink {
+        attr_count: usize,
+    }
+
+    impl ContentHandler for Sink {
+        fn start_element(&mut self, _: &str, _: &str, _: &str, attributes: &[Attribute]) -> Step {
+            self.attr_count = attributes.len();
+            Ok(())
+        }
+        fn end_element(&mut self, _: &str, _: &str, _: &str) -> Step {
+            Ok(())
+        }
+        fn characters(&mut self, _: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn oversized_attlist_attribute_count_fails_with_element_attribute_limit() {
+        let mut dtd = String::from("<!DOCTYPE r [<!ATTLIST r ");
+        for i in 0..=ELEMENT_ATTRIBUTE_LIMIT {
+            let _ = write!(dtd, "a{i} CDATA #IMPLIED ");
+        }
+        dtd.push_str(">]><r/>");
+
+        let mut sink = Sink { attr_count: 0 };
+        let err = sax::parse(dtd.as_bytes(), &mut sink, &JdkCharsets).unwrap_err();
+        assert_eq!(err, SaxError::Parse("ElementAttributeLimit".to_owned()));
+    }
+
+    #[test]
+    fn expanded_defaults_over_limit_fail_with_element_attribute_limit() {
+        let mut doc = String::from("<!DOCTYPE r [<!ATTLIST r ");
+        for i in 0..6_000 {
+            let _ = write!(doc, "d{i} CDATA \"v\" ");
+        }
+        doc.push_str(">]><r ");
+        for i in 0..4_001 {
+            let _ = write!(doc, "s{i}=\"1\" ");
+        }
+        doc.push_str("/>");
+
+        let mut sink = Sink { attr_count: 0 };
+        let err = sax::parse(doc.as_bytes(), &mut sink, &JdkCharsets).unwrap_err();
+        assert_eq!(err, SaxError::Parse("ElementAttributeLimit".to_owned()));
+    }
+
+    #[test]
+    fn large_cumulative_dtd_default_values_halt_with_heap_undecidable() {
+        let mut doc = String::from("<!DOCTYPE r [<!ATTLIST r ");
+        let big = "x".repeat(512 * 1024);
+        for i in 0..10 {
+            let _ = write!(doc, "a{i} CDATA \"{big}\" ");
+        }
+        doc.push_str(">]><r/>");
+
+        let mut sink = Sink { attr_count: 0 };
+        let err = sax::parse(doc.as_bytes(), &mut sink, &JdkCharsets).unwrap_err();
+        assert!(
+            matches!(err, SaxError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn add_defaults_handles_ten_thousand_attributes_in_linear_time() {
+        let mut decl = ElementDecl::new();
+        for i in 0..ELEMENT_ATTRIBUTE_LIMIT {
+            let name = format!("a{i}");
+            let index = decl.attributes.len();
+            decl.attribute_index.insert(name.clone(), index);
+            decl.attributes.push(AttributeDecl {
+                name,
+                type_name: if i % 2 == 0 { "CDATA" } else { "NMTOKENS" },
+                required: false,
+                default: Some(vec![u16::from(b'd')]),
+            });
+        }
+        let mut attributes: Vec<Attr> = (0..5_000)
+            .map(|i| Attr {
+                name: QName {
+                    prefix: None,
+                    local: format!("a{i}"),
+                    raw: format!("a{i}"),
+                    uri: None,
+                },
+                type_name: "CDATA",
+                value: vec![u16::from(b' '), u16::from(b'x'), u16::from(b' ')],
+                specified: true,
+            })
+            .collect();
+
+        add_defaults(&mut attributes, &decl).expect("10k total attributes fit limit");
+        assert_eq!(attributes.len(), ELEMENT_ATTRIBUTE_LIMIT);
+        assert_eq!(
+            attributes[0].value,
+            vec![u16::from(b' '), u16::from(b'x'), u16::from(b' ')]
+        );
+        assert_eq!(attributes[1].value, vec![u16::from(b'x')]);
+        assert!(!attributes[5_000].specified);
+        assert_eq!(attributes[5_000].value, vec![u16::from(b'd')]);
+    }
 }
