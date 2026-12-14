@@ -338,26 +338,19 @@ impl WritableRepository {
         // Preserve every on-disk generation exactly as planned. The normal
         // writer open deliberately repairs/deletes here; doing that behind a
         // cleanup task's back would violate task isolation and dry-run.
-        let base_archives = crate::store::open_all_archives(directory)?;
-        let mut cleanup_archive_metadata = None;
-        for archive in &base_archives {
-            let metadata = std::fs::symlink_metadata(archive.path())?;
-            if !metadata.file_type().is_file() {
-                return Err(Error::InvalidFormat {
-                    details: format!("archive {} is not a regular file", archive.path().display()),
-                });
-            }
-            if cleanup_archive_metadata.is_none() {
-                cleanup_archive_metadata = Some(metadata);
-            }
-        }
-        let cleanup_archive_metadata =
-            cleanup_archive_metadata.ok_or_else(|| Error::InvalidFormat {
+        let (base_archives, archive_metadatas) = crate::store::open_regular_archives_no_follow(
+            directory,
+            &archive_file_names,
+            &mut crate::progress::DiscardedProgress,
+        )?;
+        let cleanup_archive_metadata = archive_metadatas.into_iter().next().ok_or_else(|| {
+            Error::InvalidFormat {
                 details: format!(
                     "{} has no active source archive from which cleanup can inherit file metadata",
                     directory.display()
                 ),
-            })?;
+            }
+        })?;
 
         let journal_entries = read_journal(&journal_path)?;
         let persisted = journal_entries
@@ -821,6 +814,50 @@ mod tests {
         assert!(
             matches!(error, Error::InvalidFormat { .. }),
             "expected InvalidFormat, got {error:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_prepared_rejects_symlinked_higher_generation_and_zero_byte_archives() {
+        // Case 1: 0-byte higher-generation symlink alongside valid data00000a.tar.
+        let directory = TestDirectory::new("open-prepared-symlink-0byte-b");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let empty_target = directory.path.join("empty-target.bak");
+        std::fs::write(&empty_target, b"").expect("create 0-byte target");
+        std::os::unix::fs::symlink(&empty_target, directory.path.join("data00000b.tar"))
+            .expect("symlink 0-byte higher-generation archive");
+
+        let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+        let Err(error) = WritableRepository::open_prepared(&directory.path, lock, 1) else {
+            panic!("open_prepared must reject a 0-byte symlinked higher-generation archive");
+        };
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+
+        // Case 2: non-empty corrupt/non-winning higher-generation symlink alongside valid data00000a.tar.
+        let directory2 = TestDirectory::new("open-prepared-symlink-nonempty-b");
+        {
+            let store = WritableRepository::open(&directory2.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let non_winning_target = directory2.path.join("corrupt-target.bak");
+        std::fs::write(&non_winning_target, b"not a valid tar index").expect("write target");
+        std::os::unix::fs::symlink(&non_winning_target, directory2.path.join("data00000b.tar"))
+            .expect("symlink non-winning higher-generation archive");
+
+        let lock2 = Arc::new(RepositoryLock::acquire(&directory2.path).expect("acquire lock"));
+        let Err(error2) = WritableRepository::open_prepared(&directory2.path, lock2, 1) else {
+            panic!("open_prepared must reject a non-winning symlinked higher-generation archive");
+        };
+        assert!(
+            matches!(error2, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error2:?}"
         );
     }
 }

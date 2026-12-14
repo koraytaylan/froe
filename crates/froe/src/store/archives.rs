@@ -210,6 +210,115 @@ pub(crate) fn open_archive_groups(
     Ok(archives)
 }
 
+/// Validates every `.tar` entry in `file_names` is a regular file (never a
+/// symlink or special file) before opening or memory-mapping any archive, then
+/// opens the winning generation of each archive group via `O_NOFOLLOW` and
+/// returns each active archive paired with its verified file metadata.
+pub(crate) fn open_regular_archives_no_follow(
+    directory: &Path,
+    file_names: &[String],
+    observer: &mut dyn ProgressObserver,
+) -> Result<(Vec<TarArchiveReader>, Vec<std::fs::Metadata>)> {
+    validate_all_archive_paths_regular(directory, file_names)?;
+    let groups = group_file_generations_newest_first(file_names)?;
+    crate::progress::observe(
+        observer,
+        &Step::new("opening archives", WorkUnit::Archives)
+            .with_total(crate::progress::count(groups.len())),
+        |observer| {
+            let group_count = groups.len();
+            let mut archives = Vec::new();
+            let mut metadatas = Vec::new();
+            for (opened, group) in groups.iter().enumerate() {
+                observer.step_advanced(crate::progress::count(opened));
+                for (reader, metadata) in open_regular_archive_group(directory, group)? {
+                    archives.push(reader);
+                    metadatas.push(metadata);
+                }
+            }
+            observer.step_advanced(crate::progress::count(group_count));
+            Ok((archives, metadatas))
+        },
+    )
+}
+
+fn validate_all_archive_paths_regular(directory: &Path, file_names: &[String]) -> Result<()> {
+    for file_name in file_names {
+        let path = directory.join(file_name);
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if !metadata.file_type().is_file() {
+            return Err(Error::InvalidFormat {
+                details: format!("archive {} is not a regular file", path.display()),
+            });
+        }
+    }
+    Ok(())
+}
+
+fn open_regular_archive_group(
+    directory: &Path,
+    group: &[crate::tar_archive::file_name::ArchiveFileName],
+) -> Result<Vec<(TarArchiveReader, std::fs::Metadata)>> {
+    let mut recovered = Vec::new();
+    for candidate in group {
+        let path = directory.join(&candidate.file_name);
+        let Some((reader, metadata)) = open_regular_archive_candidate(&path)? else {
+            continue;
+        };
+        if !reader.is_recovered() {
+            return Ok(vec![(reader, metadata)]);
+        }
+        recovered.push((reader, metadata));
+    }
+    Ok(recovered)
+}
+
+fn open_regular_archive_candidate(
+    path: &Path,
+) -> Result<Option<(TarArchiveReader, std::fs::Metadata)>> {
+    let link_metadata = std::fs::symlink_metadata(path)?;
+    if !link_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    if link_metadata.len() == 0 {
+        return Ok(None);
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "archive {} changed file identity while opening",
+                    path.display()
+                ),
+            });
+        }
+    }
+    if file_metadata.len() == 0 {
+        return Ok(None);
+    }
+    let reader = TarArchiveReader::open_file(path, &file)?;
+    Ok(Some((reader, file_metadata)))
+}
+
 /// Lists the file names ending in `.tar` in the repository directory.
 #[allow(
     clippy::case_sensitive_file_extension_comparisons,
