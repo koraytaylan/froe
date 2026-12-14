@@ -177,7 +177,8 @@ fn report_pinning_checkpoints(directory: &Path) {
         Ok(names) => names,
         Err(error) => {
             eprintln!(
-                "froe: could not list the checkpoints that pin the replaced records: {error}"
+                "froe: could not list the checkpoints that pin the replaced records: {}",
+                sanitize_terminal_text(&error.to_string())
             );
             return;
         }

@@ -809,3 +809,107 @@ pub(crate) fn the_data_stream_is_unaffected_by_the_progress_flags() {
         always.stderr
     );
 }
+
+#[test]
+pub(crate) fn unknown_index_type_escapes_are_sanitized_in_list_and_check() {
+    let directory = TestDirectory::new("index-unknown-type-sanitize");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+
+    let hostile_type = "custom\u{1b}[31mred\u{1b}[0m-\u{202e}bidi";
+    let writable = WritableRepository::open(&store).expect("open the store");
+    let generation = writable.writing_generation().expect("writing generation");
+    let mut writer = writable.record_writer(generation);
+
+    let content = write_content(&mut writer);
+    let unknown_properties = [
+        text(
+            &mut writer,
+            "jcr:primaryType",
+            PropertyType::Name,
+            "oak:QueryIndexDefinition",
+        ),
+        text(&mut writer, "type", PropertyType::String, hostile_type),
+    ];
+    let unknown_definition = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &unknown_properties)
+        .expect("write unknown index definition");
+    let nodetype = write_node_type_definition(&mut writer);
+    let oak_index = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                ("nodetype".to_owned(), nodetype),
+                ("hostile".to_owned(), unknown_definition),
+            ]),
+            &[],
+        )
+        .expect("write /oak:index");
+    let root = writer
+        .write_node(
+            Some("rep:root"),
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                ("content".to_owned(), content),
+                ("oak:index".to_owned(), oak_index),
+            ]),
+            &[],
+        )
+        .expect("write content root");
+    let checkpoints = write_checkpoints(&mut writer, None);
+    let super_root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                ("root".to_owned(), root),
+                ("checkpoints".to_owned(), checkpoints),
+            ]),
+            &[],
+        )
+        .expect("write super-root");
+    writer.finish().expect("finish writer");
+    let previous = writable.head();
+    assert!(
+        writable.compare_and_set_head(previous, super_root),
+        "advance head"
+    );
+    writable.close().expect("close store");
+
+    let list_run = froe_index(&store, &["list", "--silent"]);
+    assert_eq!(exit_code(&list_run), 0, "{}", list_run.stderr);
+    assert!(
+        !list_run.stdout.as_bytes().contains(&0x1b) && !list_run.stdout.contains('\u{202e}'),
+        "raw control/bidi bytes reached index list stdout: {:?}",
+        list_run.stdout
+    );
+    assert!(
+        list_run
+            .stdout
+            .contains(r"custom\u{1b}[31mred\u{1b}[0m-\u{202e}bidi"),
+        "expected sanitized unknown type in index list: {}",
+        list_run.stdout
+    );
+
+    let check_run = froe_index(&store, &["check", "--silent"]);
+    assert_eq!(
+        exit_code(&check_run),
+        0,
+        "{}{}",
+        check_run.stdout,
+        check_run.stderr
+    );
+    assert!(
+        !check_run.stdout.as_bytes().contains(&0x1b) && !check_run.stdout.contains('\u{202e}'),
+        "raw control/bidi bytes reached index check stdout: {:?}",
+        check_run.stdout
+    );
+    assert!(
+        check_run
+            .stdout
+            .contains(r"/oak:index/hostile: no applicable check for type custom\u{1b}[31mred\u{1b}[0m-\u{202e}bidi"),
+        "expected sanitized unknown type in index check: {}",
+        check_run.stdout
+    );
+}

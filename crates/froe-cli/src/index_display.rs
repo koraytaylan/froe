@@ -250,7 +250,7 @@ fn render_index_row(index: &IndexInfo) -> String {
         "type",
         &index.index_type().map_or_else(
             || "unreadable".to_owned(),
-            |kind| kind.stored_name().to_owned(),
+            |kind| sanitize_terminal_text(kind.stored_name()),
         ),
     );
     let definition = index.definition.as_ref();
@@ -535,7 +535,7 @@ fn check_one(
             Verdict::NotApplicable,
             format!(
                 "{path}: no applicable check for type {}\n",
-                kind.stored_name()
+                sanitize_terminal_text(kind.stored_name())
             ),
         )),
     }
