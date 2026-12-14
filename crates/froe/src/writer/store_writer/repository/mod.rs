@@ -480,36 +480,7 @@ impl WritableRepository {
     /// Atomically upgrades a `store.version=1` manifest to version 2 while
     /// preserving the existing properties and file metadata.
     pub(crate) fn upgrade_manifest_atomically_if_version_one(directory: &Path) -> Result<()> {
-        let manifest_path = directory.join("manifest");
-        let metadata = std::fs::symlink_metadata(&manifest_path)?;
-        if !metadata.file_type().is_file() {
-            return Err(Error::InvalidFormat {
-                details: format!("{} is not a regular file", manifest_path.display()),
-            });
-        }
-        if crate::store::read_manifest_store_version(&manifest_path)? >= 2 {
-            return Ok(());
-        }
-        let source = std::fs::read(&manifest_path)?;
-        let output = manifest_upgrade_bytes(&source);
-        let (temporary_path, mut temporary) = create_exclusive_manifest_staging(directory)?;
-        let mut guard = UncommittedManifestUpgrade {
-            path: temporary_path.clone(),
-            committed: false,
-        };
-        temporary.write_all(&output)?;
-        preserve_file_metadata(&temporary, &metadata)?;
-        temporary.sync_all()?;
-        drop(temporary);
-        std::fs::rename(&temporary_path, &manifest_path)?;
-        guard.committed = true;
-        sync_directory_strict(directory)?;
-        if crate::store::read_manifest_store_version(&manifest_path)? != 2 {
-            return Err(Error::InvalidFormat {
-                details: "atomic manifest upgrade did not install store.version=2".to_owned(),
-            });
-        }
-        Ok(())
+        crate::writer::maintenance::manifest::upgrade_manifest_atomically(directory)
     }
 }
 
@@ -770,6 +741,54 @@ mod tests {
         assert_eq!(
             std::fs::read(&outside).expect("read outside"),
             b"untouched\n"
+        );
+    }
+
+    #[test]
+    fn upgrade_manifest_atomically_if_version_one_refuses_oversized_manifest() {
+        let directory = TestDirectory::new("repo-upgrade-oversized-manifest");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let mut oversized = vec![b'#'; 1024 * 1024 + 1];
+        let prefix = b"store.version=1\n";
+        oversized[..prefix.len()].copy_from_slice(prefix);
+        std::fs::write(directory.path.join("manifest"), oversized)
+            .expect("write oversized manifest");
+
+        let error = WritableRepository::upgrade_manifest_atomically_if_version_one(&directory.path)
+            .expect_err("oversized manifest must be refused");
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn upgrade_manifest_atomically_if_version_one_refuses_symlinked_manifest() {
+        let directory = TestDirectory::new("repo-upgrade-symlink-manifest");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let outside = directory.path.join("outside-manifest");
+        std::fs::write(&outside, b"store.version=1\n").expect("write outside manifest");
+        let manifest_path = directory.path.join("manifest");
+        std::fs::remove_file(&manifest_path).expect("remove manifest");
+        std::os::unix::fs::symlink(&outside, &manifest_path).expect("symlink manifest");
+
+        let error = WritableRepository::upgrade_manifest_atomically_if_version_one(&directory.path)
+            .expect_err("symlinked manifest must be refused");
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+        assert_eq!(
+            std::fs::read(&outside).expect("read outside"),
+            b"store.version=1\n",
+            "symlink target must not be modified"
         );
     }
 }

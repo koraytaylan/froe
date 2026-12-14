@@ -48,12 +48,11 @@ pub(crate) fn check_manifest(directory: &Path, archives: ArchivePresence) -> Res
     Ok(())
 }
 
-/// Reads the `store.version` key from the manifest, a Java properties file.
-/// Logical-line continuation, separators, and character escapes follow
-/// `Properties.load(Reader)`, including its last-duplicate-wins behavior. The
-/// version is parsed as a Java `int`; an absent or unparseable value defaults
-/// to the maximum supported version, like the Java reader.
-pub(crate) fn read_manifest_store_version(manifest_path: &Path) -> Result<i64> {
+/// Reads a regular, non-symlink `manifest` file up to [`MAX_MANIFEST_BYTES`]
+/// and returns its raw bytes along with the opened file's metadata.
+pub(crate) fn read_manifest_bytes_and_metadata(
+    manifest_path: &Path,
+) -> Result<(Vec<u8>, std::fs::Metadata)> {
     let link_metadata = std::fs::symlink_metadata(manifest_path)?;
     if !link_metadata.file_type().is_file() {
         return Err(Error::InvalidFormat {
@@ -85,6 +84,16 @@ pub(crate) fn read_manifest_store_version(manifest_path: &Path) -> Result<i64> {
             ),
         });
     }
+    Ok((bytes, metadata))
+}
+
+/// Reads the `store.version` key from the manifest, a Java properties file.
+/// Logical-line continuation, separators, and character escapes follow
+/// `Properties.load(Reader)`, including its last-duplicate-wins behavior. The
+/// version is parsed as a Java `int`; an absent or unparseable value defaults
+/// to the maximum supported version, like the Java reader.
+pub(crate) fn read_manifest_store_version(manifest_path: &Path) -> Result<i64> {
+    let (bytes, _) = read_manifest_bytes_and_metadata(manifest_path)?;
     let content = String::from_utf8(bytes)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     parse_manifest_store_version(&content)

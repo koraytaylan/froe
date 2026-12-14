@@ -66,8 +66,10 @@ pub(super) fn plan_stale_temporaries(
         })
         .collect();
     let manifest_path = directory.join("manifest");
-    let canonical_manifest = std::fs::read(&manifest_path)?;
-    let upgraded_manifest = (crate::store::read_manifest_store_version(&manifest_path)? < 2)
+    let (canonical_manifest, _) = crate::store::read_manifest_bytes_and_metadata(&manifest_path)?;
+    let manifest_content = std::str::from_utf8(&canonical_manifest)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    let upgraded_manifest = (crate::store::parse_manifest_store_version(manifest_content)? < 2)
         .then(|| manifest_upgrade_bytes(&canonical_manifest));
     let mut planned = Vec::new();
     // Every directory entry is one step, so nothing is worth batching.
@@ -355,6 +357,56 @@ mod tests {
                 .any(|warning| warning.contains("manifest.cleaning.000")
                     && warning.contains("not a regular file")),
             "expected non-regular warning in {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn plan_stale_temporaries_refuses_oversized_manifest() {
+        let directory = TestDirectory::repository("temporary-oversized-canonical-manifest");
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        std::fs::write(directory.path.join("manifest"), vec![b'#'; 1024 * 1024 + 1])
+            .expect("write oversized manifest");
+
+        let mut warnings = Vec::new();
+        let error = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect_err("oversized canonical manifest must be refused");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_stale_temporaries_refuses_symlinked_manifest() {
+        let directory = TestDirectory::repository("temporary-symlink-canonical-manifest");
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        let outside = directory.path.join("outside-manifest");
+        std::fs::write(&outside, b"store.version=2\n").expect("write outside manifest");
+        let manifest_path = directory.path.join("manifest");
+        std::fs::remove_file(&manifest_path).expect("remove manifest");
+        std::os::unix::fs::symlink(&outside, &manifest_path).expect("symlink manifest");
+
+        let mut warnings = Vec::new();
+        let error = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect_err("symlinked canonical manifest must be refused");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
         );
     }
 }

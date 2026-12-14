@@ -20,7 +20,7 @@ struct StagedManifestUpgrade {
     guard: UncommittedFile,
 }
 
-pub(super) fn upgrade_manifest_atomically(directory: &Path) -> Result<()> {
+pub(crate) fn upgrade_manifest_atomically(directory: &Path) -> Result<()> {
     let manifest_path = directory.join("manifest");
     let Some(staged) = stage_manifest_upgrade(directory, &manifest_path)? else {
         return Ok(());
@@ -37,16 +37,12 @@ fn stage_manifest_upgrade(
     directory: &Path,
     manifest_path: &Path,
 ) -> Result<Option<StagedManifestUpgrade>> {
-    let metadata = std::fs::symlink_metadata(manifest_path)?;
-    if !metadata.file_type().is_file() {
-        return Err(Error::InvalidFormat {
-            details: format!("{} is not a regular file", manifest_path.display()),
-        });
-    }
-    if crate::store::read_manifest_store_version(manifest_path)? >= 2 {
+    let (source, metadata) = crate::store::read_manifest_bytes_and_metadata(manifest_path)?;
+    let content = std::str::from_utf8(&source)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
+    if crate::store::parse_manifest_store_version(content)? >= 2 {
         return Ok(None);
     }
-    let source = std::fs::read(manifest_path)?;
     let source_certificate = certify_manifest_file(
         manifest_path,
         &metadata,
@@ -730,5 +726,45 @@ mod tests {
         );
         let metadata = std::fs::symlink_metadata(&manifest_path).expect("upgraded metadata");
         assert_eq!(metadata.permissions().mode() & 0o777, 0o444);
+    }
+
+    #[test]
+    fn upgrade_manifest_atomically_refuses_oversized_manifest() {
+        let directory = TestDirectory::repository("manifest-upgrade-oversized");
+        let manifest_path = directory.path.join("manifest");
+        let mut oversized = vec![b'#'; 1024 * 1024 + 1];
+        let prefix = b"store.version=1\n";
+        oversized[..prefix.len()].copy_from_slice(prefix);
+        std::fs::write(&manifest_path, oversized).expect("write oversized v1 manifest");
+
+        let error =
+            upgrade_manifest_atomically(&directory.path).expect_err("oversized manifest refused");
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn upgrade_manifest_atomically_refuses_symlinked_manifest() {
+        let directory = TestDirectory::repository("manifest-upgrade-symlink");
+        let target = directory.path.join("outside-manifest");
+        std::fs::write(&target, b"store.version=1\n").expect("write target v1 manifest");
+        let manifest_path = directory.path.join("manifest");
+        std::fs::remove_file(&manifest_path).expect("remove original manifest");
+        std::os::unix::fs::symlink(&target, &manifest_path).expect("symlink manifest");
+
+        let error =
+            upgrade_manifest_atomically(&directory.path).expect_err("symlink manifest refused");
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+        assert_eq!(
+            std::fs::read(&target).expect("read outside target"),
+            b"store.version=1\n",
+            "symlink target must not be modified"
+        );
     }
 }

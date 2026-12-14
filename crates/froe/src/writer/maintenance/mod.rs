@@ -23,7 +23,7 @@ mod indexless_refusal;
 /// Everything maintenance does with the journal: classifying its lines,
 /// and rewriting the file that holds them.
 mod journal;
-mod manifest;
+pub(crate) mod manifest;
 mod options;
 mod plan;
 mod planning;
