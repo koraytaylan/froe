@@ -19,6 +19,8 @@ use super::state::GraphicsState;
 const MAX_FORM_LEVEL: i32 = 50;
 /// Total Form `XObject` invocations across a document to bound exponential expansion.
 const MAX_FORM_INVOCATIONS: usize = 4_096;
+/// Maximum graphics-state stack depth (`q` nesting).
+const MAX_GRAPHICS_STACK: usize = 4_096;
 
 /// The stream engine's state for one document.
 pub(crate) struct Engine<'a> {
@@ -187,9 +189,16 @@ impl<'a> Engine<'a> {
     }
 
     /// `saveGraphicsState` (`q`).
-    pub(crate) fn save(&mut self) {
+    pub(crate) fn save(&mut self) -> PdfResult<()> {
+        if self.stack.len() >= MAX_GRAPHICS_STACK {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "graphics state stack exceeds limit".to_owned(),
+            ));
+        }
         let top = self.state().clone();
         self.stack.push(top);
+        Ok(())
     }
 
     /// `Restore` (`Q`): pops unless only one state is left (then
@@ -355,6 +364,57 @@ mod tests {
                 err,
                 ExtractionError::Undecidable {
                     cause: Undecidable::Hang,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn deep_q_operator_stream_hits_heap_limit() {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        let contents = "q ".repeat(4_200);
+        let objects = [
+            b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
+            b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_vec(),
+            b"3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n".to_vec(),
+            format!(
+                "4 0 obj\n<< /Length {} >>\nstream\n{contents}\nendstream\nendobj\n",
+                contents.len(),
+            )
+            .into_bytes(),
+        ];
+        for obj in &objects {
+            offsets.push(pdf.len());
+            pdf.extend_from_slice(obj);
+        }
+        let xref_offset = pdf.len();
+        pdf.extend_from_slice(
+            format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+        );
+        for off in offsets {
+            pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+        }
+        pdf.extend_from_slice(
+            format!(
+                "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+                objects.len() + 1
+            )
+            .as_bytes(),
+        );
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse(&pdf, "application/pdf", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
                     ..
                 }
             ),

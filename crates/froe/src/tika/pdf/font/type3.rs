@@ -12,7 +12,7 @@ use super::truetype::is_zero_box;
 use super::values::{cos_float, get_array, get_dictionary, get_int, lookup, rectangle};
 use super::{Base, DEFAULT_FONT_MATRIX, Font, Kind, is_io};
 use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
-use crate::tika::pdf::filter::decode_stream;
+use crate::tika::pdf::filter::{MAXIMUM_DECODED, decode_stream};
 use crate::tika::pdf::font_data::encoding::DictionaryEncoding;
 use crate::tika::pdf::parser::{ContentParser, ContentToken};
 
@@ -62,12 +62,16 @@ pub(super) fn load(dictionary: &Dictionary, objects: &Objects) -> PdfResult<Font
         zapf_dingbats_list: false,
         symbolic: Some(false),
     };
+    let procs = char_procs(dictionary, objects);
+    if let Err(error @ PdfError::Undecidable(..)) = &procs {
+        return Err(error.clone());
+    }
     let font = Type3 {
         simple,
         font_matrix: font_matrix(dictionary, objects),
         font_bbox: get_array_object(dictionary, objects, "FontBBox")
             .and_then(|array| array.map(|array| rectangle(objects, &array)).transpose()),
-        char_procs: char_procs(dictionary, objects),
+        char_procs: procs,
         width_cache: HashMap::new(),
     };
     Ok(Font {
@@ -109,19 +113,37 @@ fn char_procs(dictionary: &Dictionary, objects: &Objects) -> PdfResult<Option<Ch
     let Some(procedures) = get_dictionary(objects, dictionary, "CharProcs")? else {
         return Ok(None);
     };
-    let entries = procedures
-        .entries()
-        .map(|(key, _)| {
-            let procedure = lookup(objects, &procedures, key).map(|object| match object {
-                Some(Object::Stream(stream)) => Some(CharProc {
-                    length: get_int(objects, &stream.dictionary, "Length", 0),
-                    contents: decode_stream(&stream, objects),
-                }),
-                _ => None,
-            });
-            (key.to_owned(), procedure)
-        })
-        .collect();
+    let mut total_bytes = 0_usize;
+    let mut entries = Vec::new();
+    for (key, _) in procedures.entries() {
+        let procedure = match lookup(objects, &procedures, key) {
+            Ok(Some(Object::Stream(stream))) => {
+                let length = get_int(objects, &stream.dictionary, "Length", 0);
+                let contents = decode_stream(&stream, objects);
+                match &contents {
+                    Ok(decoded) => {
+                        total_bytes = total_bytes
+                            .checked_add(decoded.len())
+                            .filter(|&total| total <= MAXIMUM_DECODED)
+                            .ok_or_else(|| {
+                                PdfError::Undecidable(
+                                    crate::tika::Undecidable::Heap,
+                                    format!(
+                                        "decoded Type 3 CharProcs beyond {MAXIMUM_DECODED} bytes"
+                                    ),
+                                )
+                            })?;
+                    }
+                    Err(error @ PdfError::Undecidable(..)) => return Err(error.clone()),
+                    Err(_) => {}
+                }
+                Ok(Some(CharProc { length, contents }))
+            }
+            Ok(_) => Ok(None),
+            Err(error) => Err(error),
+        };
+        entries.push((key.to_owned(), procedure));
+    }
     Ok(Some(entries))
 }
 
@@ -299,5 +321,46 @@ impl Type3 {
             }
         }
         Ok(rectangle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use super::char_procs;
+    use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError, Stream};
+
+    #[test]
+    fn repeated_indirect_char_procs_hit_heap_limit() {
+        let payload = vec![b' '; 4 * 1024 * 1024];
+        let mut stream_dict = Dictionary::new();
+        stream_dict.set(
+            "Length",
+            Object::Integer(i64::try_from(payload.len()).unwrap()),
+        );
+        let stream = Stream {
+            dictionary: stream_dict,
+            data: Rc::from(payload),
+        };
+        let stream_key = ObjectKey {
+            number: 10,
+            generation: 0,
+        };
+        let mut table = HashMap::new();
+        table.insert(stream_key, Ok(Object::Stream(Rc::new(stream))));
+        let objects = Objects { table };
+
+        let mut procs = Dictionary::new();
+        for i in 0..65 {
+            procs.set(&format!("g{i}"), Object::Reference(stream_key));
+        }
+        let mut font_dict = Dictionary::new();
+        font_dict.set("CharProcs", Object::Dictionary(Rc::new(procs)));
+        assert!(matches!(
+            char_procs(&font_dict, &objects),
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
     }
 }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use super::Extraction;
 use super::strings::java_trim;
 use crate::tika::pdf::cos::{Object, PdfError, PdfResult};
-use crate::tika::pdf::filter::decode_stream;
+use crate::tika::pdf::filter::{MAXIMUM_DECODED, decode_stream};
 use crate::tika::sink::{Document, Step};
 use crate::tika::xml::sax::{self, Attribute, ContentHandler};
 
@@ -275,7 +275,18 @@ impl Extraction<'_, '_, '_> {
             Object::Array(items) => {
                 for item in items.iter().skip(1).step_by(2) {
                     if let Object::Stream(stream) = objects.resolve(item)? {
-                        bytes.extend(decode_stream(&stream, objects)?);
+                        let decoded = decode_stream(&stream, objects)?;
+                        if bytes
+                            .len()
+                            .checked_add(decoded.len())
+                            .is_none_or(|total| total > MAXIMUM_DECODED)
+                        {
+                            return Err(PdfError::Undecidable(
+                                crate::tika::Undecidable::Heap,
+                                format!("decoded XFA streams beyond {MAXIMUM_DECODED} bytes"),
+                            ));
+                        }
+                        bytes.extend(decoded);
                     }
                 }
             }
@@ -297,5 +308,92 @@ mod tests {
         assert!(!is_template("http://www\nxfa.org/schema/xfa-template"));
         assert!(!is_template("xhttp://www.xfa.org/schema/xfa-template"));
         assert!(!is_template("http://www.xfa.org/schema/xfa-templat"));
+    }
+
+    #[test]
+    fn repeated_indirect_xfa_streams_hit_heap_limit() {
+        use std::rc::Rc;
+
+        use crate::tika::JavaCharsets;
+        use crate::tika::metadata::Metadata;
+        use crate::tika::pdf::cos::{Dictionary, ObjectKey, Objects, Stream};
+        use crate::tika::pdf::extract::Pdf;
+        use crate::tika::sink::Document;
+
+        struct NoCharsets;
+        impl JavaCharsets for NoCharsets {
+            fn decode(&self, _: &str, _: &[u8]) -> Option<Vec<u16>> {
+                None
+            }
+        }
+
+        let payload = vec![b' '; 4 * 1024 * 1024];
+        let mut stream_dict = Dictionary::new();
+        stream_dict.set(
+            "Length",
+            Object::Integer(i64::try_from(payload.len()).unwrap()),
+        );
+        let stream = Stream {
+            dictionary: stream_dict,
+            data: Rc::from(payload),
+        };
+        let stream_key = ObjectKey {
+            number: 10,
+            generation: 0,
+        };
+        let mut pages = Dictionary::new();
+        pages.set("Type", Object::Name(Rc::from("Pages")));
+        pages.set("Count", Object::Integer(1));
+        let mut catalog = Dictionary::new();
+        catalog.set(
+            "Pages",
+            Object::Reference(ObjectKey {
+                number: 2,
+                generation: 0,
+            }),
+        );
+        let mut table = HashMap::new();
+        table.insert(
+            ObjectKey {
+                number: 1,
+                generation: 0,
+            },
+            Ok(Object::Dictionary(Rc::new(catalog))),
+        );
+        table.insert(
+            ObjectKey {
+                number: 2,
+                generation: 0,
+            },
+            Ok(Object::Dictionary(Rc::new(pages))),
+        );
+        table.insert(stream_key, Ok(Object::Stream(Rc::new(stream))));
+        let objects = Objects { table };
+        let mut trailer = Dictionary::new();
+        trailer.set(
+            "Root",
+            Object::Reference(ObjectKey {
+                number: 1,
+                generation: 0,
+            }),
+        );
+        let pdf = Pdf::new(&objects, &trailer, 1.4, None).unwrap();
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        let options = crate::tika::Options {
+            write_limit: None,
+            charsets: &NoCharsets,
+        };
+        let mut extraction = Extraction::new(&pdf, &mut document, None, options);
+        let mut items = Vec::with_capacity(130);
+        for i in 0..65 {
+            items.push(Object::String(Rc::from(format!("f{i}").as_bytes())));
+            items.push(Object::Reference(stream_key));
+        }
+        let xfa = Object::Array(Rc::new(items));
+        assert!(matches!(
+            extraction.extract_xfa(&xfa),
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
     }
 }

@@ -14,8 +14,8 @@ mod tests;
 use std::cell::OnceCell;
 use std::rc::Rc;
 
-use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfResult};
-use crate::tika::pdf::filter::decode_stream;
+use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError, PdfResult};
+use crate::tika::pdf::filter::{MAXIMUM_DECODED, decode_stream};
 
 pub(crate) use rectangle::{Rectangle, java_max, java_min};
 pub(crate) use resources::{FontHandle, FormKind, ResourceCache, Resources, XObject};
@@ -131,9 +131,20 @@ impl Page {
             Some(Object::Stream(stream)) => Ok(vec![decode_stream(&stream, objects)?]),
             Some(Object::Array(array)) => {
                 let mut segments = Vec::new();
+                let mut total_bytes = 0_usize;
                 for index in 0..array.len() {
                     if let Some(Object::Stream(stream)) = array_element(&array, index, objects)? {
-                        segments.push(decode_stream(&stream, objects)?);
+                        let decoded = decode_stream(&stream, objects)?;
+                        total_bytes = total_bytes
+                            .checked_add(decoded.len())
+                            .filter(|&total| total <= MAXIMUM_DECODED)
+                            .ok_or_else(|| {
+                                PdfError::Undecidable(
+                                    crate::tika::Undecidable::Heap,
+                                    format!("decoded page contents beyond {MAXIMUM_DECODED} bytes"),
+                                )
+                            })?;
+                        segments.push(decoded);
                         segments.push(b"\n".to_vec());
                     }
                 }

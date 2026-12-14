@@ -8,6 +8,10 @@ use crate::tika::pdf::page::{Page, Rectangle};
 use super::position::TextPosition;
 use super::strings::cos_string_text;
 
+/// Maximum total UTF-16 code units retained for `ActualText` across
+/// `marked_contents` and collected `TextPosition`s.
+const MAX_ACTUAL_TEXT_UNITS: usize = 32 * 1024 * 1024;
+
 /// The stripper state that outlives a page: `PDFBox` never resets the
 /// marked-content stack, the actual text or the article lists' count.
 pub(crate) struct Collector {
@@ -20,6 +24,10 @@ pub(crate) struct Collector {
     marked_contents: Vec<Option<Vec<u16>>>,
     /// `actualText`.
     actual_text: Option<Vec<u16>>,
+    /// Total UTF-16 units retained in `marked_contents` and `actual_text`.
+    marked_actual_text_units: usize,
+    /// Total UTF-16 units copied into `TextPosition`s on the current page.
+    position_actual_text_units: usize,
     /// `firstActualTextPosition`.
     first_actual_text_position: bool,
     /// `AbstractPDF2XHTML.totalCharsPerPage`.
@@ -38,6 +46,8 @@ impl Collector {
             bead_rectangles: Vec::new(),
             marked_contents: Vec::new(),
             actual_text: None,
+            marked_actual_text_units: 0,
+            position_actual_text_units: 0,
             first_actual_text_position: false,
             total_characters: 0,
             unmapped_characters: 0,
@@ -49,6 +59,7 @@ impl Collector {
     /// cleared (and grown, never shrunk) to `1 + 2 × beads` sections.
     pub(crate) fn start_page(&mut self, page: &Page, objects: &Objects) -> PdfResult<()> {
         self.fill_bead_rectangles(page, objects)?;
+        self.position_actual_text_units = 0;
         let sections = 1 + self.bead_rectangles.len() * 2;
         for list in &mut self.characters_by_article {
             list.clear();
@@ -105,11 +116,29 @@ impl Collector {
             },
             None => None,
         };
-        self.marked_contents.push(actual_text.clone());
-        self.actual_text = actual_text.map(|mut text| {
-            text.retain(|&unit| unit != 0x00AD);
-            text
+        let pushed_len = actual_text.as_ref().map_or(0, Vec::len);
+        let next_active = actual_text.as_ref().map(|text| {
+            let mut filtered = text.clone();
+            filtered.retain(|&unit| unit != 0x00AD);
+            filtered
         });
+        let next_active_len = next_active.as_ref().map_or(0, Vec::len);
+        let prev_active_len = self.actual_text.as_ref().map_or(0, Vec::len);
+        let new_marked_units = self
+            .marked_actual_text_units
+            .saturating_sub(prev_active_len)
+            .saturating_add(pushed_len)
+            .saturating_add(next_active_len);
+        if new_marked_units.saturating_add(self.position_actual_text_units) > MAX_ACTUAL_TEXT_UNITS
+        {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "ActualText accumulation exceeds memory limit".to_owned(),
+            ));
+        }
+        self.marked_actual_text_units = new_marked_units;
+        self.marked_contents.push(actual_text);
+        self.actual_text = next_active;
         if self.actual_text.is_some() {
             self.first_actual_text_position = true;
         }
@@ -119,8 +148,13 @@ impl Collector {
     /// `endMarkedContentSequence`: the top entry popped, `actualText`
     /// cleared when that entry had one.
     pub(crate) fn end_marked_content(&mut self) {
-        if let Some(Some(_)) = self.marked_contents.pop() {
-            self.actual_text = None;
+        if let Some(Some(popped)) = self.marked_contents.pop() {
+            self.marked_actual_text_units =
+                self.marked_actual_text_units.saturating_sub(popped.len());
+            if let Some(active) = self.actual_text.take() {
+                self.marked_actual_text_units =
+                    self.marked_actual_text_units.saturating_sub(active.len());
+            }
         }
     }
 
@@ -128,6 +162,18 @@ impl Collector {
     pub(crate) fn process_text_position(&mut self, mut text: TextPosition) -> PdfResult<()> {
         if let Some(actual_text) = &self.actual_text {
             if self.first_actual_text_position {
+                if self
+                    .marked_actual_text_units
+                    .saturating_add(self.position_actual_text_units)
+                    .saturating_add(actual_text.len())
+                    > MAX_ACTUAL_TEXT_UNITS
+                {
+                    return Err(PdfError::Undecidable(
+                        crate::tika::Undecidable::Heap,
+                        "ActualText accumulation exceeds memory limit".to_owned(),
+                    ));
+                }
+                self.position_actual_text_units += actual_text.len();
                 text.unicode.clone_from(actual_text);
                 self.first_actual_text_position = false;
             } else {
@@ -198,5 +244,38 @@ fn bead_rectangle(bead: &Object, objects: &Objects) -> PdfResult<Option<Rectangl
         Some(_) => Err(PdfError::Runtime(
             "java.lang.ClassCastException: bead /R is not a COSArray".into(),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::Collector;
+    use crate::tika::pdf::cos::{Dictionary, Object, Objects, PdfError};
+
+    #[test]
+    fn repeated_actual_text_bdc_hits_heap_limit() {
+        let objects = Objects::default();
+        let mut dict = Dictionary::new();
+        dict.set(
+            "ActualText",
+            Object::String(Rc::from(vec![b'A'; 65_536].into_boxed_slice())),
+        );
+        let properties = Object::Dictionary(Rc::new(dict));
+        let mut collector = Collector::new();
+        let mut hit = None;
+        for _ in 0..600 {
+            if let Err(err) =
+                collector.begin_marked_content(Some("Span"), Some(&properties), &objects)
+            {
+                hit = Some(err);
+                break;
+            }
+        }
+        assert!(matches!(
+            hit,
+            Some(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
     }
 }

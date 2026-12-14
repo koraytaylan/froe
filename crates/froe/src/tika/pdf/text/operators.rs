@@ -33,10 +33,7 @@ impl Engine<'_> {
             }
             "Do" => self.draw_object(arguments),
             "gs" => self.set_graphics_state(arguments),
-            "q" => {
-                self.save();
-                Ok(())
-            }
+            "q" => self.save(),
             "Q" => {
                 self.restore();
                 Ok(())

@@ -5,10 +5,11 @@
     reason = "the tests compare exact Java float results"
 )]
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use super::{Rectangle, java_max, java_min, pages};
-use crate::tika::pdf::cos::{Object, Objects};
+use super::{Page, Rectangle, java_max, java_min, pages};
+use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError, Stream};
 use crate::tika::pdf::parser::load;
 
 #[test]
@@ -59,4 +60,36 @@ fn page_trees_list_every_page_in_order() {
             );
         }
     }
+}
+
+#[test]
+fn repeated_indirect_contents_streams_hit_heap_limit() {
+    let payload = vec![b' '; 4 * 1024 * 1024];
+    let mut stream_dict = Dictionary::new();
+    stream_dict.set(
+        "Length",
+        Object::Integer(i64::try_from(payload.len()).unwrap()),
+    );
+    let stream = Stream {
+        dictionary: stream_dict,
+        data: Rc::from(payload),
+    };
+    let stream_key = ObjectKey {
+        number: 10,
+        generation: 0,
+    };
+    let mut table = HashMap::new();
+    table.insert(stream_key, Ok(Object::Stream(Rc::new(stream))));
+    let objects = Objects { table };
+
+    let mut page_dict = Dictionary::new();
+    page_dict.set(
+        "Contents",
+        Object::Array(Rc::new(vec![Object::Reference(stream_key); 65])),
+    );
+    let page = Page::new(Object::Dictionary(Rc::new(page_dict)));
+    assert!(matches!(
+        page.contents(&objects),
+        Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+    ));
 }
