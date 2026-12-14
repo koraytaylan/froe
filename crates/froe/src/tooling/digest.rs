@@ -189,6 +189,13 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
     excluded_property_prefixes: &[String],
     output: &mut Output,
 ) -> Result<DigestSummary> {
+    let mut normalized_excluded_content: Vec<String> = excluded_content_prefixes
+        .iter()
+        .map(|prefix| crate::content::normalized_path(prefix))
+        .collect();
+    normalized_excluded_content.sort();
+    normalized_excluded_content.dedup();
+
     let mut summary = DigestSummary::default();
     let mut renderer = Renderer {
         repository,
@@ -197,7 +204,7 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
         excluded_property_prefixes,
     };
     for (label, prefixes) in [
-        ("#excluded", excluded_content_prefixes),
+        ("#excluded", normalized_excluded_content.as_slice()),
         ("#excluded-properties", excluded_property_prefixes),
     ] {
         if prefixes.is_empty() {
@@ -218,13 +225,18 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
 
     // The content tree first, so the commonest diff — a content change —
     // appears at the top of the output rather than after the checkpoints.
-    renderer.walk_excluding(
-        &repository.content_root()?,
-        "",
-        excluded_content_prefixes,
-        output,
-        &mut summary,
-    )?;
+    if !normalized_excluded_content
+        .iter()
+        .any(|prefix| prefix == "/")
+    {
+        renderer.walk_excluding(
+            &repository.content_root()?,
+            "",
+            &normalized_excluded_content,
+            output,
+            &mut summary,
+        )?;
+    }
 
     // The super-root's own properties. Its children are `root` and
     // `checkpoints`, both rendered separately, so only the line is emitted.
@@ -866,5 +878,116 @@ mod tests {
         assert!(text.contains("\n/keep\t"), "{text}");
         assert!(!text.contains("\n/foo\\\\bar\t"), "{text}");
         assert!(!text.contains("secret"), "{text}");
+    }
+
+    #[test]
+    fn exclude_subtree_normalizes_prefixes_deduplicates_header_and_supports_root_exclusion() {
+        use crate::store::Repository;
+        use crate::writer::record_writer::ChildNodesToWrite;
+        use crate::writer::store_writer::WritableRepository;
+
+        let path = std::env::temp_dir().join(format!(
+            "froe-digest-exclude-normalize-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create test repo");
+
+        {
+            let store = WritableRepository::open(&path).expect("open");
+            let generation = store.writing_generation().expect("generation");
+            let mut writer = store.record_writer(generation);
+            let index_child = writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .expect("index child");
+            let oak_index = writer
+                .write_node(
+                    Some("nt:unstructured"),
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "counter".to_owned(),
+                        node: index_child,
+                    },
+                    &[],
+                )
+                .expect("oak:index");
+            let backslash = writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .expect("foo\\bar");
+            let kept = writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .expect("keep");
+            let root = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::Many(vec![
+                        ("oak:index".to_owned(), oak_index),
+                        (r"foo\bar".to_owned(), backslash),
+                        ("keep".to_owned(), kept),
+                    ]),
+                    &[],
+                )
+                .expect("root");
+            let head = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "root".to_owned(),
+                        node: root,
+                    },
+                    &[],
+                )
+                .expect("super root");
+            writer.finish().expect("finish");
+            let previous = store.head();
+            assert!(store.compare_and_set_head(previous, head));
+            store.close().expect("close");
+        }
+
+        let repository = Repository::open(&path).expect("open repository");
+
+        // Trailing slash, missing leading slash, and raw backslash name.
+        let mut rendered = Vec::new();
+        let summary = super::digest_repository_excluding(
+            &repository,
+            &[
+                "/oak:index/".to_owned(),
+                "oak:index".to_owned(),
+                r"/foo\bar".to_owned(),
+            ],
+            &[],
+            &mut rendered,
+        )
+        .expect("digest with normalized exclusions");
+        assert!(summary.is_clean());
+        let text = String::from_utf8(rendered).expect("utf-8 digest");
+        assert!(
+            text.starts_with("#excluded\t/foo\\\\bar\t/oak:index\n"),
+            "normalized, sorted, deduplicated header expected: {text}"
+        );
+        assert!(text.contains("\n/keep\t"), "{text}");
+        assert!(!text.contains("oak:index\t"), "{text}");
+        assert!(!text.contains("counter"), "{text}");
+        assert!(!text.contains("\n/foo\\\\bar\t"), "{text}");
+
+        // Root exclusion skips the entire head content tree while keeping #super-root.
+        let mut root_excluded = Vec::new();
+        let root_summary = super::digest_repository_excluding(
+            &repository,
+            &["/".to_owned()],
+            &[],
+            &mut root_excluded,
+        )
+        .expect("digest with root excluded");
+        let _ = std::fs::remove_dir_all(&path);
+        assert!(root_summary.is_clean());
+        let root_text = String::from_utf8(root_excluded).expect("utf-8 digest");
+        assert!(root_text.starts_with("#excluded\t/\n"), "{root_text}");
+        assert!(root_text.contains("#super-root"), "{root_text}");
+        assert!(!root_text.contains("\n/\n"), "{root_text}");
+        assert!(!root_text.contains("\n/keep"), "{root_text}");
+        assert!(!root_text.contains("oak:index\t"), "{root_text}");
     }
 }
