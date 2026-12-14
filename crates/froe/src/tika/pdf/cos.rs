@@ -400,11 +400,25 @@ impl Decimal {
     }
 }
 
+/// Entry count above which [`Dictionary`] maintains a hash index.
+const DICTIONARY_INDEX_THRESHOLD: usize = 32;
+
 /// `COSDictionary`: entries in insertion order, as `SmallMap` and
 /// `LinkedHashMap` keep them; setting an existing key keeps its place.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Dictionary {
     entries: Vec<(Rc<str>, Object)>,
+    #[expect(
+        clippy::box_collection,
+        reason = "keeps Dictionary stack frame to one pointer for small and recursive dictionaries"
+    )]
+    index: Option<Box<HashMap<Rc<str>, usize>>>,
+}
+
+impl PartialEq for Dictionary {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
 }
 
 impl Dictionary {
@@ -413,36 +427,124 @@ impl Dictionary {
         Self::default()
     }
 
+    /// Locates `key` in `entries` using the hash index when active.
+    fn find_index(&self, key: &str) -> Option<usize> {
+        if let Some(index) = &self.index {
+            index.get(key).copied()
+        } else {
+            self.entries.iter().position(|(name, _)| &**name == key)
+        }
+    }
+
+    /// Rebuilds or clears the hash index to match `entries`.
+    fn rebuild_index(&mut self) {
+        if self.entries.len() > DICTIONARY_INDEX_THRESHOLD {
+            let mut index = HashMap::with_capacity(self.entries.len());
+            for (pos, (name, _)) in self.entries.iter().enumerate() {
+                index.insert(Rc::clone(name), pos);
+            }
+            self.index = Some(Box::new(index));
+        } else {
+            self.index = None;
+        }
+    }
+
     /// `setItem`: replaces in place or appends. `PDFBox` drops a key set to
     /// `null` (`setItem(key, null)` removes), but a parsed `/Key null`
     /// entry is kept as `COSNull`; callers pass [`Object::Null`] for that.
     pub(crate) fn set(&mut self, key: &str, value: Object) {
-        if let Some(entry) = self.entries.iter_mut().find(|(name, _)| &**name == key) {
-            entry.1 = value;
+        if let Some(pos) = self.find_index(key) {
+            self.entries[pos].1 = value;
         } else {
-            self.entries.push((Rc::from(key), value));
+            let key: Rc<str> = Rc::from(key);
+            let pos = self.entries.len();
+            self.entries.push((Rc::clone(&key), value));
+            if let Some(index) = &mut self.index {
+                index.insert(key, pos);
+            } else if self.entries.len() > DICTIONARY_INDEX_THRESHOLD {
+                self.rebuild_index();
+            }
         }
     }
 
     /// `getItem`: the value as stored, references unresolved.
     pub(crate) fn get(&self, key: &str) -> Option<&Object> {
-        self.entries
-            .iter()
-            .find(|(name, _)| &**name == key)
-            .map(|(_, value)| value)
+        self.find_index(key).map(|pos| &self.entries[pos].1)
     }
 
     /// The value as stored, to change in place.
     pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut Object> {
-        self.entries
-            .iter_mut()
-            .find(|(name, _)| &**name == key)
-            .map(|(_, value)| value)
+        self.find_index(key).map(|pos| &mut self.entries[pos].1)
     }
 
     /// `containsKey`.
     pub(crate) fn contains(&self, key: &str) -> bool {
         self.get(key).is_some()
+    }
+
+    /// Removes `key` if present, preserving the order of remaining entries.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "COSDictionary mutation helper; index stays synchronized"
+        )
+    )]
+    pub(crate) fn remove(&mut self, key: &str) -> Option<Object> {
+        let pos = self.find_index(key)?;
+        let (_, removed) = self.entries.remove(pos);
+        if let Some(index) = &mut self.index {
+            if self.entries.len() <= DICTIONARY_INDEX_THRESHOLD {
+                self.index = None;
+            } else {
+                index.remove(key);
+                for (name, _) in &self.entries[pos..] {
+                    if let Some(slot) = index.get_mut(name) {
+                        *slot -= 1;
+                    }
+                }
+            }
+        }
+        Some(removed)
+    }
+
+    /// Removes all entries from the dictionary.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "COSDictionary mutation helper; index stays synchronized"
+        )
+    )]
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+        self.index = None;
+    }
+
+    /// Retains only the entries specified by the predicate, preserving order.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "COSDictionary mutation helper; index stays synchronized"
+        )
+    )]
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&str, &Object) -> bool) {
+        self.entries.retain(|(name, value)| keep(name, value));
+        self.rebuild_index();
+    }
+
+    /// Drains all entries in order, clearing the dictionary and its index.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "COSDictionary mutation helper; index stays synchronized"
+        )
+    )]
+    pub(crate) fn drain(&mut self) -> std::vec::Drain<'_, (Rc<str>, Object)> {
+        self.index = None;
+        self.entries.drain(..)
     }
 
     /// The entries in order.
@@ -527,5 +629,103 @@ impl Objects {
             Object::Null => None,
             resolved => Some(resolved),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dictionary_index_activates_lazily_and_tracks_mutations() {
+        let mut dict = Dictionary::new();
+        for i in 0..DICTIONARY_INDEX_THRESHOLD {
+            dict.set(&format!("k{i}"), Object::Integer(i as i64));
+        }
+        assert!(dict.index.is_none());
+
+        dict.set("k32", Object::Integer(32));
+        assert!(dict.index.is_some());
+        assert_eq!(dict.get("k0"), Some(&Object::Integer(0)));
+        assert_eq!(dict.get("k32"), Some(&Object::Integer(32)));
+
+        assert_eq!(dict.remove("k0"), Some(Object::Integer(0)));
+        assert!(dict.index.is_none());
+        assert_eq!(dict.get("k0"), None);
+        assert_eq!(dict.get("k32"), Some(&Object::Integer(32)));
+
+        dict.set("k33", Object::Integer(33));
+        assert!(dict.index.is_some());
+
+        dict.retain(|key, _| key == "k1" || key == "k33");
+        assert!(dict.index.is_none());
+        let keys: Vec<&str> = dict.entries().map(|(k, _)| k).collect();
+        assert_eq!(keys, vec!["k1", "k33"]);
+
+        let drained: Vec<(Rc<str>, Object)> = dict.drain().collect();
+        assert_eq!(drained.len(), 2);
+        assert!(dict.is_empty());
+        assert!(dict.index.is_none());
+
+        dict.set("a", Object::Integer(1));
+        dict.clear();
+        assert!(dict.is_empty());
+        assert!(dict.index.is_none());
+    }
+
+    #[test]
+    fn dictionary_50k_keys_preserves_order_and_handles_updates_removals_and_eq() {
+        const COUNT: usize = 50_000;
+        let mut dict = Dictionary::new();
+        for i in 0..COUNT {
+            dict.set(&format!("key_{i}"), Object::Integer(i as i64));
+        }
+        assert!(dict.index.is_some());
+
+        // Update existing keys via `set` and `get_mut`; insertion order must hold.
+        dict.set("key_0", Object::Integer(1_000_000));
+        dict.set("key_25000", Object::Integer(2_000_000));
+        *dict.get_mut("key_49999").expect("last key exists") = Object::Integer(3_000_000);
+
+        assert_eq!(dict.get("key_0"), Some(&Object::Integer(1_000_000)));
+        assert_eq!(dict.get("key_25000"), Some(&Object::Integer(2_000_000)));
+        assert_eq!(dict.get("key_49999"), Some(&Object::Integer(3_000_000)));
+        assert_eq!(dict.entries[0].0.as_ref(), "key_0");
+        assert_eq!(dict.entries[25_000].0.as_ref(), "key_25000");
+        assert_eq!(dict.entries[49_999].0.as_ref(), "key_49999");
+
+        // Remove entries and check shifted index accuracy.
+        assert_eq!(dict.remove("key_10"), Some(Object::Integer(10)));
+        assert!(!dict.contains("key_10"));
+        assert_eq!(dict.get("key_11"), Some(&Object::Integer(11)));
+        assert_eq!(dict.get("key_25000"), Some(&Object::Integer(2_000_000)));
+        assert_eq!(dict.entries.len(), COUNT - 1);
+
+        // PartialEq ignores `index` and compares ordered entries.
+        let mut without_index = dict.clone();
+        without_index.index = None;
+        assert_eq!(dict, without_index);
+
+        let mut other = dict.clone();
+        other.set("key_11", Object::Integer(999));
+        assert_ne!(dict, other);
+    }
+
+    #[test]
+    fn dictionary_retain_above_threshold_rebuilds_index() {
+        let mut dict = Dictionary::new();
+        for i in 0..200 {
+            dict.set(&format!("key_{i}"), Object::Integer(i));
+        }
+        dict.retain(|key, _| {
+            key.strip_prefix("key_")
+                .and_then(|suffix| suffix.parse::<i64>().ok())
+                .is_some_and(|n| n < 100 && n != 10)
+        });
+        assert_eq!(dict.entries.len(), 99);
+        assert!(dict.index.is_some());
+        assert_eq!(dict.get("key_0"), Some(&Object::Integer(0)));
+        assert_eq!(dict.get("key_10"), None);
+        assert_eq!(dict.get("key_99"), Some(&Object::Integer(99)));
     }
 }
