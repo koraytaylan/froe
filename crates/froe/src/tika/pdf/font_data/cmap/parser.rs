@@ -254,6 +254,7 @@ impl Parser<'_> {
                 None => return Err(null_pointer()),
                 Some(_) => return Err(class_cast()),
             };
+            self.account_mappings(1, "codespace_ranges")?;
             result.add_codespace_range(CodespaceRange::new(&start, &end)?);
         }
         Ok(())
@@ -767,6 +768,66 @@ mod tests {
         cmap.extend_from_slice(b"endbfrange\nendcmap\n");
 
         let err = parse(&cmap).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn many_codespace_ranges_indexed_in_o1_and_budgeted() {
+        use std::fmt::Write as _;
+
+        // 1. Thousands of codespace ranges (including duplicates and lengths 1..=4)
+        //    must deduplicate cleanly and read codes in O(N).
+        let mut cmap = String::from("10000 begincodespacerange\n");
+        // 5,000 identical 1-byte ranges for 0x00..=0x0F.
+        for _ in 0..5_000 {
+            cmap.push_str("<00> <0F>\n");
+        }
+        // Distinct 2-, 3-, and 4-byte ranges indexed by first byte.
+        for index in 0..5_000_u16 {
+            let first = ((index % 200) + 0x20) as u8;
+            match index % 3 {
+                0 => writeln!(cmap, "<{first:02X}10> <{first:02X}1F>").unwrap(),
+                1 => writeln!(cmap, "<{first:02X}2000> <{first:02X}20FF>").unwrap(),
+                _ => writeln!(cmap, "<{first:02X}300000> <{first:02X}3000FF>").unwrap(),
+            }
+        }
+        cmap.push_str("endcodespacerange\nendcmap\n");
+
+        let parsed = parse(cmap.as_bytes()).unwrap();
+        // 1 deduplicated 1-byte range + 600 distinct 2/3/4-byte ranges (200 * 3).
+        assert_eq!(parsed.codespace_ranges.len(), 601);
+
+        // Build a stream of 10,000 1-, 2-, 3-, and 4-byte codes.
+        let mut stream = Vec::with_capacity(25_000);
+        for _ in 0..2_500 {
+            stream.extend_from_slice(&[
+                0x05, // 1-byte match
+                0x20, 0x15, // 2-byte match
+                0x21, 0x20, 0x42, // 3-byte match
+                0x22, 0x30, 0x00, 0x7F, // 4-byte match
+            ]);
+        }
+        let mut pos = 0;
+        for _ in 0..2_500 {
+            assert_eq!(parsed.read_code(&stream, &mut pos).unwrap(), 0x05);
+            assert_eq!(parsed.read_code(&stream, &mut pos).unwrap(), 0x2015);
+            assert_eq!(parsed.read_code(&stream, &mut pos).unwrap(), 0x21_2042);
+            assert_eq!(parsed.read_code(&stream, &mut pos).unwrap(), 0x2230_007F);
+        }
+        assert_eq!(pos, stream.len());
+
+        // 2. Excess codespace_ranges after exhausting MAX_RANGE_MAPPINGS hit Undecidable::Heap.
+        let mut over = b"32 beginbfrange\n".to_vec();
+        for _ in 0..32 {
+            over.extend_from_slice(b"<0000> <FFFF> <0001>\n");
+        }
+        over.extend_from_slice(
+            b"endbfrange\n1 begincodespacerange\n<00> <FF>\nendcodespacerange\n",
+        );
+        let err = parse(&over).unwrap_err();
         assert!(
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"

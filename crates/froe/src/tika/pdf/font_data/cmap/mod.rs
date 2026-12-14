@@ -14,7 +14,8 @@ mod predefined;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 use super::super::cos::{PdfError, PdfResult};
 
@@ -31,7 +32,7 @@ pub(crate) fn predefined_cmap(name: &str) -> PdfResult<&'static CMap> {
 
 /// `CodespaceRange`: per byte, the inclusive bounds a code's byte must lie
 /// in (a rectangular range for multi-byte codes).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CodespaceRange {
     /// The lower bound of each byte.
     start: Vec<u8>,
@@ -122,10 +123,88 @@ impl CidRange {
     }
 }
 
+/// Indexed codespace ranges for O(1) lookup by `(code_length, first_byte)`.
+#[derive(Clone, Debug)]
+struct CodespaceIndex {
+    /// Whether any 0-byte codespace range exists.
+    has_zero: bool,
+    /// For 1-byte codes: whether `first_byte` matches any 1-byte range.
+    one_byte: [bool; 256],
+    /// For 2-, 3-, and 4-byte codes (slots 0, 1, 2): indices into
+    /// `CMap::codespace_ranges` grouped by `first_byte`.
+    multi_byte: [Option<Box<[Vec<usize>; 256]>>; 3],
+    /// Indices into `CMap::codespace_ranges` for lengths greater than 4.
+    overflow: Vec<usize>,
+}
+
+impl Default for CodespaceIndex {
+    fn default() -> Self {
+        Self {
+            has_zero: false,
+            one_byte: [false; 256],
+            multi_byte: [None, None, None],
+            overflow: Vec::new(),
+        }
+    }
+}
+
+impl CodespaceIndex {
+    /// Builds the dispatch index over `ranges`, deduplicating identical ranges.
+    fn build(ranges: &[CodespaceRange]) -> Self {
+        let mut index = Self::default();
+        let mut seen = HashSet::with_capacity(ranges.len());
+        for (slot, range) in ranges.iter().enumerate() {
+            if !seen.insert(range) {
+                continue;
+            }
+            let len = range.code_length();
+            if len == 0 {
+                index.has_zero = true;
+                continue;
+            }
+            if range.start.iter().zip(&range.end).any(|(s, e)| s > e) {
+                continue;
+            }
+            let (first_start, first_end) = (range.start[0], range.end[0]);
+            if len == 1 {
+                for byte in first_start..=first_end {
+                    index.one_byte[usize::from(byte)] = true;
+                }
+            } else if len <= 4 {
+                let table = index.multi_byte[len - 2]
+                    .get_or_insert_with(|| Box::new(std::array::from_fn(|_| Vec::new())));
+                for byte in first_start..=first_end {
+                    table[usize::from(byte)].push(slot);
+                }
+            } else {
+                index.overflow.push(slot);
+            }
+        }
+        index
+    }
+
+    /// Whether any indexed codespace range fully matches `bytes[..count]`.
+    fn matches(&self, ranges: &[CodespaceRange], bytes: &[u8], count: usize) -> bool {
+        match count {
+            0 => self.has_zero,
+            1 => self.one_byte[usize::from(bytes[0])],
+            2..=4 => self.multi_byte[count - 2].as_ref().is_some_and(|table| {
+                table[usize::from(bytes[0])]
+                    .iter()
+                    .any(|&slot| ranges[slot].is_full_match(bytes, count))
+            }),
+            _ => self
+                .overflow
+                .iter()
+                .any(|&slot| ranges[slot].is_full_match(bytes, count)),
+        }
+    }
+}
+
 /// `org.apache.fontbox.cmap.CMap`. Of the inverse Unicode map
 /// (`getCodesFromUnicode`) the port keeps the entry for a space, the one
 /// text extraction asks for (`PDCIDFontType2.encode(32)`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(crate) struct CMap {
     /// `wmode`.
     wmode: i32,
@@ -147,6 +226,10 @@ pub(crate) struct CMap {
     max_code_length: usize,
     /// `codespaceRanges`, in order.
     codespace_ranges: Vec<CodespaceRange>,
+    /// Seen codespace ranges for O(1) deduplication on insert.
+    codespace_seen: HashSet<CodespaceRange>,
+    /// Lazy O(1) dispatch index over `codespace_ranges`.
+    codespace_index: OnceLock<CodespaceIndex>,
     /// `charToUnicode`.
     char_to_unicode: HashMap<i32, String>,
     /// `codeToCid`.
@@ -158,6 +241,26 @@ pub(crate) struct CMap {
     space_codes: Option<Vec<u8>>,
     /// `spaceMapping` (-1 when no code maps to a single space).
     space_mapping: i32,
+}
+
+impl PartialEq for CMap {
+    fn eq(&self, other: &Self) -> bool {
+        self.wmode == other.wmode
+            && self.name == other.name
+            && self.version == other.version
+            && self.cmap_type == other.cmap_type
+            && self.registry == other.registry
+            && self.ordering == other.ordering
+            && self.supplement == other.supplement
+            && self.min_code_length == other.min_code_length
+            && self.max_code_length == other.max_code_length
+            && self.codespace_ranges == other.codespace_ranges
+            && self.char_to_unicode == other.char_to_unicode
+            && self.code_to_cid == other.code_to_cid
+            && self.code_to_cid_ranges == other.code_to_cid_ranges
+            && self.space_codes == other.space_codes
+            && self.space_mapping == other.space_mapping
+    }
 }
 
 impl Default for CMap {
@@ -173,6 +276,8 @@ impl Default for CMap {
             min_code_length: 4,
             max_code_length: 0,
             codespace_ranges: Vec::new(),
+            codespace_seen: HashSet::new(),
+            codespace_index: OnceLock::new(),
             char_to_unicode: HashMap::new(),
             code_to_cid: HashMap::new(),
             code_to_cid_ranges: Vec::new(),
@@ -247,9 +352,10 @@ impl CMap {
 
     /// Whether any codespace range fully matches the first `count` bytes.
     fn matches(&self, bytes: &[u8], count: usize) -> bool {
-        self.codespace_ranges
-            .iter()
-            .any(|range| range.is_full_match(bytes, count))
+        let index = self
+            .codespace_index
+            .get_or_init(|| CodespaceIndex::build(&self.codespace_ranges));
+        index.matches(&self.codespace_ranges, bytes, count)
     }
 
     /// `toCID(code)`: the single mappings first, then the ranges in order
@@ -298,11 +404,14 @@ impl CMap {
         }
     }
 
-    /// `addCodespaceRange`.
+    /// `addCodespaceRange` (deduplicating identical ranges).
     fn add_codespace_range(&mut self, range: CodespaceRange) {
         self.max_code_length = self.max_code_length.max(range.code_length());
         self.min_code_length = self.min_code_length.min(range.code_length());
-        self.codespace_ranges.push(range);
+        if self.codespace_seen.insert(range.clone()) {
+            self.codespace_ranges.push(range);
+            self.codespace_index.take();
+        }
     }
 
     /// `useCmap(cmap)`: appends its codespace and CID ranges and copies its
