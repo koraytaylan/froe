@@ -448,3 +448,79 @@ fn left_deep_or_chain_with_inner_and_simplifications_optimizes_linearly() {
     );
     assert_eq!(leftmost_text, "[p0] = 1 and [q0] in(1, 2)");
 }
+
+#[test]
+fn right_deep_or_spine_with_outer_ors_optimizes_linearly() {
+    let (elapsed, rendered_tail) = std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let mut arena = Selectors::default();
+            let sel = arena.add(Selector {
+                name: u16::from(b'a'),
+                only_selector: true,
+                ..Selector::default()
+            });
+            let gt_a = || {
+                Expression::condition(
+                    Expression::property(sel, units("a"), false),
+                    ">",
+                    Some(Expression::number(units("0"))),
+                )
+            };
+            let eq_primary = |val: &str| {
+                Expression::condition(
+                    Expression::property(sel, units("jcr:primaryType"), false),
+                    "=",
+                    Some(Expression::string(units(val))),
+                )
+            };
+
+            // 1,500 right-nested `(@a > 0 or (@jcr:primaryType='a' or ...))`
+            let mut spine = eq_primary("a");
+            for i in (0..1_500).rev() {
+                let term = if i % 2 == 0 { gt_a() } else { eq_primary("a") };
+                spine = Expression::or(term, spine);
+            }
+            // Also include a right-deep primaryType spine ending in `@a > 0`
+            // so `common_left_part` must descend through matching `or` nodes.
+            let mut primary_spine = gt_a();
+            for _ in 0..1_500 {
+                primary_spine = Expression::or(eq_primary("a"), primary_spine);
+            }
+
+            let mut combined =
+                Expression::or(Expression::or(spine, primary_spine), eq_primary("b"));
+            for i in 0..500 {
+                let outer = Expression::condition(
+                    Expression::property(sel, units(&format!("o{i}")), false),
+                    "=",
+                    Some(Expression::number(units("1"))),
+                );
+                combined = Expression::or(combined, outer);
+            }
+
+            let started = std::time::Instant::now();
+            let optimized =
+                optimize_expression(&combined, &Settings::IMAGE, &arena).expect("optimizes");
+            let elapsed = started.elapsed();
+
+            let Kind::Condition {
+                right: Some(right),
+                operator: "or",
+                ..
+            } = &optimized.kind
+            else {
+                panic!("expected outer OR");
+            };
+            let rendered = right.text(&arena).expect("renders");
+            (elapsed, String::from_utf16(&rendered).expect("utf16"))
+        })
+        .expect("spawn")
+        .join()
+        .expect("join");
+    assert!(
+        elapsed.as_secs_f64() < 1.0,
+        "1,500-deep right-nested OR optimize_expression took {elapsed:?}"
+    );
+    assert_eq!(rendered_tail, "[o499] = 1");
+}

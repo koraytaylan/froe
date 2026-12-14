@@ -370,31 +370,39 @@ impl Expression {
     }
 
     /// `getCommonLeftPart()`: the left side's text of an `=` condition or
-    /// an `in` condition; for `or`, the part both sides share.
-    pub(super) fn common_left_part(
-        &self,
+    /// an `in` condition; for `or`, the part both sides share, memoized
+    /// across `cache`.
+    pub(super) fn common_left_part_cached(
+        expr: &Expr,
         selectors: &Selectors,
+        cache: &mut CommonLeftCache,
     ) -> Result<Option<Vec<u16>>, QueryError> {
-        match &self.kind {
+        if let Some(cached) = cache.get(expr) {
+            return Ok(cached.clone());
+        }
+        let result = match &expr.kind {
             Kind::Condition {
                 left: Some(left),
                 operator: "=",
                 ..
             }
-            | Kind::In { left, .. } => Ok(Some(left.text(selectors)?)),
+            | Kind::In { left, .. } => Some(left.text(selectors)?),
             Kind::Condition {
                 left: Some(left),
                 operator: "or",
                 right: Some(right),
                 ..
             } => {
-                let Some(l) = left.common_left_part(selectors)? else {
-                    return Ok(None);
-                };
-                or_common_left_part(&l, right, selectors)
+                if let Some(l) = Self::common_left_part_cached(left, selectors, cache)? {
+                    or_common_left_part_cached(&l, right, selectors, cache)?
+                } else {
+                    None
+                }
             }
-            _ => Ok(None),
-        }
+            _ => None,
+        };
+        cache.insert(expr, result.clone());
+        Ok(result)
     }
 
     /// `toString()`: the expression as SQL-2 text. A name compared with
@@ -526,14 +534,33 @@ impl Expression {
     }
 }
 
+/// Memoized `common_left_part` results across one optimisation pass, keyed by
+/// `Rc::as_ptr(expr) as usize` while retaining [`Expr`] for pointer stability.
+#[derive(Default)]
+pub(super) struct CommonLeftCache(std::collections::HashMap<usize, (Expr, Option<Vec<u16>>)>);
+
+impl CommonLeftCache {
+    pub(super) fn get(&self, expr: &Expr) -> Option<&Option<Vec<u16>>> {
+        self.0
+            .get(&(Rc::as_ptr(expr) as usize))
+            .map(|(_, value)| value)
+    }
+
+    pub(super) fn insert(&mut self, expr: &Expr, value: Option<Vec<u16>>) {
+        self.0
+            .insert(Rc::as_ptr(expr) as usize, (Rc::clone(expr), value));
+    }
+}
+
 /// `OrCondition.getCommonLeftPart()` once the left side's is known.
 #[inline(never)]
-fn or_common_left_part(
+fn or_common_left_part_cached(
     l: &[u16],
     right: &Expr,
     selectors: &Selectors,
+    cache: &mut CommonLeftCache,
 ) -> Result<Option<Vec<u16>>, QueryError> {
-    let r = right.common_left_part(selectors)?;
+    let r = Expression::common_left_part_cached(right, selectors, cache)?;
     Ok(r.filter(|r| r.as_slice() == l))
 }
 

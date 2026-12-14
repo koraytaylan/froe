@@ -28,7 +28,9 @@
 
 use std::rc::Rc;
 
-use super::render::{Body, Expr, Expression, Kind, Order, SelectorId, Selectors, Statement};
+use super::render::{
+    Body, CommonLeftCache, Expr, Expression, Kind, Order, SelectorId, Selectors, Statement,
+};
 use super::tokenizer::units;
 use super::{Limits, too_deep_condition, too_many_statements};
 use crate::query::QueryError;
@@ -417,13 +419,26 @@ enum CommonLeft {
 }
 
 impl CommonLeft {
-    fn resolve(self, expr: &Expr, selectors: &Selectors) -> Result<Option<Vec<u16>>, QueryError> {
+    fn resolve(
+        self,
+        expr: &Expr,
+        selectors: &Selectors,
+        cache: &mut CommonLeftCache,
+    ) -> Result<Option<Vec<u16>>, QueryError> {
         match self {
-            Self::Uncomputed => expr.common_left_part(selectors),
+            Self::Uncomputed => Expression::common_left_part_cached(expr, selectors, cache),
             Self::None => Ok(None),
             Self::Some(text) => Ok(Some(text)),
         }
     }
+}
+
+/// Shared state across one [`optimize_expression`] pass, memoizing
+/// `common_left_part` results by `Expr` pointer address.
+struct ExprOptimiser<'a> {
+    settings: &'a Settings,
+    selectors: &'a Selectors,
+    cache: CommonLeftCache,
 }
 
 /// `Expression.optimize()` (QL §7.5, §7.8 step 2): `and` and `or` optimise
@@ -434,156 +449,153 @@ pub(super) fn optimize_expression(
     settings: &Settings,
     selectors: &Selectors,
 ) -> Result<Expr, QueryError> {
-    optimize_expr(expr, settings, selectors).map(|(optimized, _)| optimized)
-}
-
-fn optimize_expr(
-    expr: &Expr,
-    settings: &Settings,
-    selectors: &Selectors,
-) -> Result<(Expr, CommonLeft), QueryError> {
-    // `and`/`or` chains recurse one level per term: this frame stays small.
-    let Kind::Condition {
-        left: Some(left),
-        operator: operator @ ("and" | "or"),
-        right: Some(right),
-        ..
-    } = &expr.kind
-    else {
-        return Ok((Rc::clone(expr), CommonLeft::Uncomputed));
+    let mut optimiser = ExprOptimiser {
+        settings,
+        selectors,
+        cache: CommonLeftCache::default(),
     };
-    let (l, l_cl) = optimize_expr(left, settings, selectors)?;
-    optimize_after_left(expr, (left, l, l_cl), operator, right, settings, selectors)
+    optimiser
+        .optimize_expr(expr)
+        .map(|(optimized, _)| optimized)
 }
 
-/// [`optimize_expr`] of an `and` or `or` once its left side is optimised (`l`).
-#[inline(never)]
-fn optimize_after_left(
-    expr: &Expr,
-    (left, l, l_cl): (&Expr, Expr, CommonLeft),
-    operator: &str,
-    right: &Expr,
-    settings: &Settings,
-    selectors: &Selectors,
-) -> Result<(Expr, CommonLeft), QueryError> {
-    let (r, r_cl) = optimize_expr(right, settings, selectors)?;
-    let changed = !Rc::ptr_eq(&l, left) || !Rc::ptr_eq(&r, right);
-    if operator == "and" {
-        return Ok((
-            if changed {
-                Expression::and(l, r)
+impl ExprOptimiser<'_> {
+    fn optimize_expr(&mut self, expr: &Expr) -> Result<(Expr, CommonLeft), QueryError> {
+        // `and`/`or` chains recurse one level per term: this frame stays small.
+        let Kind::Condition {
+            left: Some(left),
+            operator: operator @ ("and" | "or"),
+            right: Some(right),
+            ..
+        } = &expr.kind
+        else {
+            return Ok((Rc::clone(expr), CommonLeft::Uncomputed));
+        };
+        let (l, l_cl) = self.optimize_expr(left)?;
+        self.optimize_after_left(expr, (left, l, l_cl), operator, right)
+    }
+
+    /// [`optimize_expr`] of an `and` or `or` once its left side is optimised (`l`).
+    #[inline(never)]
+    fn optimize_after_left(
+        &mut self,
+        expr: &Expr,
+        (left, l, l_cl): (&Expr, Expr, CommonLeft),
+        operator: &str,
+        right: &Expr,
+    ) -> Result<(Expr, CommonLeft), QueryError> {
+        let (r, r_cl) = self.optimize_expr(right)?;
+        let changed = !Rc::ptr_eq(&l, left) || !Rc::ptr_eq(&r, right);
+        if operator == "and" {
+            return Ok((
+                if changed {
+                    Expression::and(l, r)
+                } else {
+                    Rc::clone(expr)
+                },
+                CommonLeft::None,
+            ));
+        }
+        // `l` and `r` are already optimised: apply one `or` factoring step
+        // directly without re-traversing `l` and `r`.
+        self.optimize_or(expr, changed, (l, l_cl), (r, r_cl))
+    }
+
+    /// Single-step optimisation of `l or r` when `l` and `r` are already optimised,
+    /// returning the resulting expression and its `common_left_part`.
+    #[inline(never)]
+    fn optimize_or(
+        &mut self,
+        expr: &Expr,
+        changed: bool,
+        (l, l_cl): (Expr, CommonLeft),
+        (r, r_cl): (Expr, CommonLeft),
+    ) -> Result<(Expr, CommonLeft), QueryError> {
+        let l_part = l_cl.resolve(&l, self.selectors, &mut self.cache)?;
+        let (common_left, r_cl) = if let Some(lc) = l_part {
+            let r_part = r_cl.resolve(&r, self.selectors, &mut self.cache)?;
+            if r_part.as_ref() == Some(&lc) {
+                (Some(lc), CommonLeft::None)
+            } else {
+                let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
+                (None, r_cl)
+            }
+        } else {
+            (None, r_cl)
+        };
+        let Some(common_left) = common_left else {
+            // (other > 0 or x = 1) or x = 2 → other > 0 or (x = 1 or x = 2)
+            if let Kind::Condition {
+                left: Some(l1),
+                operator: "or",
+                right: Some(l2),
+                ..
+            } = &l.kind
+                && let Some(o2) = self.simplify_or_pair(l2, CommonLeft::Uncomputed, &r, r_cl)?
+            {
+                return Ok((Expression::or(Rc::clone(l1), o2), CommonLeft::None));
+            }
+            let result = if changed {
+                Expression::or(l, r)
             } else {
                 Rc::clone(expr)
-            },
-            CommonLeft::None,
-        ));
-    }
-    // `l` and `r` are already optimised: apply one `or` factoring step
-    // directly without re-traversing `l` and `r`.
-    optimize_or(expr, changed, l, l_cl, r, r_cl, settings, selectors)
-}
-
-/// Single-step optimisation of `l or r` when `l` and `r` are already optimised,
-/// returning the resulting expression and its `common_left_part`.
-#[inline(never)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "unpacks already-optimised sides and their cached common left parts"
-)]
-fn optimize_or(
-    expr: &Expr,
-    changed: bool,
-    l: Expr,
-    l_cl: CommonLeft,
-    r: Expr,
-    r_cl: CommonLeft,
-    settings: &Settings,
-    selectors: &Selectors,
-) -> Result<(Expr, CommonLeft), QueryError> {
-    let l_part = l_cl.resolve(&l, selectors)?;
-    let (common_left, r_cl) = if let Some(lc) = l_part {
-        let r_part = r_cl.resolve(&r, selectors)?;
-        if r_part.as_ref() == Some(&lc) {
-            (Some(lc), CommonLeft::None)
-        } else {
-            let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
-            (None, r_cl)
+            };
+            self.cache.insert(&result, None);
+            return Ok((result, CommonLeft::None));
+        };
+        if let Some(merged) = merge_or_common_left(&l, &r, &common_left, self.settings) {
+            self.cache.insert(&merged, Some(common_left.clone()));
+            return Ok((merged, CommonLeft::Some(common_left)));
         }
-    } else {
-        (None, r_cl)
-    };
-    let Some(common_left) = common_left else {
-        // (other > 0 or x = 1) or x = 2 → other > 0 or (x = 1 or x = 2)
+        let result = if changed {
+            Expression::or(l, r)
+        } else {
+            Rc::clone(expr)
+        };
+        self.cache.insert(&result, Some(common_left.clone()));
+        Ok((result, CommonLeft::Some(common_left)))
+    }
+
+    /// Factors an already-optimised `l or r` pair when it simplifies, returning
+    /// `None` if no transformation applies (avoiding allocating `Expression::or`).
+    fn simplify_or_pair(
+        &mut self,
+        l: &Expr,
+        l_cl: CommonLeft,
+        r: &Expr,
+        r_cl: CommonLeft,
+    ) -> Result<Option<Expr>, QueryError> {
+        let l_part = l_cl.resolve(l, self.selectors, &mut self.cache)?;
+        let (common_left, r_cl) = if let Some(lc) = l_part {
+            let r_part = r_cl.resolve(r, self.selectors, &mut self.cache)?;
+            if r_part.as_ref() == Some(&lc) {
+                (Some(lc), CommonLeft::None)
+            } else {
+                let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
+                (None, r_cl)
+            }
+        } else {
+            (None, r_cl)
+        };
+        if let Some(common_left) = common_left {
+            let merged = merge_or_common_left(l, r, &common_left, self.settings);
+            if let Some(ref expr) = merged {
+                self.cache.insert(expr, Some(common_left));
+            }
+            return Ok(merged);
+        }
         if let Kind::Condition {
             left: Some(l1),
             operator: "or",
             right: Some(l2),
             ..
         } = &l.kind
-            && let Some(o2) =
-                simplify_or_pair(l2, CommonLeft::Uncomputed, &r, r_cl, settings, selectors)?
+            && let Some(o2) = self.simplify_or_pair(l2, CommonLeft::Uncomputed, r, r_cl)?
         {
-            return Ok((Expression::or(Rc::clone(l1), o2), CommonLeft::None));
+            return Ok(Some(Expression::or(Rc::clone(l1), o2)));
         }
-        return Ok((
-            if changed {
-                Expression::or(l, r)
-            } else {
-                Rc::clone(expr)
-            },
-            CommonLeft::None,
-        ));
-    };
-    if let Some(merged) = merge_or_common_left(&l, &r, &common_left, settings) {
-        return Ok((merged, CommonLeft::Some(common_left)));
+        Ok(None)
     }
-    Ok((
-        if changed {
-            Expression::or(l, r)
-        } else {
-            Rc::clone(expr)
-        },
-        CommonLeft::Some(common_left),
-    ))
-}
-
-/// Factors an already-optimised `l or r` pair when it simplifies, returning
-/// `None` if no transformation applies (avoiding allocating `Expression::or`).
-fn simplify_or_pair(
-    l: &Expr,
-    l_cl: CommonLeft,
-    r: &Expr,
-    r_cl: CommonLeft,
-    settings: &Settings,
-    selectors: &Selectors,
-) -> Result<Option<Expr>, QueryError> {
-    let l_part = l_cl.resolve(l, selectors)?;
-    let (common_left, r_cl) = if let Some(lc) = l_part {
-        let r_part = r_cl.resolve(r, selectors)?;
-        if r_part.as_ref() == Some(&lc) {
-            (Some(lc), CommonLeft::None)
-        } else {
-            let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
-            (None, r_cl)
-        }
-    } else {
-        (None, r_cl)
-    };
-    if let Some(common_left) = common_left {
-        return Ok(merge_or_common_left(l, r, &common_left, settings));
-    }
-    if let Kind::Condition {
-        left: Some(l1),
-        operator: "or",
-        right: Some(l2),
-        ..
-    } = &l.kind
-        && let Some(o2) =
-            simplify_or_pair(l2, CommonLeft::Uncomputed, r, r_cl, settings, selectors)?
-    {
-        return Ok(Some(Expression::or(Rc::clone(l1), o2)));
-    }
-    Ok(None)
 }
 
 /// Merges `l` and `r` into `Kind::In` when they share `common_left` and node-type
