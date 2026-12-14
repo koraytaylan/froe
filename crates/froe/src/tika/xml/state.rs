@@ -4,6 +4,7 @@
 //! live in several files.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::input::{Reader, Rewindable};
 use super::limits::Limits;
@@ -174,7 +175,7 @@ pub(super) enum NameType {
 #[derive(Clone, Debug)]
 pub(super) enum EntityDecl {
     /// Replacement text.
-    Internal(Vec<u16>),
+    Internal(Rc<[u16]>),
     /// A parsed (`unparsed == false`) or unparsed external entity.
     External {
         /// Declared with `NDATA`.

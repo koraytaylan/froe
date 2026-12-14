@@ -22,6 +22,9 @@ use super::{Error, Result};
 pub(super) const ELEMENT_ATTRIBUTE_LIMIT: usize = 10_000;
 /// `jdk.xml.maxXMLNameLimit`, as the image's `jaxp.properties` sets it.
 pub(super) const MAX_NAME_LIMIT: usize = 1_000;
+/// Froe-side work budget for cumulative UTF-16 units expanded across internal
+/// parameter-entity starts (independent of `jdk.xml.totalEntitySizeLimit`).
+pub(super) const MAX_PARAMETER_ENTITY_EXPANDED_UNITS: u64 = 50_000_000;
 
 /// The counted limits' values (spec §2.1, probed in the image).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -70,6 +73,8 @@ pub(super) struct Limits {
     pub(super) total_entity_size: u64,
     /// Each parameter entity's declared size, by name.
     parameter_sizes: HashMap<String, u64>,
+    /// Cumulative UTF-16 units expanded across internal parameter-entity starts.
+    parameter_entity_expanded_units: u64,
     /// Nodes produced inside general entities.
     nodes: u64,
 }
@@ -137,6 +142,23 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
+    /// Charges `units` from an internal parameter-entity expansion against
+    /// froe's cumulative parameter-entity work budget.
+    pub(super) fn charge_parameter_entity_expansion(&mut self, units: usize) -> Result<()> {
+        self.limits.parameter_entity_expanded_units = self
+            .limits
+            .parameter_entity_expanded_units
+            .saturating_add(units as u64);
+        if self.limits.parameter_entity_expanded_units > MAX_PARAMETER_ENTITY_EXPANDED_UNITS {
+            return Err(Error::Undecidable(
+                crate::tika::Undecidable::Hang,
+                "XML parser: cumulative parameter entity expansion exceeds froe's work budget"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// One node the document scanner reports: counted inside a general
     /// entity.
     pub(super) fn check_node_count(&mut self) -> Result<()> {
@@ -183,5 +205,43 @@ impl Parser<'_, '_> {
             return over("EntityReplacementLimit");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
+
+    struct NoopHandler;
+
+    impl ContentHandler for NoopHandler {
+        fn start_element(&mut self, _: &str, _: &str, _: &str, _: &[Attribute]) -> Step {
+            Ok(())
+        }
+
+        fn end_element(&mut self, _: &str, _: &str, _: &str) -> Step {
+            Ok(())
+        }
+
+        fn characters(&mut self, _: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn repeated_parameter_entity_hits_expansion_work_budget() {
+        let padding = "a".repeat(99_993);
+        let refs = "%p;".repeat(1_000);
+        let xml = format!("<!DOCTYPE r [<!ENTITY % p \"<!--{padding}-->\">{refs}]><r/>");
+        let mut handler = NoopHandler;
+        let err = sax::parse_stax(xml.as_bytes(), &mut handler).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SaxError::Undecidable(crate::tika::Undecidable::Hang, _)
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

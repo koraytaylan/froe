@@ -3,6 +3,8 @@
 //! attribute defaults and entities. External subsets and external
 //! parameter entities are never read (Tika turns them off).
 
+use std::rc::Rc;
+
 use super::chars;
 use super::state::{
     AttributeDecl, ELEMENT_ATTRIBUTE_LIMIT, EntityDecl, EntityHandler, NameType, Parser,
@@ -489,7 +491,7 @@ impl Parser<'_, '_> {
         let decl = if system_id.is_some() {
             EntityDecl::External { unparsed }
         } else {
-            EntityDecl::Internal(value)
+            EntityDecl::Internal(Rc::from(value))
         };
         self.entities.entry(key).or_insert(decl);
         Ok(())

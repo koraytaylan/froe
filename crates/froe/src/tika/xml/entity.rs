@@ -151,6 +151,7 @@ impl Parser<'_, '_> {
         if recursive {
             return Err(Error::Fatal("RecursiveReference".into()));
         }
+        let text_len = text.len();
         self.push_entity(Entity {
             name: name.to_owned(),
             ch: vec![0; INTERNAL_BUFFER_SIZE],
@@ -166,6 +167,9 @@ impl Parser<'_, '_> {
             contents: Contents::new(INTERNAL_BUFFER_SIZE, !self.stax),
         });
         self.count_expansion()?;
+        if !is_ge {
+            self.charge_parameter_entity_expansion(text_len)?;
+        }
         self.handler_start_entity(name, false);
         Ok(())
     }

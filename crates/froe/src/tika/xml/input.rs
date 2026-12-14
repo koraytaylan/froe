@@ -8,6 +8,8 @@
 //! buffer load gets, and so where Xerces splits character data into
 //! `characters` calls; the readers are ported to the byte.
 
+use std::rc::Rc;
+
 use super::Error;
 use super::java_reader::{BufferedReader, ByteSource, InputStreamReader};
 use super::sax::SaxError;
@@ -266,7 +268,7 @@ pub(super) enum Reader {
     /// `java.io.StringReader` of an internal entity's text.
     Text {
         /// The entity's replacement text.
-        text: Vec<u16>,
+        text: Rc<[u16]>,
         /// The next character to hand out.
         position: usize,
     },
