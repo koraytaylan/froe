@@ -532,14 +532,16 @@ impl Dfa {
         while next < pairs.len() {
             let (left, right) = pairs[next];
             next += 1;
+            let left_transitions = &self.states[left].transitions;
+            let right_transitions = &other.states[right].transitions;
             let mut transitions = Vec::new();
-            for first in &self.states[left].transitions {
-                for second in &other.states[right].transitions {
-                    let min = first.min.max(second.min);
-                    let max = first.max.min(second.max);
-                    if min > max {
-                        continue;
-                    }
+            let (mut i, mut j) = (0usize, 0usize);
+            while i < left_transitions.len() && j < right_transitions.len() {
+                let first = left_transitions[i];
+                let second = right_transitions[j];
+                let min = first.min.max(second.min);
+                let max = first.max.min(second.max);
+                if min <= max {
                     let pair = (first.to, second.to);
                     let to = if let Some(&number) = numbers.get(&pair) {
                         number
@@ -553,8 +555,17 @@ impl Dfa {
                     };
                     transitions.push(Transition { min, max, to });
                 }
+                if first.max <= second.max {
+                    i += 1;
+                }
+                if second.max <= first.max {
+                    j += 1;
+                }
             }
-            transitions.sort_unstable();
+            if !transitions.is_sorted() {
+                transitions.sort_unstable();
+            }
+            debug_assert!(transitions.windows(2).all(|w| w[0].max < w[1].min));
             states.push(DfaState {
                 accept: self.states[left].accept && other.states[right].accept,
                 transitions,
@@ -840,5 +851,103 @@ mod tests {
         let long = vec![u32::from('a'); MAX_STATES];
         assert_eq!(Dfa::string(&long), Err(TooComplex));
         assert_eq!(string("ab").repeat_between(0, MAX_STATES), Err(TooComplex));
+    }
+
+    #[test]
+    fn intersection_with_many_disjoint_transitions_runs_in_linear_time() {
+        let count = 32_000u32;
+        let left_transitions: Vec<Transition> = (0..count)
+            .map(|k| Transition {
+                min: 3 * k,
+                max: 3 * k + 1,
+                to: if k % 2 == 0 { 1 } else { 2 },
+            })
+            .collect();
+        let right_transitions: Vec<Transition> = (0..count)
+            .map(|m| Transition {
+                min: 4 * m + 1,
+                max: 4 * m + 2,
+                to: 1,
+            })
+            .collect();
+
+        let left = Dfa {
+            states: vec![
+                DfaState {
+                    accept: false,
+                    transitions: left_transitions,
+                },
+                DfaState {
+                    accept: true,
+                    transitions: vec![Transition {
+                        min: u32::from('a'),
+                        max: u32::from('a'),
+                        to: 3,
+                    }],
+                },
+                DfaState {
+                    accept: true,
+                    transitions: vec![Transition {
+                        min: u32::from('b'),
+                        max: u32::from('b'),
+                        to: 3,
+                    }],
+                },
+                DfaState {
+                    accept: true,
+                    transitions: Vec::new(),
+                },
+            ],
+            initial: 0,
+        };
+        let right = Dfa {
+            states: vec![
+                DfaState {
+                    accept: false,
+                    transitions: right_transitions,
+                },
+                DfaState {
+                    accept: true,
+                    transitions: vec![Transition {
+                        min: u32::from('a'),
+                        max: u32::from('b'),
+                        to: 2,
+                    }],
+                },
+                DfaState {
+                    accept: true,
+                    transitions: Vec::new(),
+                },
+            ],
+            initial: 0,
+        };
+
+        let both = left.intersection(&right).expect("intersects cleanly");
+        assert!(!both.accepts(&[]));
+        let suffix_a = u32::from('a');
+        let suffix_b = u32::from('b');
+        let suffix_c = u32::from('c');
+        for cp in 0..=(4 * count + 4) {
+            assert_eq!(
+                both.accepts(&[cp]),
+                left.accepts(&[cp]) && right.accepts(&[cp]),
+                "mismatch at single code point {cp}"
+            );
+            assert_eq!(
+                both.accepts(&[cp, suffix_a]),
+                left.accepts(&[cp, suffix_a]) && right.accepts(&[cp, suffix_a]),
+                "mismatch at [{cp}, 'a']"
+            );
+            assert_eq!(
+                both.accepts(&[cp, suffix_b]),
+                left.accepts(&[cp, suffix_b]) && right.accepts(&[cp, suffix_b]),
+                "mismatch at [{cp}, 'b']"
+            );
+            assert_eq!(
+                both.accepts(&[cp, suffix_c]),
+                left.accepts(&[cp, suffix_c]) && right.accepts(&[cp, suffix_c]),
+                "mismatch at [{cp}, 'c']"
+            );
+        }
     }
 }
