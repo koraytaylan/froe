@@ -24,7 +24,6 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::cache::BoundedCache;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
@@ -47,6 +46,23 @@ pub(crate) use consistency::*;
 pub use recover::*;
 pub(crate) use scan::*;
 
+/// Refuses when `source_directory` and an existing `target_directory`
+/// canonicalize to the same directory.
+fn ensure_distinct_directories(source_directory: &Path, target_directory: &Path) -> Result<()> {
+    let canonical_source = std::fs::canonicalize(source_directory)?;
+    match std::fs::canonicalize(target_directory) {
+        Ok(canonical_target) if canonical_target == canonical_source => Err(Error::InvalidFormat {
+            details: format!(
+                "source and target directories refer to the same repository: {}",
+                canonical_source.display()
+            ),
+        }),
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
 /// is created when absent.
@@ -61,6 +77,7 @@ pub fn backup_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
+    ensure_distinct_directories(source_directory, target_directory)?;
     let source = Repository::open_with_progress(source_directory, observer)?;
     let target = WritableRepository::open_with_progress(target_directory, observer)?;
     copy_head_between(
@@ -87,6 +104,7 @@ pub fn restore_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
+    ensure_distinct_directories(backup_directory, target_directory)?;
     let backup = Repository::open_with_progress(backup_directory, observer)?;
     let target = WritableRepository::open_with_progress(target_directory, observer)?;
     copy_head_between(
@@ -303,5 +321,42 @@ mod tests {
             stamped, source_head_generation,
             "the source head's generation triple is stamped verbatim"
         );
+    }
+
+    #[test]
+    fn backup_and_restore_refuse_identical_source_and_target_directories() {
+        let store = TestDirectory::new("same-dir-backup-restore");
+        populate(&store.path);
+
+        let backup_err = backup(&store.path, &store.path)
+            .expect_err("backup into the same directory must be refused");
+        assert!(
+            backup_err.to_string().contains("same repository"),
+            "{backup_err}"
+        );
+        let restore_err = restore(&store.path, &store.path)
+            .expect_err("restore into the same directory must be refused");
+        assert!(
+            restore_err.to_string().contains("same repository"),
+            "{restore_err}"
+        );
+
+        #[cfg(unix)]
+        {
+            let alias = TestDirectory::new("same-dir-alias-parent");
+            std::fs::create_dir_all(&alias.path).expect("create alias parent");
+            let link = alias.path.join("store-link");
+            std::os::unix::fs::symlink(&store.path, &link).expect("create directory symlink");
+            assert!(
+                backup(&store.path, &link).is_err(),
+                "backup through symlink to the same directory must be refused"
+            );
+            assert!(
+                restore(&link, &store.path).is_err(),
+                "restore through symlink to the same directory must be refused"
+            );
+        }
+
+        assert_content(&store.path, "Backup Source");
     }
 }

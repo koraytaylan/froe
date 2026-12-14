@@ -5,6 +5,16 @@ use super::{
     Error, RecordIdentifier, RecordType, RecordWriter, Result, SegmentSink, compare_utf16_strings,
     map_entry_hash,
 };
+use crate::content::list::MAXIMUM_LIST_SIZE;
+
+fn validate_list_size(length: usize) -> Result<()> {
+    if length as u64 > MAXIMUM_LIST_SIZE {
+        return Err(Error::InvalidFormat {
+            details: format!("list size {length} exceeds the maximum of {MAXIMUM_LIST_SIZE}"),
+        });
+    }
+    Ok(())
+}
 
 /// Maximum identifiers per list bucket.
 pub(crate) const LIST_BUCKET_CAPACITY: usize = 255;
@@ -22,6 +32,7 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         &mut self,
         identifiers: &[RecordIdentifier],
     ) -> Result<Option<RecordIdentifier>> {
+        validate_list_size(identifiers.len())?;
         if identifiers.is_empty() {
             return Ok(None);
         }
@@ -51,6 +62,7 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         &mut self,
         identifiers: &[RecordIdentifier],
     ) -> Result<RecordIdentifier> {
+        validate_list_size(identifiers.len())?;
         let body = self.write_list_body(identifiers)?;
         match body {
             None => {
@@ -314,5 +326,24 @@ mod tests {
         let mut expected: Vec<String> = targets.iter().map(|(name, _)| name.clone()).collect();
         expected.sort();
         assert_eq!(enumerated, expected);
+    }
+
+    #[test]
+    fn list_writers_reject_lists_exceeding_maximum_list_size() {
+        use crate::content::list::MAXIMUM_LIST_SIZE;
+        use crate::segment::identifier::SegmentIdentifier;
+
+        let mut writer = new_writer();
+        let dummy = RecordIdentifier::new(SegmentIdentifier::new(1, 2), 0);
+        let oversized = vec![dummy; MAXIMUM_LIST_SIZE as usize + 1];
+
+        assert!(
+            writer.write_list_body(&oversized).is_err(),
+            "write_list_body must reject lists larger than MAXIMUM_LIST_SIZE"
+        );
+        assert!(
+            writer.write_counted_list(&oversized).is_err(),
+            "write_counted_list must reject lists larger than MAXIMUM_LIST_SIZE"
+        );
     }
 }

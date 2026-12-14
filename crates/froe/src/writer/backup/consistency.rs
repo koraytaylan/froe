@@ -2,15 +2,8 @@
 //! tree that remembers the corrupt paths it has already proven, so a
 //! shared subtree is not re-verified per candidate.
 
-use super::{BoundedCache, HashSet, NodeState, RecordIdentifier, Result, SegmentProvider};
-
-/// Byte budget for the recovery walk's shared visited memo.
-///
-/// One candidate probe walks the head and every checkpoint; the memo exists
-/// so a subtree those trees share is verified once. A miss re-walks, which
-/// is time rather than a different answer: entries go in only once a subtree
-/// has verified, and nothing else consults them.
-pub(crate) const RECOVERY_VISITED_BUDGET_BYTES: usize = 128 * 1024 * 1024;
+use super::{HashSet, NodeState, RecordIdentifier, Result, SegmentProvider};
+use crate::packed_records::PackedRecordSet;
 
 /// Whether a candidate super-root passes Oak's consistency gate: the
 /// tree under its `root` child and the tree under every checkpoint's
@@ -39,11 +32,9 @@ pub(crate) fn is_fully_consistent(
     corrupt_memory: &mut Vec<String>,
 ) -> bool {
     let super_root = NodeState::new(provider, record);
-    // Bounded rather than exact: this memo only skips re-walking a subtree
-    // two trees share. Cycle detection is the separate `ancestors` set, so
-    // an eviction costs a re-walk and never a wrong verdict. Unbounded it
-    // held every node reachable from the candidate.
-    let mut visited = BoundedCache::new(RECOVERY_VISITED_BUDGET_BYTES);
+    // Exact packed record set (matching compaction's visited tracking) so
+    // shared subtrees are never evicted and re-walked.
+    let mut visited = PackedRecordSet::new();
 
     // Java's per-tree interleave, order included: the head is probed and
     // walked first — recording its corrupt path before any checkpoint is
@@ -167,7 +158,7 @@ pub(crate) fn check_node_shallow(
 pub(crate) fn verify_tree(
     provider: &dyn SegmentProvider,
     record: RecordIdentifier,
-    visited: &mut BoundedCache<RecordIdentifier, ()>,
+    visited: &mut PackedRecordSet,
 ) -> std::result::Result<(), String> {
     /// One suspended node: children still to descend into, and the path
     /// length to restore when it completes.
@@ -182,7 +173,7 @@ pub(crate) fn verify_tree(
     fn open(
         provider: &dyn SegmentProvider,
         record: RecordIdentifier,
-        visited: &BoundedCache<RecordIdentifier, ()>,
+        visited: &PackedRecordSet,
         ancestors: &mut HashSet<RecordIdentifier>,
         path: &str,
     ) -> std::result::Result<Option<Vec<(String, RecordIdentifier)>>, String> {
@@ -193,7 +184,7 @@ pub(crate) fn verify_tree(
         if ancestors.contains(&record) {
             return Err(path.to_owned());
         }
-        if visited.get(&record).is_some() {
+        if visited.contains(record) {
             return Ok(None);
         }
         ancestors.insert(record);
@@ -246,7 +237,9 @@ pub(crate) fn verify_tree(
         // its subtree is verified caches failed and cyclic subtrees, and makes
         // a shared root the *oldest* entry of its own subtree, so any subtree
         // larger than the budget guarantees the sibling misses.
-        visited.insert(finished.record, ());
+        if !visited.contains(finished.record) {
+            visited.insert(finished.record);
+        }
         if stack.is_empty() {
             return Ok(());
         }

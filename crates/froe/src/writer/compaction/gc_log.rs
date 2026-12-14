@@ -27,17 +27,102 @@ pub(crate) fn garbage_collection_log_entry(
     )
 }
 
-/// Appends one already-built entry to `gc.log`, durably.
+/// Appends one already-built entry to `gc.log`, durably, rejecting symlinks
+/// and separating an existing unterminated line with `\n`.
 pub(crate) fn append_garbage_collection_log_entry(
     directory: &std::path::Path,
     line: &str,
 ) -> Result<()> {
-    use std::io::Write as _;
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(directory.join("gc.log"))?;
-    file.write_all(line.as_bytes())?;
+    use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
+
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let path = directory.join("gc.log");
+    let mut file = options.open(&path)?;
+    let metadata = file.metadata()?;
+    if !metadata.file_type().is_file() {
+        return Err(crate::error::Error::InvalidFormat {
+            details: format!("{} is not a regular file", path.display()),
+        });
+    }
+    let mut needs_newline = false;
+    if metadata.len() > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        let mut last = [0u8; 1];
+        file.read_exact(&mut last)?;
+        needs_newline = last[0] != b'\n';
+    }
+    if needs_newline {
+        let mut combined = Vec::with_capacity(1 + line.len());
+        combined.push(b'\n');
+        combined.extend_from_slice(line.as_bytes());
+        file.write_all(&combined)?;
+    } else {
+        file.write_all(line.as_bytes())?;
+    }
     file.sync_data()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::append_garbage_collection_log_entry;
+    use std::path::PathBuf;
+
+    struct TestDirectory {
+        path: PathBuf,
+    }
+
+    impl TestDirectory {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("froe-gclog-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create test directory");
+            Self { path }
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn append_prepends_newline_when_existing_gc_log_lacks_trailing_newline() {
+        let directory = TestDirectory::new("missing-newline");
+        let gc_log = directory.path.join("gc.log");
+        std::fs::write(&gc_log, "100,20,1,1,1,5,abc:0").expect("seed gc.log without newline");
+
+        append_garbage_collection_log_entry(&directory.path, "200,30,2,2,2,6,def:1\n")
+            .expect("append second entry");
+
+        let content = std::fs::read_to_string(&gc_log).expect("read gc.log");
+        assert_eq!(content, "100,20,1,1,1,5,abc:0\n200,30,2,2,2,6,def:1\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_rejects_symlinked_gc_log() {
+        let directory = TestDirectory::new("symlink-gc-log");
+        let target = directory.path.join("victim.txt");
+        std::fs::write(&target, "untouched").expect("seed victim");
+        std::os::unix::fs::symlink(&target, directory.path.join("gc.log"))
+            .expect("create gc.log symlink");
+
+        assert!(
+            append_garbage_collection_log_entry(&directory.path, "entry\n").is_err(),
+            "symlinked gc.log must be rejected"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&target).expect("read victim"),
+            "untouched"
+        );
+    }
 }
