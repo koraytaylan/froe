@@ -444,15 +444,8 @@ impl<'a> Deserializer<'a> {
     fn copy_global_ids(&mut self, copy_from: i64, entries: i64, copy_to: i64) -> Outcome {
         // `int i` counts up to the `long` count.
         let mut index: i32 = 0;
-        let mut copied: i64 = 0;
         while i64::from(index) < entries {
-            if copied >= MAXIMUM_ENTRIES {
-                return Err(Fault::undecidable(
-                    Undecidable::Heap,
-                    "OneNoteParser: a global ID table copy grows past what froe holds; whether \
-                     the image's heap does is not part of the input",
-                ));
-            }
+            self.charge_entries(1)?;
             let guid = *self
                 .dependent_ids()?
                 .get(&(copy_from + i64::from(index)))
@@ -461,7 +454,6 @@ impl<'a> Deserializer<'a> {
                 .global_ids
                 .insert(copy_to + i64::from(index), guid);
             index = index.wrapping_add(1);
-            copied += 1;
         }
         Ok(())
     }
@@ -504,24 +496,17 @@ impl<'a> Deserializer<'a> {
         if node.reference != ChunkReference::NIL {
             content.reposition(&mut self.file, node.reference)?;
         }
-        let file = &mut self.file;
-        let single_bytes = content.u32(file)?;
-        let words = content.u32(file)?;
-        let _crc = content.u32(file)?;
+        let single_bytes = content.u32(&mut self.file)?;
+        let words = content.u32(&mut self.file)?;
+        let _crc = content.u32(&mut self.file)?;
         for (count, wide) in [(single_bytes, false), (words, true)] {
             let mut index: i32 = 0;
             while i64::from(index) < count {
-                if i64::from(index) >= MAXIMUM_ENTRIES {
-                    return Err(Fault::undecidable(
-                        Undecidable::Heap,
-                        "OneNoteParser: dependency overrides past what froe holds; whether the \
-                         image's heap does is not part of the input",
-                    ));
-                }
+                self.charge_entries(1)?;
                 if wide {
-                    content.u32(file)?;
+                    content.u32(&mut self.file)?;
                 } else {
-                    content.char(file)?;
+                    content.char(&mut self.file)?;
                 }
                 index = index.wrapping_add(1);
             }
@@ -821,66 +806,5 @@ fn is_hex_digit(unit: u16) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::parse_onenote;
-    use super::{FOOTER_MAGIC, LIST_MAGIC, MAXIMUM_ENTRIES};
-    use crate::java_charset::JdkCharsets;
-    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
-
-    #[test]
-    fn long_zero_node_fragment_chain_hits_entry_limit_without_quadratic_slowdown() {
-        const HEADER_SIZE: usize = 1024;
-        const PREFIX_SIZE: usize = 20;
-        const FOOTER_SIZE: usize = 20;
-        let fragments = usize::try_from(MAXIMUM_ENTRIES).unwrap() + 2;
-
-        let mut bytes = vec![0_u8; HEADER_SIZE + PREFIX_SIZE + fragments * FOOTER_SIZE];
-        let root_start = HEADER_SIZE as i64;
-        let first_count = (PREFIX_SIZE + FOOTER_SIZE) as u32;
-        bytes[172..180].copy_from_slice(&root_start.to_le_bytes());
-        bytes[180..184].copy_from_slice(&first_count.to_le_bytes());
-
-        // Shared fragment header + 4-byte `node.id == 0` sentinel at `HEADER_SIZE`.
-        bytes[HEADER_SIZE..HEADER_SIZE + 8].copy_from_slice(&LIST_MAGIC.to_le_bytes());
-        bytes[HEADER_SIZE + 8..HEADER_SIZE + 12].copy_from_slice(&0x10_u32.to_le_bytes());
-
-        // Each footer at `HEADER_SIZE + PREFIX_SIZE + i * FOOTER_SIZE` points back to
-        // `HEADER_SIZE` with `count` increased by 20 so every fragment range `(offset, end)`
-        // is distinct and every fragment contains only `node.id == 0`.
-        for i in 0..fragments {
-            let footer_offset = HEADER_SIZE + PREFIX_SIZE + i * FOOTER_SIZE;
-            if i + 1 < fragments {
-                let next_count = ((PREFIX_SIZE + (i + 2) * FOOTER_SIZE) as u32).to_le_bytes();
-                bytes[footer_offset..footer_offset + 8].copy_from_slice(&root_start.to_le_bytes());
-                bytes[footer_offset + 8..footer_offset + 12].copy_from_slice(&next_count);
-            } else {
-                bytes[footer_offset..footer_offset + 8].copy_from_slice(&(-1_i64).to_le_bytes());
-            }
-            bytes[footer_offset + 12..footer_offset + 20]
-                .copy_from_slice(&FOOTER_MAGIC.to_le_bytes());
-        }
-
-        let mut metadata = Metadata::new();
-        let options = Options {
-            write_limit: None,
-            charsets: &JdkCharsets,
-        };
-        let err = parse_onenote(
-            &bytes,
-            "application/onenote; format=one",
-            &mut metadata,
-            options,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(
-                err,
-                ExtractionError::Undecidable {
-                    cause: Undecidable::Heap,
-                    ..
-                }
-            ),
-            "unexpected error: {err:?}"
-        );
-    }
-}
+#[path = "deserialize_tests.rs"]
+mod tests;
