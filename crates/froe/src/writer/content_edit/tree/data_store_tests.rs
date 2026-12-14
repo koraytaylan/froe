@@ -555,3 +555,98 @@ fn binaries_created_under_the_lock_other_than_the_plans_are_refused() {
         "{error}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
+    use super::{ExternalBlobProblem, external_content, external_length, external_source};
+    let scratch = Scratch::new("data-store-external-symlinks");
+    let root = scratch.0.join("root");
+    let outside = scratch.0.join("outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let payload = content(20_000);
+    let name = sha256(&payload);
+    let outside_file = outside.join("secret.bin");
+    std::fs::write(&outside_file, &payload).unwrap();
+
+    // 1. Symlink at the record file itself.
+    let record = record_path(&root, &name);
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&outside_file, &record).unwrap();
+    let store = data_store(&root, 4096, false);
+
+    assert!(matches!(
+        external_content(Some(&store), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_length(Some(&store), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_source(Some(&store), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+
+    // 2. Symlink at the `xx/` intermediate directory.
+    let root2 = scratch.0.join("root2");
+    std::fs::create_dir_all(&root2).unwrap();
+    let outside_sub = outside.join(&name[2..4]).join(&name[4..6]);
+    std::fs::create_dir_all(&outside_sub).unwrap();
+    std::fs::write(outside_sub.join(&name), &payload).unwrap();
+    std::os::unix::fs::symlink(&outside, root2.join(&name[0..2])).unwrap();
+    let store2 = data_store(&root2, 4096, false);
+
+    assert!(matches!(
+        external_content(Some(&store2), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_length(Some(&store2), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_source(Some(&store2), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+
+    // 3. Symlink at the data-store root itself.
+    let real_root = scratch.0.join("real_root");
+    let symlink_root = scratch.0.join("symlink_root");
+    let real_record = record_path(&real_root, &name);
+    std::fs::create_dir_all(real_record.parent().unwrap()).unwrap();
+    std::fs::write(&real_record, &payload).unwrap();
+    std::os::unix::fs::symlink(&real_root, &symlink_root).unwrap();
+    let store3 = DataStore {
+        root: symlink_root,
+        min_record_length: 4096,
+        length_in_id: false,
+        writes: false,
+        shadow: None,
+    };
+
+    assert!(matches!(
+        external_content(Some(&store3), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_length(Some(&store3), &name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn existing_record_refuses_symlinks() {
+    let scratch = Scratch::new("data-store-existing-symlink");
+    let outside = scratch.0.join("outside.bin");
+    let payload = content(1024);
+    std::fs::write(&outside, &payload).unwrap();
+    let link = scratch.0.join("link.bin");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let error = super::existing_record(&link, payload.len() as u64)
+        .expect_err("existing_record must refuse a symlink");
+    assert!(error.to_string().contains("follows no link"), "{error}");
+}

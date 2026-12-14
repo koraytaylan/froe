@@ -375,18 +375,35 @@ impl DataStore {
             directories.push(directory);
         }
         let target = directories[3].join(name);
-        if !existing_record(&target, length)? {
+        const MAX_PLACE_ATTEMPTS: usize = 8;
+        let mut placed = existing_record(&target, length)?;
+        for _ in 0..MAX_PLACE_ATTEMPTS {
+            if placed {
+                break;
+            }
             match std::fs::hard_link(temporary, &target) {
-                Ok(()) => {}
+                Ok(()) => {
+                    placed = true;
+                }
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                    existing_record(&target, length)?;
+                    placed = existing_record(&target, length)?;
                 }
                 Err(error) if error.kind() == ErrorKind::Unsupported => {
                     std::fs::rename(temporary, &target)
                         .map_err(|error| with_path(&target, &error))?;
+                    placed = true;
                 }
                 Err(error) => return Err(with_path(&target, &error)),
             }
+        }
+        if !placed {
+            return Err(with_path(
+                &target,
+                &std::io::Error::new(
+                    ErrorKind::AlreadyExists,
+                    "data-store record disappeared repeatedly during publication",
+                ),
+            ));
         }
         for directory in directories.iter().rev() {
             File::open(directory)
@@ -448,8 +465,23 @@ fn existing_record(target: &Path, length: u64) -> Result<bool> {
     if metadata.modified().is_ok_and(|modified| modified < touched) {
         // A record froe cannot touch is one garbage collection cannot
         // delete either (`FileDataStore.setLastModified`).
-        match File::open(target).and_then(|file| file.set_modified(touched)) {
-            Ok(()) => {}
+        match open_nofollow(target) {
+            Ok(file) => {
+                let opened = file.metadata().map_err(|error| with_path(target, &error))?;
+                if !opened.file_type().is_file() {
+                    return Err(Error::InvalidFormat {
+                        details: format!(
+                            "{} is not a regular file; froe follows no link out of the data store",
+                            target.display()
+                        ),
+                    });
+                }
+                match file.set_modified(touched) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
+                    Err(error) => return Err(with_path(target, &error)),
+                }
+            }
             Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
             Err(error) => return Err(with_path(target, &error)),
         }
@@ -528,6 +560,18 @@ fn in_memory_content(identifier: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Opens `path` for reading without following a trailing symlink on Unix.
+fn open_nofollow(path: &Path) -> std::io::Result<File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
 /// The content of the existing external binary `identifier`, as Oak's
 /// `DataStoreBlobStore.getInputStream` reads it: an in-memory `0x` id
 /// carries it, any other names a record of the data store.
@@ -538,10 +582,12 @@ pub(crate) fn external_content(
     if let Some(content) = in_memory_content(identifier) {
         return Ok(content);
     }
-    let path = record_file(data_store, identifier)?;
-    std::fs::read(&path).map_err(|error| {
+    let (path, mut file, metadata) = open_verified_record(data_store, identifier)?;
+    let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+    file.read_to_end(&mut bytes).map_err(|error| {
         ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
-    })
+    })?;
+    Ok(bytes)
 }
 
 /// Where the content of the existing external binary `identifier` is, for
@@ -562,7 +608,8 @@ pub(crate) fn external_source(
     if let Some(content) = in_memory_content(identifier) {
         return Ok(ExternalSource::InMemory(content));
     }
-    Ok(ExternalSource::Record(record_file(data_store, identifier)?))
+    let (path, _, _) = open_verified_record(data_store, identifier)?;
+    Ok(ExternalSource::Record(path))
 }
 
 /// `DataStoreBlobStore.getBlobLength`: the length a `#length` id carries,
@@ -580,12 +627,57 @@ pub(crate) fn external_length(
     if let Some(content) = in_memory_content(identifier) {
         return Ok(u64::try_from(content.len()).unwrap_or(u64::MAX));
     }
+    let (_, _, metadata) = open_verified_record(data_store, identifier)?;
+    Ok(metadata.len())
+}
+
+fn check_real_directory(
+    path: &Path,
+    identifier: &str,
+) -> std::result::Result<(), ExternalBlobProblem> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+    })?;
+    if !metadata.file_type().is_dir() {
+        return Err(ExternalBlobProblem::Unreadable(format!(
+            "{identifier}: {} is not a directory; froe follows no link out of the data store",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn check_real_file(path: &Path, identifier: &str) -> std::result::Result<(), ExternalBlobProblem> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
+        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+    })?;
+    if !metadata.file_type().is_file() {
+        return Err(ExternalBlobProblem::Unreadable(format!(
+            "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn open_verified_record(
+    data_store: Option<&DataStore>,
+    identifier: &str,
+) -> std::result::Result<(PathBuf, File, std::fs::Metadata), ExternalBlobProblem> {
     let path = record_file(data_store, identifier)?;
-    std::fs::metadata(&path)
-        .map(|metadata| metadata.len())
-        .map_err(|error| {
-            ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
-        })
+    let file = open_nofollow(&path).map_err(|error| {
+        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+    })?;
+    let metadata = file.metadata().map_err(|error| {
+        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
+    })?;
+    if !metadata.file_type().is_file() {
+        return Err(ExternalBlobProblem::Unreadable(format!(
+            "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+            path.display()
+        )));
+    }
+    Ok((path, file, metadata))
 }
 
 /// The record file of a data-store id in the named data store.
@@ -604,11 +696,35 @@ fn record_file(
     })?;
     if let Some(shadow) = &data_store.shadow {
         let shadowed = shadow.record(name);
-        if shadowed.is_file() {
-            return Ok(shadowed);
+        match std::fs::symlink_metadata(&shadowed) {
+            Ok(metadata) if metadata.file_type().is_file() => {
+                check_real_directory(&shadow.root, identifier)?;
+                return Ok(shadowed);
+            }
+            Ok(_) => {
+                return Err(ExternalBlobProblem::Unreadable(format!(
+                    "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+                    shadowed.display()
+                )));
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(ExternalBlobProblem::Unreadable(format!(
+                    "{identifier}: {}: {error}",
+                    shadowed.display()
+                )));
+            }
         }
     }
-    Ok(record_path(&data_store.root, name))
+    check_real_directory(&data_store.root, identifier)?;
+    let mut current = data_store.root.clone();
+    for level in 0..3 {
+        current = current.join(&name[level * 2..level * 2 + 2]);
+        check_real_directory(&current, identifier)?;
+    }
+    let path = current.join(name);
+    check_real_file(&path, identifier)?;
+    Ok(path)
 }
 
 /// The record name of a data-store id: its hex digest (SHA-256, or the
