@@ -23,8 +23,9 @@
 
 use super::super::metadata::Metadata;
 use super::super::sink::{Halt, Step};
-use super::super::{detect, registry};
+use super::super::{Undecidable, detect, registry};
 use super::Extractor;
+use super::control::EMBEDDED_MEMORY_LIMIT;
 use crate::tika::embedded::RESOURCE_NAME;
 
 /// `RTFMetadata.RTF_PICT_META_PREFIX`.
@@ -63,6 +64,8 @@ pub(super) struct Embedded {
     value: Vec<u16>,
     /// The picture's `metadata`: every shape property, in order.
     properties: Vec<(Vec<u16>, Vec<u16>)>,
+    /// Cumulative UTF-16 units stored across `properties`.
+    property_units: usize,
     /// `thumbCount`.
     thumbnail_count: usize,
     /// `unknownFilenameCount`.
@@ -86,12 +89,14 @@ impl Embedded {
     pub(super) fn start_picture(&mut self) {
         self.state = State::Picture;
         self.properties.clear();
+        self.property_units = 0;
     }
 
     /// `startObjData`.
     pub(super) fn start_object_data(&mut self) {
         self.state = State::ObjectData;
         self.properties.clear();
+        self.property_units = 0;
     }
 
     /// `startSN` (the `rtf_pict:` prefix is implied) and `startSV`.
@@ -110,9 +115,21 @@ impl Embedded {
     }
 
     /// `endSP`: `metadata.add(sn, sv)`.
-    pub(super) fn end_shape_property(&mut self) {
+    pub(super) fn end_shape_property(&mut self) -> Step {
+        let next = self
+            .property_units
+            .saturating_add(self.name.len())
+            .saturating_add(self.value.len());
+        if next > EMBEDDED_MEMORY_LIMIT {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "RTF shape properties exceed embedded memory limit",
+            ));
+        }
+        self.property_units = next;
         self.properties
             .push((self.name.clone(), self.value.clone()));
+        Ok(())
     }
 
     /// `writeMetadataChar`.
@@ -170,6 +187,7 @@ impl Embedded {
         self.bytes.clear();
         self.high_nibble = None;
         self.properties.clear();
+        self.property_units = 0;
         self.name.clear();
         self.value.clear();
         self.text.clear();
@@ -230,7 +248,7 @@ impl Extractor<'_, '_, '_> {
             } else if self.group.shape_value {
                 self.embedded.end_shape_value();
             } else if self.group.shape_property {
-                self.embedded.end_shape_property();
+                self.embedded.end_shape_property()?;
             }
             !self.group.shape_name
                 && !self.group.shape_value
@@ -272,5 +290,42 @@ impl Extractor<'_, '_, '_> {
             }
         }
         registry::parse_embedded_body(self.document, &bytes, &mut metadata, self.options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable, parse};
+
+    #[test]
+    fn repeated_empty_shape_properties_after_large_sn_sv_halt_with_undecidable_heap() {
+        let mut rtf = Vec::new();
+        rtf.extend_from_slice(b"{\\rtf1{\\pict{\\sp{\\sn ");
+        rtf.extend(std::iter::repeat_n(b'a', 25_000));
+        rtf.extend_from_slice(b"}{\\sv ");
+        rtf.extend(std::iter::repeat_n(b'b', 25_000));
+        rtf.extend_from_slice(b"}}");
+        for _ in 0..10_000 {
+            rtf.extend_from_slice(b"{\\sp}");
+        }
+        rtf.extend_from_slice(b"}}");
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse(&rtf, "application/rtf", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

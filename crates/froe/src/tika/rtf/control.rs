@@ -55,7 +55,7 @@ pub(super) const CREATED: Property = Property::composite(
 );
 
 /// `EMB_OBJ_MAX_BYTES`: `RTFEmbObjHandler`'s memory limit.
-const EMBEDDED_MEMORY_LIMIT: i32 = 20 * 1024 * 1024;
+pub(super) const EMBEDDED_MEMORY_LIMIT: usize = 20 * 1024 * 1024;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
@@ -90,7 +90,7 @@ impl Extractor<'_, '_, '_> {
             // `IOUtils.readFully` once it read to the end, is recorded in
             // the metadata (`recordEmbeddedStreamException`, a stack trace
             // no later step reads) and the object reset; the parse goes on.
-            let exception = if length > EMBEDDED_MEMORY_LIMIT {
+            let exception = if count > EMBEDDED_MEMORY_LIMIT {
                 "org.apache.tika.exception.TikaMemoryLimitException"
             } else if let Some(bytes) = self.reader.read_fully(count) {
                 self.embedded.write_bytes(&bytes);
