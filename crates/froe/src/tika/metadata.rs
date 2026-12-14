@@ -10,10 +10,21 @@
 use std::collections::BTreeMap;
 
 /// A Tika `Metadata`: names to their values.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Metadata {
     values: BTreeMap<String, Vec<String>>,
+    /// Composite properties whose primary and secondary entries currently
+    /// store identical `Vec<String>` values.
+    synced: Vec<(&'static str, &'static [Property])>,
 }
+
+impl PartialEq for Metadata {
+    fn eq(&self, other: &Self) -> bool {
+        self.values == other.values
+    }
+}
+
+impl Eq for Metadata {}
 
 /// A Tika `Property`: a simple one, or a composite that writes its primary
 /// and every secondary.
@@ -73,11 +84,13 @@ impl Metadata {
 
     /// `set(String, String)`: replaces every value of `name`.
     pub fn set_name(&mut self, name: &str, value: &str) {
+        self.invalidate_synced_name(name);
         self.values.insert(name.to_owned(), vec![value.to_owned()]);
     }
 
     /// `add(String, String)`: appends a value to `name`.
     pub fn add_name(&mut self, name: &str, value: &str) {
+        self.invalidate_synced_name(name);
         self.values
             .entry(name.to_owned())
             .or_default()
@@ -101,21 +114,168 @@ impl Metadata {
 
     /// `remove(String)`.
     pub fn remove(&mut self, name: &str) {
+        self.invalidate_synced_name(name);
         self.values.remove(name);
+    }
+
+    /// Appends `", "` and `value` in place to the first value of `name`
+    /// when non-empty, or sets `name` to `[value]` otherwise.
+    pub(crate) fn append_joined_name(&mut self, name: &str, value: &str) {
+        self.invalidate_synced_name(name);
+        if let Some(values) = self.values.get_mut(name)
+            && let Some(first) = values.first_mut()
+            && !first.is_empty()
+        {
+            Self::append_joined_in_place(values, value);
+            return;
+        }
+        self.values.insert(name.to_owned(), vec![value.to_owned()]);
+    }
+
+    /// Appends `", "` and `value` in place to `property`'s primary and
+    /// every secondary when the primary's first value is non-empty, or
+    /// sets `property` to `value` otherwise.
+    pub(crate) fn append_joined(&mut self, property: &Property, value: &str) {
+        let has_non_empty = self
+            .values
+            .get(property.name)
+            .and_then(|values| values.first())
+            .is_some_and(|first| !first.is_empty());
+        if !has_non_empty {
+            self.set(property, value);
+            return;
+        }
+        if property.secondaries.is_empty() {
+            self.invalidate_synced_name(property.name);
+            if let Some(values) = self.values.get_mut(property.name) {
+                Self::append_joined_in_place(values, value);
+            }
+            return;
+        }
+        if self.is_synced(property) {
+            if let Some(values) = self.values.get_mut(property.name) {
+                Self::append_joined_in_place(values, value);
+            }
+            self.append_joined_secondaries(property.secondaries, value);
+            return;
+        }
+        self.invalidate_synced_property(property);
+        let joined = {
+            let Some(values) = self.values.get_mut(property.name) else {
+                return;
+            };
+            Self::append_joined_in_place(values, value);
+            values.clone()
+        };
+        for secondary in property.secondaries {
+            self.set_all(secondary, &joined);
+        }
+        self.mark_synced(property);
+    }
+
+    fn append_joined_in_place(values: &mut Vec<String>, value: &str) {
+        if let Some(first) = values.first_mut() {
+            first.reserve(2 + value.len());
+            first.push_str(", ");
+            first.push_str(value);
+        }
+        values.truncate(1);
+    }
+
+    fn append_joined_secondaries(&mut self, secondaries: &[Property], value: &str) {
+        for secondary in secondaries {
+            if let Some(values) = self.values.get_mut(secondary.name) {
+                Self::append_joined_in_place(values, value);
+            }
+            self.append_joined_secondaries(secondary.secondaries, value);
+        }
+    }
+
+    fn property_contains_name(property: &Property, name: &str) -> bool {
+        property.name == name
+            || property
+                .secondaries
+                .iter()
+                .any(|secondary| Self::property_contains_name(secondary, name))
+    }
+
+    fn property_tree_overlaps(a: &Property, b: &Property) -> bool {
+        Self::property_contains_name(a, b.name)
+            || b.secondaries
+                .iter()
+                .any(|secondary| Self::property_tree_overlaps(a, secondary))
+    }
+
+    fn collect_unique_names(property: &Property, seen: &mut Vec<&'static str>) -> bool {
+        if seen.contains(&property.name) {
+            return false;
+        }
+        seen.push(property.name);
+        property
+            .secondaries
+            .iter()
+            .all(|secondary| Self::collect_unique_names(secondary, seen))
+    }
+
+    fn invalidate_synced_name(&mut self, name: &str) {
+        if self.synced.is_empty() {
+            return;
+        }
+        self.synced.retain(|&(primary, secondaries)| {
+            primary != name
+                && !secondaries
+                    .iter()
+                    .any(|secondary| Self::property_contains_name(secondary, name))
+        });
+    }
+
+    fn invalidate_synced_property(&mut self, property: &Property) {
+        if self.synced.is_empty() {
+            return;
+        }
+        self.synced.retain(|&(primary, secondaries)| {
+            let existing = Property::composite(Property::text(primary), secondaries);
+            !Self::property_tree_overlaps(&existing, property)
+        });
+    }
+
+    fn is_synced(&self, property: &Property) -> bool {
+        self.synced.iter().any(|&(primary, secondaries)| {
+            primary == property.name
+                && std::ptr::eq(secondaries.as_ptr(), property.secondaries.as_ptr())
+                && secondaries.len() == property.secondaries.len()
+        })
+    }
+
+    fn mark_synced(&mut self, property: &Property) {
+        if property.secondaries.is_empty() {
+            return;
+        }
+        let mut seen = Vec::new();
+        if Self::collect_unique_names(property, &mut seen) && !self.is_synced(property) {
+            self.synced.push((property.name, property.secondaries));
+        }
     }
 
     /// `set(Property, String)`.
     pub(crate) fn set(&mut self, property: &Property, value: &str) {
+        self.invalidate_synced_property(property);
         self.set_all(property, &[value.to_owned()]);
+        self.mark_synced(property);
     }
 
     /// `set(Property, String[])`, which a composite writes to its primary
     /// and every secondary alike.
     fn set_all(&mut self, property: &Property, values: &[String]) {
+        self.invalidate_synced_property(property);
+        self.set_all_raw(property, values);
+    }
+
+    fn set_all_raw(&mut self, property: &Property, values: &[String]) {
         self.values
             .insert(property.name.to_owned(), values.to_vec());
         for secondary in property.secondaries {
-            self.set_all(secondary, values);
+            self.set_all_raw(secondary, values);
         }
     }
 

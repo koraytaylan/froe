@@ -136,10 +136,7 @@ impl ContentHandler for FlatHandler<'_, '_> {
     fn characters(&mut self, units: &[u16]) -> Step {
         match self.current {
             Current::Default => Ok(()),
-            Current::Meta => {
-                self.meta.characters(units);
-                Ok(())
-            }
+            Current::Meta => self.meta.characters(units),
             Current::Body => self.body.characters(units),
         }
     }

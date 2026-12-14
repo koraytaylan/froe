@@ -24,6 +24,9 @@ const META_NS: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
 const DC_NS: &str = "http://purl.org/dc/elements/1.1/";
 const RDF_NS: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 
+/// Maximum cumulative metadata bytes buffered and stored by [`MetaState`].
+pub(super) const MAX_META_BYTES: usize = 8 * 1024 * 1024;
+
 const fn composite(primary: Property, secondaries: &'static [Property]) -> Property {
     Property::composite(primary, secondaries)
 }
@@ -192,8 +195,46 @@ fn property_type(error: &PropertyTypeError) -> Halt {
     ))
 }
 
+/// Cumulative metadata byte budget enforced across [`MetaState`].
+#[derive(Default)]
+struct MetaBudget {
+    buffered: usize,
+    written: usize,
+}
+
+impl MetaBudget {
+    fn check(&self) -> Step {
+        if self.buffered.saturating_add(self.written) > MAX_META_BYTES {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "ODF metadata size exceeds limit",
+            ));
+        }
+        Ok(())
+    }
+
+    fn add_buffered(&mut self, units: usize) -> Step {
+        self.buffered = self.buffered.saturating_add(units.saturating_mul(2));
+        self.check()
+    }
+
+    fn release_buffered(&mut self, units: usize) {
+        self.buffered = self.buffered.saturating_sub(units.saturating_mul(2));
+    }
+
+    fn add_written(&mut self, bytes: usize) -> Step {
+        self.written = self.written.saturating_add(bytes);
+        self.check()
+    }
+}
+
 /// `AbstractMetadataHandler.addMetadata`.
-fn add_abstract(metadata: &mut Metadata, target: Target, value: &str) -> Step {
+fn add_abstract(
+    metadata: &mut Metadata,
+    target: Target,
+    value: &str,
+    budget: &mut MetaBudget,
+) -> Step {
     if value.is_empty() {
         return Ok(());
     }
@@ -204,6 +245,7 @@ fn add_abstract(metadata: &mut Metadata, target: Target, value: &str) -> Step {
     let values = metadata.values(name);
     if values.len() > 1 {
         if !values.iter().any(|previous| previous == value) {
+            budget.add_written(value.len())?;
             match target {
                 Target::Property(property) => metadata
                     .add(&property, value)
@@ -216,6 +258,7 @@ fn add_abstract(metadata: &mut Metadata, target: Target, value: &str) -> Step {
     match metadata.get(name).filter(|previous| !previous.is_empty()) {
         Some(previous) if previous == value => {}
         Some(_) => {
+            budget.add_written(value.len())?;
             match target {
                 Target::Property(property) if property.multi_valued => metadata
                     .add(&property, value)
@@ -224,10 +267,13 @@ fn add_abstract(metadata: &mut Metadata, target: Target, value: &str) -> Step {
                 Target::Name(name) => metadata.add_name(name, value),
             }
         }
-        None => match target {
-            Target::Property(property) => metadata.set(&property, value),
-            Target::Name(name) => metadata.set_name(name, value),
-        },
+        None => {
+            budget.add_written(value.len())?;
+            match target {
+                Target::Property(property) => metadata.set(&property, value),
+                Target::Name(name) => metadata.set_name(name, value),
+            }
+        }
     }
     Ok(())
 }
@@ -276,7 +322,13 @@ impl ElementHandler {
         }
     }
 
-    fn end(&mut self, metadata: &mut Metadata, uri: &str, local_name: &str) -> Step {
+    fn end(
+        &mut self,
+        metadata: &mut Metadata,
+        uri: &str,
+        local_name: &str,
+        budget: &mut MetaBudget,
+    ) -> Step {
         if self.is_parent(uri, local_name) {
             self.parent_match_level -= 1;
         }
@@ -284,14 +336,16 @@ impl ElementHandler {
             self.match_level -= 1;
             if self.match_level == 2 {
                 let value = string(&self.bagged);
-                self.add(metadata, java_trim(&value))?;
+                self.add(metadata, java_trim(&value), budget)?;
+                budget.release_buffered(self.bagged.len());
                 self.bagged.clear();
                 self.is_bagless = false;
             }
             if self.match_level == 0 && self.is_bagless {
                 let value = string(&self.bagless);
                 if !value.is_empty() && !value.contains("Bag") {
-                    self.add(metadata, java_trim(&value))?;
+                    self.add(metadata, java_trim(&value), budget)?;
+                    budget.release_buffered(self.bagless.len());
                     self.bagless.clear();
                 }
                 self.is_bagless = true;
@@ -300,17 +354,21 @@ impl ElementHandler {
         Ok(())
     }
 
-    fn characters(&mut self, units: &[u16]) {
+    fn characters(&mut self, units: &[u16]) -> usize {
+        let mut added = 0;
         if self.parent_match_level > 0 && self.match_level > 2 {
             self.bagged.extend_from_slice(units);
+            added += units.len();
         }
         if self.parent_match_level > 0 && self.match_level > 0 {
             self.bagless.extend_from_slice(units);
+            added += units.len();
         }
+        added
     }
 
     /// `ElementMetadataHandler.addMetadata`.
-    fn add(&self, metadata: &mut Metadata, value: &str) -> Step {
+    fn add(&self, metadata: &mut Metadata, value: &str, budget: &mut MetaBudget) -> Step {
         if self.property.multi_valued {
             if !value.is_empty()
                 && !metadata
@@ -318,13 +376,14 @@ impl ElementHandler {
                     .iter()
                     .any(|v| v == value)
             {
+                budget.add_written(value.len())?;
                 metadata
                     .add(&self.property, value)
                     .map_err(|error| property_type(&error))?;
             }
             return Ok(());
         }
-        add_abstract(metadata, Target::Property(self.property), value)
+        add_abstract(metadata, Target::Property(self.property), value, budget)
     }
 }
 
@@ -344,13 +403,45 @@ struct Branch {
     buffer: Vec<u16>,
 }
 
-/// `MetadataHandler.addMetadata` and its user-defined twin: joins a
-/// non-empty value to a non-empty previous one.
-fn add_joined(metadata: &mut Metadata, name: &str, value: &str) -> String {
-    match metadata.get(name).filter(|previous| !previous.is_empty()) {
-        Some(previous) => format!("{previous}, {value}"),
-        None => value.to_owned(),
-    }
+/// `MetadataHandler.addMetadata`: appends a non-empty `value` in place,
+/// joined by `", "` to any non-empty previous value, respecting `budget`.
+fn add_joined(
+    metadata: &mut Metadata,
+    property: &Property,
+    value: &str,
+    budget: &mut MetaBudget,
+) -> Step {
+    let added = if metadata
+        .get(property.name)
+        .is_some_and(|previous| !previous.is_empty())
+    {
+        2 + value.len()
+    } else {
+        value.len()
+    };
+    budget.add_written(added)?;
+    metadata.append_joined(property, value);
+    Ok(())
+}
+
+/// User-defined twin of [`add_joined`], writing to a plain metadata name.
+fn add_joined_name(
+    metadata: &mut Metadata,
+    name: &str,
+    value: &str,
+    budget: &mut MetaBudget,
+) -> Step {
+    let added = if metadata
+        .get(name)
+        .is_some_and(|previous| !previous.is_empty())
+    {
+        2 + value.len()
+    } else {
+        value.len()
+    };
+    budget.add_written(added)?;
+    metadata.append_joined_name(name, value);
+    Ok(())
 }
 
 impl Branch {
@@ -368,6 +459,7 @@ impl Branch {
         uri: &str,
         local_name: &str,
         attributes: &[Attribute],
+        budget: &mut MetaBudget,
     ) -> Step {
         let Passed::Start(matches) = self.matching.start(uri, local_name, attributes)? else {
             return Ok(());
@@ -377,8 +469,7 @@ impl Branch {
                 for attribute in matches {
                     let value = string(&attribute.value);
                     if !value.is_empty() {
-                        let joined = add_joined(metadata, property.name, &value);
-                        metadata.set(property, &joined);
+                        add_joined(metadata, property, &value, budget)?;
                     }
                 }
             }
@@ -387,14 +478,16 @@ impl Branch {
                     .iter()
                     .find(|attribute| attribute.qname == "meta:name")
                 {
-                    *name = Some(format!("custom:{}", string(&raw.value)));
+                    let custom = format!("custom:{}", string(&raw.value));
+                    budget.add_written(custom.len())?;
+                    *name = Some(custom);
                 }
             }
             Delegate::Statistic(target, local) => {
                 for attribute in matches {
                     if attribute.uri == META_NS && attribute.local_name == *local {
                         let value = string(&attribute.value);
-                        add_abstract(metadata, *target, java_trim(&value))?;
+                        add_abstract(metadata, *target, java_trim(&value), budget)?;
                     }
                 }
             }
@@ -402,33 +495,31 @@ impl Branch {
         Ok(())
     }
 
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the branches' end handlers share one signature with the fallible ones"
-    )]
-    fn end(&mut self, metadata: &mut Metadata) -> Step {
+    fn end(&mut self, metadata: &mut Metadata, budget: &mut MetaBudget) -> Step {
         if !matches!(self.matching.end(), Passed::End) {
             return Ok(());
         }
         let value = string(&self.buffer);
+        budget.release_buffered(self.buffer.len());
         self.buffer.clear();
         match &self.delegate {
             Delegate::Meta(property) if !value.is_empty() => {
-                let joined = add_joined(metadata, property.name, &value);
-                metadata.set(property, &joined);
+                add_joined(metadata, property, &value, budget)?;
             }
             Delegate::UserDefined(Some(name)) if !name.is_empty() && !value.is_empty() => {
-                let joined = add_joined(metadata, name, &value);
-                metadata.set_name(name, &joined);
+                add_joined_name(metadata, name, &value, budget)?;
             }
             _ => {}
         }
         Ok(())
     }
 
-    fn characters(&mut self, units: &[u16]) {
+    fn characters(&mut self, units: &[u16]) -> usize {
         if self.matching.text() && !matches!(self.delegate, Delegate::Statistic(..)) {
             self.buffer.extend_from_slice(units);
+            units.len()
+        } else {
+            0
         }
     }
 }
@@ -442,6 +533,7 @@ pub(crate) struct MetaState {
     dated: [ElementHandler; 2],
     branches: Vec<Branch>,
     depth: usize,
+    budget: MetaBudget,
 }
 
 impl MetaState {
@@ -486,6 +578,7 @@ impl MetaState {
             ],
             branches,
             depth: 0,
+            budget: MetaBudget::default(),
         }
     }
 
@@ -494,18 +587,18 @@ impl MetaState {
     fn each(
         &mut self,
         metadata: &mut Metadata,
-        mut element: impl FnMut(&mut ElementHandler, &mut Metadata) -> Step,
-        mut branch: impl FnMut(&mut Branch, &mut Metadata) -> Step,
+        mut element: impl FnMut(&mut ElementHandler, &mut Metadata, &mut MetaBudget) -> Step,
+        mut branch: impl FnMut(&mut Branch, &mut Metadata, &mut MetaBudget) -> Step,
     ) -> Step {
         for handler in &mut self.dublin_core {
-            element(handler, metadata)?;
+            element(handler, metadata, &mut self.budget)?;
         }
-        branch(&mut self.branches[0], metadata)?;
+        branch(&mut self.branches[0], metadata, &mut self.budget)?;
         for handler in &mut self.dated {
-            element(handler, metadata)?;
+            element(handler, metadata, &mut self.budget)?;
         }
         for handler in &mut self.branches[1..] {
-            branch(handler, metadata)?;
+            branch(handler, metadata, &mut self.budget)?;
         }
         Ok(())
     }
@@ -528,11 +621,11 @@ impl MetaState {
         let uri = super::body::map_old_ns(uri);
         self.each(
             metadata,
-            |handler, _| {
+            |handler, _, _| {
                 handler.start(&uri, local_name);
                 Ok(())
             },
-            |branch, metadata| branch.start(metadata, &uri, local_name, attributes),
+            |branch, metadata, budget| branch.start(metadata, &uri, local_name, attributes, budget),
         )
     }
 
@@ -542,7 +635,7 @@ impl MetaState {
         let uri = super::body::map_old_ns(uri);
         self.each(
             metadata,
-            |handler, metadata| handler.end(metadata, &uri, local_name),
+            |handler, metadata, budget| handler.end(metadata, &uri, local_name, budget),
             Branch::end,
         )
     }
@@ -558,21 +651,25 @@ impl MetaState {
     }
 
     /// `characters`.
-    pub(crate) fn characters(&mut self, units: &[u16]) {
+    pub(crate) fn characters(&mut self, units: &[u16]) -> Step {
+        let mut added = 0_usize;
         for handler in self.dublin_core.iter_mut().chain(self.dated.iter_mut()) {
-            handler.characters(units);
+            added += handler.characters(units);
         }
         for branch in &mut self.branches {
-            branch.characters(units);
+            added += branch.characters(units);
         }
+        self.budget.add_buffered(added)
     }
 
     /// `ignorableWhitespace`: `ElementMetadataHandler` takes it as
     /// characters; the `MatchingContentHandler` delegates ignore it.
-    pub(crate) fn ignorable_whitespace(&mut self, units: &[u16]) {
+    pub(crate) fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
+        let mut added = 0_usize;
         for handler in self.dublin_core.iter_mut().chain(self.dated.iter_mut()) {
-            handler.characters(units);
+            added += handler.characters(units);
         }
+        self.budget.add_buffered(added)
     }
 }
 
@@ -608,13 +705,11 @@ impl ContentHandler for MetaHandler<'_> {
     }
 
     fn characters(&mut self, units: &[u16]) -> Step {
-        self.state.characters(units);
-        Ok(())
+        self.state.characters(units)
     }
 
     fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
-        self.state.ignorable_whitespace(units);
-        Ok(())
+        self.state.ignorable_whitespace(units)
     }
 }
 
@@ -639,6 +734,93 @@ mod tests {
         meta.push_str("deep");
         for _ in 0..120 {
             meta.push_str("</meta:keyword>");
+        }
+        meta.push_str("</office:meta></office:document-meta>");
+
+        let content = stored_zip(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.text"),
+            ("meta.xml", meta.as_bytes()),
+        ]);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = crate::tika::odf::parse_odf(
+            &content,
+            "application/vnd.oasis.opendocument.text",
+            &mut metadata,
+            options,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn many_keywords_and_user_defined_append_in_linear_time() {
+        let mut meta = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
+<office:meta>"#,
+        );
+        for i in 0..10_000 {
+            let _ = write!(meta, "<meta:keyword>kw{i}</meta:keyword>");
+        }
+        for i in 0..10_000 {
+            let _ = write!(
+                meta,
+                "<meta:user-defined meta:name=\"tag\">u{i}</meta:user-defined>"
+            );
+        }
+        meta.push_str("</office:meta></office:document-meta>");
+
+        let content = stored_zip(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.text"),
+            ("meta.xml", meta.as_bytes()),
+        ]);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        crate::tika::odf::parse_odf(
+            &content,
+            "application/vnd.oasis.opendocument.text",
+            &mut metadata,
+            options,
+        )
+        .expect("10k keywords and 10k user-defined should succeed in linear time");
+
+        let dc_subject = metadata.get("dc:subject").expect("dc:subject");
+        let keywords = metadata.get("Keywords").expect("Keywords");
+        assert_eq!(dc_subject, keywords);
+        assert!(dc_subject.starts_with("kw0, kw1, "));
+        assert!(dc_subject.ends_with(", kw9998, kw9999"));
+
+        let custom = metadata.get("custom:tag").expect("custom:tag");
+        assert!(custom.starts_with("u0, u1, "));
+        assert!(custom.ends_with(", u9998, u9999"));
+    }
+
+    #[test]
+    fn metadata_over_max_meta_bytes_halts_with_heap_undecidable() {
+        let mut meta = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
+<office:meta>"#,
+        );
+        let chunk = "a".repeat(1_024);
+        for _ in 0..9_000 {
+            let _ = write!(meta, "<meta:keyword>{chunk}</meta:keyword>");
         }
         meta.push_str("</office:meta></office:document-meta>");
 
