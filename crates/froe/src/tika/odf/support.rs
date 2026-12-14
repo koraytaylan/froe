@@ -191,6 +191,7 @@ pub(crate) enum XmlEnd {
 pub(crate) struct Entry<'z, 'a> {
     zip: &'z mut ZipInputStream<'a>,
     position: Rc<Cell<u64>>,
+    inflated: usize,
 }
 
 #[cfg(test)]
@@ -199,7 +200,11 @@ impl<'z, 'a> Entry<'z, 'a> {
     /// zip stream's caller tests, which drive `getNextEntry` themselves).
     pub(crate) fn over(zip: &'z mut ZipInputStream<'a>) -> Self {
         let position = Rc::new(Cell::new(zip.position()));
-        Self { zip, position }
+        Self {
+            zip,
+            position,
+            inflated: 0,
+        }
     }
 }
 
@@ -336,7 +341,20 @@ impl ByteStream for Entry<'_, '_> {
     fn read(&mut self, buf: &mut [u8]) -> Result<Option<usize>, SaxError> {
         let read = self.zip.read(buf);
         self.position.set(self.zip.position());
-        read.map_err(|error| SaxError::Other(error.to_string()))
+        match read {
+            Ok(Some(count)) => {
+                self.inflated = self.inflated.saturating_add(count);
+                if self.inflated > MAX_INFLATED_BYTES {
+                    return Err(SaxError::Handler(Halt::undecidable(
+                        Undecidable::Heap,
+                        "zip entry inflated bytes exceed limit",
+                    )));
+                }
+                Ok(Some(count))
+            }
+            Ok(None) => Ok(None),
+            Err(error) => Err(SaxError::Other(error.to_string())),
+        }
     }
 
     fn available(&self) -> usize {
@@ -368,6 +386,7 @@ pub(crate) fn each_entry<'d>(
         let mut stream = Entry {
             zip: &mut zip,
             position,
+            inflated: 0,
         };
         each(&entry, &mut stream, document)?;
         next = zip.next_entry().map_err(|error| zip_halt(&error))?;
@@ -381,5 +400,111 @@ fn zip_halt(error: &ZipError) -> Halt {
         Halt::undecidable(Undecidable::Heap, "zip entry inflated bytes exceed limit")
     } else {
         Halt::failed(error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MAX_INFLATED_BYTES;
+    use crate::checksum::Crc32;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable, parse};
+    use crate::zlib::{CompressionLevel, Deflater, FlushMode, Wrapper};
+
+    fn deflate_with_fill(
+        prefix: &[u8],
+        fill: u8,
+        fill_len: usize,
+        suffix: &[u8],
+    ) -> (Vec<u8>, u32) {
+        let mut deflater = Deflater::new(CompressionLevel::BEST_SPEED, Wrapper::Raw);
+        let mut crc = Crc32::new();
+        let mut compressed = Vec::new();
+        let mut out = [0_u8; 16_384];
+        let mut feed = |bytes: &[u8]| {
+            crc.update(bytes);
+            deflater.set_input(bytes);
+            while !deflater.needs_input() {
+                let n = deflater.deflate(&mut out, FlushMode::None).unwrap();
+                compressed.extend_from_slice(&out[..n]);
+            }
+        };
+        if !prefix.is_empty() {
+            feed(prefix);
+        }
+        let chunk_buf = vec![fill; 65_536];
+        let mut remaining = fill_len;
+        while remaining > 0 {
+            let chunk = remaining.min(chunk_buf.len());
+            feed(&chunk_buf[..chunk]);
+            remaining -= chunk;
+        }
+        if !suffix.is_empty() {
+            feed(suffix);
+        }
+        deflater.finish();
+        while !deflater.finished() {
+            let n = deflater.deflate(&mut out, FlushMode::None).unwrap();
+            compressed.extend_from_slice(&out[..n]);
+        }
+        (compressed, crc.finish())
+    }
+
+    fn zip_single_deflated(name: &str, compressed: &[u8], crc: u32, size: u32) -> Vec<u8> {
+        let mut zip = Vec::new();
+        zip.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&20_u16.to_le_bytes());
+        zip.extend_from_slice(&0_u16.to_le_bytes());
+        zip.extend_from_slice(&8_u16.to_le_bytes());
+        zip.extend_from_slice(&[0_u8; 4]);
+        zip.extend_from_slice(&crc.to_le_bytes());
+        zip.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        zip.extend_from_slice(&size.to_le_bytes());
+        zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        zip.extend_from_slice(&0_u16.to_le_bytes());
+        zip.extend_from_slice(name.as_bytes());
+        zip.extend_from_slice(compressed);
+        zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        zip.extend_from_slice(&[0_u8; 18]);
+        zip
+    }
+
+    #[test]
+    fn deflated_content_xml_over_inflate_limit_halts_with_undecidable_heap() {
+        const ODT: &str = "application/vnd.oasis.opendocument.text";
+        let bomb_fill = MAX_INFLATED_BYTES + 1024 * 1024;
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+
+        for (prefix, fill, suffix) in [
+            (
+                b"<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\">".as_slice(),
+                b' ',
+                b"</office:document-content>".as_slice(),
+            ),
+            (
+                b"<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\"><!--".as_slice(),
+                b'a',
+                b"--></office:document-content>".as_slice(),
+            ),
+        ] {
+            let total = prefix.len() + bomb_fill + suffix.len();
+            let (compressed, crc) = deflate_with_fill(prefix, fill, bomb_fill, suffix);
+            let odt = zip_single_deflated("content.xml", &compressed, crc, total as u32);
+            let mut metadata = Metadata::new();
+            let err = parse(&odt, ODT, &mut metadata, options).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    ExtractionError::Undecidable {
+                        cause: Undecidable::Heap,
+                        ..
+                    }
+                ),
+                "unexpected error: {err:?}"
+            );
+        }
     }
 }
