@@ -201,6 +201,8 @@ pub(crate) struct Threw;
 struct EntrySource<'a> {
     length: usize,
     fills: &'a [u64],
+    /// First index in `fills` not yet known to be `<= self.position`.
+    fill_index: usize,
     end: DataEnd,
     /// A read at the end threw.
     threw: bool,
@@ -259,13 +261,18 @@ impl EntrySource<'_> {
             self.ended = true;
             return Ok(None);
         }
+        while let Some(&fill) = self.fills.get(self.fill_index) {
+            if usize::try_from(fill).unwrap_or(usize::MAX) > self.position {
+                break;
+            }
+            self.fill_index += 1;
+        }
         let boundary = self
             .fills
-            .iter()
-            .map(|&fill| usize::try_from(fill).unwrap_or(usize::MAX))
-            .filter(|&fill| fill > self.position)
-            .min()
-            .unwrap_or(self.length)
+            .get(self.fill_index)
+            .map_or(self.length, |&fill| {
+                usize::try_from(fill).unwrap_or(usize::MAX)
+            })
             .min(self.length);
         let count = buffer.len().min(boundary - self.position);
         self.position += count;
@@ -302,6 +309,7 @@ impl<'a> BufferedEntry<'a> {
                 EntrySource {
                     length,
                     fills,
+                    fill_index: 0,
                     end,
                     threw: false,
                     position: 0,
@@ -401,5 +409,56 @@ impl<'a> BufferedEntry<'a> {
     /// How many of the entry's bytes the reader has taken.
     pub(crate) fn position(&self) -> usize {
         self.stream.source.position - self.stream.buffered()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BufferedEntry, DataEnd};
+
+    #[test]
+    fn many_small_fills_advance_in_linear_time_with_exact_boundaries() {
+        // 60,000 monotonic fills (including 0, duplicates, 3-byte steps, and a trailing fill
+        // beyond `length`) must complete in O(N) while stopping each source read at every boundary.
+        let count = 60_000_usize;
+        let step = 3_usize;
+        let length = count * step;
+        let mut fills = Vec::with_capacity(count + 3);
+        fills.push(0);
+        fills.push(0);
+        for i in 1..count {
+            let pos = (i * step) as u64;
+            fills.push(pos);
+            if i % 1000 == 0 {
+                fills.push(pos);
+            }
+        }
+        fills.push((length + 100) as u64);
+
+        let mut stream = BufferedEntry::new(length, &fills, DataEnd::Ends);
+        let mut total = 0_usize;
+        while let Some(read) = stream.read(4096).expect("read succeeds") {
+            assert!(read > 0);
+            total += read;
+        }
+        assert_eq!(total, length);
+        assert_eq!(stream.position(), length);
+
+        let log = stream.take_log();
+        let read_counts: Vec<&str> = log
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .strip_prefix("r4096:")
+                    .or_else(|| entry.strip_prefix("r8192:"))
+            })
+            .collect();
+        // `Buffered::read(4096)` uses the 8192-byte internal buffer (since `4096 < 8192`),
+        // stopping each source read at each 3-byte fill boundary; then `available() == 1`
+        // triggers one `-1` before `read(4096)` returns `Some(remainder)`, and the final
+        // `read(4096)` sees the second `-1`.
+        assert_eq!(read_counts.len(), count + 2);
+        assert!(read_counts[..count].iter().all(|&ret| ret == "3"));
+        assert_eq!(&read_counts[count..], ["-1", "-1"]);
     }
 }
