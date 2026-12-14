@@ -119,23 +119,18 @@ pub(super) fn plan_stale_temporaries(
                 }
             }
             TemporaryKind::Manifest => {
-                if metadata.len() == 0 {
-                    true
-                } else {
-                    let staging = match std::fs::read(entry.path()) {
-                        Ok(staging) => staging,
-                        Err(error) => {
-                            warnings.push(format!(
-                                "temporary {name} could not be read ({error}) and was retained"
-                            ));
-                            continue;
-                        }
-                    };
-                    staging == canonical_manifest
-                        || upgraded_manifest
-                            .as_deref()
-                            .is_some_and(|upgrade| staging == upgrade)
-                }
+                let Some(redundant) = classify_manifest_temporary(
+                    &entry.path(),
+                    &name,
+                    metadata.len(),
+                    &canonical_manifest,
+                    upgraded_manifest.as_deref(),
+                    warnings,
+                ) else {
+                    examined.advance(observer);
+                    continue;
+                };
+                redundant
             }
         };
         if redundant {
@@ -155,6 +150,66 @@ pub(super) fn plan_stale_temporaries(
     examined.finish(observer);
     planned.sort_by(|left, right| left.file_name.cmp(&right.file_name));
     Ok(planned)
+}
+
+fn classify_manifest_temporary(
+    path: &Path,
+    name: &str,
+    file_len: u64,
+    canonical_manifest: &[u8],
+    upgraded_manifest: Option<&[u8]>,
+    warnings: &mut Vec<String>,
+) -> Option<bool> {
+    if file_len == 0 {
+        return Some(true);
+    }
+    let canonical_len = u64::try_from(canonical_manifest.len()).unwrap_or(u64::MAX);
+    let upgraded_len =
+        upgraded_manifest.map(|bytes| u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+    let matches_expected_len =
+        file_len == canonical_len || upgraded_len.is_some_and(|len| file_len == len);
+    if !matches_expected_len {
+        return Some(false);
+    }
+    let expected_max = upgraded_len.map_or(canonical_len, |len| canonical_len.max(len));
+    let staging = match read_bounded_regular_file(path, expected_max) {
+        Ok(Some(staging)) => staging,
+        Ok(None) => {
+            warnings.push(format!(
+                "temporary {name} is not a regular file and was retained"
+            ));
+            return None;
+        }
+        Err(error) => {
+            warnings.push(format!(
+                "temporary {name} could not be read ({error}) and was retained"
+            ));
+            return None;
+        }
+    };
+    Some(
+        staging == canonical_manifest
+            || upgraded_manifest.is_some_and(|upgrade| staging == upgrade),
+    )
+}
+
+fn read_bounded_regular_file(path: &Path, expected_max: u64) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Ok(None);
+    }
+    let mut staging = Vec::new();
+    file.take(expected_max.saturating_add(1))
+        .read_to_end(&mut staging)?;
+    Ok(Some(staging))
 }
 
 #[cfg(test)]
@@ -226,6 +281,78 @@ mod tests {
             warnings
                 .iter()
                 .any(|warning| warning.contains("journal.log.compacting")
+                    && warning.contains("not a regular file")),
+            "expected non-regular warning in {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn oversized_manifest_temporary_is_retained_without_reading_and_matching_is_planned() {
+        let directory = TestDirectory::repository("temporary-manifest-oversized");
+        let canonical_manifest =
+            std::fs::read(directory.path.join("manifest")).expect("read manifest");
+        let mut oversized = vec![b'x'; canonical_manifest.len() + 64];
+        oversized[..canonical_manifest.len()].copy_from_slice(&canonical_manifest);
+        std::fs::write(directory.path.join("manifest.cleaning.000"), oversized)
+            .expect("write oversized manifest.cleaning.000");
+        std::fs::write(
+            directory.path.join("manifest.cleaning.001"),
+            &canonical_manifest,
+        )
+        .expect("write matching manifest.cleaning.001");
+
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        let mut warnings = Vec::new();
+        let planned = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect("plan_stale_temporaries");
+
+        let planned_names: Vec<&str> = planned.iter().map(|item| item.file_name.as_str()).collect();
+        assert_eq!(planned_names, ["manifest.cleaning.001"]);
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("manifest.cleaning.000")
+                    && warning.contains("not provably redundant")),
+            "expected retention warning for oversized manifest temporary in {warnings:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_manifest_temporary_is_rejected_by_o_nofollow_and_never_planned() {
+        let directory = TestDirectory::repository("temporary-manifest-symlink");
+        let symlink_path = directory.path.join("manifest.cleaning.000");
+        std::os::unix::fs::symlink(directory.path.join("manifest"), &symlink_path)
+            .expect("create symlink manifest.cleaning.000");
+
+        let err = super::read_bounded_regular_file(&symlink_path, 4096)
+            .expect_err("O_NOFOLLOW must reject symlinked manifest temporary");
+        assert_eq!(err.raw_os_error(), Some(libc::ELOOP));
+
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        let mut warnings = Vec::new();
+        let planned = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect("plan_stale_temporaries must skip symlinked manifest temporary");
+
+        assert!(planned.is_empty(), "{planned:?}");
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("manifest.cleaning.000")
                     && warning.contains("not a regular file")),
             "expected non-regular warning in {warnings:?}"
         );
