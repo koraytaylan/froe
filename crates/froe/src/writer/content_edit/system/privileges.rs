@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
 use crate::segment::record::RecordIdentifier;
-use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+use crate::writer::content_edit::model::{BinarySource, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 
 use super::memory::{MemoryNode, multiple};
@@ -46,17 +46,23 @@ fn oak_long(provider: &dyn SegmentProvider, value: &TypedValue, name: &str) -> E
         TypedValue::Double(double) => Some(*double as i64),
         TypedValue::Decimal(text) => crate::java::big_decimal_long_value(text),
         TypedValue::Date(text) => crate::java::parse_epoch_milliseconds(text),
-        TypedValue::Binary(crate::writer::content_edit::model::BinarySource::Inline(bytes)) => {
+        TypedValue::Binary(BinarySource::Inline(bytes)) => {
             parse_long(&String::from_utf8_lossy(bytes))
         }
-        TypedValue::Binary(crate::writer::content_edit::model::BinarySource::Preserved {
-            record,
-            ..
-        }) => parse_long(&String::from_utf8_lossy(&stored_binary(
-            provider, *record, name,
-        )?)),
-        TypedValue::Binary(_) => {
-            unreachable!("a stored property's binary is preserved or inline")
+        TypedValue::Binary(BinarySource::Preserved { record, .. }) => parse_long(
+            &String::from_utf8_lossy(&stored_binary(provider, *record, name)?),
+        ),
+        TypedValue::Binary(BinarySource::External { identifier }) => parse_long(
+            &String::from_utf8_lossy(&external_binary(identifier, name)?),
+        ),
+        TypedValue::Binary(BinarySource::File(path)) => {
+            return Err(failure(
+                "R-external-blob-store",
+                format!(
+                    "{name} refers to a staged file {}, not a stored binary",
+                    path.display()
+                ),
+            ));
         }
         TypedValue::Boolean(truth) => parse_long(&truth.to_string()),
         TypedValue::String(text)
@@ -74,6 +80,18 @@ fn oak_long(provider: &dyn SegmentProvider, value: &TypedValue, name: &str) -> E
     })
 }
 
+fn external_binary(blob_identifier: &str, name: &str) -> EditResult<Vec<u8>> {
+    crate::writer::content_edit::tree::external_content(None, blob_identifier).map_err(|_| {
+        failure(
+            "R-external-blob-store",
+            format!(
+                "{name} is an external binary, whose content is in a blob store \
+                 froe is not given here"
+            ),
+        )
+    })
+}
+
 /// A stored binary's content, as `Conversions.convert(Blob)` reads it;
 /// one held in an external blob store is out of this reader's reach.
 fn stored_binary(
@@ -83,17 +101,7 @@ fn stored_binary(
 ) -> EditResult<Vec<u8>> {
     match crate::content::value::read_binary_value(provider, record)? {
         crate::content::value::BinaryValue::External { blob_identifier } => {
-            crate::writer::content_edit::tree::external_content(None, &blob_identifier).map_err(
-                |_| {
-                    failure(
-                        "R-external-blob-store",
-                        format!(
-                            "{name} is an external binary, whose content is in a blob store \
-                             froe is not given here"
-                        ),
-                    )
-                },
-            )
+            external_binary(&blob_identifier, name)
         }
         crate::content::value::BinaryValue::Inline { .. } => Ok(
             crate::content::value::read_binary_content(provider, record)?,
@@ -646,6 +654,31 @@ mod tests {
         )
         .unwrap();
         assert_eq!(of(longs).unwrap(), PrivilegeBits(vec![-1, 2]));
+    }
+
+    #[test]
+    fn external_binary_privilege_property_returns_error_instead_of_panicking() {
+        use crate::writer::content_edit::model::{BinarySource, TypedProperty, TypedValue};
+        let mut node = MemoryNode::typed("rep:Privilege");
+        node.set(
+            "rep:bits",
+            TypedProperty::single(TypedValue::Binary(BinarySource::External {
+                identifier: format!("{}#32768", "a".repeat(64)),
+            })),
+        );
+        let provider = crate::writer::memory_segments::MemorySegments::default();
+        let error = PrivilegeBits::of(&provider, &node, "rep:bits")
+            .expect_err("external binary privilege bits must return Err");
+        assert!(matches!(
+            error,
+            EditError::Refused {
+                problem: crate::writer::content_edit::problem::EditProblem::Refused {
+                    rule: "R-external-blob-store",
+                    ..
+                },
+                ..
+            }
+        ));
     }
 
     #[test]
