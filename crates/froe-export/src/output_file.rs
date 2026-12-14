@@ -185,6 +185,7 @@ pub fn lock_export_directory(directory: &Path) -> froe::Result<ExportDirectoryLo
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
+        options.custom_flags(libc::O_NOFOLLOW);
     }
     let file = options.open(&lock_path)?;
     let fd_metadata = file.metadata()?;
@@ -512,6 +513,36 @@ mod tests {
         assert!(
             matches!(error, froe::Error::InvalidFormat { .. }),
             "unexpected error: {error:?}"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlink_export_lock_is_refused_without_creating_target() {
+        let directory = std::env::temp_dir().join(format!(
+            "froe-output-lock-dangling-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create");
+        let target = directory.join("dangling-target.txt");
+        std::os::unix::fs::symlink(&target, directory.join(super::EXPORT_LOCK_FILE_NAME))
+            .expect("symlink");
+
+        let Err(error) = super::lock_export_directory(&directory) else {
+            panic!("dangling symlink lock file must be refused");
+        };
+        assert!(
+            matches!(
+                error,
+                froe::Error::InvalidFormat { .. } | froe::Error::InputOutput(_)
+            ),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            !target.exists() && std::fs::symlink_metadata(&target).is_err(),
+            "refusing the dangling symlink must not create its target"
         );
         let _ = std::fs::remove_dir_all(&directory);
     }

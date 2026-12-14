@@ -18,6 +18,9 @@ parquet = { version = "59.2.0", default-features = false, features = ["zstd"], o
 # file format is version-stable regardless.
 rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [features]
 parquet = ["dep:parquet"]
 sqlite = ["dep:rusqlite"]
