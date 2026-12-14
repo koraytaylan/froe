@@ -84,7 +84,7 @@ impl CodespaceRange {
 
 /// `CIDRange`: consecutive codes (as Java `char`s) mapped to consecutive
 /// CIDs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct CidRange {
     /// The first code.
     from: u16,
@@ -582,8 +582,17 @@ impl CMap {
         );
         self.code_to_cid
             .extend(other.code_to_cid.iter().map(|(code, cid)| (*code, *cid)));
-        self.code_to_cid_ranges
-            .extend(other.code_to_cid_ranges.iter().copied());
+        if !other.code_to_cid_ranges.is_empty() {
+            let mut seen: HashSet<CidRange> = HashSet::with_capacity(
+                self.code_to_cid_ranges.len() + other.code_to_cid_ranges.len(),
+            );
+            seen.extend(self.code_to_cid_ranges.iter().copied());
+            for &range in &other.code_to_cid_ranges {
+                if seen.insert(range) {
+                    self.code_to_cid_ranges.push(range);
+                }
+            }
+        }
     }
 
     /// `getWMode`.
