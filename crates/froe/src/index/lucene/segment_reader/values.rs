@@ -37,6 +37,7 @@ const SORTED_SET_WITH_ADDRESSES: i32 = 0;
 const SORTED_SET_SINGLE_VALUED_SORTED: i32 = 1;
 
 const MAX_BLOCK_SIZE: usize = 1 << 20;
+const MAX_DICTIONARY_BYTES: usize = 128 << 20;
 
 /// A numeric entry of `.dvm`.
 struct NumericEntry {
@@ -386,24 +387,42 @@ fn read_dictionary(
                 previous = end;
             }
         }
-        _ => {
-            let mut last: Vec<u8> = Vec::new();
-            for _ in 0..entry.count {
-                let shared = input.length_vint()?;
-                let length = input.length_vint()?;
-                let mut value = last
-                    .get(..shared)
-                    .ok_or_else(|| {
-                        input.malformed("a shared prefix longer than the previous term")
-                    })?
-                    .to_vec();
-                value.extend_from_slice(input.take(length)?);
-                last.clone_from(&value);
-                values.push(value);
-            }
-        }
+        _ => return read_prefix_compressed_dictionary(input, entry.count),
     }
     let _ = entry.maximum_length;
+    Ok(values)
+}
+
+fn read_prefix_compressed_dictionary(
+    input: &mut ByteInput<'_>,
+    count: usize,
+) -> Result<Vec<Vec<u8>>> {
+    if count > input.length() / 2 + 1 {
+        return Err(input.malformed("prefix-compressed dictionary count exceeds data length"));
+    }
+    let mut values = Vec::with_capacity(count.min(1 << 20));
+    let mut decoded_bytes: usize = 0;
+    let mut last: Vec<u8> = Vec::new();
+    for _ in 0..count {
+        let shared = input.length_vint()?;
+        let length = input.length_vint()?;
+        let term_len = shared
+            .checked_add(length)
+            .ok_or_else(|| input.malformed("prefix-compressed term length overflow"))?;
+        decoded_bytes = decoded_bytes
+            .checked_add(term_len)
+            .ok_or_else(|| input.malformed("prefix-compressed dictionary size overflow"))?;
+        if decoded_bytes > MAX_DICTIONARY_BYTES {
+            return Err(input.malformed("prefix-compressed dictionary exceeds byte limit"));
+        }
+        let mut value = last
+            .get(..shared)
+            .ok_or_else(|| input.malformed("a shared prefix longer than the previous term"))?
+            .to_vec();
+        value.extend_from_slice(input.take(length)?);
+        last.clone_from(&value);
+        values.push(value);
+    }
     Ok(values)
 }
 
@@ -513,8 +532,9 @@ mod tests {
 
     use super::super::bytes::{ByteInput, packed_length};
     use super::{
-        BINARY, BINARY_FIXED_UNCOMPRESSED, DELTA_COMPRESSED, NUMERIC, NumericEntry, SORTED,
-        SORTED_SET, SORTED_SET_WITH_ADDRESSES, SegmentFiles, TABLE_COMPRESSED, numeric_values,
+        BINARY, BINARY_FIXED_UNCOMPRESSED, BINARY_PREFIX_COMPRESSED, DELTA_COMPRESSED, NUMERIC,
+        NumericEntry, SORTED, SORTED_SET, SORTED_SET_WITH_ADDRESSES, SegmentFiles,
+        TABLE_COMPRESSED, numeric_values,
     };
     use crate::index::lucene::codec::data_output::CodecOutput;
     use crate::index::lucene::codec::packed::{
@@ -799,5 +819,79 @@ mod tests {
             },
         );
         assert!(segment.doc_values().is_err());
+    }
+
+    #[test]
+    fn rejects_prefix_compressed_dictionary_count_and_amplification() {
+        let header_end = {
+            let mut header = CodecOutput::new(Vec::new());
+            header
+                .write_header("Lucene45DocValuesData", 0)
+                .expect("header");
+            header.position() as i64
+        };
+
+        // 1. Count exceeding input.length() / 2 + 1 from tiny .dvd buffer.
+        let count_segment = dv_segment(
+            1,
+            |meta| {
+                meta.write_vint(0).expect("field");
+                meta.write_byte(SORTED).expect("kind");
+                meta.write_vint(0).expect("field");
+                meta.write_byte(BINARY).expect("binary");
+                meta.write_vint(BINARY_PREFIX_COMPRESSED).expect("prefix");
+                meta.write_long(-1).expect("missing");
+                meta.write_vint(0).expect("min len");
+                meta.write_vint(10).expect("max len");
+                meta.write_vlong(10_000_000).expect("huge count");
+                meta.write_long(header_end).expect("offset");
+                meta.write_vint(16).expect("address interval");
+                meta.write_long(header_end).expect("addresses offset");
+                meta.write_vint(1).expect("packed version");
+                meta.write_vint(64).expect("block size");
+            },
+            |_| {},
+        );
+        assert!(count_segment.doc_values().is_err());
+
+        // 2. Prefix-sharing amplification: one 64 KiB seed + 2,100 zero-suffix
+        //    entries sharing the full 64 KiB prefix (~74 KiB .dvd -> > 128 MiB).
+        let seed_len = 65_536usize;
+        let count = 2_100usize;
+        let amplification_segment = dv_segment(
+            1,
+            |meta| {
+                meta.write_vint(0).expect("field");
+                meta.write_byte(SORTED).expect("kind");
+                meta.write_vint(0).expect("field");
+                meta.write_byte(BINARY).expect("binary");
+                meta.write_vint(BINARY_PREFIX_COMPRESSED).expect("prefix");
+                meta.write_long(-1).expect("missing");
+                meta.write_vint(seed_len as i32).expect("min len");
+                meta.write_vint(seed_len as i32).expect("max len");
+                meta.write_vlong(count as i64).expect("count");
+                meta.write_long(header_end).expect("offset");
+                meta.write_vint(16).expect("address interval");
+                meta.write_long(header_end).expect("addresses offset");
+                meta.write_vint(1).expect("packed version");
+                meta.write_vint(64).expect("block size");
+            },
+            |data| {
+                data.write_vint(0).expect("shared 0");
+                data.write_vint(seed_len as i32).expect("seed length");
+                data.write_bytes(&vec![b'a'; seed_len]).expect("seed bytes");
+                for _ in 1..count {
+                    data.write_vint(seed_len as i32).expect("shared seed");
+                    data.write_vint(0).expect("suffix length 0");
+                }
+            },
+        );
+        let err = amplification_segment
+            .doc_values()
+            .expect_err("prefix-sharing amplification past 128 MiB must fail");
+        assert!(
+            format!("{err}").contains("exceeds byte limit"),
+            "unexpected error: {err}"
+        );
     }
 }
