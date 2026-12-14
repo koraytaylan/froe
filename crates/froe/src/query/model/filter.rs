@@ -259,6 +259,8 @@ pub(crate) struct Filter {
     /// `ArrayListValuedHashMap`, keys in Java `HashMap` order and each
     /// key's list in insertion order (QE §4.3, QI §1).
     pub(crate) property_restrictions: JavaListValuedHashMap<JavaText, PropertyRestriction>,
+    /// Per-property deduplication side index for [`Filter::add_restriction`].
+    pub(crate) restriction_index: restrict::RestrictionIndex,
     /// `fulltextConditions`: the deprecated list of full-text strings.
     pub(crate) fulltext_conditions: Vec<String>,
     /// `getFullTextConstraint()`.
@@ -310,6 +312,7 @@ impl Filter {
             path_restriction: PathRestriction::NoRestriction,
             path_plan: None,
             property_restrictions: JavaListValuedHashMap::new(),
+            restriction_index: restrict::RestrictionIndex::default(),
             fulltext_conditions: Vec::new(),
             full_text_constraint: None,
             always_false: false,
@@ -347,6 +350,7 @@ impl Filter {
             path_restriction: PathRestriction::NoRestriction,
             path_plan: None,
             property_restrictions: JavaListValuedHashMap::new(),
+            restriction_index: restrict::RestrictionIndex::default(),
             fulltext_conditions: Vec::new(),
             full_text_constraint: None,
             always_false: false,
@@ -381,6 +385,7 @@ impl Filter {
             path_restriction: filter.path_restriction,
             path_plan: None,
             property_restrictions,
+            restriction_index: filter.restriction_index.clone(),
             fulltext_conditions: Vec::new(),
             full_text_constraint: filter.full_text_constraint.clone(),
             always_false: filter.always_false,
@@ -402,6 +407,7 @@ impl Filter {
     /// Later restrictions still change that state; `alwaysFalse` stays.
     pub(crate) fn set_always_false(&mut self) {
         self.property_restrictions.clear();
+        self.restriction_index.clear();
         self.path = JavaText::from("/");
         self.path_restriction = PathRestriction::Exact;
         self.always_false = true;

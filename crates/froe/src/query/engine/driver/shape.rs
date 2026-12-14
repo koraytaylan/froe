@@ -25,6 +25,8 @@
 //! both names with its own query: a bound probe compares normal forms, a
 //! derived probe the names as written ([`Existence::found_by`]).
 
+use std::collections::HashMap;
+
 use crate::hashing::utf16_string_hash;
 use crate::query::QueryError;
 use crate::query::engine::normalise::{OakNames, concat, normalize_property_name};
@@ -187,6 +189,82 @@ fn collect_selectors(constraint: &Constraint, out: &mut Vec<String>) {
     }
 }
 
+enum Bucket {
+    One(usize),
+    Many(Vec<usize>),
+}
+
+/// Insertion-ordered `Existence` set deduplicated in `O(1)` amortized by
+/// `(selector_name, java_hash)` bucket, calling [`Existence::found_by`] only
+/// on bucket matches to preserve Oak's asymmetric `HashSet` equality and
+/// `names` error behavior.
+#[derive(Default)]
+struct ExistenceSet {
+    items: Vec<Existence>,
+    buckets: HashMap<String, HashMap<i32, Bucket>>,
+}
+
+impl ExistenceSet {
+    fn insert(&mut self, existence: Existence, names: &dyn OakNames) -> Result<(), QueryError> {
+        let hash = existence.java_hash();
+        let selector_buckets = self
+            .buckets
+            .entry(existence.selector_name.clone())
+            .or_default();
+        match selector_buckets.get(&hash) {
+            None => {
+                let idx = self.items.len();
+                self.items.push(existence);
+                selector_buckets.insert(hash, Bucket::One(idx));
+                return Ok(());
+            }
+            Some(Bucket::One(idx)) => {
+                if existence.found_by(&self.items[*idx], names)? {
+                    return Ok(());
+                }
+            }
+            Some(Bucket::Many(indices)) => {
+                for &idx in indices {
+                    if existence.found_by(&self.items[idx], names)? {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+        let idx = self.items.len();
+        self.items.push(existence);
+        match selector_buckets.get_mut(&hash) {
+            Some(bucket @ Bucket::One(_)) => {
+                let Bucket::One(first) = *bucket else {
+                    unreachable!();
+                };
+                *bucket = Bucket::Many(vec![first, idx]);
+            }
+            Some(Bucket::Many(indices)) => indices.push(idx),
+            None => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn contains(&self, probe: &Existence, names: &dyn OakNames) -> Result<bool, QueryError> {
+        let Some(selector_buckets) = self.buckets.get(&probe.selector_name) else {
+            return Ok(false);
+        };
+        match selector_buckets.get(&probe.java_hash()) {
+            None => Ok(false),
+            Some(Bucket::One(idx)) => probe.found_by(&self.items[*idx], names),
+            Some(Bucket::Many(indices)) => {
+                for &idx in indices {
+                    if probe.found_by(&self.items[idx], names)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+        }
+    }
+}
+
 /// `ConstraintImpl.getPropertyExistenceConditions()`: `AND` the union,
 /// `OR` the intersection (module docs, *Sets*).
 ///
@@ -197,87 +275,78 @@ pub(super) fn existence_conditions(
     constraint: &Constraint,
     names: &dyn OakNames,
 ) -> Result<Vec<Existence>, QueryError> {
-    // `HashSet.add`: the new element probes the set.
-    let add = |out: &mut Vec<Existence>, existence: Existence| -> Result<(), QueryError> {
-        for known in out.iter() {
-            if existence.found_by(known, names)? {
-                return Ok(());
+    let mut set = ExistenceSet::default();
+    collect_existence_into(constraint, names, &mut set)?;
+    Ok(set.items)
+}
+
+fn collect_existence_into(
+    root: &Constraint,
+    names: &dyn OakNames,
+    out: &mut ExistenceSet,
+) -> Result<(), QueryError> {
+    let mut pending = vec![root];
+    while let Some(constraint) = pending.pop() {
+        match constraint {
+            Constraint::And(children) => {
+                pending.extend(children.iter().rev());
             }
-        }
-        out.push(existence);
-        Ok(())
-    };
-    Ok(match constraint {
-        Constraint::And(children) => {
-            let mut out: Vec<Existence> = Vec::new();
-            for child in children {
-                for existence in existence_conditions(child, names)? {
-                    add(&mut out, existence)?;
-                }
-            }
-            out
-        }
-        Constraint::Or(children) => {
-            let mut result: Option<Vec<Existence>> = None;
-            for child in children {
-                let conditions = existence_conditions(child, names)?;
-                result = Some(match result {
-                    None => {
-                        let mut first: Vec<Existence> = Vec::new();
-                        for existence in conditions {
-                            add(&mut first, existence)?;
-                        }
-                        first
-                    }
-                    Some(kept) => {
-                        // `retainAll(c)`: each kept element probes `c`.
-                        let mut retained = Vec::with_capacity(kept.len());
-                        for existence in kept {
-                            let mut found = false;
-                            for other in &conditions {
-                                if existence.found_by(other, names)? {
-                                    found = true;
-                                    break;
+            Constraint::Or(children) => {
+                let mut result: Option<Vec<Existence>> = None;
+                for child in children {
+                    let conditions = existence_conditions(child, names)?;
+                    result = Some(match result {
+                        None => conditions,
+                        Some(kept) => {
+                            let mut other_set = ExistenceSet::default();
+                            for item in conditions {
+                                other_set.insert(item, names)?;
+                            }
+                            let mut retained = Vec::with_capacity(kept.len());
+                            for existence in kept {
+                                if other_set.contains(&existence, names)? {
+                                    retained.push(existence);
                                 }
                             }
-                            if found {
-                                retained.push(existence);
-                            }
+                            retained
                         }
-                        retained
-                    }
-                });
-            }
-            result.unwrap_or_default()
-        }
-        Constraint::Comparison { operand1, .. } | Constraint::In { operand1, .. } => {
-            operand_existence(operand1).into_iter().collect()
-        }
-        Constraint::PropertyExistence {
-            selector_name,
-            property_name,
-        } => vec![Existence::new(
-            selector_name,
-            property_name.clone(),
-            true,
-            names,
-        )?],
-        Constraint::FullTextSearch {
-            selector_name,
-            relative_path,
-            property_name: Some(property_name),
-            ..
-        } => {
-            let full = match relative_path {
-                Some(relative_path) => {
-                    concat(relative_path, property_name).unwrap_or_else(|_| property_name.clone())
+                    });
                 }
-                None => property_name.clone(),
-            };
-            vec![Existence::new(selector_name, full, false, names)?]
+                for existence in result.unwrap_or_default() {
+                    out.insert(existence, names)?;
+                }
+            }
+            Constraint::Comparison { operand1, .. } | Constraint::In { operand1, .. } => {
+                if let Some(existence) = operand_existence(operand1) {
+                    out.insert(existence, names)?;
+                }
+            }
+            Constraint::PropertyExistence {
+                selector_name,
+                property_name,
+            } => {
+                out.insert(
+                    Existence::new(selector_name, property_name.clone(), true, names)?,
+                    names,
+                )?;
+            }
+            Constraint::FullTextSearch {
+                selector_name,
+                relative_path,
+                property_name: Some(property_name),
+                ..
+            } => {
+                let full = match relative_path {
+                    Some(relative_path) => concat(relative_path, property_name)
+                        .unwrap_or_else(|_| property_name.clone()),
+                    None => property_name.clone(),
+                };
+                out.insert(Existence::new(selector_name, full, false, names)?, names)?;
+            }
+            _ => {}
         }
-        _ => Vec::new(),
-    })
+    }
+    Ok(())
 }
 
 /// `ConstraintImpl.requiresFullTextIndex()`.
@@ -323,5 +392,64 @@ pub(super) fn contains_unfiltered_full_text(constraint: &Constraint) -> bool {
             contains_unfiltered_full_text(child) || requires_full_text_index(child)
         }
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::query::model::ast::{Operator, StaticOperand};
+    use crate::query::model::values::{PropertyType, PropertyValue, Value};
+
+    struct IdentityNames;
+
+    impl OakNames for IdentityNames {
+        fn oak_path(&self, path: &JavaText) -> Result<JavaText, QueryError> {
+            Ok(path.clone())
+        }
+    }
+
+    fn balanced_and_tree(depth: u32, next_id: &mut usize) -> Constraint {
+        if depth == 0 {
+            let id = *next_id;
+            *next_id += 1;
+            return Constraint::Comparison {
+                operand1: DynamicOperand::PropertyValue {
+                    selector_name: "s".to_owned(),
+                    property_name: JavaText::from(format!("p_{id}")),
+                    property_type: None,
+                },
+                operator: Operator::Equal,
+                operand2: StaticOperand::Literal(PropertyValue::single(
+                    PropertyType::Long,
+                    Value::Long(1),
+                )),
+            };
+        }
+        Constraint::And(vec![
+            balanced_and_tree(depth - 1, next_id),
+            balanced_and_tree(depth - 1, next_id),
+        ])
+    }
+
+    #[test]
+    fn existence_conditions_handles_balanced_depth_15_and_tree_linearly() {
+        let mut next_id = 0usize;
+        let tree = balanced_and_tree(15, &mut next_id);
+        assert_eq!(next_id, 32_768);
+
+        let started = Instant::now();
+        let result = existence_conditions(&tree, &IdentityNames).expect("succeeds");
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed.as_secs_f64() < 1.0,
+            "32,768-leaf existence_conditions took {elapsed:?}"
+        );
+        assert_eq!(result.len(), 32_768);
+        assert_eq!(result[0].property_name, "p_0");
+        assert_eq!(result[32_767].property_name, "p_32767");
     }
 }

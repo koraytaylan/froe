@@ -9,13 +9,230 @@
 //! `query/ast/SelectorImpl.java` and `oak-query-spi`
 //! `spi/query/Filter.java` (Apache-2.0).
 
+use std::collections::{HashMap, HashSet};
+
 use crate::query::QueryError;
 use crate::query::model::ast::{Column, FullTextExpression, Operator};
 use crate::query::model::values::compare::equal;
 use crate::query::model::values::conversion::{BinaryContent, NO_STORE, ValueError};
-use crate::query::model::values::{JavaText, PropertyType, PropertyValue, Value};
+use crate::query::model::values::{JavaBigDecimal, JavaText, PropertyType, PropertyValue, Value};
 
 use super::{Filter, PathRestriction, PropertyRestriction, is_ancestor, parent_path};
+
+/// Per-property deduplication side index for [`Filter::add_restriction`].
+#[derive(Debug, Clone, Default)]
+pub(crate) struct RestrictionIndex {
+    per_property: HashMap<JavaText, PropertyDeduper>,
+}
+
+impl RestrictionIndex {
+    pub(super) fn clear(&mut self) {
+        self.per_property.clear();
+    }
+
+    fn entry_for(
+        &mut self,
+        property_name: &JavaText,
+        existing: &[PropertyRestriction],
+    ) -> &mut PropertyDeduper {
+        let deduper = self.per_property.entry(property_name.clone()).or_default();
+        if deduper.indexed_len != existing.len() {
+            deduper.rebuild(existing);
+        }
+        deduper
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+struct PropertyDeduper {
+    indexed_len: usize,
+    keys: HashSet<RestrictionKey>,
+    fallback: Vec<usize>,
+    has_unusual_units: bool,
+}
+
+impl PropertyDeduper {
+    fn rebuild(&mut self, existing: &[PropertyRestriction]) {
+        self.keys.clear();
+        self.fallback.clear();
+        self.has_unusual_units = false;
+        for (idx, restriction) in existing.iter().enumerate() {
+            if let Some(key) = RestrictionKey::try_from_restriction(restriction) {
+                self.keys.insert(key);
+            } else {
+                if restriction_has_unusual_units(restriction) {
+                    self.has_unusual_units = true;
+                }
+                self.fallback.push(idx);
+            }
+        }
+        self.indexed_len = existing.len();
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct RestrictionKey {
+    first: Option<CanonicalValue>,
+    last: Option<CanonicalValue>,
+    not: Option<CanonicalValue>,
+    in_list: Option<Vec<CanonicalValue>>,
+    property_type: Option<PropertyType>,
+    /// Bitmask of `(first_including, is_like, last_including, is_not)`.
+    flags: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum CanonicalValue {
+    Booleans(Vec<bool>),
+    Longs(Vec<i64>),
+    Doubles(Vec<u64>),
+    Decimals(Vec<(bool, String, i64)>),
+    Texts(PropertyType, Vec<Vec<u16>>),
+}
+
+impl RestrictionKey {
+    fn try_from_restriction(restriction: &PropertyRestriction) -> Option<Self> {
+        let units = restriction.value_units.as_deref();
+        let first = match &restriction.first {
+            None => None,
+            Some(v) => Some(canonical_value(v, units)?),
+        };
+        let last = match &restriction.last {
+            None => None,
+            Some(v) => Some(canonical_value(v, units)?),
+        };
+        let not = match &restriction.not {
+            None => None,
+            Some(v) => Some(canonical_value(v, units)?),
+        };
+        let in_list = match &restriction.list {
+            None => None,
+            Some(items) => Some(
+                items
+                    .iter()
+                    .map(|v| canonical_value(v, None))
+                    .collect::<Option<Vec<_>>>()?,
+            ),
+        };
+        let flags = u8::from(restriction.first_including)
+            | (u8::from(restriction.is_like) << 1)
+            | (u8::from(restriction.last_including) << 2)
+            | (u8::from(restriction.is_not) << 3);
+        Some(Self {
+            first,
+            last,
+            not,
+            in_list,
+            property_type: restriction.property_type,
+            flags,
+        })
+    }
+}
+
+fn has_unusual_units(value: Option<&PropertyValue>, units: Option<&[u16]>) -> bool {
+    units.is_some()
+        && value.is_some_and(|v| v.property_type != PropertyType::String || v.values.len() != 1)
+}
+
+fn restriction_has_unusual_units(restriction: &PropertyRestriction) -> bool {
+    let units = restriction.value_units.as_deref();
+    has_unusual_units(restriction.first.as_ref(), units)
+        || has_unusual_units(restriction.last.as_ref(), units)
+        || has_unusual_units(restriction.not.as_ref(), units)
+}
+
+fn canonical_decimal(decimal: &JavaBigDecimal) -> (bool, String, i64) {
+    if decimal.signum() == 0 {
+        return (false, String::new(), 0);
+    }
+    let text = decimal.to_string();
+    let (negative, rest) = text
+        .strip_prefix('-')
+        .map_or((false, text.as_str()), |r| (true, r));
+    let (mantissa, exp_part) = rest.split_once('E').unwrap_or((rest, "0"));
+    let exp: i64 = exp_part.parse().unwrap_or(0);
+    let (int_part, frac_part) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let mut digits = String::with_capacity(int_part.len() + frac_part.len());
+    digits.push_str(int_part);
+    digits.push_str(frac_part);
+    let leading = digits.bytes().take_while(|&b| b == b'0').count();
+    let mut digits = digits[leading..].to_owned();
+    let trailing = digits.bytes().rev().take_while(|&b| b == b'0').count();
+    digits.truncate(digits.len() - trailing);
+    let adjusted_exp = exp + int_part.len() as i64 - leading as i64 - 1;
+    (negative, digits, adjusted_exp)
+}
+
+fn canonical_value(value: &PropertyValue, units: Option<&[u16]>) -> Option<CanonicalValue> {
+    if let Some(units) = units {
+        if value.property_type == PropertyType::String && value.values.len() == 1 {
+            return Some(CanonicalValue::Texts(
+                PropertyType::String,
+                vec![units.to_vec()],
+            ));
+        }
+        return None;
+    }
+    match value.property_type {
+        PropertyType::Boolean => value
+            .values
+            .iter()
+            .map(|v| match v {
+                Value::Boolean(b) => Some(*b),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(CanonicalValue::Booleans),
+        PropertyType::Long => value
+            .values
+            .iter()
+            .map(|v| match v {
+                Value::Long(l) => Some(*l),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(CanonicalValue::Longs),
+        PropertyType::Double => value
+            .values
+            .iter()
+            .map(|v| match v {
+                Value::Double(d) => Some(if d.is_nan() {
+                    0x7ff8_0000_0000_0000_u64
+                } else {
+                    d.to_bits()
+                }),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(CanonicalValue::Doubles),
+        PropertyType::Decimal => value
+            .values
+            .iter()
+            .map(|v| match v {
+                Value::Decimal(d) => Some(canonical_decimal(d)),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(CanonicalValue::Decimals),
+        PropertyType::String
+        | PropertyType::Name
+        | PropertyType::Path
+        | PropertyType::Reference
+        | PropertyType::WeakReference
+        | PropertyType::Uri => value
+            .values
+            .iter()
+            .map(|v| match v {
+                Value::String(t) => Some(t.units().into_owned()),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .map(|items| CanonicalValue::Texts(value.property_type, items)),
+        // Binary (needs BinaryContent), Date (zone/parse rules & short-text errors),
+        // and StoredDecimal/Undefined fall back cleanly to `java_equals`.
+        _ => None,
+    }
+}
 
 /// `JoinConditionImpl.SPECIAL_PATH_PREFIX`: a join's placeholder path,
 /// known only at run time (QE §8.2).
@@ -123,11 +340,40 @@ impl Filter {
         restriction: PropertyRestriction,
         binaries: &dyn BinaryContent,
     ) -> Result<(), QueryError> {
-        for old in self.property_restrictions.get(&restriction.property_name) {
-            if old.java_equals(&restriction, binaries)? {
+        let existing = self.property_restrictions.get(&restriction.property_name);
+        let deduper = self
+            .restriction_index
+            .entry_for(&restriction.property_name, existing);
+        if let Some(key) = RestrictionKey::try_from_restriction(&restriction)
+            && !deduper.has_unusual_units
+        {
+            if !deduper.keys.insert(key) {
                 return Ok(());
             }
+            deduper.indexed_len += 1;
+            self.property_restrictions
+                .put(restriction.property_name.clone(), restriction);
+            return Ok(());
         }
+        let unusual = restriction_has_unusual_units(&restriction);
+        if deduper.has_unusual_units || unusual {
+            for old in existing {
+                if old.java_equals(&restriction, binaries)? {
+                    return Ok(());
+                }
+            }
+        } else {
+            for &idx in &deduper.fallback {
+                if existing[idx].java_equals(&restriction, binaries)? {
+                    return Ok(());
+                }
+            }
+        }
+        if unusual {
+            deduper.has_unusual_units = true;
+        }
+        deduper.fallback.push(existing.len());
+        deduper.indexed_len += 1;
         self.property_restrictions
             .put(restriction.property_name.clone(), restriction);
         Ok(())
@@ -504,350 +750,5 @@ fn lists_equal(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::java_hash::GenericJavaHashSet;
-    use crate::query::model::ast::{QueryOptions, Selector};
-    use crate::query::model::values::JavaBigDecimal;
-
-    use PathRestriction::{AllChildren, DirectChildren, Exact, NoRestriction, Parent};
-
-    fn filter() -> Filter {
-        let selector = Selector {
-            node_type: "nt:base".to_owned(),
-            node_type_name: Some("nt:base".to_owned()),
-            is_mixin: false,
-            selector_name: "s".to_owned(),
-            matches_all_types: true,
-            supertypes: GenericJavaHashSet::new(),
-            primary_types: GenericJavaHashSet::new(),
-            mixin_types: GenericJavaHashSet::new(),
-        };
-        Filter::new(&selector, "q".to_owned(), QueryOptions::default())
-    }
-
-    fn at(restriction: PathRestriction, path: &str) -> Filter {
-        let mut filter = filter();
-        filter.path = path.into();
-        filter.path_restriction = restriction;
-        filter
-    }
-
-    /// `(current, current path, added, added path) → (restriction, path,
-    /// always false)`: every cell of QE §4.3's table, each condition both
-    /// ways.
-    #[rustfmt::skip]
-    const TABLE: &[(PathRestriction, &str, PathRestriction, &str, PathRestriction, &str, bool)] = &[
-        // Added NO_RESTRICTION: unchanged.
-        (NoRestriction, "/", NoRestriction, "/x", NoRestriction, "/", false),
-        (Parent, "/a/b", NoRestriction, "/x", Parent, "/a/b", false),
-        (Exact, "/a/b", NoRestriction, "/x", Exact, "/a/b", false),
-        (AllChildren, "/a/b", NoRestriction, "/x", AllChildren, "/a/b", false),
-        (DirectChildren, "/a/b", NoRestriction, "/x", DirectChildren, "/a/b", false),
-        // Added PARENT p.
-        (NoRestriction, "/", Parent, "/a", Parent, "/a", false),
-        (Parent, "/a/b", Parent, "/x", Parent, "/x", false),
-        (Exact, "/a/b", Parent, "/a/b/c", Parent, "/a/b/c", false),
-        (Exact, "/a/b", Parent, "/x", Parent, "/x", true),
-        (AllChildren, "/a/b", Parent, "/a/b/c/d", Parent, "/a/b/c/d", false),
-        (AllChildren, "/a/b", Parent, "/a/b", Parent, "/a/b", true),
-        (DirectChildren, "/a/b", Parent, "/a/b/c", Parent, "/a/b/c", false),
-        (DirectChildren, "/a/b", Parent, "/a", Parent, "/a", true),
-        // Added EXACT p.
-        (NoRestriction, "/", Exact, "/a", Exact, "/a", false),
-        (Parent, "/a/b", Exact, "/a", Exact, "/a", false),
-        (Parent, "/a/b", Exact, "/", Exact, "/", false),
-        (Parent, "/a/b", Exact, "/a/b", Exact, "/a/b", true),
-        (Exact, "/a/b", Exact, "/a/b", Exact, "/a/b", false),
-        (Exact, "/a/b", Exact, "/a/c", Exact, "/a/c", true),
-        (AllChildren, "/a", Exact, "/a/b/c", Exact, "/a/b/c", false),
-        (AllChildren, "/a", Exact, "/a", Exact, "/a", true),
-        (DirectChildren, "/a", Exact, "/a/b", Exact, "/a/b", false),
-        (DirectChildren, "/a", Exact, "/a/b/c", Exact, "/a/b/c", true),
-        (DirectChildren, "/", Exact, "/a", Exact, "/a", false),
-        // Added ALL_CHILDREN p.
-        (NoRestriction, "/", AllChildren, "/a", AllChildren, "/a", false),
-        (Parent, "/a/b", AllChildren, "/a", Parent, "/a/b", false),
-        (Parent, "/a/b", AllChildren, "/a/b", Exact, "/", true),
-        (Exact, "/a/b", AllChildren, "/", Exact, "/a/b", false),
-        (Exact, "/a/b", AllChildren, "/x", Exact, "/", true),
-        (AllChildren, "/a", AllChildren, "/a/b", AllChildren, "/a/b", false),
-        (AllChildren, "/a/b", AllChildren, "/a/b", AllChildren, "/a/b", false),
-        (AllChildren, "/a/b", AllChildren, "/a", AllChildren, "/a/b", false),
-        (AllChildren, "/a/b", AllChildren, "/a/c", Exact, "/", true),
-        (DirectChildren, "/a/b", AllChildren, "/a/b", DirectChildren, "/a/b", false),
-        (DirectChildren, "/a/b", AllChildren, "/a", DirectChildren, "/a/b", false),
-        (DirectChildren, "/a/b", AllChildren, "/a/b/c", Exact, "/", true),
-        // Added DIRECT_CHILDREN p.
-        (NoRestriction, "/", DirectChildren, "/a", DirectChildren, "/a", false),
-        (Parent, "/a/b", DirectChildren, "/a", Parent, "/a/b", false),
-        (Parent, "/a/b", DirectChildren, "/x", Exact, "/", true),
-        (Exact, "/a/b", DirectChildren, "/a", Exact, "/a/b", false),
-        (Exact, "/a/b", DirectChildren, "/", Exact, "/", true),
-        (AllChildren, "/a", DirectChildren, "/a", DirectChildren, "/a", false),
-        (AllChildren, "/a", DirectChildren, "/a/b", DirectChildren, "/a/b", false),
-        (AllChildren, "/a/b", DirectChildren, "/a", Exact, "/", true),
-        (DirectChildren, "/a", DirectChildren, "/a", DirectChildren, "/a", false),
-        (DirectChildren, "/a", DirectChildren, "/a/b", Exact, "/", true),
-    ];
-
-    #[test]
-    fn every_path_restriction_intersection_follows_qe_4_3() {
-        for &(current, path, added, added_path, restriction, expected_path, always_false) in TABLE {
-            let mut filter = at(current, path);
-            filter.restrict_path(Some(added_path), added);
-            let case = format!("{current:?} {path} + {added:?} {added_path}");
-            assert_eq!(filter.path_restriction, restriction, "{case}");
-            assert_eq!(filter.path, expected_path, "{case}");
-            assert_eq!(filter.always_false, always_false, "{case}");
-        }
-    }
-
-    #[test]
-    fn every_cell_of_the_table_is_covered() {
-        let all = [NoRestriction, Parent, Exact, AllChildren, DirectChildren];
-        for current in all {
-            for added in all {
-                assert!(
-                    TABLE.iter().any(|row| row.0 == current && row.2 == added),
-                    "{current:?} + {added:?}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn always_false_survives_later_restrictions() {
-        let mut filter = at(Exact, "/a");
-        filter.restrict_path(Some("/b"), Exact);
-        assert!(filter.always_false);
-        filter.restrict_path(Some("/b"), Exact);
-        filter.restrict_path(Some("/b"), AllChildren);
-        assert!(filter.always_false);
-        // `/b//*` over `EXACT /b`: `/b` is not below itself, so false again.
-        assert_eq!(
-            (filter.path_restriction, filter.path.as_str()),
-            (Exact, Some("/"))
-        );
-    }
-
-    #[test]
-    fn an_unknown_path_is_the_root_and_a_join_placeholder_only_extends_the_plan() {
-        let mut filter = at(AllChildren, "/a");
-        filter.restrict_path(None::<&str>, DirectChildren);
-        assert!(filter.always_false, "/ is not /a nor below it");
-        let mut filter = at(AllChildren, "/a");
-        filter.restrict_path(Some("//s1"), DirectChildren);
-        filter.restrict_path(Some("//s2"), AllChildren);
-        assert_eq!(filter.path_plan.as_deref(), Some("//s1/* && //s2//*"));
-        assert_eq!(
-            (filter.path_restriction, filter.path.as_str()),
-            (AllChildren, Some("/a"))
-        );
-        assert!(!filter.always_false);
-    }
-
-    fn string(text: &str) -> PropertyValue {
-        super::string(crate::java_text::JavaText::from(text))
-    }
-
-    fn restricted(operator: Operator, value: Option<PropertyValue>) -> PropertyRestriction {
-        let mut filter = filter();
-        filter
-            .restrict_property("p", operator, value, Some(PropertyType::Long), NO_STORE)
-            .expect("in memory");
-        filter.property_restrictions_of("p")[0].clone()
-    }
-
-    #[test]
-    fn each_operator_sets_its_fields() {
-        let v = Some(string("v"));
-        let equal = restricted(Operator::Equal, v.clone());
-        assert_eq!((&equal.first, &equal.last), (&v, &v));
-        assert!(equal.first_including && equal.last_including);
-        assert_eq!(equal.property_type, Some(PropertyType::Long));
-        assert_eq!(equal.sort_order(), 10);
-        let null = restricted(Operator::Equal, None);
-        assert!(null.is_null_restriction());
-        let not = restricted(Operator::NotEqual, v.clone());
-        assert!(not.is_not && not.not == v && not.first.is_none());
-        assert!(!not.is_not_null_restriction());
-        let not_null = restricted(Operator::NotEqual, None);
-        assert!(not_null.is_not_null_restriction() && !not_null.is_not);
-        let greater = restricted(Operator::GreaterThan, v.clone());
-        assert!(greater.first == v && !greater.first_including && greater.last.is_none());
-        let at_least = restricted(Operator::GreaterOrEqual, v.clone());
-        assert!(at_least.first == v && at_least.first_including);
-        let less = restricted(Operator::LessThan, v.clone());
-        assert!(less.last == v && !less.last_including && less.first.is_none());
-        let at_most = restricted(Operator::LessOrEqual, v.clone());
-        assert!(at_most.last == v && at_most.last_including);
-        let like = restricted(Operator::Like, v.clone());
-        assert!(like.is_like && like.first == v && like.last.is_none());
-        assert!(!like.first_including);
-    }
-
-    #[test]
-    fn restrictions_accumulate_without_intersecting_and_skip_equal_duplicates() {
-        let mut filter = filter();
-        let decimal = |text: &str| {
-            PropertyValue::single(
-                PropertyType::Decimal,
-                Value::Decimal(JavaBigDecimal::parse(text).expect("decimal")),
-            )
-        };
-        let mut add = |operator, value| {
-            filter
-                .restrict_property("p", operator, Some(value), None, NO_STORE)
-                .expect("in memory");
-        };
-        add(Operator::GreaterThan, decimal("1"));
-        add(Operator::GreaterThan, decimal("2"));
-        add(Operator::Equal, decimal("1.0"));
-        // `compareTo == 0`: 1.00 equals 1.0.
-        add(Operator::Equal, decimal("1.00"));
-        add(Operator::GreaterThan, decimal("1"));
-        // A different type is a different restriction.
-        filter
-            .restrict_property(
-                "p",
-                Operator::Equal,
-                Some(decimal("1.0")),
-                Some(PropertyType::Decimal),
-                NO_STORE,
-            )
-            .expect("in memory");
-        let list = filter.property_restrictions_of("p");
-        assert_eq!(list.len(), 4);
-        assert_eq!(filter.property_restriction("p"), Some(&list[2]));
-    }
-
-    #[test]
-    fn in_lists_compare_element_by_element() {
-        let mut filter = filter();
-        for list in [
-            vec![string("a"), string("b")],
-            vec![string("a"), string("b")],
-            vec![string("a")],
-            vec![string("b"), string("a")],
-        ] {
-            filter
-                .restrict_property_as_list("p", list, NO_STORE)
-                .expect("in memory");
-        }
-        let list = filter.property_restrictions_of("p");
-        assert_eq!(list.len(), 3);
-        assert_eq!(list[0].sort_order(), 5);
-        assert_eq!(list[0].property_type, None);
-    }
-
-    #[test]
-    fn a_lone_surrogate_bound_is_kept_exactly() {
-        let mut filter = filter();
-        // `LIKE 'a\u{D7FF}%'`: the upper bound `a` + U+D800.
-        let lone = [u16::from(b'a'), 0xD800];
-        let replaced: Vec<u16> = "a\u{FFFD}".encode_utf16().collect();
-        filter
-            .restrict_property_units("p", Operator::LessThan, &lone, None, NO_STORE)
-            .expect("in memory");
-        // The same text with U+FFFD is another restriction in Oak.
-        filter
-            .restrict_property_units("p", Operator::LessThan, &replaced, None, NO_STORE)
-            .expect("in memory");
-        filter
-            .restrict_property_units("p", Operator::LessThan, &lone, None, NO_STORE)
-            .expect("in memory");
-        let list = filter.property_restrictions_of("p");
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].value_units.as_deref(), Some(&lone[..]));
-        // The value itself is the exact Java string too (the UTF-16
-        // follow-up), not `a` + U+FFFD.
-        assert_eq!(
-            list[0].last.as_ref().map(|value| value.values.clone()),
-            Some(vec![crate::query::model::values::Value::String(
-                crate::java_text::JavaText::from_units(&lone)
-            )])
-        );
-        assert_eq!(list[1].value_units, None);
-        // Valid units carry no extension.
-        filter
-            .restrict_property_units("q", Operator::Equal, &replaced, None, NO_STORE)
-            .expect("in memory");
-        assert_eq!(filter.property_restrictions_of("q")[0].value_units, None);
-    }
-
-    fn column(selector: &str, name: &str) -> Column {
-        Column {
-            selector_name: selector.to_owned(),
-            property_name: name.into(),
-            column_name: name.into(),
-            facet: name.starts_with(REP_FACET),
-        }
-    }
-
-    #[test]
-    fn auxiliary_columns_add_fake_restrictions() {
-        let mut filter = filter();
-        let columns = [
-            column("s", "jcr:path"),
-            column("s", "rep:excerpt"),
-            column("s", "rep:excerpt(text)"),
-            column("s", "rep:excerpt"),
-            column("s", "rep:facet(tags)"),
-            column("s", "oak:scoreExplanation"),
-            column("other", "rep:facet(other)"),
-        ];
-        filter.restrict_columns(&columns).expect("strings");
-        let excerpts = filter.property_restrictions_of(REP_EXCERPT);
-        assert_eq!(excerpts.len(), 2);
-        assert_eq!(excerpts[1].first, Some(string("rep:excerpt(text)")));
-        assert_eq!(excerpts[1].sort_order(), 10);
-        let facets = filter.property_restrictions_of(REP_FACET);
-        assert_eq!(facets.len(), 1);
-        assert_eq!(facets[0].first, Some(string("rep:facet(tags)")));
-        let explanation = filter.property_restrictions_of(OAK_SCORE_EXPLANATION);
-        assert!(explanation[0].is_not_null_restriction());
-        assert_eq!(filter.property_restrictions_of("jcr:path"), []);
-    }
-
-    #[test]
-    fn index_options_add_name_then_tag() {
-        let mut filter = filter();
-        filter.restrict_options().expect("strings");
-        assert!(filter.property_restrictions.is_empty());
-        filter.query_options.index_name = Some("lucene".to_owned());
-        filter.query_options.index_tag = Some("fast".to_owned());
-        filter.restrict_options().expect("strings");
-        assert_eq!(
-            filter
-                .property_restriction(INDEX_NAME_OPTION)
-                .and_then(|r| r.first.clone()),
-            Some(string("lucene"))
-        );
-        assert_eq!(
-            filter
-                .property_restriction(INDEX_TAG_OPTION)
-                .and_then(|r| r.first.clone()),
-            Some(string("fast"))
-        );
-    }
-
-    #[test]
-    fn full_text_setters_store_what_they_are_given() {
-        let mut filter = filter();
-        filter.restrict_fulltext_condition("a".to_owned());
-        filter.restrict_fulltext_condition("a".to_owned());
-        assert_eq!(filter.fulltext_conditions, ["a", "a"]);
-        let term = FullTextExpression::Term {
-            property: None,
-            text: "t".into(),
-            not: false,
-            escaped: false,
-            boost: None,
-        };
-        filter.set_full_text_constraint(Some(term.clone()));
-        assert_eq!(filter.full_text_constraint, Some(term));
-        filter.set_full_text_constraint(None);
-        assert_eq!(filter.full_text_constraint, None);
-    }
-}
+#[path = "restrict_tests.rs"]
+mod tests;

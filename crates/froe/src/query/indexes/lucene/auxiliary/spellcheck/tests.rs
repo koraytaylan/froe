@@ -280,6 +280,7 @@ fn filter(request: &str, under: Option<&str>) -> Filter {
         },
         path_plan: None,
         property_restrictions: restrictions,
+        restriction_index: crate::query::model::filter::restrict::RestrictionIndex::default(),
         fulltext_conditions: Vec::new(),
         full_text_constraint: None,
         always_false: false,
