@@ -8,10 +8,12 @@ use std::path::{Path, PathBuf};
 
 use crate::content::node::NodeState;
 use crate::error::{Error, Result};
+use crate::index::definitions_json_reader::MAXIMUM_DEFINITIONS_FILE_BYTES;
 use crate::index::lanes::AsyncLanes;
 use crate::index::lucene::check::LocalIndexDirectory;
 use crate::index::lucene::layout::{
     INDEX_DETAILS_FILE_NAME, INDEXER_INFO_FILE_NAME, IndexDetails, IndexerInfo,
+    MAXIMUM_METADATA_FILE_BYTES,
 };
 use crate::index::{IndexDefinition, IndexType};
 use crate::segment::record::RecordIdentifier;
@@ -349,13 +351,7 @@ fn plan_one(
 
     // The file's `reindexCount` plus one, which is what the importer's data
     // step produces after Oak's own updater installed the file's value.
-    let file_count_property = definitions_file
-        .definitions
-        .get(index_path)
-        .and_then(|parsed| parsed.properties.get("reindexCount"))
-        .and_then(|property| property.values.first())
-        .and_then(|text| text.parse::<u64>().ok())
-        .unwrap_or(0);
+    let reindex_count = next_reindex_count(definitions_file, index_path)?;
 
     Ok(PlannedImport {
         path: index_path.to_owned(),
@@ -364,8 +360,29 @@ fn plan_one(
         skipped_mappings: skipped,
         file_count,
         byte_count,
-        reindex_count: file_count_property + 1,
+        reindex_count,
     })
+}
+
+/// Computes `reindexCount + 1` from `definitions_file`, refusing overflow.
+fn next_reindex_count(
+    definitions_file: &crate::index::definitions_json_reader::ParsedDefinitions,
+    index_path: &str,
+) -> Result<u64> {
+    let file_count_property = definitions_file
+        .definitions
+        .get(index_path)
+        .and_then(|parsed| parsed.properties.get("reindexCount"))
+        .and_then(|property| property.values.first())
+        .and_then(|text| text.parse::<u64>().ok())
+        .unwrap_or(0);
+    file_count_property
+        .checked_add(1)
+        .ok_or_else(|| Error::InvalidFormat {
+            details: format!(
+                "{index_path}'s reindexCount ({file_count_property}) overflows u64 when incremented"
+            ),
+        })
 }
 
 /// Refuses a local directory that is not a coherent set of Lucene files.
@@ -459,15 +476,38 @@ fn read_mappings(index_path: &str, local_directory: &Path) -> Result<Mappings> {
     Ok(resolved)
 }
 
+/// Reads a regular file without following symlinks, bounding the read to `limit + 1` bytes.
+fn read_bounded_utf8_file(path: &Path, limit: usize) -> Result<String> {
+    use std::io::Read as _;
+
+    let file = crate::index::lucene::check::open_regular_file_no_follow(path)?;
+    let mut bytes = Vec::new();
+    let max_read = (limit as u64).saturating_add(1);
+    file.take(max_read).read_to_end(&mut bytes)?;
+    if bytes.len() > limit {
+        return Err(Error::InvalidFormat {
+            details: format!("{} exceeds the {limit}-byte size limit", path.display()),
+        });
+    }
+    String::from_utf8(bytes).map_err(|error| Error::InvalidFormat {
+        details: format!("{} is not valid UTF-8: {error}", path.display()),
+    })
+}
+
 /// `indexer-info.properties`, refused when absent.
 fn read_indexer_info(input: &Path) -> Result<IndexerInfo> {
     let path = input.join(INDEXER_INFO_FILE_NAME);
-    let content = std::fs::read_to_string(&path).map_err(|error| Error::InvalidFormat {
-        details: format!(
-            "{} could not be read ({error}); an import needs the checkpoint the index was \
-             built at, and a dump writes none when it could not name one",
-            path.display()
-        ),
+    let content = read_bounded_utf8_file(&path, MAXIMUM_METADATA_FILE_BYTES).map_err(|error| {
+        match error {
+            Error::InvalidFormat { .. } => error,
+            other => Error::InvalidFormat {
+                details: format!(
+                    "{} could not be read ({other}); an import needs the checkpoint the index was \
+                     built at, and a dump writes none when it could not name one",
+                    path.display()
+                ),
+            },
+        }
     })?;
     IndexerInfo::parse(&content)
 }
@@ -475,7 +515,7 @@ fn read_indexer_info(input: &Path) -> Result<IndexerInfo> {
 /// One local index directory's `index-details.txt`.
 fn read_index_details(local: &Path) -> Result<IndexDetails> {
     let path = local.join(INDEX_DETAILS_FILE_NAME);
-    let content = std::fs::read_to_string(&path)?;
+    let content = read_bounded_utf8_file(&path, MAXIMUM_METADATA_FILE_BYTES)?;
     IndexDetails::parse(&content)
 }
 
@@ -513,13 +553,18 @@ fn read_definitions_file(
     input: &Path,
 ) -> Result<crate::index::definitions_json_reader::ParsedDefinitions> {
     let path = input.join(INDEX_DEFINITIONS_FILE_NAME);
-    let content = std::fs::read_to_string(&path).map_err(|error| Error::InvalidFormat {
-        details: format!(
-            "{} could not be read ({error}); oak-run's importer requires it and froe reads \
-             it back to check the definition has not drifted",
-            path.display()
-        ),
-    })?;
+    let content = read_bounded_utf8_file(&path, MAXIMUM_DEFINITIONS_FILE_BYTES).map_err(
+        |error| match error {
+            Error::InvalidFormat { .. } => error,
+            other => Error::InvalidFormat {
+                details: format!(
+                    "{} could not be read ({other}); oak-run's importer requires it and froe reads \
+                     it back to check the definition has not drifted",
+                    path.display()
+                ),
+            },
+        },
+    )?;
     crate::index::definitions_json_reader::parse(&content).map_err(index_error)
 }
 
@@ -555,7 +600,54 @@ fn index_error(error: crate::index::IndexError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{INDEX_DETAILS_FILE_NAME, read_mappings};
+    use super::{
+        INDEX_DETAILS_FILE_NAME, INDEXER_INFO_FILE_NAME, MAXIMUM_METADATA_FILE_BYTES,
+        next_reindex_count, read_index_details, read_indexer_info, read_mappings,
+    };
+
+    #[test]
+    fn reindex_count_overflow_is_refused_as_invalid_format() {
+        let json = format!(
+            r#"{{ "/oak:index/lucene": {{ "reindexCount": {} }} }}"#,
+            u64::MAX
+        );
+        let parsed = crate::index::definitions_json_reader::parse(&json).expect("parse json");
+        let error = next_reindex_count(&parsed, "/oak:index/lucene")
+            .expect_err("u64::MAX reindexCount must refuse overflow");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. })
+                && error.to_string().contains("overflows u64"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn oversized_metadata_files_are_refused_without_full_read() {
+        let root =
+            std::env::temp_dir().join(format!("froe-import-plan-oversized-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create root");
+
+        let oversized = vec![b'x'; MAXIMUM_METADATA_FILE_BYTES + 1];
+        std::fs::write(root.join(INDEXER_INFO_FILE_NAME), &oversized).expect("write info");
+        std::fs::write(root.join(INDEX_DETAILS_FILE_NAME), &oversized).expect("write details");
+
+        let info_err = read_indexer_info(&root).expect_err("oversized indexer-info must fail");
+        assert!(
+            matches!(info_err, crate::error::Error::InvalidFormat { .. })
+                && info_err.to_string().contains("size limit"),
+            "{info_err}"
+        );
+
+        let details_err = read_index_details(&root).expect_err("oversized index-details must fail");
+        assert!(
+            matches!(details_err, crate::error::Error::InvalidFormat { .. })
+                && details_err.to_string().contains("size limit"),
+            "{details_err}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn read_mappings_rejects_traversal_and_absolute_directory_names() {
