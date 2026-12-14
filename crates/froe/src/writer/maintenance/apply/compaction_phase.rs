@@ -62,6 +62,78 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         Arc::clone(repository_lock),
         certified_archive_number,
     )?;
+    let head_before = store.head();
+    let mut head_published = false;
+    let outcome = run_compaction_session(
+        directory,
+        &mut store,
+        plan,
+        kind,
+        rewrite_policy,
+        observer,
+        &mut head_published,
+    );
+    if outcome.is_err() && !head_published {
+        let current = store.head();
+        if current != head_before {
+            store.compare_and_set_head(current, head_before);
+        }
+    }
+    let closed = store.close();
+    let session = outcome?;
+    closed?;
+    sync_directory_strict(directory)?;
+
+    // Oak reads `gc.log` to find the previous cycle when it tail-compacts, so
+    // a completed cycle must record itself. The exact bytes are kept, because
+    // the line carries a timestamp and the final verification proves the file
+    // grew by *these* bytes rather than by something that merely looks alike.
+    let archive_bytes_after = archive_file_bytes(directory)?;
+    let garbage_collection_entry = crate::writer::compaction::garbage_collection_log_entry(
+        archive_bytes_after,
+        session
+            .archive_bytes_before
+            .saturating_sub(archive_bytes_after),
+        session.target_generation,
+        session.copied_nodes,
+        session.new_head,
+    );
+    crate::writer::compaction::append_garbage_collection_log_entry(
+        directory,
+        &garbage_collection_entry,
+    )?;
+    sync_directory_strict(directory)?;
+
+    Ok(CompactionPhaseOutcome {
+        head_after: session.new_head,
+        target_generation: session.target_generation,
+        copied_nodes: session.copied_nodes,
+        sweep: session.sweep,
+        garbage_collection_entry,
+    })
+}
+
+struct CompactionSessionOutcome {
+    new_head: RecordIdentifier,
+    target_generation: GarbageCollectionGeneration,
+    copied_nodes: u64,
+    sweep: crate::writer::store_writer::SegmentSweepOutcome,
+    archive_bytes_before: u64,
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "the copy, verification, head commit, and reclaim pass form one ordered durability sequence"
+)]
+fn run_compaction_session(
+    directory: &Path,
+    store: &mut WritableRepository,
+    plan: &CompactionPlan,
+    kind: CompactionKind,
+    rewrite_policy: ArchiveRewritePolicy,
+    observer: &mut dyn ProgressObserver,
+    head_published: &mut bool,
+) -> Result<CompactionSessionOutcome> {
     if store.head() != plan.current_head {
         return Err(Error::InvalidFormat {
             details: format!(
@@ -108,7 +180,7 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         &Step::new("copying nodes into a fresh generation", WorkUnit::Nodes),
         |observer| {
             crate::writer::compaction::deep_copy_super_root_omitting_subtrees(
-                &store,
+                store,
                 &mut writer,
                 plan.current_head,
                 &omitted_checkpoints,
@@ -131,7 +203,7 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
     // first full walk after the sweep, where verification used to happen,
     // would discover the same defect only once the generation that could
     // repair it is gone.
-    verify_compacted_copy(&store, new_head, observer)?;
+    verify_compacted_copy(store, new_head, observer)?;
     #[cfg(test)]
     probe_compacted_copy_publication_boundary("cleanup.before-compacted-head-publication")?;
 
@@ -141,6 +213,7 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         });
     }
     store.flush()?;
+    *head_published = true;
 
     let sweep = crate::progress::observe(
         observer,
@@ -161,33 +234,12 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         },
     )?;
 
-    store.close()?;
-    sync_directory_strict(directory)?;
-
-    // Oak reads `gc.log` to find the previous cycle when it tail-compacts, so
-    // a completed cycle must record itself. The exact bytes are kept, because
-    // the line carries a timestamp and the final verification proves the file
-    // grew by *these* bytes rather than by something that merely looks alike.
-    let archive_bytes_after = archive_file_bytes(directory)?;
-    let garbage_collection_entry = crate::writer::compaction::garbage_collection_log_entry(
-        archive_bytes_after,
-        archive_bytes_before.saturating_sub(archive_bytes_after),
-        target_generation,
-        copied_nodes,
+    Ok(CompactionSessionOutcome {
         new_head,
-    );
-    crate::writer::compaction::append_garbage_collection_log_entry(
-        directory,
-        &garbage_collection_entry,
-    )?;
-    sync_directory_strict(directory)?;
-
-    Ok(CompactionPhaseOutcome {
-        head_after: new_head,
         target_generation,
         copied_nodes,
         sweep,
-        garbage_collection_entry,
+        archive_bytes_before,
     })
 }
 
@@ -219,11 +271,19 @@ fn verify_compacted_copy(
     )
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static INJECTED_PUBLICATION_ERROR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// The durability boundary between a verified copy and its publication,
 /// for the fault probes: everything before it is additive and disposable,
 /// everything after it is the published store.
 #[cfg(test)]
 fn probe_compacted_copy_publication_boundary(cutpoint: &str) -> Result<()> {
+    if INJECTED_PUBLICATION_ERROR.with(|flag| flag.replace(false)) {
+        return Err(std::io::Error::other("injected early compaction failure").into());
+    }
     crate::writer::fault_injection::fail_if_armed(cutpoint)?;
     crate::writer::fault_injection::crash_if_armed(cutpoint);
     Ok(())
@@ -405,26 +465,18 @@ pub(crate) fn run_compaction_phase(
                     Arc::clone(repository_lock),
                     checkpoint_archive_number,
                 )?;
-                if store.head() != plan.current_head {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "cleanup expected checkpoint base head {}, but strict writable open selected {}",
-                            plan.current_head,
-                            store.head()
-                        ),
-                    });
-                }
-                let removed = remove_checkpoints(&store, &plan.checkpoints.names)?;
-                if removed != plan.checkpoints.names.len() as u64 {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "cleanup planned to remove {} checkpoints, but the locked head contained {removed}",
-                            plan.checkpoints.names.len()
-                        ),
-                    });
+                let head_before = store.head();
+                let removed = remove_planned_checkpoints(&store, plan);
+                if removed.is_err() {
+                    let current = store.head();
+                    if current != head_before {
+                        store.compare_and_set_head(current, head_before);
+                    }
                 }
                 let head_after_checkpoints = store.head();
-                store.close()?;
+                let closed = store.close();
+                let removed = removed?;
+                closed?;
                 sync_directory_strict(directory)?;
                 Ok((removed, head_after_checkpoints))
             },
@@ -434,6 +486,28 @@ pub(crate) fn run_compaction_phase(
     };
 
     Ok((removed_checkpoints, compaction_outcome, expected_head_after))
+}
+
+fn remove_planned_checkpoints(store: &WritableRepository, plan: &CompactionPlan) -> Result<u64> {
+    if store.head() != plan.current_head {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "cleanup expected checkpoint base head {}, but strict writable open selected {}",
+                plan.current_head,
+                store.head()
+            ),
+        });
+    }
+    let removed = remove_checkpoints(store, &plan.checkpoints.names)?;
+    if removed != plan.checkpoints.names.len() as u64 {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "cleanup planned to remove {} checkpoints, but the locked head contained {removed}",
+                plan.checkpoints.names.len()
+            ),
+        });
+    }
+    Ok(removed)
 }
 
 #[cfg(test)]
@@ -523,5 +597,71 @@ mod tests {
         // 4) Mutated prefix.
         std::fs::write(&gc_log, format!("999,20,1,1,1,5,abc:0\n{entry}")).expect("write gc.log");
         assert!(verify_gc_log_delta(&directory.path, Some(before_no_nl), Some(&outcome)).is_err());
+    }
+
+    #[test]
+    fn early_failure_after_compacted_writes_closes_store_so_archive_stays_indexed() {
+        struct ResetHook;
+        impl Drop for ResetHook {
+            fn drop(&mut self) {
+                super::INJECTED_PUBLICATION_ERROR.with(|flag| flag.set(false));
+            }
+        }
+
+        let directory = TestDirectory::new("early-failure-indexed");
+        {
+            let store = crate::writer::store_writer::WritableRepository::open(&directory.path)
+                .expect("bootstrap");
+            crate::writer::commit::create_checkpoint(&store, 10_000_000, &[])
+                .expect("create checkpoint");
+            store.close().expect("close bootstrap");
+        }
+
+        let options = crate::writer::maintenance::options::CompactionOptions::default()
+            .with_compaction(crate::writer::compaction::CompactionKind::Full);
+        let plan =
+            crate::writer::maintenance::plan_compaction(&directory.path, &options).expect("plan");
+
+        let lock = std::sync::Arc::new(
+            crate::writer::repository_lock::RepositoryLock::acquire(&directory.path)
+                .expect("acquire lock"),
+        );
+        let _reset = ResetHook;
+        super::INJECTED_PUBLICATION_ERROR.with(|flag| flag.set(true));
+        let error = super::apply_compaction_phase(
+            &directory.path,
+            &plan,
+            &lock,
+            crate::writer::compaction::CompactionKind::Full,
+            crate::writer::store_writer::ArchiveRewritePolicy::default(),
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect_err("injected failure must abort apply_compaction_phase");
+        assert!(
+            error
+                .to_string()
+                .contains("injected early compaction failure")
+        );
+        drop(lock);
+
+        assert!(
+            directory.path.join("data00001a.tar").exists(),
+            "compacted writes must have created data00001a.tar before the failure"
+        );
+        let repository = crate::store::Repository::open(&directory.path)
+            .expect("repository reopens after early compaction failure");
+        assert_eq!(repository.head_record_identifier(), plan.current_head);
+        assert!(
+            !repository
+                .archives()
+                .iter()
+                .any(crate::tar_archive::archive::TarArchiveReader::is_recovered),
+            "closing WritableRepository on error must leave newly written archives indexed"
+        );
+        drop(repository);
+
+        let replan = crate::writer::maintenance::plan_compaction(&directory.path, &options)
+            .expect("subsequent plan_compaction must not be blocked by an indexless archive");
+        assert_eq!(replan.current_head, plan.current_head);
     }
 }
