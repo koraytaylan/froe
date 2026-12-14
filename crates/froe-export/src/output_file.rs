@@ -265,11 +265,13 @@ pub fn replace_export_output(temporary: &Path, target: &Path) -> froe::Result<()
 #[cfg(unix)]
 fn preserve_permissions(temporary: &std::fs::File, target: &Path) -> froe::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    match std::fs::metadata(target) {
+    match std::fs::symlink_metadata(target) {
         Ok(metadata) => {
-            temporary.set_permissions(std::fs::Permissions::from_mode(
-                metadata.permissions().mode(),
-            ))?;
+            if metadata.file_type().is_file() {
+                temporary.set_permissions(std::fs::Permissions::from_mode(
+                    metadata.permissions().mode() & 0o777,
+                ))?;
+            }
             Ok(())
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -485,6 +487,51 @@ mod tests {
             matches!(error, froe::Error::InvalidFormat { .. }),
             "unexpected error: {error:?}"
         );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preserve_permissions_ignores_symlinks_and_masks_special_bits() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = std::env::temp_dir().join(format!(
+            "froe-output-preserve-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create");
+
+        let pointed_to = directory.join("pointed_to");
+        std::fs::write(&pointed_to, b"elsewhere").expect("write");
+        std::fs::set_permissions(&pointed_to, std::fs::Permissions::from_mode(0o644))
+            .expect("chmod pointed_to");
+        let symlink_target = directory.join("symlink_target");
+        std::os::unix::fs::symlink(&pointed_to, &symlink_target).expect("symlink");
+
+        let temporary = directory.join("temporary");
+        std::fs::write(&temporary, b"new").expect("write temp");
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))
+            .expect("chmod temp");
+        let temp_file = std::fs::File::open(&temporary).expect("open temp");
+
+        super::preserve_permissions(&temp_file, &symlink_target).expect("preserve_permissions");
+        assert_eq!(
+            temp_file.metadata().expect("meta").permissions().mode() & 0o7777,
+            0o600,
+            "a symlink target must not alter the 0600 temp file mode"
+        );
+
+        let sticky_target = directory.join("sticky_target");
+        std::fs::write(&sticky_target, b"old").expect("write sticky target");
+        std::fs::set_permissions(&sticky_target, std::fs::Permissions::from_mode(0o1640))
+            .expect("chmod sticky target");
+        super::preserve_permissions(&temp_file, &sticky_target).expect("preserve_permissions");
+        assert_eq!(
+            temp_file.metadata().expect("meta").permissions().mode() & 0o7777,
+            0o640,
+            "special mode bits above 0777 must be masked off"
+        );
+
         let _ = std::fs::remove_dir_all(&directory);
     }
 }
