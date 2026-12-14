@@ -279,6 +279,15 @@ impl Metadata {
         }
     }
 
+    fn push_secondaries(&mut self, secondaries: &[Property], value: &str) {
+        for secondary in secondaries {
+            if let Some(values) = self.values.get_mut(secondary.name) {
+                values.push(value.to_owned());
+            }
+            self.push_secondaries(secondary.secondaries, value);
+        }
+    }
+
     /// `add(Property, String)`: the primary's values plus `value`, written
     /// to every name of the property.
     pub(crate) fn add(
@@ -286,18 +295,41 @@ impl Metadata {
         property: &Property,
         value: &str,
     ) -> Result<(), PropertyTypeError> {
-        let Some(existing) = self.values.get(property.name) else {
+        if !self.values.contains_key(property.name) {
             self.set(property, value);
             return Ok(());
-        };
+        }
         if !property.multi_valued {
             return Err(PropertyTypeError {
                 name: property.name,
             });
         }
-        let mut appended = existing.clone();
-        appended.push(value.to_owned());
-        self.set_all(property, &appended);
+        if property.secondaries.is_empty() {
+            self.invalidate_synced_name(property.name);
+            if let Some(values) = self.values.get_mut(property.name) {
+                values.push(value.to_owned());
+            }
+            return Ok(());
+        }
+        if self.is_synced(property) {
+            if let Some(values) = self.values.get_mut(property.name) {
+                values.push(value.to_owned());
+            }
+            self.push_secondaries(property.secondaries, value);
+            return Ok(());
+        }
+        self.invalidate_synced_property(property);
+        let appended = {
+            let Some(values) = self.values.get_mut(property.name) else {
+                return Ok(());
+            };
+            values.push(value.to_owned());
+            values.clone()
+        };
+        for secondary in property.secondaries {
+            self.set_all_raw(secondary, &appended);
+        }
+        self.mark_synced(property);
         Ok(())
     }
 
@@ -327,3 +359,52 @@ pub(crate) fn head_value(units: &[u16]) -> String {
 /// `TikaCoreProperties.TITLE`: `dc:title`, also written as `title`.
 pub(crate) const TITLE: Property =
     Property::composite(Property::text("dc:title"), &[Property::text("title")]);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CREATOR: Property = Property::composite(
+        Property::bag("dc:creator"),
+        &[
+            Property::bag("meta:author"),
+            Property::bag("creator"),
+            Property::bag("Author"),
+        ],
+    );
+
+    #[test]
+    fn add_many_values_to_composite_bag_appends_in_place_and_agrees() {
+        let mut metadata = Metadata::new();
+        for i in 0..50_000 {
+            metadata
+                .add(&CREATOR, &format!("author-{i}"))
+                .expect("bag property allows multiple values");
+        }
+        let primary = metadata.values("dc:creator");
+        assert_eq!(primary.len(), 50_000);
+        assert_eq!(primary.first().map(String::as_str), Some("author-0"));
+        assert_eq!(primary.last().map(String::as_str), Some("author-49999"));
+        for secondary in ["meta:author", "creator", "Author"] {
+            assert_eq!(metadata.values(secondary), primary, "{secondary}");
+        }
+    }
+
+    #[test]
+    fn add_preserves_set_all_semantics_after_direct_secondary_mutation() {
+        let mut metadata = Metadata::new();
+        metadata.set_name("dc:creator", "first");
+        metadata.set_name("Author", "stale");
+        metadata
+            .add(&CREATOR, "second")
+            .expect("bag property allows add");
+        metadata
+            .add(&CREATOR, "third")
+            .expect("bag property allows add");
+
+        let expected = ["first", "second", "third"];
+        for name in ["dc:creator", "meta:author", "creator", "Author"] {
+            assert_eq!(metadata.values(name), expected, "{name}");
+        }
+    }
+}
