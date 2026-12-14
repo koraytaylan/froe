@@ -15,6 +15,11 @@ use super::dictionary::{Affix, Dictionary};
 use super::text::fold;
 use crate::index::lucene::analysis::language::words::lower_case_code_points;
 
+/// Upper bound on recursive affix depth per token.
+const MAX_RECURSION_CAP: i32 = 64;
+/// Upper bound on total recursive stem evaluations per token.
+const MAX_STEM_STEPS: usize = 10_000;
+
 /// What `uniqueStems` answers for one term, and what it did to the term.
 #[derive(Debug, Default)]
 pub(super) struct Stems {
@@ -48,9 +53,10 @@ pub(super) fn unique_stems(
         }
         stems.push(word.clone());
     }
-    let searcher = Searcher {
+    let mut searcher = Searcher {
         dictionary,
-        recursion_cap,
+        recursion_cap: recursion_cap.min(MAX_RECURSION_CAP),
+        steps: 0,
     };
     for stem in searcher.stem(&word, None, 0) {
         let key = set_key(dictionary, &stem);
@@ -74,27 +80,44 @@ fn set_key(dictionary: &Dictionary, stem: &[u16]) -> Vec<u16> {
 struct Searcher<'a> {
     dictionary: &'a Dictionary,
     recursion_cap: i32,
+    steps: usize,
 }
 
 impl Searcher<'_> {
     /// `stem(word, length, flags, recursionDepth)`.
-    fn stem(&self, word: &[u16], flags: Option<&[u16]>, depth: i32) -> Vec<Vec<u16>> {
+    fn stem(&mut self, word: &[u16], flags: Option<&[u16]>, depth: i32) -> Vec<Vec<u16>> {
+        if self.steps >= MAX_STEM_STEPS {
+            return Vec::new();
+        }
+        self.steps += 1;
         let mut stems = Vec::new();
         for split in 0..word.len() {
+            if self.steps >= MAX_STEM_STEPS {
+                break;
+            }
             let Some(suffixes) = self.dictionary.lookup_suffix(&word[split..]) else {
                 continue;
             };
             for suffix in suffixes.iter().filter(|affix| allows(flags, affix.flag)) {
+                if self.steps >= MAX_STEM_STEPS {
+                    break;
+                }
                 let mut stripped = word[..split].to_vec();
                 stripped.extend_from_slice(&suffix.strip);
                 stems.extend(self.apply(stripped, suffix, depth));
             }
         }
         for split in (0..word.len()).rev() {
+            if self.steps >= MAX_STEM_STEPS {
+                break;
+            }
             let Some(prefixes) = self.dictionary.lookup_prefix(&word[..split]) else {
                 continue;
             };
             for prefix in prefixes.iter().filter(|affix| allows(flags, affix.flag)) {
+                if self.steps >= MAX_STEM_STEPS {
+                    break;
+                }
                 let mut stripped = prefix.strip.clone();
                 stripped.extend_from_slice(&word[split..]);
                 stems.extend(self.apply(stripped, prefix, depth));
@@ -104,7 +127,11 @@ impl Searcher<'_> {
     }
 
     /// `applyAffix`.
-    fn apply(&self, mut stripped: Vec<u16>, affix: &Affix, depth: i32) -> Vec<Vec<u16>> {
+    fn apply(&mut self, mut stripped: Vec<u16>, affix: &Affix, depth: i32) -> Vec<Vec<u16>> {
+        if self.steps >= MAX_STEM_STEPS {
+            return Vec::new();
+        }
+        self.steps += 1;
         if self.dictionary.ignore_case {
             stripped = lower_case_code_points(&stripped);
         }
@@ -132,4 +159,40 @@ impl Searcher<'_> {
 /// `hasCrossCheckedFlag`.
 fn allows(flags: Option<&[u16]>, flag: u16) -> bool {
     flags.is_none_or(|flags| flags.binary_search(&flag).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::{FactoryArguments, ResourceLoader, StreamEnd, Term, TermStream};
+    use super::super::build_hunspell;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn empty_cross_product_affixes_with_large_recursion_cap_do_not_hang_or_overflow() {
+        struct Files(BTreeMap<String, Vec<u8>>);
+        impl ResourceLoader for Files {
+            fn open(&self, name: &str) -> Option<Vec<u8>> {
+                self.0.get(name).cloned()
+            }
+        }
+        let affix = b"SET UTF-8\nPFX A Y 1\nPFX A 0 0/AB .\nPFX B Y 1\nPFX B 0 0/AB .\nSFX C Y 1\nSFX C 0 0/ABC .\n".to_vec();
+        let dict = b"1\nword/ABC\n".to_vec();
+        let files = BTreeMap::from([("a.aff".to_owned(), affix), ("d.dic".to_owned(), dict)]);
+        let args = FactoryArguments::new(BTreeMap::from([
+            ("luceneMatchVersion".to_owned(), "LUCENE_47".to_owned()),
+            ("dictionary".to_owned(), "d.dic".to_owned()),
+            ("affix".to_owned(), "a.aff".to_owned()),
+            ("recursionCap".to_owned(), i32::MAX.to_string()),
+        ]))
+        .expect("args");
+        let filter = build_hunspell(args, &Files(files)).expect("build hunspell");
+        let stream = TermStream {
+            terms: vec![Term::new("word", 0, 4)],
+            end: StreamEnd::default(),
+            failure: None,
+        };
+        let out = filter.filter(stream);
+        assert_eq!(out.terms.len(), 1);
+        assert_eq!(out.terms[0].text(), "word");
+    }
 }

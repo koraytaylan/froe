@@ -49,11 +49,20 @@ impl Stemmer {
     }
 
     /// `cons(i)`: `y` is a consonant at the start or after a vowel.
-    fn cons(&self, index: isize) -> bool {
-        match u8::try_from(self.at(index)) {
-            Ok(b'a' | b'e' | b'i' | b'o' | b'u') => false,
-            Ok(b'y') => index == 0 || !self.cons(index - 1),
-            _ => true,
+    fn cons(&self, mut index: isize) -> bool {
+        let mut negate = false;
+        loop {
+            let result = match u8::try_from(self.at(index)) {
+                Ok(b'a' | b'e' | b'i' | b'o' | b'u') => false,
+                Ok(b'y') if index == 0 => true,
+                Ok(b'y') => {
+                    negate = !negate;
+                    index -= 1;
+                    continue;
+                }
+                _ => true,
+            };
+            return result ^ negate;
         }
     }
 
@@ -326,5 +335,13 @@ mod tests {
     fn short_words_are_untouched() {
         assert_eq!(stemmed("is"), "is");
         assert_eq!(stemmed(""), "");
+    }
+
+    #[test]
+    fn long_run_of_y_does_not_stack_overflow() {
+        let word = "y".repeat(50_000);
+        assert_eq!(stemmed(&word), format!("{}i", "y".repeat(49_999)));
+        let with_suffix = format!("{}ies", "y".repeat(50_000));
+        assert_eq!(stemmed(&with_suffix), format!("{}i", "y".repeat(50_000)));
     }
 }

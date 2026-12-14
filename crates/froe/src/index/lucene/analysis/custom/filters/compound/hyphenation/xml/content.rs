@@ -32,6 +32,9 @@ const XMLNS: &[u16] = &[0x78, 0x6D, 0x6C, 0x6E, 0x73];
 const CONTENT_MARKUP: &str =
     "The content of elements must consist of well-formed character data or markup.";
 
+/// Cap on nested entity expansions in `scan_reference` to prevent stack overflow.
+const MAX_ENTITY_DEPTH: usize = 64;
+
 fn text(units: &[u16]) -> String {
     String::from_utf16_lossy(units)
 }
@@ -250,6 +253,11 @@ impl Scanner<'_> {
             return Ok(());
         };
         self.check_recursion(&name)?;
+        if self.entity_depth() >= MAX_ENTITY_DEPTH {
+            return Err(self.fatal(format!(
+                "Entity expansion depth exceeded limit ({MAX_ENTITY_DEPTH})."
+            )));
+        }
         match replacement {
             Replacement::Internal(text) => {
                 self.push_entity(name.clone(), text);
@@ -779,4 +787,48 @@ fn repeated_attribute(element: &[u16], name: &[u16]) -> String {
         text(name),
         text(element)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::super::super::error::JavaException;
+    use super::super::{Attribute, Handler, XmlError, parse, user_directory_uri};
+    use crate::java_charset::JdkCharsets;
+
+    struct NoopHandler;
+    impl Handler for NoopHandler {
+        fn start_element(&mut self, _: &[u16], _: &[Attribute]) -> Result<(), JavaException> {
+            Ok(())
+        }
+        fn end_element(&mut self, _: &[u16]) -> Result<(), JavaException> {
+            Ok(())
+        }
+        fn characters(&mut self, _: &[u16]) -> Result<(), JavaException> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn deeply_nested_entities_fail_at_depth_cap_without_stack_overflow() {
+        use std::fmt::Write as _;
+        let mut dtd = String::from("<!DOCTYPE r [\n");
+        for i in 1..=70 {
+            if i == 70 {
+                dtd.push_str("<!ENTITY e70 \"ok\">\n");
+            } else {
+                let _ = writeln!(dtd, "<!ENTITY e{i} \"&e{};\">", i + 1);
+            }
+        }
+        dtd.push_str("]><r>&e1;</r>");
+        let mut handler = NoopHandler;
+        let result = parse(
+            dtd.as_bytes(),
+            None,
+            "hyph.xml",
+            &user_directory_uri("/opt/sling"),
+            &JdkCharsets,
+            &mut handler,
+        );
+        assert!(matches!(result, Err(XmlError::Fatal(_))));
+    }
 }

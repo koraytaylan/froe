@@ -45,6 +45,9 @@ pub(super) const NAMES: &[&str] = &["hunspellstem"];
 /// The factory class, as `assureMatchVersion` names it.
 const FACTORY_CLASS: &str = "org.apache.lucene.analysis.hunspell.HunspellStemFilterFactory";
 
+/// Upper bound on `recursionCap` to prevent stack overflow.
+const MAX_RECURSION_CAP: i32 = 64;
+
 /// Builds one of this group's factories.
 pub(super) fn build(
     name: &str,
@@ -63,7 +66,7 @@ fn build_hunspell(
     let affix_name = arguments.get("affix");
     let ignore_case = arguments.get_boolean("ignoreCase", false);
     let strict = arguments.get_boolean("strictAffixParsing", true);
-    let recursion_cap = arguments.get_int("recursionCap", 2)?;
+    let recursion_cap = arguments.get_int("recursionCap", 2)?.min(MAX_RECURSION_CAP);
     arguments.finish()?;
     let open = |name: &str| {
         loader
@@ -121,7 +124,7 @@ fn hunspell_stem_filter(
 ) -> Box<dyn LanguageFilter> {
     Box::new(HunspellStemFilter {
         dictionary,
-        recursion_cap,
+        recursion_cap: recursion_cap.min(MAX_RECURSION_CAP),
         capacity: Mutex::new(INITIAL_CAPACITY),
     })
 }

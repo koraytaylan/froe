@@ -327,31 +327,45 @@ impl SlowSynonymFilter {
     /// tokens, the tokens it consumed prepended to `matched`.
     fn match_from(
         &mut self,
-        node: usize,
+        start_node: usize,
         attributes: &mut Attributes,
         matched: &mut VecDeque<Attributes>,
     ) -> AnalysisResult<Option<usize>> {
         let map = std::sync::Arc::clone(&self.map);
-        let mut result = None;
-        let token = if map.nodes[node].submap.is_some() {
-            self.next_token(attributes)?
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            if let Some(child) = map.child(node, &token.term) {
-                result = self.match_from(child, attributes, matched)?;
+        let mut node = start_node;
+        let mut consumed: Vec<Attributes> = Vec::new();
+        let mut last_match: Option<(usize, usize)> = None;
+        loop {
+            if map.nodes[node].synonyms.is_some() {
+                last_match = Some((node, consumed.len()));
             }
-            if result.is_some() {
-                matched.push_front(token);
+            if map.nodes[node].submap.is_none() {
+                break;
+            }
+            let Some(token) = self.next_token(attributes)? else {
+                break;
+            };
+            if let Some(child) = map.child(node, &token.term) {
+                consumed.push(token);
+                node = child;
             } else {
                 self.buffer.push_front(token);
+                break;
             }
         }
-        if result.is_none() && map.nodes[node].synonyms.is_some() {
-            result = Some(node);
+        let Some((matched_node, keep_len)) = last_match else {
+            for token in consumed.into_iter().rev() {
+                self.buffer.push_front(token);
+            }
+            return Ok(None);
+        };
+        for token in consumed.drain(keep_len..).rev() {
+            self.buffer.push_front(token);
         }
-        Ok(result)
+        for token in consumed.into_iter().rev() {
+            matched.push_front(token);
+        }
+        Ok(Some(matched_node))
     }
 
     /// The replacement tokens of a match: copies of the first token with
@@ -417,4 +431,71 @@ impl TokenStream for SlowSynonymFilter {
     }
 
     delegate_to_input_except_reset!();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::super::reader::CharStream;
+    use super::super::super::super::stream::default_end;
+    use super::*;
+    use std::sync::Arc;
+
+    struct VecTokenStream {
+        tokens: Vec<Vec<u16>>,
+        index: usize,
+    }
+
+    impl TokenStream for VecTokenStream {
+        fn increment_token(&mut self, attributes: &mut Attributes) -> AnalysisResult<bool> {
+            attributes.clear();
+            let Some(term) = self.tokens.get(self.index) else {
+                return Ok(false);
+            };
+            self.index += 1;
+            (*attributes.term).clone_from(term);
+            attributes.position_increment = 1;
+            attributes.set_offset(0, i32::try_from(term.len()).expect("short term"))?;
+            Ok(true)
+        }
+
+        fn reset(&mut self) -> AnalysisResult<()> {
+            self.index = 0;
+            Ok(())
+        }
+
+        fn end(&mut self, attributes: &mut Attributes) -> AnalysisResult<()> {
+            default_end(attributes);
+            Ok(())
+        }
+
+        fn close(&mut self) -> AnalysisResult<()> {
+            Ok(())
+        }
+
+        fn set_reader(&mut self, _reader: Box<dyn CharStream>) -> AnalysisResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn deep_synonym_chain_matches_iteratively_without_stack_overflow() {
+        let chain: Vec<Vec<u16>> = (0..5000)
+            .map(|i| format!("w{i}").encode_utf16().collect())
+            .collect();
+        let mut map = SlowSynonymMap::new(false);
+        map.add(&chain, make_tokens(&["merged".encode_utf16().collect()]));
+
+        let mut filter = SlowSynonymFilter::new(
+            Box::new(VecTokenStream {
+                tokens: chain,
+                index: 0,
+            }),
+            Arc::new(map),
+        );
+        filter.reset().expect("reset");
+        let mut attrs = Attributes::default();
+        assert!(filter.increment_token(&mut attrs).expect("matched"));
+        assert_eq!(String::from_utf16_lossy(&attrs.term), "merged");
+        assert!(!filter.increment_token(&mut attrs).expect("end"));
+    }
 }

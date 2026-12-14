@@ -246,8 +246,16 @@ fn read_ints<Source: Read + Seek>(
         return Err(malformed(data, "a packed width beyond an int"));
     }
     let bits = bits.cast_unsigned() as usize;
-    let packed = data.read_exact((count * bits).div_ceil(8))?;
-    let mut values = Vec::with_capacity(count);
+    let byte_count = count
+        .checked_mul(bits)
+        .map(|total_bits| total_bits.div_ceil(8))
+        .ok_or_else(|| malformed(data, "packed ints size overflow"))?;
+    let remaining = usize::try_from(data.remaining()?).unwrap_or(usize::MAX);
+    if byte_count > remaining {
+        return Err(malformed(data, "packed ints past the end of the file"));
+    }
+    let packed = data.read_exact(byte_count)?;
+    let mut values = Vec::with_capacity(count.min(1 << 20));
     let mut bit = 0usize;
     for _ in 0..count {
         let mut value = 0u32;
@@ -422,5 +430,17 @@ mod tests {
         let bytes = fdt.into_inner();
         let mut reader = Reader::new(Cursor::new(&bytes), "_0.fdt", bytes.len() as u64);
         assert!(super::read_all_chunks(StoredChunks::Lz4, &mut reader).is_err());
+    }
+
+    #[test]
+    fn read_ints_rejects_multiplication_overflow_and_oversized_capacity() {
+        // bits = 32, count = usize::MAX / 4 -> checked_mul overflows instead of wrapping
+        let bytes = [32u8, 0, 0, 0];
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.fdt", bytes.len() as u64);
+        assert!(super::read_ints(&mut reader, usize::MAX / 4).is_err());
+
+        // bits = 32, count = 1_000_000, only 4 bytes remain -> rejected before Vec::with_capacity(1_000_000)
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.fdt", bytes.len() as u64);
+        assert!(super::read_ints(&mut reader, 1_000_000).is_err());
     }
 }

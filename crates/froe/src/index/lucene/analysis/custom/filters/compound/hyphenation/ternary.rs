@@ -193,85 +193,125 @@ impl TernaryTree {
         Ok(())
     }
 
-    fn take_node(&mut self) -> u16 {
+    fn take_node(&mut self) -> Result<u16, JavaException> {
+        if self.freenode == u16::MAX {
+            return Err(JavaException::array_index_out_of_bounds(
+                "TernaryTree node limit exceeded",
+            ));
+        }
         let node = self.freenode;
-        self.freenode = self.freenode.wrapping_add(1);
-        node
+        self.freenode += 1;
+        Ok(node)
+    }
+
+    fn alloc_leaf(&mut self, key: &[u16], start: usize, value: u16) -> Result<u16, JavaException> {
+        let length = string_length(key, start);
+        let node = self.take_node()?;
+        let at = usize::from(node);
+        store(&mut self.eq, at, value)?;
+        self.length += 1;
+        store(&mut self.hi, at, 0)?;
+        if length > 0 {
+            store(&mut self.sc, at, COMPRESSED)?;
+            let pointer = to_char(i64::try_from(self.kv.alloc(length + 1)).unwrap_or(i64::MAX));
+            store(&mut self.lo, at, pointer)?;
+            copy(&mut self.kv.array, usize::from(pointer), key, start)?;
+        } else {
+            store(&mut self.sc, at, 0)?;
+            store(&mut self.lo, at, 0)?;
+        }
+        Ok(node)
+    }
+
+    fn split_compressed(
+        &mut self,
+        at: usize,
+        length: usize,
+        value: u16,
+    ) -> Result<bool, JavaException> {
+        let split = self.take_node()?;
+        let split_at = usize::from(split);
+        let (pointer, data) = (load(&self.lo, at)?, load(&self.eq, at)?);
+        store(&mut self.lo, split_at, pointer)?;
+        store(&mut self.eq, split_at, data)?;
+        store(&mut self.lo, at, 0)?;
+        if length > 0 {
+            let pointer = load(&self.lo, split_at)?;
+            store(&mut self.sc, at, self.kv.get(usize::from(pointer))?)?;
+            store(&mut self.eq, at, split)?;
+            let pointer = pointer.wrapping_add(1);
+            store(&mut self.lo, split_at, pointer)?;
+            if self.kv.get(usize::from(pointer))? == 0 {
+                store(&mut self.lo, split_at, 0)?;
+                store(&mut self.sc, split_at, 0)?;
+                store(&mut self.hi, split_at, 0)?;
+            } else {
+                store(&mut self.sc, split_at, COMPRESSED)?;
+            }
+            Ok(false)
+        } else {
+            store(&mut self.sc, split_at, COMPRESSED)?;
+            store(&mut self.hi, at, split)?;
+            store(&mut self.sc, at, 0)?;
+            store(&mut self.eq, at, value)?;
+            self.length += 1;
+            Ok(true)
+        }
     }
 
     fn insert_at(
         &mut self,
-        node: u16,
+        mut node: u16,
         key: &[u16],
-        start: usize,
+        mut start: usize,
         value: u16,
     ) -> Result<u16, JavaException> {
-        let length = string_length(key, start);
-        if node == 0 {
-            let node = self.take_node();
-            let at = usize::from(node);
-            store(&mut self.eq, at, value)?;
-            self.length += 1;
-            store(&mut self.hi, at, 0)?;
-            if length > 0 {
-                store(&mut self.sc, at, COMPRESSED)?;
-                let pointer = to_char(i64::try_from(self.kv.alloc(length + 1)).unwrap_or(i64::MAX));
-                store(&mut self.lo, at, pointer)?;
-                copy(&mut self.kv.array, usize::from(pointer), key, start)?;
-            } else {
-                store(&mut self.sc, at, 0)?;
-                store(&mut self.lo, at, 0)?;
-            }
-            return Ok(node);
+        enum Link {
+            Lo(usize),
+            Eq(usize),
+            Hi(usize),
         }
-        let at = usize::from(node);
-        if load(&self.sc, at)? == COMPRESSED {
-            let split = self.take_node();
-            let split_at = usize::from(split);
-            let (pointer, data) = (load(&self.lo, at)?, load(&self.eq, at)?);
-            store(&mut self.lo, split_at, pointer)?;
-            store(&mut self.eq, split_at, data)?;
-            store(&mut self.lo, at, 0)?;
-            if length > 0 {
-                let pointer = load(&self.lo, split_at)?;
-                store(&mut self.sc, at, self.kv.get(usize::from(pointer))?)?;
-                store(&mut self.eq, at, split)?;
-                let pointer = pointer.wrapping_add(1);
-                store(&mut self.lo, split_at, pointer)?;
-                if self.kv.get(usize::from(pointer))? == 0 {
-                    store(&mut self.lo, split_at, 0)?;
-                    store(&mut self.sc, split_at, 0)?;
-                    store(&mut self.hi, split_at, 0)?;
-                } else {
-                    store(&mut self.sc, split_at, COMPRESSED)?;
+        let mut root = node;
+        let mut parent: Option<Link> = None;
+        loop {
+            if node == 0 {
+                let created = self.alloc_leaf(key, start, value)?;
+                match parent {
+                    Some(Link::Lo(at)) => store(&mut self.lo, at, created)?,
+                    Some(Link::Eq(at)) => store(&mut self.eq, at, created)?,
+                    Some(Link::Hi(at)) => store(&mut self.hi, at, created)?,
+                    None => root = created,
                 }
-            } else {
-                store(&mut self.sc, split_at, COMPRESSED)?;
-                store(&mut self.hi, at, split)?;
-                store(&mut self.sc, at, 0)?;
-                store(&mut self.eq, at, value)?;
-                self.length += 1;
-                return Ok(node);
+                return Ok(root);
+            }
+            let at = usize::from(node);
+            if load(&self.sc, at)? == COMPRESSED
+                && self.split_compressed(at, string_length(key, start), value)?
+            {
+                return Ok(root);
+            }
+            let unit = load(key, start)?;
+            let split_unit = load(&self.sc, at)?;
+            match unit.cmp(&split_unit) {
+                Ordering::Less => {
+                    parent = Some(Link::Lo(at));
+                    node = load(&self.lo, at)?;
+                }
+                Ordering::Equal if unit == 0 => {
+                    store(&mut self.eq, at, value)?;
+                    return Ok(root);
+                }
+                Ordering::Equal => {
+                    parent = Some(Link::Eq(at));
+                    node = load(&self.eq, at)?;
+                    start += 1;
+                }
+                Ordering::Greater => {
+                    parent = Some(Link::Hi(at));
+                    node = load(&self.hi, at)?;
+                }
             }
         }
-        let unit = load(key, start)?;
-        let split_unit = load(&self.sc, at)?;
-        match unit.cmp(&split_unit) {
-            Ordering::Less => {
-                let child = self.insert_at(load(&self.lo, at)?, key, start, value)?;
-                store(&mut self.lo, at, child)?;
-            }
-            Ordering::Equal if unit == 0 => store(&mut self.eq, at, value)?,
-            Ordering::Equal => {
-                let child = self.insert_at(load(&self.eq, at)?, key, start + 1, value)?;
-                store(&mut self.eq, at, child)?;
-            }
-            Ordering::Greater => {
-                let child = self.insert_at(load(&self.hi, at)?, key, start, value)?;
-                store(&mut self.hi, at, child)?;
-            }
-        }
-        Ok(node)
     }
 
     /// `find(String key)`.
@@ -373,29 +413,41 @@ impl TernaryTree {
         &mut self,
         compacted: &mut Vector<u16>,
         map: &mut Self,
-        node: u16,
+        root: u16,
     ) -> Result<(), JavaException> {
-        if node == 0 {
-            return Ok(());
+        let mut stack = Vec::new();
+        if root != 0 {
+            stack.push(root);
         }
-        let at = usize::from(node);
-        if load(&self.sc, at)? == COMPRESSED {
-            let pointer = usize::from(load(&self.lo, at)?);
-            let mut found = map.find(&self.kv.array, pointer)?;
-            if found < 0 {
-                let index = compacted.alloc(string_length(&self.kv.array, pointer) + 1);
-                copy(&mut compacted.array, index, &self.kv.array, pointer)?;
-                let value = to_char(i64::try_from(index).unwrap_or(i64::MAX));
-                map.insert_units(&compacted.array, index, value)?;
-                found = i32::try_from(index).unwrap_or(i32::MAX);
+        while let Some(node) = stack.pop() {
+            let at = usize::from(node);
+            if load(&self.sc, at)? == COMPRESSED {
+                let pointer = usize::from(load(&self.lo, at)?);
+                let mut found = map.find(&self.kv.array, pointer)?;
+                if found < 0 {
+                    let index = compacted.alloc(string_length(&self.kv.array, pointer) + 1);
+                    copy(&mut compacted.array, index, &self.kv.array, pointer)?;
+                    let value = to_char(i64::try_from(index).unwrap_or(i64::MAX));
+                    map.insert_units(&compacted.array, index, value)?;
+                    found = i32::try_from(index).unwrap_or(i32::MAX);
+                }
+                store(&mut self.lo, at, to_char(i64::from(found)))?;
+            } else {
+                let hi = load(&self.hi, at)?;
+                if hi != 0 {
+                    stack.push(hi);
+                }
+                if load(&self.sc, at)? != 0 {
+                    let eq = load(&self.eq, at)?;
+                    if eq != 0 {
+                        stack.push(eq);
+                    }
+                }
+                let lo = load(&self.lo, at)?;
+                if lo != 0 {
+                    stack.push(lo);
+                }
             }
-            store(&mut self.lo, at, to_char(i64::from(found)))?;
-        } else {
-            self.compact(compacted, map, load(&self.lo, at)?)?;
-            if load(&self.sc, at)? != 0 {
-                self.compact(compacted, map, load(&self.eq, at)?)?;
-            }
-            self.compact(compacted, map, load(&self.hi, at)?)?;
         }
         Ok(())
     }
@@ -532,5 +584,34 @@ impl KeyIterator {
         }
         self.current_key = key;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ternary_tree_rejects_freenode_overflow_and_handles_deep_chains_iteratively() {
+        let mut tree = TernaryTree::new();
+        tree.freenode = u16::MAX;
+        assert!(tree.insert_string(&[u16::from(b'a')], 1).is_err());
+
+        // Insert 3000 sorted keys to form a deep unbalanced chain, then run compact
+        // directly and trim_to_size without overflowing the stack.
+        let mut deep = TernaryTree::new();
+        for i in 0..3000u16 {
+            let key: Vec<u16> = format!("{i:04}").encode_utf16().collect();
+            deep.insert_string(&key, i + 1).expect("insert");
+        }
+        let mut compacted = Vector::new();
+        compacted.alloc(1);
+        let mut map = TernaryTree::new();
+        deep.compact(&mut compacted, &mut map, deep.root)
+            .expect("compact unbalanced deep tree");
+        deep.kv = compacted;
+        deep.trim_to_size().expect("trim_to_size");
+        let probe: Vec<u16> = "2999".encode_utf16().collect();
+        assert_eq!(deep.find_string(&probe).expect("find"), 3000);
     }
 }
