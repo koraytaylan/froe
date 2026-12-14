@@ -110,3 +110,16 @@ fn the_thai_iterator_finds_the_availability_boundary() {
     assert!(words.is_boundary(4));
     assert!(!words.is_boundary(3));
 }
+
+#[test]
+fn fifty_thousand_thai_chars_segment_promptly() {
+    for ch in [0x0E01_u16, 0x0E03_u16] {
+        let text = vec![ch; 50_000];
+        let mut words = BreakIterator::thai_words(&text);
+        let mut count = 0usize;
+        while words.next() != BreakIterator::DONE {
+            count += 1;
+        }
+        assert!(count > 0);
+    }
+}

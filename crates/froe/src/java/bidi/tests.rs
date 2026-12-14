@@ -365,3 +365,23 @@ fn large_local_runs_conform() {
         comparison.assert_conforms();
     }
 }
+
+#[test]
+fn fifty_thousand_unmatched_brackets_and_many_fsis_finish_promptly() {
+    let mut brackets = vec![u16::from(b'('); 25_000];
+    brackets.extend(std::iter::repeat_n(u16::from(b']'), 25_000));
+    let bidi = Bidi::new(&brackets, DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+    assert_eq!(bidi.base_level(), 0);
+
+    // Unclosed FSIs in a paragraph followed by another paragraph (`\nA`).
+    let mut fsis = vec![0x2068_u16; 25_000];
+    fsis.push(u16::from(b'\n'));
+    fsis.push(u16::from(b'A'));
+    let bidi = Bidi::new(&fsis, DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+    assert_eq!(bidi.base_level(), 0);
+
+    // Single paragraph of 25,000 FSIs.
+    let single_fsis = vec![0x2068_u16; 25_000];
+    let bidi = Bidi::new(&single_fsis, DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+    assert_eq!(bidi.base_level(), 0);
+}

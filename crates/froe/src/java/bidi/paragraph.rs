@@ -61,20 +61,61 @@ pub(super) struct Explicit {
     pub(super) pending: bool,
 }
 
-/// BD9: for each isolate initiator, the index of its matching PDI.
-fn match_isolates(classes: &[Class]) -> Vec<Option<usize>> {
-    let mut matching = vec![None; classes.len()];
-    let mut open = Vec::new();
-    for (at, class) in classes.iter().enumerate() {
+/// Precomputed O(N) isolate analysis for one paragraph: BD9 matching PDIs,
+/// the first strong class inside each isolate initiator's direct level, and
+/// any pending-FSI direction class lent to a following paragraph.
+struct IsolateAnalysis {
+    matching_pdi: Vec<Option<usize>>,
+    first_strong_in: Vec<Option<Class>>,
+    pending_class: Vec<Option<Class>>,
+}
+
+/// BD9 + `first_strong` + pending FSI computation in two linear passes.
+fn analyse_isolates(original: &[Class], after: &[Class]) -> IsolateAnalysis {
+    let count = original.len();
+    let mut matching_pdi = vec![None; count];
+    let mut first_strong_in = vec![None; count];
+    let mut open: Vec<usize> = Vec::new();
+    for (at, &class) in original.iter().enumerate() {
+        if matches!(class, Class::L | Class::R | Class::AL)
+            && let Some(&enclosing) = open.last()
+            && first_strong_in[enclosing].is_none()
+        {
+            first_strong_in[enclosing] = Some(class);
+        }
         if class.is_isolate_initiator() {
             open.push(at);
-        } else if *class == Class::PDI
+        } else if class == Class::PDI
             && let Some(initiator) = open.pop()
         {
-            matching[initiator] = Some(at);
+            matching_pdi[initiator] = Some(at);
         }
     }
-    matching
+
+    let mut pending_class = vec![None; count];
+    if !after.is_empty() {
+        let mut next_pending = after.iter().find_map(|class| match class {
+            Class::L | Class::LRE | Class::LRO => Some(Class::LRI),
+            Class::R | Class::AL => Some(Class::RLI),
+            _ => None,
+        });
+        for (at, &class) in original.iter().enumerate().rev() {
+            if class == Class::FSI && matching_pdi[at].is_none() && first_strong_in[at].is_none() {
+                pending_class[at] = Some(next_pending.unwrap_or(Class::FSI));
+            }
+            match class {
+                Class::L | Class::LRE | Class::LRO => next_pending = Some(Class::LRI),
+                Class::R | Class::AL => next_pending = Some(Class::RLI),
+                _ => {}
+            }
+        }
+    }
+
+    IsolateAnalysis {
+        matching_pdi,
+        first_strong_in,
+        pending_class,
+    }
 }
 
 /// The directional status stack (X1) with its overflow counters.
@@ -165,44 +206,18 @@ impl Stack {
     }
 }
 
-/// The direction class an FSI at `at` lends the text when a paragraph
-/// separator leaves it open, another paragraph follows (`after`) and no
-/// strong character follows it in its own paragraph: LRI or RLI after the
-/// first L, LRE, LRO, R or AL after it in the whole text, else FSI. `None`
-/// when the FSI is not left pending so.
-fn pending_fsi(original: &[Class], at: usize, matched: bool, after: &[Class]) -> Option<Class> {
-    if original[at] != Class::FSI
-        || after.is_empty()
-        || matched
-        || first_strong(&original[at + 1..]).is_some()
-    {
-        return None;
-    }
-    let class = original[at + 1..]
-        .iter()
-        .chain(after)
-        .find_map(|class| match class {
-            Class::L | Class::LRE | Class::LRO => Some(Class::LRI),
-            Class::R | Class::AL => Some(Class::RLI),
-            _ => None,
-        });
-    Some(class.unwrap_or(Class::FSI))
-}
-
 /// One run of X1–X8: the types and levels, with each pending FSI (see
-/// [`pending_fsi`]) resolved by its own paragraph (`searched` false) or by
+/// [`analyse_isolates`]) resolved by its own paragraph (`searched` false) or by
 /// the strong character found after it in the text (`searched` true).
 fn run(
     original: &[Class],
     paragraph_level: u8,
-    matching_pdi: &[Option<usize>],
-    after: &[Class],
+    analysis: &IsolateAnalysis,
     searched: bool,
-) -> (Vec<Class>, Vec<u8>, Vec<Option<Class>>) {
+) -> (Vec<Class>, Vec<u8>) {
     let count = original.len();
     let mut types = original.to_vec();
     let mut levels = vec![paragraph_level; count];
-    let mut pending = vec![None; count];
     let mut stack = Stack::new(paragraph_level);
     for at in 0..count {
         let top = stack.top();
@@ -210,19 +225,13 @@ fn run(
         match original[at] {
             class @ (Class::RLE | Class::LRE | Class::RLO | Class::LRO) => stack.embed(class),
             class @ (Class::RLI | Class::LRI | Class::FSI) => {
-                pending[at] = pending_fsi(original, at, matching_pdi[at].is_some(), after);
-                let rtl = match (class, pending[at].filter(|_| searched)) {
+                let pending = analysis.pending_class[at].filter(|_| searched);
+                let rtl = match (class, pending) {
                     (Class::RLI, _) | (_, Some(Class::RLI)) => true,
                     (Class::LRI, _) | (_, Some(Class::LRI)) => false,
                     // Nothing strong after it: the paragraph's direction.
                     (_, Some(_)) => paragraph_level % 2 == 1,
-                    _ => {
-                        let end = matching_pdi[at].unwrap_or(count);
-                        matches!(
-                            first_strong(&original[at + 1..end]),
-                            Some(Class::R | Class::AL)
-                        )
-                    }
+                    _ => matches!(analysis.first_strong_in[at], Some(Class::R | Class::AL)),
                 };
                 types[at] = if rtl { Class::RLI } else { Class::LRI };
                 stack.isolate(rtl);
@@ -243,19 +252,19 @@ fn run(
             }
         }
     }
-    (types, levels, pending)
+    (types, levels)
 }
 
 /// X1–X8 over one paragraph of classes `original` at `paragraph_level`;
 /// `after` holds the classes of the paragraphs that follow it.
 pub(super) fn explicit(original: &[Class], paragraph_level: u8, after: &[Class]) -> Explicit {
-    let matching_pdi = match_isolates(original);
-    let (types, levels, pending) = run(original, paragraph_level, &matching_pdi, after, false);
+    let analysis = analyse_isolates(original, after);
+    let (types, levels) = run(original, paragraph_level, &analysis, false);
     // The overall direction sees the levels a pending FSI would give if it
     // took the direction of the strong character after it in the text.
-    let has_pending = pending.iter().any(Option::is_some);
+    let has_pending = analysis.pending_class.iter().any(Option::is_some);
     let flag_levels = if has_pending {
-        run(original, paragraph_level, &matching_pdi, after, true).1
+        run(original, paragraph_level, &analysis, true).1
     } else {
         levels.clone()
     };
@@ -264,14 +273,14 @@ pub(super) fn explicit(original: &[Class], paragraph_level: u8, after: &[Class])
             if original[at].is_removed_by_x9() {
                 Class::BN
             } else {
-                pending[at].unwrap_or(types[at])
+                analysis.pending_class[at].unwrap_or(types[at])
             }
         })
         .collect();
     Explicit {
         types,
         levels,
-        matching_pdi,
+        matching_pdi: analysis.matching_pdi,
         direction_classes,
         flag_levels,
         pending: has_pending,

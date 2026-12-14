@@ -354,8 +354,16 @@ impl Scan<'_> {
         }
         let mut kept = Vec::new();
         let mut at = first;
+        let mut failed_gen = vec![0_u32; end + 1];
+        let mut generation = 1_u32;
         loop {
-            let search = self.search(at, end);
+            let search = self.search(at, end, &mut failed_gen, generation);
+            if generation == u32::MAX {
+                failed_gen.fill(0);
+                generation = 1;
+            } else {
+                generation += 1;
+            }
             if let Some((path, stop)) = search.complete {
                 kept.extend(path);
                 return (kept, stop < end);
@@ -402,9 +410,8 @@ impl Scan<'_> {
     /// The depth-first search for a path of words from `from`, longest
     /// word first. A position from which the search failed once fails
     /// again, and cannot improve the furthest walk, so it is not repeated.
-    fn search(&self, from: usize, end: usize) -> Search {
+    fn search(&self, from: usize, end: usize, failed: &mut [u32], generation: u32) -> Search {
         let mut furthest: Option<(usize, Vec<usize>)> = None;
-        let mut failed = vec![false; end + 1];
         // Each frame: a position on the path and the word ends from it not
         // yet tried, shortest first (so the longest pops first).
         let mut stack: Vec<(usize, Vec<usize>)> = Vec::new();
@@ -435,13 +442,13 @@ impl Scan<'_> {
                 };
             };
             match ends.pop() {
-                Some(next) if !failed[next] => {
+                Some(next) if failed[next] != generation => {
                     path.push(next);
                     visit = Some(next);
                 }
                 Some(_) => {}
                 None => {
-                    failed[*at] = true;
+                    failed[*at] = generation;
                     stack.pop();
                     path.pop();
                 }

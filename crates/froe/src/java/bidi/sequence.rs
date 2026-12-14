@@ -4,6 +4,8 @@
 //! Spec: `docs/clean-room/spec-java-bidi.md` §2.1. Public reference:
 //! UAX #9. Written clean-room; no JDK or prior-port source consulted.
 
+use std::collections::HashMap;
+
 use super::data::{Class, closing_key, opening_key};
 
 /// One isolating run sequence (BD13) of a paragraph.
@@ -189,16 +191,116 @@ fn resolve_neutrals(sequence: &Sequence<'_>, t: &mut [Class], embedding: Class) 
     }
 }
 
+/// Canonical closing key shared by the twin angle brackets U+232A and U+3009.
+const TWIN_KEY: u32 = 0x3009;
+const TWIN_CLOSE_A: u32 = 0x232A;
+const TWIN_CLOSE_B: u32 = 0x3009;
+
+struct StackEntry {
+    key: u32,
+    open: usize,
+    closed_by: Option<u32>,
+    prev_for_key: Option<usize>,
+    prev_twin_a: Option<usize>,
+    prev_twin_b: Option<usize>,
+}
+
+#[derive(Default)]
+struct BracketStack {
+    entries: Vec<StackEntry>,
+    last_by_key: HashMap<u32, usize>,
+    last_twin_a: Option<usize>,
+    last_twin_b: Option<usize>,
+}
+
+impl BracketStack {
+    fn push(&mut self, key: u32, open: usize) {
+        let idx = self.entries.len();
+        let (prev_for_key, prev_twin_a, prev_twin_b) = if key == TWIN_KEY {
+            let pa = self.last_twin_a.replace(idx);
+            let pb = self.last_twin_b.replace(idx);
+            (None, pa, pb)
+        } else {
+            (self.last_by_key.insert(key, idx), None, None)
+        };
+        self.entries.push(StackEntry {
+            key,
+            open,
+            closed_by: None,
+            prev_for_key,
+            prev_twin_a,
+            prev_twin_b,
+        });
+    }
+
+    fn find(&self, key: u32, point: u32) -> Option<usize> {
+        if key == TWIN_KEY {
+            if point == TWIN_CLOSE_A {
+                self.last_twin_a
+            } else {
+                self.last_twin_b
+            }
+        } else {
+            self.last_by_key.get(&key).copied()
+        }
+    }
+
+    fn truncate(&mut self, len: usize) {
+        while self.entries.len() > len {
+            let popped = self.entries.pop().expect("len < entries.len()");
+            if popped.key == TWIN_KEY {
+                if popped.closed_by != Some(TWIN_CLOSE_A) {
+                    self.last_twin_a = popped.prev_twin_a;
+                }
+                if popped.closed_by != Some(TWIN_CLOSE_B) {
+                    self.last_twin_b = popped.prev_twin_b;
+                }
+            } else if let Some(prev) = popped.prev_for_key {
+                self.last_by_key.insert(popped.key, prev);
+            } else {
+                self.last_by_key.remove(&popped.key);
+            }
+        }
+    }
+
+    fn mark_twin_closed(&mut self, depth: usize, point: u32) {
+        let entry = &mut self.entries[depth];
+        entry.closed_by = Some(point);
+        if point == TWIN_CLOSE_A {
+            self.last_twin_a = entry.prev_twin_a;
+        } else if point == TWIN_CLOSE_B {
+            self.last_twin_b = entry.prev_twin_b;
+        }
+    }
+}
+
 /// N0 over the sequence's current types `t`.
 fn resolve_brackets(sequence: &Sequence<'_>, t: &mut [Class], embedding: Class) {
     let members = sequence.members;
-    // BD16, with no depth limit. One image quirk: an opening bracket with
-    // a canonically equivalent twin (U+2329, U+3008) that its very own
-    // closing bracket (U+232A, U+3009) pairs around no strong type stays on
-    // the stack, open to the twin's closing bracket only (`Some(closer)`
+    // Prefix counts of embedding and opposite strong directions in `t` so each
+    // pair's interior check is O(1).
+    let mut pref_emb = Vec::with_capacity(t.len() + 1);
+    let mut pref_opp = Vec::with_capacity(t.len() + 1);
+    pref_emb.push(0_usize);
+    pref_opp.push(0_usize);
+    for &class in t.iter() {
+        let (mut e, mut o) = (*pref_emb.last().unwrap(), *pref_opp.last().unwrap());
+        match strong_direction(class) {
+            Some(dir) if dir == embedding => e += 1,
+            Some(_) => o += 1,
+            None => {}
+        }
+        pref_emb.push(e);
+        pref_opp.push(o);
+    }
+
+    // BD16, with no depth limit and O(1) per-key lookup. One image quirk: an
+    // opening bracket with a canonically equivalent twin (U+2329, U+3008) that
+    // its very own closing bracket (U+232A, U+3009) pairs around no strong type
+    // stays on the stack, open to the twin's closing bracket only (`Some(closer)`
     // records which closed it). And a bracket is one by its original class
     // (ON), even where an override has made it L or R.
-    let mut stack: Vec<(u32, usize, Option<u32>)> = Vec::new();
+    let mut stack = BracketStack::default();
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (index, &at) in members.iter().enumerate() {
         if sequence.original[at] != Class::ON {
@@ -206,24 +308,23 @@ fn resolve_brackets(sequence: &Sequence<'_>, t: &mut [Class], embedding: Class) 
         }
         let point = sequence.points[at];
         if let Some(key) = opening_key(point) {
-            stack.push((key, index, None));
+            stack.push(key, index);
         } else if let Some(key) = closing_key(point)
-            && let Some(depth) = stack.iter().rposition(|&(open, _, closed_by)| {
-                open == key && closed_by.is_none_or(|closer| closer != point)
-            })
+            && let Some(depth) = stack.find(key, point)
         {
-            let (_, open, closed_by) = stack[depth];
+            let entry = &stack.entries[depth];
+            let open = entry.open;
+            let closed_by = entry.closed_by;
             pairs.push((open, index));
-            let neutral = t[open + 1..index]
-                .iter()
-                .all(|&class| strong_direction(class).is_none());
+            let neutral =
+                pref_emb[index] == pref_emb[open + 1] && pref_opp[index] == pref_opp[open + 1];
             let twinned = matches!(
                 (sequence.points[members[open]], point),
                 (0x2329, 0x232A) | (0x3008, 0x3009)
             );
             if closed_by.is_none() && neutral && twinned {
                 stack.truncate(depth + 1);
-                stack[depth].2 = Some(point);
+                stack.mark_twin_closed(depth, point);
             } else {
                 stack.truncate(depth);
             }
@@ -236,24 +337,20 @@ fn resolve_brackets(sequence: &Sequence<'_>, t: &mut [Class], embedding: Class) 
     } else {
         Class::L
     };
+    let mut scan = 0_usize;
+    let mut context = sequence.number_sos;
     for (open, close) in pairs {
-        let mut found_embedding = false;
-        let mut found_opposite = false;
-        for &class in &t[open + 1..close] {
-            match strong_direction(class) {
-                Some(direction) if direction == embedding => found_embedding = true,
-                Some(_) => found_opposite = true,
-                None => {}
+        while scan < open {
+            if let Some(direction) = strong_direction(t[scan]) {
+                context = direction;
             }
+            scan += 1;
         }
+        let found_embedding = pref_emb[close] > pref_emb[open + 1];
+        let found_opposite = pref_opp[close] > pref_opp[open + 1];
         let resolved = if found_embedding {
             embedding
         } else if found_opposite {
-            let context = t[..open]
-                .iter()
-                .rev()
-                .find_map(|&class| strong_direction(class))
-                .unwrap_or(sequence.number_sos);
             if context == opposite {
                 opposite
             } else {
