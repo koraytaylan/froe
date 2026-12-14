@@ -159,7 +159,7 @@ impl Reader for Type1Program {
             return Err(PdfError::Io(".notdef is not defined".to_owned()));
         };
         let sequence = char_string::parse(bytes, &self.subrs)?;
-        self.glyphs.insert(key.clone(), sequence);
+        self.glyphs.insert(key.clone(), sequence)?;
         Ok(key)
     }
 }

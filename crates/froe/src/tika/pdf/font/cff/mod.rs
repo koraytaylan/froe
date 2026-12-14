@@ -213,7 +213,7 @@ impl CffFont {
                 type2::convert(&sequence, default_width, nominal_width)?
             }
         };
-        self.glyphs.insert(key, sequence);
+        self.glyphs.insert(key, sequence)?;
         Ok(key)
     }
 

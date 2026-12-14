@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use super::geom::Shape;
 use super::java::int_to_float;
+use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font_data::encoding::standard_encoding;
 
@@ -25,6 +26,10 @@ use crate::tika::pdf::font_data::encoding::standard_encoding;
 /// recurses on the Java stack, which overflows (a `StackOverflowError`, at a
 /// depth that depends on the thread) far deeper than any real font goes.
 const SEAC_DEPTH_LIMIT: usize = 200;
+
+/// Maximum cumulative parsed charstring items cached for a single font
+/// before the port refuses with [`Undecidable::Heap`].
+const MAX_FONT_CHARSTRING_ITEMS: usize = 1 << 24;
 
 /// A `java.lang.Number` in a sequence: the parsers push `Integer`s (and the
 /// Type 2 parser `Double`s), `div` and the Type 2 conversion `Float`s.
@@ -139,8 +144,8 @@ pub(crate) enum Item {
 /// sequence and what `render` left.
 #[derive(Debug)]
 struct Glyph {
-    /// `type1Sequence`.
-    sequence: Rc<[Item]>,
+    /// `type1Sequence`, released once `render` starts.
+    sequence: Option<Rc<[Item]>>,
     /// `path != null`: `render` has started (it sets the path first, so a
     /// render that threw is not repeated).
     rendered: bool,
@@ -150,44 +155,67 @@ struct Glyph {
     shape: Shape,
 }
 
+/// Inner state of [`Glyphs`].
+#[derive(Debug)]
+struct GlyphsInner<K> {
+    /// The cached charstrings.
+    entries: HashMap<K, Glyph>,
+    /// Cumulative parsed items inserted into this font's cache.
+    total_items: usize,
+}
+
 /// A font's `charStringCache`, keyed as the font keys it (by name for a
 /// Type 1 font and a CFF Type 1 font's names, by GID or CID for CFF).
 #[derive(Debug)]
 pub(crate) struct Glyphs<K> {
-    /// The cached charstrings.
-    entries: RefCell<HashMap<K, Glyph>>,
+    /// The cached charstrings and cumulative item count.
+    inner: RefCell<GlyphsInner<K>>,
 }
 
 impl<K: Clone + Eq + Hash> Glyphs<K> {
     /// An empty cache.
     pub(crate) fn new() -> Self {
         Self {
-            entries: RefCell::new(HashMap::new()),
+            inner: RefCell::new(GlyphsInner {
+                entries: HashMap::new(),
+                total_items: 0,
+            }),
         }
     }
 
     /// Whether the cache holds the key.
     pub(crate) fn contains(&self, key: &K) -> bool {
-        self.entries.borrow().contains_key(key)
+        self.inner.borrow().entries.contains_key(key)
     }
 
     /// `charStringCache.put(key, new Type1CharString(…, sequence))`.
-    pub(crate) fn insert(&self, key: K, sequence: Vec<Item>) {
-        self.entries.borrow_mut().insert(
+    pub(crate) fn insert(&self, key: K, sequence: Vec<Item>) -> PdfResult<()> {
+        let mut inner = self.inner.borrow_mut();
+        let next = inner.total_items.saturating_add(sequence.len());
+        if next > MAX_FONT_CHARSTRING_ITEMS {
+            return Err(PdfError::Undecidable(
+                Undecidable::Heap,
+                "font charstring item budget exceeded".to_owned(),
+            ));
+        }
+        inner.total_items = next;
+        inner.entries.insert(
             key,
             Glyph {
-                sequence: sequence.into(),
+                sequence: Some(sequence.into()),
                 rendered: false,
                 width: 0,
                 shape: Shape::default(),
             },
         );
+        Ok(())
     }
 
     /// Runs `change` on a cached glyph.
     fn with<T>(&self, key: &K, change: impl FnOnce(&mut Glyph) -> T) -> PdfResult<T> {
-        let mut entries = self.entries.borrow_mut();
-        let glyph = entries
+        let mut inner = self.inner.borrow_mut();
+        let glyph = inner
+            .entries
             .get_mut(key)
             .ok_or_else(|| PdfError::Runtime("charstring not cached".to_owned()))?;
         Ok(change(glyph))
@@ -238,8 +266,11 @@ fn render<R: Reader>(reader: &R, key: &R::Key, depth: usize) -> PdfResult<()> {
         glyph.rendered = true;
         glyph.shape = Shape::default();
         glyph.width = 0;
-        Rc::clone(&glyph.sequence)
+        glyph.sequence.take()
     })?;
+    let Some(sequence) = sequence else {
+        return Ok(());
+    };
     let mut renderer = Renderer {
         reader,
         key,
@@ -428,7 +459,7 @@ mod tests {
                     .iter()
                     .find(|(key, _)| *key == name)
                     .ok_or_else(|| PdfError::Io(".notdef is not defined".to_owned()))?;
-                self.glyphs.insert(name.to_owned(), sequence.1.clone());
+                self.glyphs.insert(name.to_owned(), sequence.1.clone())?;
             }
             Ok(name.to_owned())
         }
@@ -614,5 +645,50 @@ mod tests {
         };
         let a = font.char_string("A").unwrap();
         assert_eq!(width(&font, &a).unwrap(), 500);
+    }
+
+    #[test]
+    fn sequence_is_cleared_after_render() {
+        let font = Font {
+            glyphs: Glyphs::new(),
+            sequences: vec![("A", vec![number(10), number(500), command(13), command(14)])],
+        };
+        let a = font.char_string("A").unwrap();
+        assert!(font.glyphs.with(&a, |g| g.sequence.is_some()).unwrap());
+        assert_eq!(width(&font, &a).unwrap(), 500);
+        assert!(font.glyphs.with(&a, |g| g.sequence.is_none()).unwrap());
+        // Cached width persists without sequence.
+        assert_eq!(width(&font, &a).unwrap(), 500);
+    }
+
+    #[test]
+    fn font_wide_item_budget_returns_undecidable_heap() {
+        use super::MAX_FONT_CHARSTRING_ITEMS;
+        use crate::tika::Undecidable;
+
+        let glyphs = Glyphs::new();
+        let font = Font {
+            glyphs,
+            sequences: vec![],
+        };
+        let chunk = 1 << 20;
+        let chunks = MAX_FONT_CHARSTRING_ITEMS / chunk;
+        for index in 0..chunks {
+            let key = format!("g{index}");
+            let mut sequence = vec![number(0); chunk];
+            sequence[1] = number(500);
+            sequence[chunk - 1] = command(13);
+            font.glyphs.insert(key.clone(), sequence).unwrap();
+            // Render each glyph to prove released sequences still count toward the budget.
+            assert_eq!(width(&font, &key).unwrap(), 500);
+        }
+        let err = font
+            .glyphs
+            .insert("overflow".to_owned(), vec![number(0)])
+            .unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }
