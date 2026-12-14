@@ -25,6 +25,9 @@
 //! construction is bounded by [`MAX_STATES`]: Lucene 4.7.2 has no such
 //! bound and runs out of memory or time where froe refuses.
 
+#[path = "minimize.rs"]
+mod minimize;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// `Character.MAX_CODE_POINT`: Lucene's automata range over every code
@@ -227,10 +230,6 @@ impl Nfa {
 
 /// A transition range `(min, max, class)` while minimizing.
 type ClassRange = (u32, u32, usize);
-
-/// A state's class and its ranges to each class: what Moore's refinement
-/// tells states apart by.
-type Signature = (usize, Vec<ClassRange>);
 
 /// A deterministic automaton over code-point ranges, partial (a missing
 /// transition rejects), with each state's transitions sorted and
@@ -562,79 +561,6 @@ impl Dfa {
             });
         }
         Ok(Self { states, initial: 0 }.minimize())
-    }
-
-    /// The minimal automaton of the same language: unreachable and dead
-    /// states removed (`removeDeadTransitions`), equivalent states merged
-    /// (Moore's refinement, which ends in the same partition Hopcroft's
-    /// does), and adjacent ranges to one state joined (`State.reduce`).
-    fn minimize(&self) -> Self {
-        let live = self.live_states();
-        if !live[self.initial] {
-            return Self::empty();
-        }
-        let mut class: Vec<usize> = self
-            .states
-            .iter()
-            .map(|state| usize::from(state.accept))
-            .collect();
-        let mut count = 0;
-        loop {
-            let mut signatures: HashMap<Signature, usize> = HashMap::new();
-            let mut refined = vec![0; self.states.len()];
-            for (number, state) in self.states.iter().enumerate() {
-                if !live[number] {
-                    continue;
-                }
-                let signature = (class[number], Self::reduced(state, &class, &live));
-                let next = signatures.len();
-                refined[number] = *signatures.entry(signature).or_insert(next);
-            }
-            let refined_count = signatures.len();
-            class = refined;
-            if refined_count == count {
-                break;
-            }
-            count = refined_count;
-        }
-        self.quotient(&class, &live, count)
-    }
-
-    /// The states from which an accepting state is reachable and which
-    /// the initial state reaches.
-    fn live_states(&self) -> Vec<bool> {
-        let mut reachable = vec![false; self.states.len()];
-        let mut stack = vec![self.initial];
-        reachable[self.initial] = true;
-        while let Some(state) = stack.pop() {
-            for transition in &self.states[state].transitions {
-                if !reachable[transition.to] {
-                    reachable[transition.to] = true;
-                    stack.push(transition.to);
-                }
-            }
-        }
-        let mut productive: Vec<bool> = self.states.iter().map(|state| state.accept).collect();
-        let mut changed = true;
-        while changed {
-            changed = false;
-            for (number, state) in self.states.iter().enumerate() {
-                if !productive[number]
-                    && state
-                        .transitions
-                        .iter()
-                        .any(|transition| productive[transition.to])
-                {
-                    productive[number] = true;
-                    changed = true;
-                }
-            }
-        }
-        reachable
-            .iter()
-            .zip(&productive)
-            .map(|(&reached, &produces)| reached && produces)
-            .collect()
     }
 
     /// A state's transitions to live states, by class, adjacent ranges to
