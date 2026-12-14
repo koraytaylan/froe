@@ -121,8 +121,10 @@ impl<'a> BooleanScorer<'a> {
         let bucket = &mut self.buckets[i];
         if bucket.doc == doc {
             bucket.score += f64::from(score);
+            if bucket.bits & mask == 0 {
+                bucket.coord += 1;
+            }
             bucket.bits |= mask;
-            bucket.coord += 1;
         } else {
             bucket.doc = doc;
             bucket.score = f64::from(score);
@@ -137,9 +139,14 @@ impl<'a> BooleanScorer<'a> {
     /// sub-scorer, in list order, scores its documents below the new
     /// `end` (`Scorer.score(collector, end, docID())`).
     fn refill(&mut self) -> Result<(), SearchError> {
+        if self.end == NO_MORE_DOCS {
+            self.current = None;
+            self.exhausted = true;
+            return Ok(());
+        }
         self.first = None;
         let mut more = false;
-        self.end += SIZE;
+        self.end = self.end.saturating_add(SIZE);
         for at in 0..self.subs.len() {
             let mut doc = self.subs[at].scorer.doc_id();
             if doc == NO_MORE_DOCS {
@@ -154,7 +161,7 @@ impl<'a> BooleanScorer<'a> {
             more |= doc != NO_MORE_DOCS;
         }
         self.current = self.first;
-        if self.current.is_none() && !more {
+        if self.end == NO_MORE_DOCS || (self.current.is_none() && !more) {
             self.exhausted = true;
         }
         Ok(())
@@ -174,8 +181,17 @@ impl DocIdSetIterator for BooleanScorer<'_> {
                 let bucket = self.buckets[at];
                 self.current = bucket.next;
                 if bucket.bits & PROHIBITED_MASK == 0 && bucket.coord >= self.min_nr_should_match {
-                    self.score =
-                        bucket.score * f64::from(self.coord_factors[bucket.coord as usize]);
+                    let coord_factor = usize::try_from(bucket.coord)
+                        .ok()
+                        .and_then(|index| self.coord_factors.get(index).copied())
+                        .ok_or_else(|| {
+                            SearchError::Corrupt(format!(
+                                "BooleanScorer coord {} out of bounds for {} factors",
+                                bucket.coord,
+                                self.coord_factors.len()
+                            ))
+                        })?;
+                    self.score = bucket.score * f64::from(coord_factor);
                     self.doc = bucket.doc;
                     self.freq = bucket.coord;
                     return Ok(self.doc);
@@ -212,5 +228,109 @@ impl Scorer for BooleanScorer<'_> {
     /// `BucketScorer.freq()`: the bucket's match count.
     fn freq(&self) -> i32 {
         self.freq
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct MockScorer {
+        docs: Vec<(i32, f32)>,
+        index: usize,
+        doc: i32,
+        score: f32,
+    }
+
+    impl MockScorer {
+        fn boxed(docs: Vec<(i32, f32)>) -> BoxedScorer<'static> {
+            Box::new(Self {
+                docs,
+                index: 0,
+                doc: -1,
+                score: 0.0,
+            })
+        }
+    }
+
+    impl DocIdSetIterator for MockScorer {
+        fn doc_id(&self) -> i32 {
+            self.doc
+        }
+
+        fn next_doc(&mut self) -> Result<i32, SearchError> {
+            if let Some(&(doc, score)) = self.docs.get(self.index) {
+                self.index += 1;
+                self.doc = doc;
+                self.score = score;
+            } else {
+                self.doc = NO_MORE_DOCS;
+            }
+            Ok(self.doc)
+        }
+
+        fn advance(&mut self, _target: i32) -> Result<i32, SearchError> {
+            Ok(NO_MORE_DOCS)
+        }
+
+        fn cost(&self) -> i64 {
+            self.docs.len() as i64
+        }
+    }
+
+    impl Scorer for MockScorer {
+        fn score(&mut self) -> Result<f32, SearchError> {
+            Ok(self.score)
+        }
+
+        fn freq(&self) -> i32 {
+            1
+        }
+    }
+
+    #[test]
+    fn duplicate_doc_from_subscorer_returns_corrupt_instead_of_oob_panic() {
+        let mut scorer = BooleanScorer::new(
+            1,
+            vec![MockScorer::boxed(vec![(5, 1.0), (5, 2.0)])],
+            vec![],
+            |_| 1.0,
+        )
+        .expect("new");
+        let err = scorer.next_doc().expect_err("duplicate doc must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)));
+    }
+
+    #[test]
+    fn high_doc_near_i32_max_terminates_without_overflow_or_loop() {
+        let high_doc = i32::MAX - 1;
+        let mut scorer = BooleanScorer::new(
+            1,
+            vec![MockScorer::boxed(vec![(high_doc, 1.5)])],
+            vec![],
+            |_| 1.0,
+        )
+        .expect("new");
+        assert_eq!(scorer.next_doc().expect("first doc"), high_doc);
+        assert_eq!(scorer.next_doc().expect("exhausted"), NO_MORE_DOCS);
+        assert_eq!(scorer.next_doc().expect("stays exhausted"), NO_MORE_DOCS);
+    }
+
+    #[test]
+    fn duplicate_prohibited_mask_does_not_inflate_coord() {
+        let mut scorer = BooleanScorer::new(
+            1,
+            vec![MockScorer::boxed(vec![(3, 1.0)])],
+            vec![
+                MockScorer::boxed(vec![(3, 0.0)]),
+                MockScorer::boxed(vec![(3, 0.0)]),
+            ],
+            |_| 1.0,
+        )
+        .expect("new");
+        assert_eq!(
+            scorer.next_doc().expect("prohibited doc skipped"),
+            NO_MORE_DOCS
+        );
     }
 }

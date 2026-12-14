@@ -868,3 +868,87 @@ fn corrupt_input_is_an_error_not_a_panic() {
     );
     assert!(enumerated.postings(PostingsFlags::Documents).is_err());
 }
+
+#[test]
+fn duplicate_and_overflow_doc_deltas_return_corrupt_error() {
+    use crate::index::lucene::compound::read_table_of_contents;
+    use crate::index::lucene::read::Reader;
+
+    let docs: Vec<Document> = (0..6)
+        .map(|_| Document::new().with(field("f", IndexOptions::Documents, tokens(&["a"]))))
+        .collect();
+    let directory = written(SegmentCodec::Oak, &docs);
+    let cfe = directory.files.get("_0.cfe").expect(".cfe");
+    let cfs = directory.files.get("_0.cfs").expect(".cfs");
+    let toc = read_table_of_contents(
+        &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
+        cfs.len() as i64,
+    )
+    .expect("toc");
+    let doc_entry = toc
+        .entries
+        .iter()
+        .find(|entry| entry.name.strip_suffix(".doc").is_some())
+        .expect("a .doc entry");
+    let doc_end = usize::try_from(doc_entry.offset + doc_entry.length).expect("doc end");
+
+    // Duplicate doc delta: [delta0=0, delta1=1, ...] -> [0, 0, ...]
+    let mut dup_dir = MemoryDirectory {
+        files: directory.files.clone(),
+    };
+    let dup_cfs = dup_dir.files.get_mut("_0.cfs").expect(".cfs");
+    assert_eq!(
+        &dup_cfs[doc_end - 6..doc_end],
+        &[0x00, 0x01, 0x01, 0x01, 0x01, 0x01]
+    );
+    dup_cfs[doc_end - 5] = 0x00;
+
+    let composite = CompositeSegments::open(&dup_dir)
+        .expect("commit")
+        .expect("some commit");
+    let leaf = &composite.leaves()[0];
+    let terms = SegmentTerms::open(leaf).expect("terms");
+    let field_terms = terms.terms(leaf, "f").expect("f");
+    let mut enumerated = field_terms.iterator().expect("enum");
+    assert!(matches!(enumerated.next(), Ok(Some(b"a"))));
+    let mut postings = enumerated
+        .postings(PostingsFlags::Documents)
+        .expect("postings");
+    assert_eq!(postings.next_doc().expect("first doc"), 0);
+    assert!(matches!(postings.next_doc(), Err(SearchError::Corrupt(_))));
+
+    // Overflow doc delta: 128 docs -> single ForUtil packed block (1 byte width + 16 bytes data).
+    // Replace with ALL_VALUES_EQUAL (0) + VInt i32::MAX so the second doc overflows i32.
+    let docs_128: Vec<Document> = (0..128)
+        .map(|_| Document::new().with(field("f", IndexOptions::Documents, tokens(&["a"]))))
+        .collect();
+    let mut ovf_dir = written(SegmentCodec::Oak, &docs_128);
+    let cfe = ovf_dir.files.get("_0.cfe").expect(".cfe");
+    let cfs = ovf_dir.files.get("_0.cfs").expect(".cfs");
+    let toc = read_table_of_contents(
+        &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
+        cfs.len() as i64,
+    )
+    .expect("toc");
+    let doc_entry = toc
+        .entries
+        .iter()
+        .find(|entry| entry.name.strip_suffix(".doc").is_some())
+        .expect("a .doc entry");
+    let doc_end = usize::try_from(doc_entry.offset + doc_entry.length).expect("doc end");
+    let ovf_cfs = ovf_dir.files.get_mut("_0.cfs").expect(".cfs");
+    ovf_cfs[doc_end - 17..doc_end - 11].copy_from_slice(&[0x00, 0xff, 0xff, 0xff, 0xff, 0x07]);
+
+    let composite = CompositeSegments::open(&ovf_dir)
+        .expect("commit")
+        .expect("some commit");
+    let leaf = &composite.leaves()[0];
+    let terms = SegmentTerms::open(leaf).expect("terms");
+    let field_terms = terms.terms(leaf, "f").expect("f");
+    let mut enumerated = field_terms.iterator().expect("enum");
+    assert!(matches!(enumerated.next(), Ok(Some(b"a"))));
+    let mut postings = enumerated
+        .postings(PostingsFlags::Documents)
+        .expect("postings");
+    assert!(matches!(postings.next_doc(), Err(SearchError::Corrupt(_))));
+}

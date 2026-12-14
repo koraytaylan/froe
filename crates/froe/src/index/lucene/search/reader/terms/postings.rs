@@ -349,7 +349,19 @@ impl<'a> SegmentPostings<'a> {
             }
             let at = self.buffer_at;
             self.buffer_at += 1;
-            self.accumulated = self.accumulated.wrapping_add(self.deltas[at]);
+            let delta = self.deltas[at];
+            if delta < 0 || (self.read > 0 && delta == 0) {
+                return Err(corrupt(format!(
+                    "non-increasing document delta {delta} at doc index {}",
+                    self.read
+                )));
+            }
+            self.accumulated = self.accumulated.checked_add(delta).ok_or_else(|| {
+                corrupt(format!(
+                    "document id overflow adding delta {delta} to {}",
+                    self.accumulated
+                ))
+            })?;
             let freq = if self.shape.frequencies {
                 self.frequencies[at]
             } else {
