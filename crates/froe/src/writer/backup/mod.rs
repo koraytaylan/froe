@@ -77,17 +77,7 @@ pub fn backup_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    ensure_distinct_directories(source_directory, target_directory)?;
-    let source = Repository::open_with_progress(source_directory, observer)?;
-    let target = WritableRepository::open_with_progress(target_directory, observer)?;
-    copy_head_between(
-        &source,
-        source.head_record_identifier(),
-        &target,
-        "b",
-        observer,
-    )?;
-    target.close()
+    copy_repository_head(source_directory, target_directory, "b", observer)
 }
 
 /// Restores a backup into an existing store: the backup's head is copied
@@ -104,17 +94,32 @@ pub fn restore_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    ensure_distinct_directories(backup_directory, target_directory)?;
-    let backup = Repository::open_with_progress(backup_directory, observer)?;
+    copy_repository_head(backup_directory, target_directory, "r", observer)
+}
+
+fn copy_repository_head(
+    source_directory: &Path,
+    target_directory: &Path,
+    writer_identifier: &str,
+    observer: &mut dyn ProgressObserver,
+) -> Result<()> {
+    ensure_distinct_directories(source_directory, target_directory)?;
+    let source = Repository::open_with_progress(source_directory, observer)?;
     let target = WritableRepository::open_with_progress(target_directory, observer)?;
-    copy_head_between(
-        &backup,
-        backup.head_record_identifier(),
+    let head_before = target.head();
+    let copied = copy_head_between(
+        &source,
+        source.head_record_identifier(),
         &target,
-        "r",
+        writer_identifier,
         observer,
-    )?;
-    target.close()
+    );
+    if copied.is_err() {
+        target.replace_head(head_before);
+    }
+    let closed = target.close();
+    copied?;
+    closed
 }
 
 /// Deep-copies `source_head` from `source` into `target`, advances the
@@ -358,5 +363,120 @@ mod tests {
         }
 
         assert_content(&store.path, "Backup Source");
+    }
+
+    fn populate_with_dangling_root(directory: &std::path::Path) {
+        populate(directory);
+        {
+            let store = WritableRepository::open(directory).expect("reopen source");
+            let old_root = store
+                .head_node()
+                .child_node("root")
+                .expect("read root")
+                .expect("root exists")
+                .record_identifier();
+            let generation = store.writing_generation().expect("generation");
+            let mut writer = store.record_writer(generation);
+            let new_head = writer
+                .write_node(
+                    None,
+                    &[],
+                    &crate::writer::record_writer::ChildNodesToWrite::One {
+                        name: "root".to_owned(),
+                        node: old_root,
+                    },
+                    &[],
+                )
+                .expect("write new super-root");
+            writer.finish().expect("finish");
+            store.replace_head(new_head);
+            store.close().expect("close");
+        }
+        std::fs::remove_file(directory.join("data00000a.tar"))
+            .expect("remove data00000a.tar to trigger mid-copy failure");
+    }
+
+    fn assert_cleanly_openable_without_indexless_archives(directory: &std::path::Path) {
+        let journal_len = std::fs::metadata(directory.join("journal.log"))
+            .expect("journal.log metadata")
+            .len();
+        assert!(
+            journal_len > 0,
+            "journal.log must not be 0 bytes after closing target"
+        );
+        let repository = Repository::open(directory).expect("target remains cleanly openable");
+        assert!(
+            !repository.archives().is_empty(),
+            "target must contain at least one archive"
+        );
+        for archive in repository.archives() {
+            assert!(
+                !archive.is_recovered(),
+                "archive {} must have a valid index",
+                archive.file_name()
+            );
+        }
+    }
+
+    #[test]
+    fn failed_backup_on_fresh_and_existing_targets_closes_and_leaves_no_indexless_archives() {
+        let source = TestDirectory::new("failed-backup-source");
+        populate_with_dangling_root(&source.path);
+
+        let fresh_target = TestDirectory::new("failed-backup-fresh-target");
+        let fresh_err = super::backup_with_progress(
+            &source.path,
+            &fresh_target.path,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect_err("backup from store with missing segment must fail");
+        assert!(fresh_err.to_string().contains("segment"), "{fresh_err}");
+        assert_cleanly_openable_without_indexless_archives(&fresh_target.path);
+
+        let existing_target = TestDirectory::new("failed-backup-existing-target");
+        populate(&existing_target.path);
+        let existing_err = super::backup_with_progress(
+            &source.path,
+            &existing_target.path,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect_err("backup into existing store with missing source segment must fail");
+        assert!(
+            existing_err.to_string().contains("segment"),
+            "{existing_err}"
+        );
+        assert_cleanly_openable_without_indexless_archives(&existing_target.path);
+        assert_content(&existing_target.path, "Backup Source");
+    }
+
+    #[test]
+    fn failed_restore_on_fresh_and_existing_targets_closes_and_leaves_no_indexless_archives() {
+        let source = TestDirectory::new("failed-restore-source");
+        populate_with_dangling_root(&source.path);
+
+        let fresh_target = TestDirectory::new("failed-restore-fresh-target");
+        let fresh_err = super::restore_with_progress(
+            &source.path,
+            &fresh_target.path,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect_err("restore from backup with missing segment must fail");
+        assert!(fresh_err.to_string().contains("segment"), "{fresh_err}");
+        assert_cleanly_openable_without_indexless_archives(&fresh_target.path);
+
+        let existing_target = TestDirectory::new("failed-restore-existing-target");
+        populate(&existing_target.path);
+        let existing_err = super::restore_with_progress(
+            &source.path,
+            &existing_target.path,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .expect_err("restore into existing store with missing source segment must fail");
+        assert!(
+            existing_err.to_string().contains("segment"),
+            "{existing_err}"
+        );
+        assert_cleanly_openable_without_indexless_archives(&existing_target.path);
+        assert_content(&existing_target.path, "Backup Source");
     }
 }
