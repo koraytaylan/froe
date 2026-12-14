@@ -46,12 +46,6 @@ pub(super) fn starts_with(s: &[u16], len: usize, prefix: &str) -> bool {
     prefix_length <= len && s[..prefix_length].iter().copied().eq(prefix.encode_utf16())
 }
 
-/// `StemmerUtil.delete(s, pos, len)`: removes one unit, shifting the rest
-/// of the logical length left.
-pub(super) fn delete(s: &mut [u16], position: usize, len: usize) -> usize {
-    delete_n(s, position, len, 1)
-}
-
 /// `StemmerUtil.deleteN(s, pos, len, nChars)`.
 pub(super) fn delete_n(s: &mut [u16], position: usize, len: usize, count: usize) -> usize {
     s.copy_within(position + count..len, position);

@@ -108,26 +108,37 @@ impl TokenFilterFactory for AsciiFoldingFilterFactory {
 /// `ScandinavianFoldingFilter`'s pass over a term.
 fn scandinavian_fold(term: &mut Vec<u16>) {
     let is = |unit: u16, letters: &[u8]| letters.iter().any(|&letter| unit == u16::from(letter));
-    let mut at = 0;
-    while at < term.len() {
-        let unit = term[at];
-        match unit {
-            0xE4..=0xE6 => term[at] = u16::from(b'a'),
-            0xC4..=0xC6 => term[at] = u16::from(b'A'),
-            0xF8 | 0xF6 => term[at] = u16::from(b'o'),
-            0xD8 | 0xD6 => term[at] = u16::from(b'O'),
-            _ if at + 1 < term.len() => {
-                let next = term[at + 1];
-                if (is(unit, b"aA") && is(next, b"aAeEoO"))
-                    || (is(unit, b"oO") && is(next, b"eEoO"))
-                {
-                    term.remove(at + 1);
+    let len = term.len();
+    let mut write = 0;
+    let mut read = 0;
+    while read < len {
+        let unit = term[read];
+        let mapped = match unit {
+            0xE4..=0xE6 => u16::from(b'a'),
+            0xC4..=0xC6 => u16::from(b'A'),
+            0xF8 | 0xF6 => u16::from(b'o'),
+            0xD8 | 0xD6 => u16::from(b'O'),
+            _ => {
+                term[write] = unit;
+                write += 1;
+                if read + 1 < len {
+                    let next = term[read + 1];
+                    if (is(unit, b"aA") && is(next, b"aAeEoO"))
+                        || (is(unit, b"oO") && is(next, b"eEoO"))
+                    {
+                        read += 2;
+                        continue;
+                    }
                 }
+                read += 1;
+                continue;
             }
-            _ => {}
-        }
-        at += 1;
+        };
+        term[write] = mapped;
+        write += 1;
+        read += 1;
     }
+    term.truncate(write);
 }
 
 /// `ScandinavianFoldingFilter`.
@@ -321,5 +332,23 @@ impl TokenFilterFactory for CapitalizationFilterFactory {
             input,
             settings: self.settings.clone(),
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::scandinavian_fold;
+
+    #[test]
+    fn scandinavian_fold_100k_chars_completes_linearly() {
+        let mut term: Vec<u16> = "aa".repeat(50_000).encode_utf16().collect();
+        let started = Instant::now();
+        scandinavian_fold(&mut term);
+        let elapsed = started.elapsed();
+        assert_eq!(term.len(), 50_000);
+        assert!(term.iter().all(|&u| u == u16::from(b'a')));
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
     }
 }

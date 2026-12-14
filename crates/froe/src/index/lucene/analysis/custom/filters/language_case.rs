@@ -108,27 +108,33 @@ fn is_before_dot(term: &[u16], from: usize) -> bool {
 /// The Turkish filter's loop.
 fn turkish(term: &mut Vec<u16>) {
     let mut i_or_after = false;
-    let mut at = 0;
-    while at < term.len() {
-        let point = code_point_at(term, at, term.len());
+    let len = term.len();
+    let mut read = 0;
+    let mut write = 0;
+    while read < len {
+        let point = code_point_at(term, read, len);
+        let count = char_count(point);
         i_or_after = point == LATIN_CAPITAL_LETTER_I
             || (i_or_after && general_category(point) == NON_SPACING_MARK);
         if i_or_after && point == COMBINING_DOT_ABOVE {
-            term.remove(at);
+            read += count;
             continue;
         }
         if i_or_after && point == LATIN_CAPITAL_LETTER_I {
-            if is_before_dot(term, at + 1) {
-                term[at] = LATIN_SMALL_LETTER_I;
+            if is_before_dot(term, read + 1) {
+                term[write] = LATIN_SMALL_LETTER_I;
             } else {
-                term[at] = LATIN_SMALL_LETTER_DOTLESS_I;
+                term[write] = LATIN_SMALL_LETTER_DOTLESS_I;
                 i_or_after = false;
             }
-            at += 1;
+            write += 1;
+            read += 1;
             continue;
         }
-        at += write_code_point(term, at, to_lower_case(point));
+        write += write_code_point(term, write, to_lower_case(point));
+        read += count;
     }
+    term.truncate(write);
 }
 
 /// The possessive filter: drops a trailing `'s` (from 3.6 also `’s` and
@@ -313,5 +319,34 @@ impl TokenFilterFactory for ElisionFilterFactory {
 
     fn is_resource_loader_aware(&self) -> bool {
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::turkish;
+
+    #[test]
+    fn turkish_100k_combining_marks_completes_linearly() {
+        let mut dots: Vec<u16> = format!("I{}", "\u{0307}".repeat(100_000))
+            .encode_utf16()
+            .collect();
+        let started = Instant::now();
+        turkish(&mut dots);
+        let elapsed = started.elapsed();
+        assert_eq!(String::from_utf16_lossy(&dots), "i");
+        assert!(elapsed.as_secs_f64() < 1.0, "dots took {elapsed:?}");
+
+        let mut alternating: Vec<u16> = "I\u{0300}".repeat(50_000).encode_utf16().collect();
+        let started = Instant::now();
+        turkish(&mut alternating);
+        let elapsed = started.elapsed();
+        assert_eq!(
+            String::from_utf16_lossy(&alternating),
+            "\u{0131}\u{0300}".repeat(50_000)
+        );
+        assert!(elapsed.as_secs_f64() < 1.0, "alternating took {elapsed:?}");
     }
 }

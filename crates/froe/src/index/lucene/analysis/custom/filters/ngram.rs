@@ -86,6 +86,9 @@ pub(crate) struct NGramTokenFilter {
     current: Option<Current>,
     gram_size: i64,
     position: i64,
+    current_start: usize,
+    min_end: usize,
+    current_end: usize,
     has_illegal_offsets: bool,
 }
 
@@ -112,6 +115,9 @@ impl NGramTokenFilter {
             current: None,
             gram_size: 0,
             position: 0,
+            current_start: 0,
+            min_end: 0,
+            current_end: 0,
             has_illegal_offsets: false,
         })
     }
@@ -124,12 +130,26 @@ impl NGramTokenFilter {
         if self.gram_size > self.max_gram || self.position + self.gram_size > current.code_points {
             self.position += 1;
             self.gram_size = self.min_gram;
+            if self.position + self.gram_size > current.code_points {
+                return false;
+            }
+            self.current_start += char_count(code_point_at(
+                &current.term,
+                self.current_start,
+                current.term.len(),
+            ));
+            self.min_end += char_count(code_point_at(
+                &current.term,
+                self.min_end,
+                current.term.len(),
+            ));
+            self.current_end = self.min_end;
         }
         if self.position + self.gram_size > current.code_points {
             return false;
         }
-        let start = offset_by_code_points(&current.term, 0, self.position, false);
-        let end = offset_by_code_points(&current.term, start, self.gram_size, false);
+        let start = self.current_start;
+        let end = self.current_end;
         current.gram(attributes, start, end);
         attributes.position_increment = current.position_increment;
         current.position_increment = 0;
@@ -137,6 +157,14 @@ impl NGramTokenFilter {
         attributes.start_offset = current.start_offset;
         attributes.end_offset = current.end_offset;
         self.gram_size += 1;
+        if self.gram_size <= self.max_gram && self.position + self.gram_size <= current.code_points
+        {
+            self.current_end += char_count(code_point_at(
+                &current.term,
+                self.current_end,
+                current.term.len(),
+            ));
+        }
         true
     }
 
@@ -180,6 +208,13 @@ impl TokenStream for NGramTokenFilter {
                 self.has_illegal_offsets =
                     current.start_offset.wrapping_add(current.term.len() as i32)
                         != current.end_offset;
+                self.current_start = 0;
+                self.min_end = if self.modern && self.min_gram <= current.code_points {
+                    offset_by_code_points(&current.term, 0, self.min_gram, false)
+                } else {
+                    0
+                };
+                self.current_end = self.min_end;
                 self.current = Some(current);
                 self.gram_size = self.min_gram;
                 self.position = 0;
@@ -214,6 +249,8 @@ pub(crate) struct EdgeNGramTokenFilter {
     max_gram: i64,
     current: Option<Current>,
     gram_size: i64,
+    current_start: usize,
+    current_end: usize,
     update_offsets: bool,
     saved_position_increment: i32,
 }
@@ -246,6 +283,8 @@ impl EdgeNGramTokenFilter {
             max_gram: i64::from(max_gram),
             current: None,
             gram_size: 0,
+            current_start: 0,
+            current_end: 0,
             update_offsets: false,
             saved_position_increment: 0,
         })
@@ -259,13 +298,7 @@ impl EdgeNGramTokenFilter {
         if self.gram_size > self.max_gram || self.gram_size > current.code_points {
             return Ok(false);
         }
-        let length = current.term.len();
-        let start = if self.front {
-            0
-        } else {
-            offset_by_code_points(&current.term, length, -self.gram_size, current.per_unit)
-        };
-        let end = offset_by_code_points(&current.term, start, self.gram_size, current.per_unit);
+        let (start, end) = (self.current_start, self.current_end);
         current.gram(attributes, start, end);
         if self.update_offsets {
             attributes.set_offset(
@@ -283,6 +316,30 @@ impl EdgeNGramTokenFilter {
         }
         attributes.set_position_length(current.position_length)?;
         self.gram_size += 1;
+        if self.gram_size <= self.max_gram && self.gram_size <= current.code_points {
+            if self.front {
+                let step = if current.per_unit {
+                    1
+                } else {
+                    char_count(code_point_at(
+                        &current.term,
+                        self.current_end,
+                        current.term.len(),
+                    ))
+                };
+                self.current_end += step;
+            } else {
+                let mut at = self.current_start - 1;
+                if !current.per_unit
+                    && at > 0
+                    && is_low_surrogate(current.term[at])
+                    && is_high_surrogate(current.term[at - 1])
+                {
+                    at -= 1;
+                }
+                self.current_start = at;
+            }
+        }
         Ok(true)
     }
 }
@@ -302,6 +359,25 @@ impl TokenStream for EdgeNGramTokenFilter {
                     .saved_position_increment
                     .wrapping_add(current.position_increment);
                 self.gram_size = self.min_gram;
+                if self.min_gram <= current.code_points {
+                    if self.front {
+                        self.current_start = 0;
+                        self.current_end = offset_by_code_points(
+                            &current.term,
+                            0,
+                            self.min_gram,
+                            current.per_unit,
+                        );
+                    } else {
+                        self.current_end = current.term.len();
+                        self.current_start = offset_by_code_points(
+                            &current.term,
+                            current.term.len(),
+                            -self.min_gram,
+                            current.per_unit,
+                        );
+                    }
+                }
                 self.current = Some(current);
             }
             if self.gram(attributes)? {
@@ -382,5 +458,86 @@ impl TokenFilterFactory for NGramFilterFactory {
                 self.max_gram,
             )?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::{EdgeNGramTokenFilter, NGramTokenFilter};
+    use crate::index::lucene::analysis::custom::error::AnalysisResult;
+    use crate::index::lucene::analysis::custom::reader::CharStream;
+    use crate::index::lucene::analysis::custom::stream::{Attributes, TokenStream, default_end};
+    use crate::index::lucene::analysis::custom::version::Version;
+
+    struct SingleToken(Option<Vec<u16>>);
+
+    impl TokenStream for SingleToken {
+        fn increment_token(&mut self, attributes: &mut Attributes) -> AnalysisResult<bool> {
+            let Some(units) = self.0.take() else {
+                return Ok(false);
+            };
+            attributes.clear();
+            attributes.term.extend_from_slice(&units);
+            attributes.set_offset(0, units.len() as i32)?;
+            Ok(true)
+        }
+
+        fn reset(&mut self) -> AnalysisResult<()> {
+            Ok(())
+        }
+
+        fn end(&mut self, attributes: &mut Attributes) -> AnalysisResult<()> {
+            default_end(attributes);
+            Ok(())
+        }
+
+        fn close(&mut self) -> AnalysisResult<()> {
+            Ok(())
+        }
+
+        fn set_reader(&mut self, _reader: Box<dyn CharStream>) -> AnalysisResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn ngram_100k_char_token_completes_linearly() {
+        let token: Vec<u16> = "a".repeat(100_000).encode_utf16().collect();
+        let mut filter =
+            NGramTokenFilter::new(Version::Lucene47, Box::new(SingleToken(Some(token))), 1, 2)
+                .expect("ngram");
+        let mut attrs = Attributes::default();
+        let started = Instant::now();
+        let mut count = 0usize;
+        while filter.increment_token(&mut attrs).expect("token") {
+            count += 1;
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(count, 100_000 + 99_999);
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
+    }
+
+    #[test]
+    fn edge_ngram_100k_char_token_completes_linearly() {
+        let token: Vec<u16> = "a".repeat(100_000).encode_utf16().collect();
+        let mut filter = EdgeNGramTokenFilter::new(
+            Version::Lucene47,
+            Box::new(SingleToken(Some(token))),
+            "front",
+            99_990,
+            100_000,
+        )
+        .expect("edge ngram");
+        let mut attrs = Attributes::default();
+        let started = Instant::now();
+        let mut count = 0usize;
+        while filter.increment_token(&mut attrs).expect("token") {
+            count += 1;
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(count, 11);
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
     }
 }

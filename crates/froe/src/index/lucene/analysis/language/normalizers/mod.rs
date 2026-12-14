@@ -346,8 +346,3 @@ pub(crate) fn cjk_bigram(
 pub(crate) fn chinese() -> Box<dyn LanguageFilter> {
     Box::new(chinese::ChineseFilter::default())
 }
-
-/// `StemmerUtil.delete`: removes the unit at `at`.
-fn delete(term: &mut Vec<u16>, at: usize) {
-    term.remove(at);
-}

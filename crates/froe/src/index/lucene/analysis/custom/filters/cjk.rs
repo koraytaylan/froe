@@ -357,20 +357,25 @@ impl TokenStream for CjkWidthFilter {
             return Ok(false);
         }
         let text = &mut attributes.term;
-        let mut at = 0;
-        while at < text.len() {
-            let unit = text[at];
+        let len = text.len();
+        let mut write = 0;
+        for read in 0..len {
+            let unit = text[read];
             if (0xff01..=0xff5e).contains(&unit) {
-                text[at] = unit - 0xfee0;
+                text[write] = unit - 0xfee0;
+                write += 1;
             } else if (0xff65..=0xff9f).contains(&unit) {
-                if (unit == 0xff9e || unit == 0xff9f) && at > 0 && combine(text, at, unit) {
-                    text.remove(at);
+                if (unit == 0xff9e || unit == 0xff9f) && write > 0 && combine(text, write, unit) {
                     continue;
                 }
-                text[at] = KANA_NORM[usize::from(unit - 0xff65)];
+                text[write] = KANA_NORM[usize::from(unit - 0xff65)];
+                write += 1;
+            } else {
+                text[write] = unit;
+                write += 1;
             }
-            at += 1;
         }
+        text.truncate(write);
         Ok(true)
     }
 
@@ -462,5 +467,60 @@ impl ChineseFilterFactory {
 impl TokenFilterFactory for ChineseFilterFactory {
     fn create(&self, input: Box<dyn TokenStream>) -> AnalysisResult<Box<dyn TokenStream>> {
         Ok(Box::new(ChineseFilter::new(input)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::CjkWidthFilter;
+    use crate::index::lucene::analysis::custom::error::AnalysisResult;
+    use crate::index::lucene::analysis::custom::reader::CharStream;
+    use crate::index::lucene::analysis::custom::stream::{Attributes, TokenStream, default_end};
+
+    struct SingleToken(Option<Vec<u16>>);
+
+    impl TokenStream for SingleToken {
+        fn increment_token(&mut self, attributes: &mut Attributes) -> AnalysisResult<bool> {
+            let Some(units) = self.0.take() else {
+                return Ok(false);
+            };
+            attributes.clear();
+            attributes.term.extend_from_slice(&units);
+            Ok(true)
+        }
+
+        fn reset(&mut self) -> AnalysisResult<()> {
+            Ok(())
+        }
+
+        fn end(&mut self, attributes: &mut Attributes) -> AnalysisResult<()> {
+            default_end(attributes);
+            Ok(())
+        }
+
+        fn close(&mut self) -> AnalysisResult<()> {
+            Ok(())
+        }
+
+        fn set_reader(&mut self, _reader: Box<dyn CharStream>) -> AnalysisResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn cjk_width_filter_100k_chars_completes_linearly() {
+        let token: Vec<u16> = "\u{ff76}\u{ff9e}".repeat(50_000).encode_utf16().collect();
+        let mut filter = CjkWidthFilter::new(Box::new(SingleToken(Some(token))));
+        let mut attrs = Attributes::default();
+        let started = Instant::now();
+        assert!(filter.increment_token(&mut attrs).expect("token"));
+        let elapsed = started.elapsed();
+        assert_eq!(
+            String::from_utf16_lossy(&attrs.term),
+            "\u{30ac}".repeat(50_000)
+        );
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
     }
 }

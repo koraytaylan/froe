@@ -4,7 +4,7 @@
 //! The light stemmer's normalization collapses doubled letters, and asks
 //! `Character.isLetter(char)` — the running JVM's — whether a unit is one.
 
-use super::buffer::{delete, ends_with, fold, unit};
+use super::buffer::{ends_with, fold, unit};
 use super::jdk_text::is_letter;
 
 fn at(s: &[u16], index: usize, character: char) -> bool {
@@ -171,15 +171,17 @@ fn norm(s: &mut [u16], mut len: usize) -> usize {
             _ => None,
         });
         let mut previous = s[0];
-        let mut index = 1;
-        while index < len {
-            if s[index] == previous && is_letter(previous) {
-                len = delete(s, index, len);
-            } else {
-                previous = s[index];
-                index += 1;
+        let mut write = 1;
+        for read in 1..len {
+            let unit = s[read];
+            if unit == previous && is_letter(previous) {
+                continue;
             }
+            s[write] = unit;
+            write += 1;
+            previous = unit;
         }
+        len = write;
     }
     if len > 4 && ends_with(s, len, "ie") {
         len -= 2;
@@ -242,5 +244,15 @@ mod tests {
     fn minimal_stems_plurals() {
         assert_eq!(stemmed(minimal, "chevaux"), "cheval");
         assert_eq!(stemmed(minimal, "chats"), "chats");
+    }
+
+    #[test]
+    fn french_light_norm_100k_chars_completes_linearly() {
+        let word = "b".repeat(100_000);
+        let started = std::time::Instant::now();
+        let out = stemmed(light, &word);
+        let elapsed = started.elapsed();
+        assert_eq!(out, "b");
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
     }
 }

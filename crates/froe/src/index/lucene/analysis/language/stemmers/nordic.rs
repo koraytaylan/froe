@@ -2,7 +2,7 @@
 //! `no/NorwegianLightStemmer`, `no/NorwegianMinimalStemmer` and
 //! `sv/SwedishLightStemmer`.
 
-use super::buffer::{delete, ends_with, ends_with_any, fold, unit, unit_char};
+use super::buffer::{ends_with, ends_with_any, fold, unit, unit_char};
 
 /// Which written Norwegian the Norwegian stemmers serve — the factories'
 /// `variant` of `nb`, `nn` or `no` (both).
@@ -307,16 +307,37 @@ fn finnish_norm2(s: &mut [u16], mut len: usize) -> usize {
         }
         if len > 4 {
             let mut previous = s[0];
-            let mut index = 1;
-            while index < len {
-                if s[index] == previous && matches!(unit_char(previous), 'k' | 'p' | 't') {
-                    len = delete(s, index, len);
-                } else {
-                    previous = s[index];
-                    index += 1;
+            let mut write = 1;
+            for read in 1..len {
+                let unit = s[read];
+                if unit == previous && matches!(unit_char(previous), 'k' | 'p' | 't') {
+                    continue;
                 }
+                s[write] = unit;
+                write += 1;
+                previous = unit;
             }
+            len = write;
         }
     }
     len
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::super::buffer::units;
+    use super::finnish;
+
+    #[test]
+    fn finnish_norm2_100k_chars_completes_linearly() {
+        let mut buffer = units(&"k".repeat(100_000));
+        let len = buffer.len();
+        let started = Instant::now();
+        let out_len = finnish(&mut buffer, len);
+        let elapsed = started.elapsed();
+        assert_eq!(String::from_utf16_lossy(&buffer[..out_len]), "k");
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
+    }
 }

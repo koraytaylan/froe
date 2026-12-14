@@ -16,7 +16,6 @@ use std::vec;
 
 use super::super::words::push_code_point;
 use super::super::{JavaException, LanguageFilter, StreamEnd, Term, TermStream};
-use super::delete;
 use crate::index::lucene::analysis::code_point_at;
 
 /// `CJKWidthFilter.KANA_NORM`: the full-width forms of U+FF65..=U+FF9F.
@@ -53,20 +52,25 @@ const KANA_COMBINE_HALF_VOICED: [u16; 88] = [
 /// katakana to full width, and a half-width (semi-)voiced mark folded into
 /// the katakana before it where that kana has a voiced form.
 pub(crate) fn fold_width(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        let unit = term[at];
+    let len = term.len();
+    let mut write = 0;
+    for read in 0..len {
+        let unit = term[read];
         if (0xff01..=0xff5e).contains(&unit) {
-            term[at] = unit - 0xfee0;
+            term[write] = unit - 0xfee0;
+            write += 1;
         } else if (0xff65..=0xff9f).contains(&unit) {
-            if (unit == 0xff9e || unit == 0xff9f) && at > 0 && combine(term, at, unit) {
-                delete(term, at);
+            if (unit == 0xff9e || unit == 0xff9f) && write > 0 && combine(term, write, unit) {
                 continue;
             }
-            term[at] = KANA_NORM[usize::from(unit - 0xff65)];
+            term[write] = KANA_NORM[usize::from(unit - 0xff65)];
+            write += 1;
+        } else {
+            term[write] = unit;
+            write += 1;
         }
-        at += 1;
     }
+    term.truncate(write);
 }
 
 /// `CJKWidthFilter.combine`: adds the mark to the unit before it, and says
@@ -378,6 +382,16 @@ mod tests {
         let mut term: Vec<u16> = "\u{ff21}\u{ff76}\u{ff9e}".encode_utf16().collect();
         fold_width(&mut term);
         assert_eq!(String::from_utf16_lossy(&term), "A\u{30ac}");
+    }
+
+    #[test]
+    fn fold_width_100k_chars_completes_linearly() {
+        let mut term: Vec<u16> = "\u{ff76}\u{ff9e}".repeat(50_000).encode_utf16().collect();
+        let started = std::time::Instant::now();
+        fold_width(&mut term);
+        let elapsed = started.elapsed();
+        assert_eq!(String::from_utf16_lossy(&term), "\u{30ac}".repeat(50_000));
+        assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
     }
 
     #[test]
