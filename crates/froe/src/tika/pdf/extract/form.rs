@@ -13,6 +13,8 @@ use crate::tika::pdf::cos::{PdfError, PdfResult};
 
 /// `AbstractPDF2XHTML.MAX_RECURSION_DEPTH`.
 const MAXIMUM_RECURSION_DEPTH: usize = 100;
+/// Maximum total `AcroForm` field visits to bound exponential DAG traversal.
+const MAX_FORM_FIELD_VISITS: usize = 100_000;
 
 /// What `PDFieldFactory.createField` makes of a field dictionary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,15 +154,28 @@ impl Extraction<'_, '_, '_> {
         let fields = fields(self.pdf, &form)?;
         self.start_with_class("div", "acroform")?;
         self.start("ol")?;
+        let mut field_visits = 0;
         for field in fields {
-            self.process_field(&field, 0)?;
+            self.process_field(&field, 0, &mut field_visits)?;
         }
         self.end("ol")?;
         self.end("div")
     }
 
     /// `processAcroField`.
-    fn process_field(&mut self, field: &Rc<Field>, depth: usize) -> PdfResult<()> {
+    fn process_field(
+        &mut self,
+        field: &Rc<Field>,
+        depth: usize,
+        field_visits: &mut usize,
+    ) -> PdfResult<()> {
+        if *field_visits >= MAX_FORM_FIELD_VISITS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Hang,
+                "AcroForm field visits exceed limit".to_owned(),
+            ));
+        }
+        *field_visits += 1;
         if depth >= MAXIMUM_RECURSION_DEPTH {
             return Err(PdfError::Io("Hit max recursion depth.".to_owned()));
         }
@@ -180,7 +195,7 @@ impl Extraction<'_, '_, '_> {
         if field.kind == Kind::NonTerminal {
             self.start("ol")?;
             for child in children(self.pdf, field)? {
-                self.process_field(&child, depth + 1)?;
+                self.process_field(&child, depth + 1, field_visits)?;
             }
             self.end("ol")?;
         }

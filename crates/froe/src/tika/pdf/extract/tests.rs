@@ -151,8 +151,8 @@ fn a_missing_page_tree_fails_the_parse() {
     assert!(matches!(result, Err(PdfError::Runtime(_))));
 }
 
-/// The text written for `catalog_entries` by `endDocument` alone.
-fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
+/// Runs `endDocument` over `numbered` and returns its result and text.
+fn run_end_document(numbered: Vec<(u64, Object)>) -> crate::tika::pdf::cos::PdfResult<String> {
     let objects = objects(numbered);
     let trailer = trailer(None);
     let pdf = Pdf::new(&objects, &trailer, 1.4, None).unwrap();
@@ -164,13 +164,18 @@ fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
         charsets: &NoCharsets,
     };
     let mut extraction = Extraction::new(&pdf, &mut document, acro_form, options);
-    extraction.end_document().unwrap();
+    extraction.end_document()?;
     assert_eq!(extraction.exceptions, Vec::<String>::new());
-    document
+    Ok(document
         .finish(Ok(()))
         .unwrap()
         .to_rust_string()
-        .expect("no unpaired surrogate")
+        .expect("no unpaired surrogate"))
+}
+
+/// The text written for `catalog_entries` by `endDocument` alone.
+fn end_document_text(numbered: Vec<(u64, Object)>) -> String {
+    run_end_document(numbered).unwrap()
 }
 
 #[test]
@@ -227,4 +232,81 @@ fn form_fields_become_list_items() {
         end_document_text(numbered),
         "\n\n\n\n\tfield0: value one\n\tfield1: \n\n\n"
     );
+}
+
+#[test]
+fn acroform_binary_dag_hits_visit_limit() {
+    let mut numbered = catalog(&[("AcroForm", reference(3))]);
+    numbered.push((
+        3,
+        dictionary(&[("Fields", Object::Array(Rc::new(vec![reference(10)])))]),
+    ));
+    for id in 10_u64..35 {
+        numbered.push((
+            id,
+            dictionary(&[
+                ("T", string("branch")),
+                (
+                    "Kids",
+                    Object::Array(Rc::new(vec![reference(id + 1), reference(id + 1)])),
+                ),
+            ]),
+        ));
+    }
+    numbered.push((
+        35,
+        dictionary(&[
+            ("FT", name("Tx")),
+            ("T", string("leaf")),
+            ("V", string("v")),
+        ]),
+    ));
+    assert!(matches!(
+        run_end_document(numbered),
+        Err(PdfError::Undecidable(crate::tika::Undecidable::Hang, _))
+    ));
+}
+
+#[test]
+fn deep_outline_chain_halts_cleanly() {
+    let mut numbered = catalog(&[("Outlines", reference(3))]);
+    numbered.push((3, dictionary(&[("First", reference(10))])));
+    for id in 10_u64..270 {
+        numbered.push((
+            id,
+            dictionary(&[("Title", string("node")), ("First", reference(id + 1))]),
+        ));
+    }
+    numbered.push((270, dictionary(&[("Title", string("leaf"))])));
+    // `Document` (`SecureContentHandler`) rejects XML nesting at depth 100
+    // before `MAX_BOOKMARK_DEPTH = 256`; both prevent stack overflow.
+    assert!(run_end_document(numbered).is_err());
+}
+
+#[test]
+fn wide_branching_outline_respects_maximum_bookmark_items() {
+    let mut numbered = catalog(&[("Outlines", reference(3))]);
+    numbered.push((3, dictionary(&[("First", reference(10))])));
+    let mut next_child_id = 1_000_u64;
+    for top in 10_u64..210 {
+        let first_child = next_child_id;
+        for offset in 0..100_u64 {
+            let child_id = next_child_id;
+            next_child_id += 1;
+            let mut entries = vec![("Title", string("item"))];
+            if offset + 1 < 100 {
+                entries.push(("Next", reference(child_id + 1)));
+            }
+            numbered.push((child_id, dictionary(&entries)));
+        }
+        let mut top_entries = vec![("Title", string("item")), ("First", reference(first_child))];
+        if top + 1 < 210 {
+            top_entries.push(("Next", reference(top + 1)));
+        }
+        numbered.push((top, dictionary(&top_entries)));
+    }
+    let text = end_document_text(numbered);
+    let emitted = text.matches("item").count();
+    assert!(emitted <= 10_001, "emitted {emitted} items");
+    assert!(emitted >= 10_000, "emitted {emitted} items");
 }
