@@ -411,8 +411,8 @@ fn corrupt_maximum_size_counted_list_property_fails_without_huge_preallocation()
 fn multi_valued_property_materialization_enforces_cumulative_byte_budget() {
     use crate::content::value::{BLOCK_SIZE, MEDIUM_VALUE_LIMIT};
     let segment = data_segment_identifier(6);
-    let half_len = 32 * 1024 * 1024u64; // 8192 * 4096 = 32 MiB
-    let top_entries = (half_len / BLOCK_SIZE).div_ceil(255) as usize;
+    let half_len = 32 * 1024 * 1024u64 - size_of::<PropertyValue>() as u64;
+    let top_entries = half_len.div_ceil(BLOCK_SIZE).div_ceil(255) as usize;
     let repeated_ids = |record_number: u32, count: usize| -> Vec<u8> {
         let id = identifier_bytes(record_number);
         let mut bytes = Vec::with_capacity(count * id.len());
@@ -465,4 +465,143 @@ fn multi_valued_property_materialization_enforces_cumulative_byte_budget() {
     over_node
         .verify_properties_shallow(false)
         .expect("shallow verification does not hit materialization cap");
+}
+
+#[test]
+fn maximum_list_size_empty_string_and_boolean_multi_valued_properties_are_rejected_upfront() {
+    let node_segment = data_segment_identifier(7);
+    let body_segment = data_segment_identifier(8);
+    let mut counted = (crate::content::list::MAXIMUM_LIST_SIZE as u32)
+        .to_be_bytes()
+        .to_vec();
+    counted.extend_from_slice(&foreign_identifier_bytes(1, 10));
+
+    let mut name_bucket = Vec::new();
+    name_bucket.extend_from_slice(&identifier_bytes(1));
+    name_bucket.extend_from_slice(&identifier_bytes(2));
+    let mut value_bucket = Vec::new();
+    value_bucket.extend_from_slice(&identifier_bytes(12));
+    value_bucket.extend_from_slice(&identifier_bytes(12));
+
+    let records = vec![
+        (1, 4, small_string_record("strings")),
+        (2, 4, small_string_record("flags")),
+        (12, 3, counted),
+        (13, 2, name_bucket),
+        (14, 2, value_bucket),
+        (
+            20,
+            6,
+            template_record(None, &[], &TemplateArity::Zero, Some(13), &[-1, -6]),
+        ),
+        (30, 7, node_record(30, 20, &[14])),
+    ];
+    let mut inner = MemorySegmentProvider::default();
+    inner.insert(
+        node_segment,
+        synthetic_data_segment(&[body_segment], &records),
+    );
+    // Body segment is never read because slot-budget check rejects upfront.
+    inner.insert(
+        body_segment,
+        synthetic_data_segment(&[], &[(10, 2, vec![0x01])]),
+    );
+    let provider = CountingSegmentProvider::new(&inner);
+    let node = NodeState::new(&provider, RecordIdentifier::new(node_segment, 30));
+
+    let strings_err = node.property("strings").unwrap_err();
+    assert!(matches!(
+        strings_err,
+        crate::error::Error::InvalidFormat { .. }
+    ));
+    let flags_err = node.property("flags").unwrap_err();
+    assert!(matches!(
+        flags_err,
+        crate::error::Error::InvalidFormat { .. }
+    ));
+    assert_eq!(
+        provider.segment_reads_for(body_segment),
+        0,
+        "slot budget must reject MAXIMUM_LIST_SIZE before walking the element list"
+    );
+}
+
+#[test]
+fn verify_properties_shallow_accepts_over_64mib_string_and_rejects_corrupt_long() {
+    use crate::content::value::{BLOCK_SIZE, MEDIUM_VALUE_LIMIT};
+    let segment = data_segment_identifier(9);
+    let huge_len = 64 * 1024 * 1024u64 + BLOCK_SIZE; // > MAX_STRING_MATERIALIZED_BYTES
+    let top_entries = huge_len.div_ceil(BLOCK_SIZE).div_ceil(255) as usize;
+    let repeated_ids = |record_number: u32, count: usize| -> Vec<u8> {
+        let id = identifier_bytes(record_number);
+        let mut bytes = Vec::with_capacity(count * id.len());
+        for _ in 0..count {
+            bytes.extend_from_slice(&id);
+        }
+        bytes
+    };
+    let mut huge_string_record = ((huge_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+        .to_be_bytes()
+        .to_vec();
+    huge_string_record.extend_from_slice(&identifier_bytes(11));
+
+    let mut name_bucket = Vec::new();
+    name_bucket.extend_from_slice(&identifier_bytes(1));
+    name_bucket.extend_from_slice(&identifier_bytes(2));
+    let mut bad_value_bucket = Vec::new();
+    bad_value_bucket.extend_from_slice(&identifier_bytes(12));
+    bad_value_bucket.extend_from_slice(&identifier_bytes(4));
+
+    let records = vec![
+        (1, 4, small_string_record("huge")),
+        (2, 4, small_string_record("bad_long")),
+        (3, 5, vec![b'a'; BLOCK_SIZE as usize]),
+        (4, 4, small_string_record("not-a-number")),
+        (5, 4, small_string_record("nt:unstructured")),
+        (6, 4, small_string_record("mix:referenceable")),
+        (10, 2, repeated_ids(3, 255)),
+        (11, 2, repeated_ids(10, top_entries)),
+        (12, 4, huge_string_record),
+        (13, 2, name_bucket),
+        (14, 2, bad_value_bucket),
+        // Template with only huge string (plus synthetic primaryType and mixinTypes).
+        (
+            20,
+            6,
+            template_record(Some(5), &[6], &TemplateArity::Zero, Some(1), &[1]),
+        ),
+        // Template with huge string and a Long property.
+        (
+            21,
+            6,
+            template_record(Some(5), &[], &TemplateArity::Zero, Some(13), &[1, 3]),
+        ),
+        (30, 7, node_record(30, 20, &[12])),
+        (31, 7, node_record(31, 21, &[14])),
+    ];
+    let mut provider = MemorySegmentProvider::default();
+    provider.insert(segment, synthetic_data_segment(&[], &records));
+
+    let huge_node = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+    assert!(matches!(
+        huge_node.property("huge"),
+        Err(crate::error::Error::InvalidFormat { .. })
+    ));
+    huge_node
+        .verify_properties_shallow(false)
+        .expect("shallow verification accepts valid >64 MiB string");
+
+    let filtered = huge_node
+        .properties_matching(|name, ty| {
+            ty == PropertyType::Binary || name == "jcr:primaryType" || name == "jcr:mixinTypes"
+        })
+        .expect("properties_matching skips unrequested >64 MiB string");
+    let names: Vec<&str> = filtered.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["jcr:primaryType", "jcr:mixinTypes"]);
+
+    let corrupt_long_node = NodeState::new(&provider, RecordIdentifier::new(segment, 31));
+    assert!(matches!(
+        corrupt_long_node.verify_properties_shallow(false),
+        Err(crate::error::Error::InvalidFormat { .. })
+    ));
 }

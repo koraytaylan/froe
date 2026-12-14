@@ -94,30 +94,44 @@ pub fn uncounted_list_entries(
 ) -> Result<Vec<RecordIdentifier>> {
     validate_size(size)?;
     let mut entries = Vec::with_capacity((size as usize).min(1 << 16));
+    visit_uncounted_list_entries(provider, list_identifier, size, |entry| {
+        entries.push(entry);
+        Ok(())
+    })?;
+    Ok(entries)
+}
+
+/// Visits all elements of the uncounted list `list_identifier` whose size
+/// the caller knows from context, in list order, without allocating a `Vec`.
+pub(crate) fn visit_uncounted_list_entries(
+    provider: &dyn SegmentProvider,
+    list_identifier: RecordIdentifier,
+    size: u64,
+    mut visit: impl FnMut(RecordIdentifier) -> Result<()>,
+) -> Result<()> {
+    validate_size(size)?;
     let mut visited_buckets = HashSet::new();
-    collect_entries(
+    visit_entries(
         provider,
         list_identifier,
         size,
         &mut visited_buckets,
-        &mut entries,
-    )?;
-    Ok(entries)
+        &mut visit,
+    )
 }
 
-fn collect_entries(
+fn visit_entries(
     provider: &dyn SegmentProvider,
     list_identifier: RecordIdentifier,
     size: u64,
     visited_buckets: &mut HashSet<RecordIdentifier>,
-    entries: &mut Vec<RecordIdentifier>,
+    visit: &mut impl FnMut(RecordIdentifier) -> Result<()>,
 ) -> Result<()> {
     if size == 0 {
         return Ok(());
     }
     if size == 1 {
-        entries.push(list_identifier);
-        return Ok(());
+        return visit(list_identifier);
     }
     if !visited_buckets.insert(list_identifier) {
         return Err(Error::InvalidFormat {
@@ -131,7 +145,7 @@ fn collect_entries(
         let child =
             view.read_record_identifier(list_identifier.record_number, 0, bucket_index as usize)?;
         let child_size = (size - bucket_index * bucket_capacity).min(bucket_capacity);
-        collect_entries(provider, child, child_size, visited_buckets, entries)?;
+        visit_entries(provider, child, child_size, visited_buckets, visit)?;
     }
     Ok(())
 }
