@@ -77,8 +77,6 @@ fn verify_lucene_segment(
     documents: u64,
     files: &[String],
 ) -> Result<()> {
-    use std::io::Read as _;
-
     let node = crate::content::node::NodeState::new(store, definition.rebuilt_record);
     let model = crate::index::definition::IndexDefinition::read(&node, &definition.path)
         .map_err(index_error_to_store_error)?;
@@ -110,9 +108,7 @@ fn verify_lucene_segment(
         // Reading the file back is what proves the records hold it: a
         // truncated or unreadable blob fails here, before the head moves.
         let file = directory.file(name).map_err(index_error_to_store_error)?;
-        let mut stored = Vec::new();
-        file.reader().read_to_end(&mut stored)?;
-        if stored.is_empty() {
+        if stream_drain_byte_count(file.reader())? == 0 {
             return Err(Error::InvalidFormat {
                 details: format!(
                     "the rebuilt {}'s {name} reads back empty, which no segment file is",
@@ -150,6 +146,28 @@ fn verify_lucene_segment(
         });
     }
     Ok(())
+}
+
+const VERIFICATION_CHUNK_BYTES: usize = 64 * 1024;
+
+fn stream_drain_byte_count(mut reader: impl std::io::Read) -> Result<u64> {
+    let mut buffer = vec![0u8; VERIFICATION_CHUNK_BYTES];
+    let mut total_bytes = 0u64;
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => return Ok(total_bytes),
+            Ok(read) => {
+                total_bytes =
+                    total_bytes
+                        .checked_add(read as u64)
+                        .ok_or_else(|| Error::InvalidFormat {
+                            details: "Lucene segment file byte count overflow".to_owned(),
+                        })?;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// A test-only way to damage a subtree between the builders and the tail.
@@ -548,4 +566,44 @@ pub(super) fn verify_after_reopen(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    struct MultiChunkReader {
+        remaining: usize,
+        chunk_size: usize,
+        emit_interrupt: bool,
+    }
+
+    impl std::io::Read for MultiChunkReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.emit_interrupt {
+                self.emit_interrupt = false;
+                return Err(std::io::Error::from(std::io::ErrorKind::Interrupted));
+            }
+            let take = self.remaining.min(buf.len()).min(self.chunk_size);
+            buf[..take].fill(0x5a);
+            self.remaining -= take;
+            Ok(take)
+        }
+    }
+
+    #[test]
+    fn stream_drain_byte_count_reads_empty_and_multi_chunk_over_64_kib() {
+        assert_eq!(
+            super::stream_drain_byte_count(std::io::empty()).expect("drain empty"),
+            0
+        );
+        let expected_bytes = 150 * 1024 + 13;
+        let reader = MultiChunkReader {
+            remaining: expected_bytes,
+            chunk_size: 29 * 1024,
+            emit_interrupt: true,
+        };
+        assert_eq!(
+            super::stream_drain_byte_count(reader).expect("drain >64 KiB stream"),
+            expected_bytes as u64
+        );
+    }
 }

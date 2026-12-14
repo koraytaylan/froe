@@ -19,7 +19,6 @@
 //! `froe compact` refuse the whole store as damaged.
 
 use std::collections::BTreeMap;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -576,6 +575,90 @@ fn rewrite_the_spine<Sink: SegmentSink>(
     crate::writer::commit::rewrite_node_with_child_edits(store, writer, Some(head), &super_edits)
 }
 
+const VERIFICATION_CHUNK_BYTES: usize = 64 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+enum StreamComparison {
+    Equal,
+    ContentMismatch { offset: u64 },
+    LengthMismatch { left_bytes: u64, right_bytes: u64 },
+}
+
+fn read_chunk(reader: &mut impl std::io::Read, buffer: &mut [u8]) -> Result<usize> {
+    loop {
+        match reader.read(buffer) {
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+fn drain_remaining_bytes(reader: &mut impl std::io::Read, buffer: &mut [u8]) -> Result<u64> {
+    let mut extra = 0u64;
+    loop {
+        let read = read_chunk(reader, buffer)?;
+        if read == 0 {
+            return Ok(extra);
+        }
+        extra += read as u64;
+    }
+}
+
+fn compare_streams_in_chunks(
+    mut left: impl std::io::Read,
+    mut right: impl std::io::Read,
+) -> Result<StreamComparison> {
+    let mut left_buffer = vec![0u8; VERIFICATION_CHUNK_BYTES];
+    let mut right_buffer = vec![0u8; VERIFICATION_CHUNK_BYTES];
+    let (mut left_pos, mut left_len) = (0usize, 0usize);
+    let (mut right_pos, mut right_len) = (0usize, 0usize);
+    let mut compared_bytes = 0u64;
+    loop {
+        if left_pos == left_len {
+            left_len = read_chunk(&mut left, &mut left_buffer)?;
+            left_pos = 0;
+        }
+        if right_pos == right_len {
+            right_len = read_chunk(&mut right, &mut right_buffer)?;
+            right_pos = 0;
+        }
+        if left_len == 0 && right_len == 0 {
+            return Ok(StreamComparison::Equal);
+        }
+        if left_len == 0 || right_len == 0 {
+            let left_tail = if left_len == 0 {
+                0
+            } else {
+                (left_len - left_pos) as u64 + drain_remaining_bytes(&mut left, &mut left_buffer)?
+            };
+            let right_tail = if right_len == 0 {
+                0
+            } else {
+                (right_len - right_pos) as u64
+                    + drain_remaining_bytes(&mut right, &mut right_buffer)?
+            };
+            return Ok(StreamComparison::LengthMismatch {
+                left_bytes: compared_bytes + left_tail,
+                right_bytes: compared_bytes + right_tail,
+            });
+        }
+        let step = (left_len - left_pos).min(right_len - right_pos);
+        if let Some(rel) = left_buffer[left_pos..left_pos + step]
+            .iter()
+            .zip(&right_buffer[right_pos..right_pos + step])
+            .position(|(left_byte, right_byte)| left_byte != right_byte)
+        {
+            return Ok(StreamComparison::ContentMismatch {
+                offset: compared_bytes + rel as u64,
+            });
+        }
+        left_pos += step;
+        right_pos += step;
+        compared_bytes += step as u64;
+    }
+}
+
 /// Every imported file read back through the open session and compared.
 ///
 /// The one semantic claim an import can make about content it did not
@@ -606,24 +689,34 @@ fn verify_before_publication(
                     })?;
             for file_name in directory.file_names() {
                 let file = directory.file(file_name).map_err(index_error)?;
-                let mut stored = Vec::new();
-                file.reader().read_to_end(&mut stored)?;
-                let mut original_file = crate::index::lucene::check::open_regular_file_no_follow(
+                let original_file = crate::index::lucene::check::open_regular_file_no_follow(
                     &source.join(file_name),
                 )?;
-                let mut original = Vec::new();
-                original_file.read_to_end(&mut original)?;
-                if stored != original {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "{}'s {jcr_name}/{file_name} reads back as {} bytes where the \
-                             file on disk holds {}; the import is refused before anything \
-                             is published",
-                            import.path,
-                            stored.len(),
-                            original.len()
-                        ),
-                    });
+                match compare_streams_in_chunks(file.reader(), original_file)? {
+                    StreamComparison::Equal => {}
+                    StreamComparison::ContentMismatch { offset } => {
+                        return Err(Error::InvalidFormat {
+                            details: format!(
+                                "{}'s {jcr_name}/{file_name} differs from the file on disk \
+                                 at byte offset {offset}; the import is refused before anything \
+                                 is published",
+                                import.path,
+                            ),
+                        });
+                    }
+                    StreamComparison::LengthMismatch {
+                        left_bytes,
+                        right_bytes,
+                    } => {
+                        return Err(Error::InvalidFormat {
+                            details: format!(
+                                "{}'s {jcr_name}/{file_name} reads back as {left_bytes} bytes \
+                                 where the file on disk holds {right_bytes}; the import is \
+                                 refused before anything is published",
+                                import.path,
+                            ),
+                        });
+                    }
                 }
                 verified += 1;
                 observer.step_advanced(count(verified));
@@ -753,5 +846,80 @@ mod tests {
             .expect_err("O_NOFOLLOW must reject symlinked file");
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    struct ChunkedReader<'data> {
+        bytes: &'data [u8],
+        position: usize,
+        max_chunk: usize,
+    }
+
+    impl std::io::Read for ChunkedReader<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let remaining = self.bytes.len() - self.position;
+            let take = remaining.min(buf.len()).min(self.max_chunk);
+            buf[..take].copy_from_slice(&self.bytes[self.position..self.position + take]);
+            self.position += take;
+            Ok(take)
+        }
+    }
+
+    #[test]
+    fn compare_streams_in_chunks_handles_multi_chunk_match_and_mismatches() {
+        let payload: Vec<u8> = (0..(150 * 1024 + 37)).map(|i| (i % 251) as u8).collect();
+        let left = ChunkedReader {
+            bytes: &payload,
+            position: 0,
+            max_chunk: 17 * 1024 + 3,
+        };
+        let right = ChunkedReader {
+            bytes: &payload,
+            position: 0,
+            max_chunk: 41 * 1024 + 5,
+        };
+        assert_eq!(
+            super::compare_streams_in_chunks(left, right).expect("multi-chunk match"),
+            super::StreamComparison::Equal
+        );
+
+        let mut modified = payload.clone();
+        let mismatch_offset = 70 * 1024 + 19;
+        modified[mismatch_offset] ^= 0xFF;
+        let left_mismatch = ChunkedReader {
+            bytes: &payload,
+            position: 0,
+            max_chunk: 64 * 1024,
+        };
+        let right_mismatch = ChunkedReader {
+            bytes: &modified,
+            position: 0,
+            max_chunk: 19 * 1024,
+        };
+        assert_eq!(
+            super::compare_streams_in_chunks(left_mismatch, right_mismatch)
+                .expect("mid-stream mismatch"),
+            super::StreamComparison::ContentMismatch {
+                offset: mismatch_offset as u64,
+            }
+        );
+
+        let truncated_len = 64 * 1024 + 1;
+        let left_len = ChunkedReader {
+            bytes: &payload[..truncated_len],
+            position: 0,
+            max_chunk: 32 * 1024,
+        };
+        let right_len = ChunkedReader {
+            bytes: &payload,
+            position: 0,
+            max_chunk: 64 * 1024,
+        };
+        assert_eq!(
+            super::compare_streams_in_chunks(left_len, right_len).expect("length mismatch"),
+            super::StreamComparison::LengthMismatch {
+                left_bytes: truncated_len as u64,
+                right_bytes: payload.len() as u64,
+            }
+        );
     }
 }
