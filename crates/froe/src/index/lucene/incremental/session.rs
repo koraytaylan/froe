@@ -9,8 +9,8 @@ use super::ram_flush::{FlushControl, Pressure, QueuedDelete};
 use super::{
     BufferedDelete, CommitEntry, Deletes, Generation, LiveSegment, ScratchDirectory,
     SessionOutcome, Tag, WriterCall, WriterSettings, apply_to_existing, apply_to_new, commit,
-    commit_file_name, deletions_file_name, latest_commit, lucene_diagnostics, open_segment,
-    segment_name, write_deletions_file,
+    commit_file_name, deletions_file_name, index_paths, latest_commit, lucene_diagnostics,
+    mark_docs_before, open_segment, segment_name, write_deletions_file,
 };
 use crate::error::{Error, Result};
 use crate::external_sort::{RunLocation, SortBudget};
@@ -400,16 +400,19 @@ impl<'a> Session<'a> {
         }
         // `FreqProxTermsWriter.applyDeletes`: a term delete reaches the
         // documents numbered before it.
-        for (delete, tag) in &self.deletes.buffered {
-            if let BufferedDelete::Term(path) = delete
-                && tag.generation == generation
-            {
-                for (document, document_path) in self.paths.iter().enumerate() {
-                    if i32::try_from(document).is_ok_and(|document| document < tag.upto)
-                        && document_path == path
-                    {
-                        deleted[document] = true;
-                    }
+        let start = self
+            .deletes
+            .buffered
+            .partition_point(|(_, tag)| tag.generation < generation);
+        let mut by_path = None;
+        for (delete, tag) in &self.deletes.buffered[start..] {
+            if tag.generation != generation {
+                break;
+            }
+            if let BufferedDelete::Term(path) = delete {
+                let map = by_path.get_or_insert_with(|| index_paths(&self.paths));
+                if let Some(docs) = map.get(path.as_str()) {
+                    mark_docs_before(&mut deleted, docs, tag.upto);
                 }
             }
         }
@@ -732,4 +735,106 @@ fn decided(decision: [bool; 2], call: usize, what: &str) -> Result<()> {
              depends on the consumer JVM's heap (compressed oops), which froe cannot see"
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::super::apply_tests::{
+        add_call, apply_outcome, del_subtree, live_paths, test_scratch, test_settings,
+    };
+    use super::super::tests::Memory;
+    use super::*;
+
+    fn assert_segments(session: &Session<'_>, expected: &[(usize, i32)]) {
+        assert_eq!(session.segments.len(), expected.len());
+        for (segment, &(deletes_from, deleted)) in session.segments.iter().zip(expected) {
+            assert_eq!(
+                (segment.deletes_from, segment.deleted_count()),
+                (deletes_from, deleted)
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_apply_now_advances_deletes_from_with_exact_results() {
+        let scratch = test_scratch("repeated_apply_now");
+        let mut memory = Memory::default();
+        let settings = test_settings();
+        let budget = SortBudget::of_bytes(1 << 20);
+        let (s1, s2) = (scratch.join("s1"), scratch.join("s2"));
+        let (runs1, runs2) = (RunLocation::new(&s1, "runs"), RunLocation::new(&s2, "runs"));
+        let calls1 = [
+            add_call("/a/1"),
+            add_call("/a/2"),
+            add_call("/b/1"),
+            add_call("/b/2"),
+        ];
+        let p1 = SessionPlaces {
+            files: &memory,
+            listing: &[],
+            scratch: &s1,
+            runs: &runs1,
+            budget: &budget,
+        };
+        let outcome1 = run_session(p1, &calls1, &settings).expect("session 1");
+        apply_outcome(&mut memory, &outcome1);
+
+        let listing2: Vec<String> = memory.files.keys().cloned().collect();
+        let p2 = SessionPlaces {
+            files: &memory,
+            listing: &listing2,
+            scratch: &s2,
+            runs: &runs2,
+            budget: &budget,
+        };
+        let mut session = Session::open(p2, &settings).expect("open session");
+        let mut writer = None;
+        assert_segments(&session, &[(0, 0)]);
+
+        session
+            .call(&mut writer, &del_subtree("/a"), 1)
+            .expect("delete /a");
+        assert_eq!(session.deletes.buffered.len(), 2);
+        session.apply_now().expect("first apply_now");
+        assert_segments(&session, &[(2, 2)]);
+
+        // Calling apply_now again with no new deletes keeps deletes_from and counts unchanged.
+        session.apply_now().expect("second apply_now");
+        assert_segments(&session, &[(2, 2)]);
+
+        // Flush a new segment with a same-generation prefix delete and an older-segment delete.
+        for (i, req) in [
+            add_call("/c/1/child"),
+            del_subtree("/c/1"),
+            add_call("/c/2"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            session.call(&mut writer, req, i + 2).expect("call");
+        }
+        let flushed = writer.take().expect("active writer");
+        session.flush(flushed).expect("flush new segment");
+        assert_segments(&session, &[(2, 2), (0, 0)]);
+
+        session.apply_now().expect("third apply_now");
+        let total = session.deletes.buffered.len();
+        assert_segments(&session, &[(total, 2), (total, 1)]);
+
+        let del_b1 = WriterCall::DeleteTerm {
+            path: "/b/1".to_owned(),
+        };
+        session.call(&mut writer, &del_b1, 5).expect("delete /b/1");
+        session.apply_now().expect("fourth apply_now");
+        let total = session.deletes.buffered.len();
+        assert_segments(&session, &[(total, 3), (total, 1)]);
+
+        let outcome2 = session.close(writer).expect("close session");
+        apply_outcome(&mut memory, &outcome2);
+        let expected: BTreeSet<String> = ["/b/2", "/c/2"].into_iter().map(str::to_owned).collect();
+        assert_eq!(live_paths(&memory), expected);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
 }

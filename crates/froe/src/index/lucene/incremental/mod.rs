@@ -55,7 +55,7 @@ pub mod suggester;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
@@ -63,7 +63,7 @@ use crate::error::{Error, Result};
 use crate::index::lucene::codec::live_documents::write_live_documents;
 use crate::index::lucene::codec::segment_info::SegmentDirectory;
 use crate::index::lucene::read::Reader;
-use crate::index::lucene::segment_reader::{IndexFiles, SegmentFiles};
+use crate::index::lucene::segment_reader::{DecodedPosting, IndexFiles, SegmentFiles};
 use crate::index::lucene::segments::{
     CommitFile, SegmentEntry, generation_from_commit_file_name, read_commit_file,
 };
@@ -442,6 +442,72 @@ fn field_infos_of(
         .collect())
 }
 
+/// Indexes `paths` by path string to document numbers, in ascending document order.
+fn index_paths(paths: &[String]) -> HashMap<&str, Vec<usize>> {
+    let mut by_path: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (document, path) in paths.iter().enumerate() {
+        by_path.entry(path.as_str()).or_default().push(document);
+    }
+    by_path
+}
+
+/// Marks ascending `docs` strictly before `upto` as deleted in `flags`, returning
+/// how many were newly deleted.
+fn mark_docs_before(flags: &mut [bool], docs: &[usize], upto: i32) -> usize {
+    let limit = usize::try_from(upto).unwrap_or(0);
+    let end = docs.partition_point(|&document| document < limit);
+    let mut newly = 0usize;
+    for &document in &docs[..end] {
+        if let Some(gone) = flags.get_mut(document)
+            && !*gone
+        {
+            *gone = true;
+            newly += 1;
+        }
+    }
+    newly
+}
+
+/// Marks all matching entries in `sorted_paths` strictly before `upto` as deleted.
+fn mark_prefix_before(
+    flags: &mut [bool],
+    sorted_paths: &[(&str, usize)],
+    prefix: &str,
+    upto: i32,
+) -> usize {
+    let limit = usize::try_from(upto).unwrap_or(0);
+    let start = sorted_paths.partition_point(|&(path, _)| path < prefix);
+    let mut newly = 0usize;
+    for &(path, document) in &sorted_paths[start..] {
+        if !path.starts_with(prefix) {
+            break;
+        }
+        if document < limit
+            && let Some(gone) = flags.get_mut(document)
+            && !*gone
+        {
+            *gone = true;
+            newly += 1;
+        }
+    }
+    newly
+}
+
+/// Marks every posting's document in `flags`, returning how many were newly deleted.
+fn mark_postings_deleted(postings: &[DecodedPosting], flags: &mut [bool]) -> usize {
+    let mut newly = 0usize;
+    for posting in postings {
+        let at = usize::try_from(posting.document).unwrap_or(usize::MAX);
+        if let Some(gone) = flags.get_mut(at)
+            && !*gone
+        {
+            *gone = true;
+            newly += 1;
+        }
+    }
+    newly
+}
+
 /// Applies the buffered deletes that reach a segment the session did not
 /// flush — every one for a segment of the index, those buffered after its
 /// merge for one the session merged (read through `files`, which must see
@@ -470,25 +536,26 @@ fn apply_to_existing(
     });
     let mut newly = 0usize;
     for (delete, _) in reaching {
-        for term in &terms {
-            let matches = match delete {
-                BufferedDelete::Term(path) => term.term == path.as_bytes(),
-                BufferedDelete::Prefix(prefix) => term.term.starts_with(prefix.as_bytes()),
-            };
-            if !matches {
-                continue;
+        match delete {
+            BufferedDelete::Term(path) => {
+                let target = path.as_bytes();
+                if let Ok(index) = terms.binary_search_by(|term| term.term.as_slice().cmp(target)) {
+                    newly += mark_postings_deleted(&terms[index].postings, flags);
+                }
             }
-            for posting in &term.postings {
-                let at = usize::try_from(posting.document).unwrap_or(usize::MAX);
-                if let Some(gone) = flags.get_mut(at)
-                    && !*gone
-                {
-                    *gone = true;
-                    newly += 1;
+            BufferedDelete::Prefix(prefix) => {
+                let prefix_bytes = prefix.as_bytes();
+                let start = terms.partition_point(|term| term.term.as_slice() < prefix_bytes);
+                for term in &terms[start..] {
+                    if !term.term.starts_with(prefix_bytes) {
+                        break;
+                    }
+                    newly += mark_postings_deleted(&term.postings, flags);
                 }
             }
         }
     }
+    segment.deletes_from = deletes.buffered.len();
     if newly > 0 {
         segment.pending = true;
     }
@@ -505,11 +572,20 @@ fn apply_to_new(
     paths: &[String],
     generation: usize,
 ) -> usize {
+    let reaching = deletes
+        .buffered
+        .get(segment.deletes_from..)
+        .unwrap_or_default();
+    if reaching.is_empty() {
+        return 0;
+    }
     let flags = segment
         .deleted
         .get_or_insert_with(|| vec![false; paths.len()]);
+    let mut by_path: Option<HashMap<&str, Vec<usize>>> = None;
+    let mut sorted_paths: Option<Vec<(&str, usize)>> = None;
     let mut newly = 0usize;
-    for (delete, tag) in &deletes.buffered {
+    for (delete, tag) in reaching {
         let upto = if tag.generation > generation {
             i32::MAX
         } else if tag.generation == generation && matches!(delete, BufferedDelete::Prefix(_)) {
@@ -517,20 +593,28 @@ fn apply_to_new(
         } else {
             continue;
         };
-        for (document, path) in paths.iter().enumerate() {
-            let reached = match delete {
-                BufferedDelete::Term(term) => path == term,
-                BufferedDelete::Prefix(prefix) => path.starts_with(prefix.as_str()),
-            };
-            if i32::try_from(document).is_ok_and(|document| document < upto)
-                && reached
-                && !flags[document]
-            {
-                flags[document] = true;
-                newly += 1;
+        match delete {
+            BufferedDelete::Term(term) => {
+                let map = by_path.get_or_insert_with(|| index_paths(paths));
+                if let Some(docs) = map.get(term.as_str()) {
+                    newly += mark_docs_before(flags, docs, upto);
+                }
+            }
+            BufferedDelete::Prefix(prefix) => {
+                let sorted = sorted_paths.get_or_insert_with(|| {
+                    let mut entries: Vec<(&str, usize)> = paths
+                        .iter()
+                        .enumerate()
+                        .map(|(document, path)| (path.as_str(), document))
+                        .collect();
+                    entries.sort_unstable();
+                    entries
+                });
+                newly += mark_prefix_before(flags, sorted, prefix, upto);
             }
         }
     }
+    segment.deletes_from = deletes.buffered.len();
     if newly > 0 {
         segment.pending = true;
     }
@@ -586,4 +670,186 @@ pub(crate) fn lucene_diagnostics(
     map.iter()
         .map(|(key, value)| (key.to_owned(), value.clone()))
         .collect()
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use std::collections::BTreeSet;
+    use std::path::PathBuf;
+
+    use super::tests::Memory;
+    use super::*;
+    use crate::external_sort::{RunLocation, SortBudget};
+    use crate::index::lucene::codec::postings::IndexOptions;
+    use crate::index::lucene::segment_reader::SegmentFiles;
+    use crate::index::lucene::writer::{Document, Field, SegmentCodec, StoredValue, Token};
+
+    pub(super) fn path_doc(path: &str) -> Document {
+        let mut field = Field::indexed(
+            ":path",
+            IndexOptions::Documents,
+            vec![Token::new(
+                path.as_bytes().to_vec(),
+                1,
+                0,
+                i32::try_from(path.len()).unwrap_or(i32::MAX),
+            )],
+        );
+        field.omit_norms = true;
+        field.stored = Some(StoredValue::Text(path.to_owned()));
+        Document::new().with(field)
+    }
+
+    pub(super) fn apply_outcome(memory: &mut Memory, outcome: &SessionOutcome) {
+        for name in &outcome.removed {
+            memory.files.remove(name);
+        }
+        for (name, path) in &outcome.written {
+            memory
+                .files
+                .insert(name.clone(), std::fs::read(path).expect("written file"));
+        }
+    }
+
+    pub(super) fn live_paths(memory: &Memory) -> BTreeSet<String> {
+        let listing: Vec<String> = memory.files.keys().cloned().collect();
+        let Some(commit) = latest_commit(memory, &listing).expect("latest_commit") else {
+            return BTreeSet::new();
+        };
+        let mut paths = BTreeSet::new();
+        for entry in &commit.segments {
+            let reader = SegmentFiles::open(memory, entry).expect("open segment");
+            let stored = reader.stored_documents().expect("stored documents");
+            for (doc, entry) in stored.iter().enumerate() {
+                let doc_id = i32::try_from(doc).expect("doc id");
+                if !reader.is_live(doc_id) {
+                    continue;
+                }
+                for (_, value) in &entry.fields {
+                    if let StoredValue::Text(path) = value {
+                        paths.insert(path.clone());
+                    }
+                }
+            }
+        }
+        paths
+    }
+
+    pub(super) fn test_settings() -> WriterSettings {
+        WriterSettings {
+            codec: SegmentCodec::Oak,
+            merge_policy: MergePolicyChoice::Tiered,
+            timestamps: vec![1_700_000_000_000],
+            near_real_time: false,
+        }
+    }
+
+    pub(super) fn test_scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "froe_session_{tag}_{}_{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    pub(super) fn add_call(path: &str) -> WriterCall {
+        WriterCall::Add {
+            path: path.to_owned(),
+            document: path_doc(path),
+        }
+    }
+
+    pub(super) fn upd_call(path: &str) -> WriterCall {
+        WriterCall::Update {
+            path: path.to_owned(),
+            document: path_doc(path),
+        }
+    }
+
+    pub(super) fn del_subtree(path: &str) -> WriterCall {
+        WriterCall::DeleteSubtree {
+            path: path.to_owned(),
+        }
+    }
+
+    #[test]
+    fn large_batch_updates_and_prefix_deletes_produce_exact_live_docs() {
+        let scratch = test_scratch("large_batch");
+        let mut memory = Memory::default();
+        let settings = test_settings();
+        let budget = SortBudget::of_bytes(1 << 22);
+
+        // Session 1: 2,500 initial docs plus 500 same-session updates (tests flush Term lookup).
+        let mut calls1 = Vec::with_capacity(3000);
+        for i in 0..1000 {
+            calls1.push(add_call(&format!("/a/{i}")));
+            calls1.push(add_call(&format!("/b/sub/{i}")));
+        }
+        for i in 0..500 {
+            calls1.push(add_call(&format!("/c/{i}")));
+            calls1.push(upd_call(&format!("/c/{i}")));
+        }
+        let s1 = scratch.join("s1");
+        let runs1 = RunLocation::new(&s1, "runs");
+        let outcome1 = run_session(
+            SessionPlaces {
+                files: &memory,
+                listing: &[],
+                scratch: &s1,
+                runs: &runs1,
+                budget: &budget,
+            },
+            &calls1,
+            &settings,
+        )
+        .expect("session 1");
+        apply_outcome(&mut memory, &outcome1);
+
+        // Session 2: thousands of updates & prefix deletes against existing and newly flushed segments.
+        let mut calls2 = Vec::with_capacity(3600);
+        calls2.push(del_subtree("/a"));
+        for i in 0..1000 {
+            calls2.push(upd_call(&format!("/b/sub/{i}")));
+        }
+        for i in (0..500).step_by(2) {
+            calls2.push(del_subtree(&format!("/c/{i}")));
+        }
+        for i in 0..1500 {
+            calls2.push(del_subtree(&format!("/missing/{i}")));
+        }
+        calls2.extend([
+            add_call("/b/sub/extra"),
+            del_subtree("/b/sub/999"),
+            del_subtree("/b"),
+            add_call("/b/kept"),
+        ]);
+
+        let s2 = scratch.join("s2");
+        let runs2 = RunLocation::new(&s2, "runs");
+        let listing2: Vec<String> = memory.files.keys().cloned().collect();
+        let outcome2 = run_session(
+            SessionPlaces {
+                files: &memory,
+                listing: &listing2,
+                scratch: &s2,
+                runs: &runs2,
+                budget: &budget,
+            },
+            &calls2,
+            &settings,
+        )
+        .expect("session 2");
+        apply_outcome(&mut memory, &outcome2);
+
+        let mut expected: BTreeSet<String> = (0..500)
+            .filter(|i| i % 2 != 0)
+            .map(|i| format!("/c/{i}"))
+            .collect();
+        expected.insert("/b/kept".to_owned());
+
+        assert_eq!(live_paths(&memory), expected);
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
 }
