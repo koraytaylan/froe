@@ -16,6 +16,10 @@ use crate::tika::pdf::filter::decode_stream;
 
 /// More xref stream rows than this are refused rather than iterated.
 const LARGEST_XREF_STREAM_ROWS: u64 = 2_000_000;
+/// Maximum times a single object stream may be re-read across one xref table.
+const MAX_OBJECT_STREAM_REREADS: usize = 64;
+/// Maximum cumulative decoded bytes across all object stream reads (512 MiB).
+const MAX_OBJECT_STREAM_DECODED_BYTES: u64 = (crate::tika::pdf::filter::MAXIMUM_DECODED as u64) * 2;
 /// The image's `MaxHeapSize` (JDK 21 ergonomics: a quarter of its 8 GiB
 /// container, measured): no larger array can be allocated. A smaller one
 /// is assumed to fit (a fresh JVM allocated 2,071,986,160 bytes); only a
@@ -206,6 +210,16 @@ impl CosParser<'_> {
         else {
             return Ok(());
         };
+        let reads = self.object_stream_reads.entry(stream_number).or_insert(0);
+        *reads += 1;
+        if *reads > MAX_OBJECT_STREAM_REREADS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::WallClock,
+                format!(
+                    "object stream {stream_number} decoded more than {MAX_OBJECT_STREAM_REREADS} times"
+                ),
+            ));
+        }
         let objects = match self.read_object_stream(&stream) {
             Ok(objects) => objects,
             Err(PdfError::Io(_)) => return Ok(()),
@@ -227,10 +241,19 @@ impl CosParser<'_> {
     /// `new PDFObjectStreamParser(stream, document).parse()`: each
     /// object's number and value (`None` for `null`), in offset order.
     pub(crate) fn read_object_stream(
-        &self,
+        &mut self,
         stream: &Stream,
     ) -> PdfResult<Vec<(i64, Option<Object>)>> {
         let decoded = decode_stream(stream, &self.pool)?;
+        self.object_stream_decoded_bytes = self
+            .object_stream_decoded_bytes
+            .saturating_add(decoded.len() as u64);
+        if self.object_stream_decoded_bytes > MAX_OBJECT_STREAM_DECODED_BYTES {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                format!("decoded object streams beyond {MAX_OBJECT_STREAM_DECODED_BYTES} bytes"),
+            ));
+        }
         let count = dictionary_int(&self.pool, &stream.dictionary, "N", -1)?;
         if count == -1 {
             return Err(PdfError::Io("/N entry missing in object stream".into()));
@@ -530,6 +553,45 @@ mod tests {
                 PdfError::Undecidable(crate::tika::Undecidable::StackDepth, _)
             ),
             "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn empty_object_stream_referenced_by_many_keys_hits_reread_limit() {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let stream_offset = pdf.len() as i64;
+        pdf.extend_from_slice(
+            b"10 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n",
+        );
+
+        let mut parser = CosParser::new(&pdf);
+        parser
+            .document_xref
+            .insert(object_key(10, 0), stream_offset);
+        for id in 100..200_i64 {
+            parser.document_xref.insert(object_key(id, 0), -10);
+        }
+
+        let mut err = None;
+        for id in 100..200_i64 {
+            if let Err(error) = parser.parse_object_dynamically(id, 0, false) {
+                err = Some(error);
+                break;
+            }
+        }
+        assert!(
+            matches!(
+                err,
+                Some(PdfError::Undecidable(
+                    crate::tika::Undecidable::WallClock,
+                    _
+                ))
+            ),
+            "unexpected error: {err:?}"
+        );
+        assert_eq!(
+            parser.object_stream_reads.get(&10).copied(),
+            Some(MAX_OBJECT_STREAM_REREADS + 1)
         );
     }
 }

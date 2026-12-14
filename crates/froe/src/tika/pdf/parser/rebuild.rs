@@ -62,6 +62,7 @@ impl CosParser<'_> {
         self.bf_search_for_objects()?;
         let found = self.bf_objects.clone().unwrap_or_default();
         self.resolver.reset();
+        self.object_stream_reads.clear();
         self.resolver.next_xref_object(0);
         for (key, offset) in found.entries() {
             self.resolver.set_xref(key, offset);

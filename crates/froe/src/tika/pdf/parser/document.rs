@@ -60,6 +60,10 @@ pub(crate) struct CosParser<'a> {
     pub(crate) object_depth: usize,
     /// Current recursion depth of `parse_dictionary_recursive`.
     pub(crate) dictionary_depth: usize,
+    /// Number of times each object stream number has been decoded.
+    pub(crate) object_stream_reads: HashMap<i32, usize>,
+    /// Cumulative decoded bytes across all object stream reads.
+    pub(crate) object_stream_decoded_bytes: u64,
 }
 
 /// `String.split("-")`: trailing empty parts dropped.
@@ -110,6 +114,8 @@ impl<'a> CosParser<'a> {
             bare_aliases: HashMap::new(),
             object_depth: 0,
             dictionary_depth: 0,
+            object_stream_reads: HashMap::new(),
+            object_stream_decoded_bytes: 0,
         }
     }
 
