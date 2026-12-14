@@ -100,37 +100,113 @@ fn utf16_units(bytes: &[u8], big_endian: bool) -> Vec<u16> {
         .decode_complete(bytes)
 }
 
-/// `kid.equals(element)` for the classes a kids array holds: a
-/// `COSObject` by identity (one per key), `COSInteger` by `intValue`,
-/// `COSFloat` by float bits, `COSName`, `COSBoolean` and `COSNull` by
-/// value, `COSString` by `getString()` (parsed strings are never forced
-/// hexadecimal), arrays, dictionaries and streams by identity.
-fn java_equals(kid: &Element, element: &Element) -> bool {
-    match (&kid.object, &element.object) {
-        (Object::Reference(left), Object::Reference(right)) => left == right,
-        (Object::Integer(left), Object::Integer(right)) => *left as i32 == *right as i32,
-        (Object::Real(left), Object::Real(right)) => left == right,
-        (Object::Name(left), Object::Name(right)) => left == right,
-        (Object::Boolean(left), Object::Boolean(right)) => left == right,
-        (Object::Null, Object::Null) => true,
-        (Object::String(left), Object::String(right)) => {
-            left == right || text_units(left) == text_units(right)
+/// Canonical equality key matching `COSArray.remove(kid)` (`COSObject`,
+/// `COSInteger` by `intValue`, `COSFloat` by float bits, `COSName`,
+/// `COSBoolean`, `COSNull`, `COSString` by `getString()`, and direct
+/// containers by element identity).
+#[derive(PartialEq, Eq, Hash)]
+enum EqualsKey {
+    /// `COSObject`: same `ObjectKey`.
+    Reference(ObjectKey),
+    /// `COSInteger`: same `intValue`.
+    Integer(i32),
+    /// `COSFloat`: same float bits.
+    Real(u32),
+    /// `COSName`: same decoded name.
+    Name(Rc<str>),
+    /// `COSBoolean`.
+    Boolean(bool),
+    /// `COSNull`.
+    Null,
+    /// `COSString`: same `getString()` UTF-16 units.
+    String(Vec<u16>),
+    /// Direct arrays, dictionaries, and streams: compared by element identity.
+    Identity(usize),
+}
+
+impl EqualsKey {
+    /// Equality key for `element`.
+    fn of(element: &Element) -> Self {
+        match &element.object {
+            Object::Reference(key) => Self::Reference(*key),
+            Object::Integer(value) => Self::Integer(*value as i32),
+            Object::Real(real) => Self::Real(real.value.to_bits()),
+            Object::Name(name) => Self::Name(Rc::clone(name)),
+            Object::Boolean(value) => Self::Boolean(*value),
+            Object::Null => Self::Null,
+            Object::String(bytes) => Self::String(text_units(bytes)),
+            Object::Array(_) | Object::Dictionary(_) | Object::Stream(_) => {
+                Self::Identity(element.id)
+            }
         }
-        (
-            Object::Array(_) | Object::Dictionary(_) | Object::Stream(_),
-            Object::Array(_) | Object::Dictionary(_) | Object::Stream(_),
-        ) => kid.id == element.id,
-        _ => false,
     }
 }
 
-/// `COSArray.remove(kid)`: the first element `equals` to the kid.
-fn remove_equal(elements: &mut Vec<Element>, kid: &Element) {
-    if let Some(index) = elements
-        .iter()
-        .position(|element| java_equals(kid, element))
-    {
-        elements.remove(index);
+/// A `/Kids` array supporting `O(1)` amortized front-removal by
+/// `COSArray.remove(kid)` equality (`EqualsKey`).
+#[derive(Default)]
+struct KidsArray {
+    /// Slots in array order; removed elements become `None`.
+    elements: Vec<Option<Element>>,
+    /// Intrusive singly-linked FIFO queues of indices per `EqualsKey`.
+    next: Vec<Option<usize>>,
+    /// `(head, tail)` index in `elements` for each active `EqualsKey`.
+    queues: HashMap<EqualsKey, (usize, usize)>,
+}
+
+impl KidsArray {
+    /// Builds an indexed `/Kids` array from its initial elements.
+    fn new(elements: Vec<Element>) -> Self {
+        let len = elements.len();
+        let mut next = vec![None; len];
+        let mut queues: HashMap<EqualsKey, (usize, usize)> = HashMap::new();
+        for (index, element) in elements.iter().enumerate() {
+            let key = EqualsKey::of(element);
+            match queues.get_mut(&key) {
+                Some((_, tail)) => {
+                    next[*tail] = Some(index);
+                    *tail = index;
+                }
+                None => {
+                    queues.insert(key, (index, index));
+                }
+            }
+        }
+        Self {
+            elements: elements.into_iter().map(Some).collect(),
+            next,
+            queues,
+        }
+    }
+
+    /// Snapshot of the elements currently in the array.
+    fn snapshot(&self) -> Vec<Element> {
+        self.elements.iter().flatten().cloned().collect()
+    }
+
+    /// `COSArray.remove(kid)`: removes the first remaining element `equals`
+    /// to `kid`, in `O(1)` amortized time.
+    fn remove_equal(&mut self, kid: &Element) {
+        let key = EqualsKey::of(kid);
+        let Some((head, _)) = self.queues.get_mut(&key) else {
+            return;
+        };
+        let index = *head;
+        self.elements[index] = None;
+        if let Some(next_head) = self.next[index].take() {
+            *head = next_head;
+        } else {
+            self.queues.remove(&key);
+        }
+    }
+
+    /// Consumes the array into its surviving COS objects, in order.
+    fn into_objects(self) -> Vec<Object> {
+        self.elements
+            .into_iter()
+            .flatten()
+            .map(|element| element.object)
+            .collect()
     }
 }
 
@@ -152,7 +228,7 @@ struct PageCheck<'p> {
     /// The detached catalog.
     detached: Option<Object>,
     /// Kids arrays taken apart, by where they live.
-    arrays: HashMap<ArrayPlace, Vec<Element>>,
+    arrays: HashMap<ArrayPlace, KidsArray>,
     /// The order in which arrays were taken apart (written back in it).
     array_order: Vec<ArrayPlace>,
     /// The next element identity.
@@ -219,7 +295,7 @@ impl PageCheck<'_> {
     }
 
     /// The elements of a kids array, taken apart on first use.
-    fn array(&mut self, place: ArrayPlace) -> &mut Vec<Element> {
+    fn array(&mut self, place: ArrayPlace) -> &mut KidsArray {
         if !self.arrays.contains_key(&place) {
             let array = match place {
                 ArrayPlace::Whole(key) => self.object(key).cloned(),
@@ -240,7 +316,7 @@ impl PageCheck<'_> {
                     .collect(),
                 _ => Vec::new(),
             };
-            self.arrays.insert(place, elements);
+            self.arrays.insert(place, KidsArray::new(elements));
             self.array_order.push(place);
         }
         self.arrays.entry(place).or_default()
@@ -256,12 +332,12 @@ impl PageCheck<'_> {
         }
         let mut count = 0_i32;
         if let Some(kids) = self.kids_place(place) {
-            let snapshot = self.array(kids).clone();
+            let snapshot = self.array(kids).snapshot();
             for kid in snapshot {
                 let key = match kid.object {
                     Object::Reference(key) if !self.seen.contains(&key) => key,
                     _ => {
-                        remove_equal(self.array(kids), &kid);
+                        self.array(kids).remove_equal(&kid);
                         continue;
                     }
                 };
@@ -285,7 +361,7 @@ impl PageCheck<'_> {
     ) -> PdfResult<i32> {
         let object = self.object(key).cloned();
         let Some(object) = object.filter(|object| *object != Object::Null) else {
-            remove_equal(self.array(kids), kid);
+            self.array(kids).remove_equal(kid);
             return Ok(0);
         };
         let Some(dictionary) = object.as_dictionary() else {
@@ -305,12 +381,10 @@ impl PageCheck<'_> {
     /// The kids arrays put back where they live.
     fn write_back(&mut self) {
         for place in self.array_order.clone() {
-            let Some(elements) = self.arrays.remove(&place) else {
+            let Some(kids) = self.arrays.remove(&place) else {
                 continue;
             };
-            let array = Object::Array(Rc::new(
-                elements.into_iter().map(|element| element.object).collect(),
-            ));
+            let array = Object::Array(Rc::new(kids.into_objects()));
             match place {
                 ArrayPlace::Whole(key) => {
                     if let Some(object) = self.object(key) {
@@ -384,5 +458,113 @@ impl CosParser<'_> {
             }
         }
         result.map(|()| detached)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey};
+    use crate::tika::pdf::parser::document::CosParser;
+
+    fn key(number: u64) -> ObjectKey {
+        ObjectKey {
+            number,
+            generation: 0,
+        }
+    }
+
+    fn dict_obj(entries: Vec<(&str, Object)>) -> Object {
+        let mut dict = Dictionary::new();
+        for (name, value) in entries {
+            dict.set(name, value);
+        }
+        Object::Dictionary(Rc::new(dict))
+    }
+
+    #[test]
+    fn check_pages_filters_fifty_thousand_invalid_and_duplicate_kids_in_linear_time() {
+        let mut parser = CosParser::new(b"");
+        parser.trailer_was_rebuilt = true;
+
+        let catalog_key = key(1);
+        let root_pages_key = key(2);
+        let child_pages_key = key(3);
+        let page1_key = key(4);
+        let page2_key = key(5);
+        let leaf_page_key = key(6);
+
+        let mut kids = Vec::with_capacity(50_005);
+        kids.push(Object::Reference(child_pages_key));
+        kids.push(Object::Reference(page1_key));
+        for idx in 0..25_000_i64 {
+            kids.push(Object::Integer(idx));
+            kids.push(Object::Reference(
+                key(100_000 + u64::try_from(idx).unwrap()),
+            ));
+        }
+        // Duplicate `/Pages` kid removes the *first* `child_pages_key` (index 0),
+        // preserving `COSArray.remove(kid)` semantics.
+        kids.push(Object::Reference(child_pages_key));
+        kids.push(Object::Null);
+        kids.push(Object::String(Rc::from(b"bad".as_slice())));
+        kids.push(Object::Reference(page2_key));
+
+        parser.pool.table.insert(
+            catalog_key,
+            Ok(dict_obj(vec![
+                ("Type", Object::Name(Rc::from("Catalog"))),
+                ("Pages", Object::Reference(root_pages_key)),
+            ])),
+        );
+        parser.pool.table.insert(
+            root_pages_key,
+            Ok(dict_obj(vec![
+                ("Type", Object::Name(Rc::from("Pages"))),
+                ("Kids", Object::Array(Rc::new(kids))),
+            ])),
+        );
+        parser.pool.table.insert(
+            child_pages_key,
+            Ok(dict_obj(vec![
+                ("Type", Object::Name(Rc::from("Pages"))),
+                (
+                    "Kids",
+                    Object::Array(Rc::new(vec![Object::Reference(leaf_page_key)])),
+                ),
+            ])),
+        );
+        for page_key in [page1_key, page2_key, leaf_page_key] {
+            parser.pool.table.insert(
+                page_key,
+                Ok(dict_obj(vec![("Type", Object::Name(Rc::from("Page")))])),
+            );
+        }
+
+        let detached = parser.check_pages(catalog_key, None).unwrap();
+        assert!(detached.is_none());
+
+        let root_pages = parser
+            .pool
+            .table
+            .get(&root_pages_key)
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .as_dictionary()
+            .unwrap();
+        assert_eq!(root_pages.get("Count"), Some(&Object::Integer(3)));
+        let Some(Object::Array(surviving)) = root_pages.get("Kids") else {
+            panic!("expected Kids array");
+        };
+        assert_eq!(
+            surviving.as_slice(),
+            &[
+                Object::Reference(page1_key),
+                Object::Reference(child_pages_key),
+                Object::Reference(page2_key),
+            ]
+        );
     }
 }
