@@ -13,6 +13,13 @@ use crate::writer::content_edit::model::{
     BinarySource, Condition, ContentPath, NodeSpec, Operation, TypedProperty, TypedValue,
 };
 
+fn is_bidi_format_char(character: char) -> bool {
+    matches!(
+        character,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 fn push_string(buffer: &mut String, text: &str) {
     buffer.push('"');
     for character in text.chars() {
@@ -22,7 +29,7 @@ fn push_string(buffer: &mut String, text: &str) {
             '\n' => buffer.push_str("\\n"),
             '\r' => buffer.push_str("\\r"),
             '\t' => buffer.push_str("\\t"),
-            control if u32::from(control) < 0x20 => {
+            control if control.is_control() || is_bidi_format_char(control) => {
                 let _ = write!(buffer, "\\u{:04x}", u32::from(control));
             }
             other => buffer.push(other),
@@ -316,4 +323,48 @@ pub fn print_operation(operation: &Operation) -> String {
     }
     buffer.push('}');
     buffer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::push_string;
+    use crate::writer::content_edit::format::json::{Json, parse_json};
+
+    #[test]
+    fn escapes_del_c1_controls_and_bidi_chars_and_round_trips_through_json() {
+        let input = concat!(
+            "plain\u{0000}\u{001f}\n\r\t",
+            "\u{007f}\u{0080}\u{0085}\u{009f}",
+            "\u{061c}\u{200e}\u{200f}",
+            "\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}",
+            "\u{2066}\u{2067}\u{2068}\u{2069}",
+            "é😀"
+        );
+        let mut encoded = String::new();
+        push_string(&mut encoded, input);
+
+        assert_eq!(
+            encoded,
+            concat!(
+                "\"plain\\u0000\\u001f\\n\\r\\t",
+                "\\u007f\\u0080\\u0085\\u009f",
+                "\\u061c\\u200e\\u200f",
+                "\\u202a\\u202b\\u202c\\u202d\\u202e",
+                "\\u2066\\u2067\\u2068\\u2069",
+                "é😀\""
+            )
+        );
+        for forbidden in [
+            '\u{007f}', '\u{0080}', '\u{009f}', '\u{061c}', '\u{200e}', '\u{200f}', '\u{202e}',
+            '\u{2066}', '\u{2069}',
+        ] {
+            assert!(!encoded.contains(forbidden));
+        }
+
+        let decoded = parse_json(&encoded).expect("valid JSON");
+        match decoded {
+            Json::String(text) => assert_eq!(text, input),
+            other => panic!("expected Json::String, got {other:?}"),
+        }
+    }
 }
