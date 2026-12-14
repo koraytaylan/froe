@@ -3,6 +3,8 @@
 //! property paths — `FulltextIndexPlanner`'s helpers of oak-search 1.90.0
 //! (Apache-2.0).
 
+use std::collections::HashSet;
+
 use super::{NT_BASE, PlanResult, depth, nt_base_rule};
 use crate::index::IndexError;
 use crate::index::lucene::documents::rules::{AppliedRule, PropertyDefinition};
@@ -90,10 +92,11 @@ fn all_values(
     let Some(list) = &restriction.list else {
         return Ok(None);
     };
+    let mut seen: HashSet<String> = HashSet::new();
     let mut values: Vec<String> = Vec::new();
     for value in list {
         for text in read_values(value, binaries)? {
-            if !values.contains(&text) {
+            if seen.insert(text.clone()) {
                 values.push(text);
             }
         }
@@ -397,4 +400,50 @@ fn is_aggregated(rule: &AppliedRule<'_>, node_path: &str) -> bool {
                 .zip(&elements)
                 .all(|(pattern, element)| pattern == "*" || pattern == element)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::query::model::values::conversion::NO_STORE;
+
+    #[test]
+    fn all_values_deduplicates_large_in_list_linearly_preserving_order() {
+        let mut list = Vec::with_capacity(55_000);
+        // 50,000 unique values in descending order, plus 5,000 interleaved duplicates
+        // to verify exact first-seen insertion order is preserved.
+        for i in (0..50_000).rev() {
+            list.push(PropertyValue::single(
+                PropertyType::String,
+                Value::String(JavaText::from(format!("v{i}"))),
+            ));
+            if i % 10 == 0 {
+                list.push(PropertyValue::single(
+                    PropertyType::String,
+                    Value::String(JavaText::from(format!("v{i}"))),
+                ));
+            }
+        }
+        let mut restriction = PropertyRestriction::new("p");
+        restriction.list = Some(list);
+
+        let started = Instant::now();
+        let values = all_values(&restriction, NO_STORE)
+            .expect("in memory")
+            .expect("IN list");
+        let elapsed = started.elapsed();
+
+        assert!(
+            elapsed.as_secs_f64() < 2.0,
+            "55,000-value all_values took {elapsed:?}"
+        );
+        assert_eq!(values.len(), 50_000);
+        assert_eq!(values.first().map(String::as_str), Some("v49999"));
+        assert_eq!(values.last().map(String::as_str), Some("v0"));
+        for (pos, got) in values.iter().enumerate() {
+            assert_eq!(got, &format!("v{}", 49_999 - pos));
+        }
+    }
 }
