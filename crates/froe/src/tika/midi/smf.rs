@@ -82,18 +82,16 @@ pub(crate) struct Track {
 }
 
 impl Track {
-    /// `Track.add`: an empty end-of-track meta event only moves the end;
-    /// any other event goes after every event whose tick is not later.
+    /// Appends an event during track parsing: an empty end-of-track meta
+    /// event only moves `end`; any other event is pushed and `end` is
+    /// updated. Callers must stably sort `events` by `tick` once all
+    /// events have been added.
     fn add(&mut self, event: Event) {
+        self.end = self.end.max(event.tick);
         if matches!(&event.message, Message::Meta(END_OF_TRACK, data) if data.is_empty()) {
-            self.end = self.end.max(event.tick);
             return;
         }
-        let at = self
-            .events
-            .partition_point(|existing| existing.tick <= event.tick);
-        self.end = self.end.max(event.tick);
-        self.events.insert(at, event);
+        self.events.push(event);
     }
 }
 
@@ -376,5 +374,71 @@ fn track(data: &[u8]) -> Result<Track, SmfError> {
             break;
         }
     }
+    track.events.sort_by_key(|event| event.tick);
     Ok(track)
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use super::{Message, Skip, read};
+
+    fn push_vlq(out: &mut Vec<u8>, value: u64) {
+        let mut chunks = [0_u8; 10];
+        let mut count = 0;
+        let mut remaining = value;
+        loop {
+            chunks[count] = u8::try_from(remaining & 0x7F).expect("7-bit byte");
+            count += 1;
+            remaining >>= 7;
+            if remaining == 0 {
+                break;
+            }
+        }
+        for index in (0..count).rev() {
+            let continuation = if index > 0 { 0x80 } else { 0 };
+            out.push(chunks[index] | continuation);
+        }
+    }
+
+    #[test]
+    fn negative_delta_events_sort_linearly_with_fifo_order() {
+        const TICKS: usize = 10_000;
+        let mut body = Vec::with_capacity(TICKS * 24);
+        for step in 0..TICKS {
+            if step == 0 {
+                push_vlq(&mut body, TICKS as u64);
+            } else {
+                // -1 as u64: 10-byte VLQ wrapping tick backward by 1.
+                push_vlq(&mut body, u64::MAX);
+            }
+            let [hi, lo] = u16::try_from(step).expect("fits u16").to_be_bytes();
+            // First event at this tick.
+            body.extend_from_slice(&[0xFF, 0x01, 0x03, hi, lo, b'a']);
+            // Second event at the same tick (delta 0).
+            body.extend_from_slice(&[0x00, 0xFF, 0x01, 0x03, hi, lo, b'b']);
+        }
+
+        let mut file = b"MThd\0\0\0\x06\0\0\0\x01\0\x60MTrk".to_vec();
+        file.extend_from_slice(&u32::try_from(body.len()).expect("fits u32").to_be_bytes());
+        file.extend_from_slice(&body);
+
+        let (sequence, consumed, past) = read(&file, Skip::Tika).expect("valid sequence");
+        assert_eq!((consumed, past), (file.len(), false));
+        let track = &sequence.tracks[0];
+        assert_eq!(track.events.len(), TICKS * 2);
+        assert_eq!(track.end, i64::try_from(TICKS).expect("fits i64"));
+
+        for rank in 0..TICKS {
+            let step = TICKS - 1 - rank;
+            let expected_tick = i64::try_from(rank + 1).expect("fits i64");
+            let [hi, lo] = u16::try_from(step).expect("fits u16").to_be_bytes();
+
+            let first = &track.events[rank * 2];
+            let second = &track.events[rank * 2 + 1];
+            assert_eq!(first.tick, expected_tick);
+            assert_eq!(second.tick, expected_tick);
+            assert_eq!(first.message, Message::Meta(0x01, vec![hi, lo, b'a']));
+            assert_eq!(second.message, Message::Meta(0x01, vec![hi, lo, b'b']));
+        }
+    }
 }
