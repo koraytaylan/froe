@@ -68,7 +68,7 @@ fn stage_manifest_upgrade(
         &temporary_path,
         &temporary_identity,
         &output,
-        ManifestFileAccess::ReadWrite,
+        ManifestFileAccess::Read,
         "staged manifest replacement",
     )?;
     Ok(Some(StagedManifestUpgrade {
@@ -107,7 +107,7 @@ fn publish_manifest_upgrade(
         temporary_certificate.recertify(
             manifest_path,
             &output,
-            ManifestFileAccess::ReadWrite,
+            ManifestFileAccess::Read,
             "installed manifest replacement",
         )
     };
@@ -129,7 +129,7 @@ fn publish_manifest_upgrade(
     temporary_certificate.recertify(
         &temporary_path,
         &output,
-        ManifestFileAccess::ReadWrite,
+        ManifestFileAccess::Read,
         "staged manifest replacement",
     )?;
     std::fs::rename(&temporary_path, manifest_path)?;
@@ -180,7 +180,6 @@ pub(super) fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
 #[derive(Clone, Copy)]
 pub(super) enum ManifestFileAccess {
     Read,
-    ReadWrite,
 }
 
 pub(super) struct ManifestFileCertificate {
@@ -253,9 +252,10 @@ pub(super) fn open_verified_manifest_file(
         });
     }
     let mut options = OpenOptions::new();
-    options.read(true);
-    if matches!(access, ManifestFileAccess::ReadWrite) {
-        options.write(true);
+    match access {
+        ManifestFileAccess::Read => {
+            options.read(true);
+        }
     }
     #[cfg(unix)]
     {
@@ -391,7 +391,7 @@ mod tests {
             &staged,
             &staged_metadata,
             expected,
-            ManifestFileAccess::ReadWrite,
+            ManifestFileAccess::Read,
             "staged manifest replacement",
         )
         .expect("certify staged manifest");
@@ -410,7 +410,7 @@ mod tests {
             .recertify(
                 &staged,
                 expected,
-                ManifestFileAccess::ReadWrite,
+                ManifestFileAccess::Read,
                 "staged manifest replacement",
             )
             .expect_err("same bytes on a different inode must not be publishable");
@@ -426,7 +426,7 @@ mod tests {
             .recertify(
                 &staged,
                 expected,
-                ManifestFileAccess::ReadWrite,
+                ManifestFileAccess::Read,
                 "staged manifest replacement",
             )
             .expect("restored certified inode");
@@ -437,7 +437,7 @@ mod tests {
             .recertify(
                 &installed,
                 expected,
-                ManifestFileAccess::ReadWrite,
+                ManifestFileAccess::Read,
                 "installed manifest replacement",
             )
             .expect("certificate follows the inode through rename");
@@ -456,7 +456,7 @@ mod tests {
             .recertify(
                 &installed,
                 expected,
-                ManifestFileAccess::ReadWrite,
+                ManifestFileAccess::Read,
                 "installed manifest replacement",
             )
             .expect_err("post-rename same-byte inode substitution must be detected");
@@ -681,7 +681,7 @@ mod tests {
             &staged,
             &expected_identity,
             expected,
-            ManifestFileAccess::ReadWrite,
+            ManifestFileAccess::Read,
             "staged manifest replacement",
         )
         .expect("certify staged manifest");
@@ -700,7 +700,7 @@ mod tests {
             .recertify(
                 &staged,
                 expected,
-                ManifestFileAccess::ReadWrite,
+                ManifestFileAccess::Read,
                 "staged manifest replacement",
             )
             .expect_err("oversized manifest must fail certification");
@@ -708,5 +708,27 @@ mod tests {
             matches!(err, Error::InvalidFormat { .. }),
             "expected InvalidFormat, got {err:?}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn upgrade_manifest_atomically_handles_read_only_0444_v1_manifest() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = TestDirectory::repository("manifest-upgrade-0444");
+        let manifest_path = directory.path.join("manifest");
+        std::fs::write(&manifest_path, b"custom.property=kept\nstore.version=1\n")
+            .expect("write v1 manifest");
+        std::fs::set_permissions(&manifest_path, std::fs::Permissions::from_mode(0o444))
+            .expect("set manifest 0444");
+
+        upgrade_manifest_atomically(&directory.path).expect("upgrade 0444 v1 manifest");
+
+        assert_eq!(
+            crate::store::read_manifest_store_version(&manifest_path).expect("read store version"),
+            2
+        );
+        let metadata = std::fs::symlink_metadata(&manifest_path).expect("upgraded metadata");
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o444);
     }
 }
