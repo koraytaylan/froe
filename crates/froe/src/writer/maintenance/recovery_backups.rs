@@ -11,24 +11,74 @@ use std::io::Read;
 use std::path::Path;
 use std::time::SystemTime;
 
-pub(super) fn files_are_identical(left: &Path, right: &Path) -> Result<bool> {
-    if std::fs::symlink_metadata(left)?.len() != std::fs::symlink_metadata(right)?.len() {
-        return Ok(false);
+fn open_regular_readonly(path: &Path) -> Result<Option<File>> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Ok(None);
     }
-    let mut left = std::io::BufReader::new(File::open(left)?);
-    let mut right = std::io::BufReader::new(File::open(right)?);
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Ok(None);
+    }
+    Ok(Some(file))
+}
+
+fn read_chunk(reader: &mut impl Read, buffer: &mut [u8]) -> Result<usize> {
+    loop {
+        match reader.read(buffer) {
+            Ok(read) => return Ok(read),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+pub(super) fn readers_are_identical(mut left: impl Read, mut right: impl Read) -> Result<bool> {
     let mut left_buffer = vec![0u8; 64 * 1024];
     let mut right_buffer = vec![0u8; 64 * 1024];
+    let (mut left_pos, mut left_len) = (0usize, 0usize);
+    let (mut right_pos, mut right_len) = (0usize, 0usize);
     loop {
-        let left_read = left.read(&mut left_buffer)?;
-        let right_read = right.read(&mut right_buffer)?;
-        if left_read != right_read || left_buffer[..left_read] != right_buffer[..right_read] {
-            return Ok(false);
+        if left_pos == left_len {
+            left_len = read_chunk(&mut left, &mut left_buffer)?;
+            left_pos = 0;
         }
-        if left_read == 0 {
+        if right_pos == right_len {
+            right_len = read_chunk(&mut right, &mut right_buffer)?;
+            right_pos = 0;
+        }
+        if left_len == 0 && right_len == 0 {
             return Ok(true);
         }
+        if left_len == 0 || right_len == 0 {
+            return Ok(false);
+        }
+        let step = (left_len - left_pos).min(right_len - right_pos);
+        if left_buffer[left_pos..left_pos + step] != right_buffer[right_pos..right_pos + step] {
+            return Ok(false);
+        }
+        left_pos += step;
+        right_pos += step;
     }
+}
+
+pub(super) fn files_are_identical(left: &Path, right: &Path) -> Result<bool> {
+    let (Some(left_file), Some(right_file)) =
+        (open_regular_readonly(left)?, open_regular_readonly(right)?)
+    else {
+        return Ok(false);
+    };
+    if left_file.metadata()?.len() != right_file.metadata()?.len() {
+        return Ok(false);
+    }
+    readers_are_identical(left_file, right_file)
 }
 
 pub(super) fn recovery_backup_target(name: &str) -> Option<String> {
@@ -81,6 +131,9 @@ pub(super) fn plan_recovery_backups(
             continue;
         };
         let metadata = std::fs::symlink_metadata(entry.path())?;
+        if !metadata.file_type().is_file() {
+            continue;
+        }
         let modified = metadata.modified()?;
         by_target
             .entry(target)
@@ -272,5 +325,94 @@ mod tests {
         // The two figures are disjoint: the archive line falls, while the
         // backup bytes it does not count stay on disk.
         assert!(outcome.archive_bytes_after < outcome.archive_bytes_before);
+    }
+
+    struct ChunkedReader<'data> {
+        data: &'data [u8],
+        position: usize,
+        chunks: &'data [usize],
+        step: usize,
+    }
+
+    impl Read for ChunkedReader<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            if self.position >= self.data.len() {
+                return Ok(0);
+            }
+            let max_chunk = self.chunks[self.step % self.chunks.len()];
+            self.step += 1;
+            let count = max_chunk
+                .min(buf.len())
+                .min(self.data.len() - self.position);
+            buf[..count].copy_from_slice(&self.data[self.position..self.position + count]);
+            self.position += count;
+            Ok(count)
+        }
+    }
+
+    #[test]
+    fn files_are_identical_handles_arbitrary_short_read_chunks() {
+        let payload: Vec<u8> = (0..10_000).map(|i| (i % 251) as u8).collect();
+        let left = ChunkedReader {
+            data: &payload,
+            position: 0,
+            chunks: &[1, 3, 7, 2],
+            step: 0,
+        };
+        let right = ChunkedReader {
+            data: &payload,
+            position: 0,
+            chunks: &[5, 2, 11, 1],
+            step: 0,
+        };
+        assert!(
+            readers_are_identical(left, right).expect("compare identical chunked streams"),
+            "mismatched partial read() sizes must still compare equal"
+        );
+
+        let mut modified = payload.clone();
+        modified[9_999] ^= 0xFF;
+        let left_diff = ChunkedReader {
+            data: &payload,
+            position: 0,
+            chunks: &[3, 1, 4],
+            step: 0,
+        };
+        let right_diff = ChunkedReader {
+            data: &modified,
+            position: 0,
+            chunks: &[7, 2],
+            step: 0,
+        };
+        assert!(
+            !readers_are_identical(left_diff, right_diff).expect("compare different streams"),
+            "differing byte at end of short-read streams must be detected"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_regular_files_are_rejected_by_files_are_identical_and_skipped_in_planning() {
+        let directory = TestDirectory::repository("non-regular-recovery-backup");
+        let real = directory.path.join("real.bin");
+        std::fs::write(&real, b"abc").expect("write real file");
+        let symlink = directory.path.join("journal.log.bak.000");
+        std::os::unix::fs::symlink(&real, &symlink).expect("create symlink");
+        let subdir = directory.path.join("journal.log.bak.001");
+        std::fs::create_dir(&subdir).expect("create directory");
+
+        assert!(!files_are_identical(&symlink, &real).expect("symlink comparison"));
+        assert!(!files_are_identical(&subdir, &real).expect("dir comparison"));
+
+        let planned = plan_recovery_backups(
+            &directory.path,
+            std::time::SystemTime::now() + std::time::Duration::from_secs(3600),
+            RecoveryBackupPolicy::new(std::time::Duration::ZERO, 0),
+        )
+        .expect("plan skips non-regular backups");
+        assert!(
+            planned.is_empty(),
+            "symlinks and directories must never be planned for backup removal: {planned:?}"
+        );
     }
 }

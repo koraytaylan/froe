@@ -55,9 +55,12 @@ pub(crate) struct HistoryFacts {
 /// What the version-storage pre-scan collects and the main walk resolves.
 #[derive(Default)]
 pub(crate) struct VersionStorageCensus {
-    /// `jcr:versionableUuid` to facts. The main walk removes each entry a
-    /// live `jcr:uuid` matches, so what remains afterwards is the orphans.
-    histories: HashMap<u128, HistoryFacts>,
+    /// `jcr:versionableUuid` to facts (a list so duplicate version histories
+    /// sharing one versionable identifier are all retained rather than
+    /// dropping earlier facts or bulk segments). The main walk removes each
+    /// entry a live `jcr:uuid` matches, so what remains afterwards is the
+    /// orphans.
+    histories: HashMap<u128, Vec<HistoryFacts>>,
     /// Bulk segments of histories whose versionables turned out alive,
     /// merged here as their facts are released.
     pub(crate) live_history_bulk: HashSet<SegmentIdentifier>,
@@ -91,16 +94,20 @@ impl VersionStorageCensus {
     /// once both walks are complete; `orphans` is meaningless before it.
     pub(crate) fn resolve_live_matches(&mut self) {
         for identifier in std::mem::take(&mut self.live_identifiers) {
-            if let Some(facts) = self.histories.remove(&identifier) {
-                self.live_history_bulk.extend(facts.bulk_segments);
+            if let Some(histories) = self.histories.remove(&identifier) {
+                for facts in histories {
+                    self.live_history_bulk.extend(facts.bulk_segments);
+                }
             }
         }
     }
 
     /// The histories no live identifier matched, keyed by versionable
     /// identifier. Meaningful only after [`Self::resolve_live_matches`].
-    pub(crate) fn orphans(&self) -> &HashMap<u128, HistoryFacts> {
-        &self.histories
+    pub(crate) fn orphans(&self) -> impl Iterator<Item = (&u128, &HistoryFacts)> {
+        self.histories
+            .iter()
+            .flat_map(|(identifier, list)| list.iter().map(move |facts| (identifier, facts)))
     }
 }
 
@@ -154,9 +161,11 @@ impl<'census> VersionStoragePreScan<'census> {
             self.current = None;
             return;
         };
-        self.census.histories.insert(
-            identifier,
-            HistoryFacts {
+        self.census
+            .histories
+            .entry(identifier)
+            .or_default()
+            .push(HistoryFacts {
                 record: node.record_identifier(),
                 path: path.to_owned(),
                 nodes: 0,
@@ -166,8 +175,7 @@ impl<'census> VersionStoragePreScan<'census> {
                 newest_version_created: None,
                 freezes_a_configuration: false,
                 internal_identifiers: Vec::new(),
-            },
-        );
+            });
         self.current = Some((path.to_owned(), identifier));
     }
 
@@ -179,7 +187,12 @@ impl<'census> VersionStoragePreScan<'census> {
         properties: &[PropertyState],
     ) {
         let collect_internal = self.collect_internal_identifiers;
-        let Some(facts) = self.census.histories.get_mut(&identifier) else {
+        let Some(facts) = self
+            .census
+            .histories
+            .get_mut(&identifier)
+            .and_then(|list| list.last_mut())
+        else {
             return;
         };
         facts.nodes += 1;
@@ -471,6 +484,112 @@ mod tests {
     fn intermediate_prefixes_name_every_proper_ancestor() {
         let prefixes: Vec<&str> = intermediate_prefixes("/00/1f/2e/history").collect();
         assert_eq!(prefixes, ["/00", "/00/1f", "/00/1f/2e"]);
+    }
+
+    #[test]
+    fn duplicate_versionable_uuid_retains_all_histories_and_bulk_segments() {
+        use crate::content::node::{NodeState, PropertyState, PropertyValues};
+        use crate::content::property::{PropertyType, PropertyValue};
+        use crate::content::value::BinaryValue;
+        use crate::segment::parsed_segment::MAXIMUM_SEGMENT_SIZE;
+        use crate::tooling::VerifiedContentObserver as _;
+        use crate::writer::maintenance::planning::ExternalBinaryCensus;
+        use crate::writer::record_writer::ChildNodesToWrite;
+        use crate::writer::record_writer::test_support::new_writer;
+
+        let mut writer = new_writer();
+        let bytes_a = vec![0x11u8; MAXIMUM_SEGMENT_SIZE + 64];
+        let bytes_b = vec![0x22u8; MAXIMUM_SEGMENT_SIZE + 64];
+        let bulk_a = writer
+            .write_binary_stream(bytes_a.as_slice())
+            .expect("bulk a");
+        let bulk_b = writer
+            .write_binary_stream(bytes_b.as_slice())
+            .expect("bulk b");
+        let node_a = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("node a");
+        let node_b = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("node b");
+        let store = writer.finish().expect("finish");
+
+        let shared_uuid_text = "00b6d84c-9256-5b98-a45f-1bb0a9fef2ef";
+        let shared_uuid = parse_identifier(shared_uuid_text).expect("parse uuid");
+
+        let make_props = |bulk_record| {
+            vec![
+                PropertyState {
+                    name: "jcr:primaryType".to_owned(),
+                    property_type: PropertyType::Name,
+                    values: PropertyValues::Single(PropertyValue::Name(
+                        "nt:versionHistory".to_owned(),
+                    )),
+                },
+                PropertyState {
+                    name: "jcr:versionableUuid".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValues::Single(PropertyValue::String(
+                        shared_uuid_text.to_owned(),
+                    )),
+                },
+                PropertyState {
+                    name: "jcr:data".to_owned(),
+                    property_type: PropertyType::Binary,
+                    values: PropertyValues::Single(PropertyValue::Binary(BinaryValue::Inline {
+                        length: (MAXIMUM_SEGMENT_SIZE + 64) as u64,
+                        record_identifier: bulk_record,
+                    })),
+                },
+            ]
+        };
+
+        let mut census = super::VersionStorageCensus::default();
+        let mut external_binaries = ExternalBinaryCensus::default();
+        let mut scan =
+            super::VersionStoragePreScan::new(&mut census, &mut external_binaries, false);
+        scan.node_verified(
+            &store,
+            "/00/00/00/h1",
+            &NodeState::new(&store, node_a),
+            &make_props(bulk_a),
+        );
+        scan.node_verified(
+            &store,
+            "/00/00/00/h2",
+            &NodeState::new(&store, node_b),
+            &make_props(bulk_b),
+        );
+
+        let orphans: Vec<_> = census.orphans().collect();
+        assert_eq!(
+            orphans.len(),
+            2,
+            "both duplicate versionableUuid histories must be retained"
+        );
+        let orphan_bulk: std::collections::HashSet<_> = orphans
+            .iter()
+            .flat_map(|(_, facts)| facts.bulk_segments.iter().copied())
+            .collect();
+        assert_eq!(
+            orphan_bulk.len(),
+            2,
+            "both histories' bulk segments must be preserved: {orphan_bulk:?}"
+        );
+
+        let selection = super::select_purge(&census, None, 0, &std::collections::HashSet::new());
+        assert_eq!(selection.histories, 2);
+        assert!(selection.omitted_records.contains(&node_a));
+        assert!(selection.omitted_records.contains(&node_b));
+
+        census.mark_live(shared_uuid);
+        census.resolve_live_matches();
+        assert_eq!(census.orphans().count(), 0);
+        assert_eq!(
+            census.live_history_bulk.len(),
+            2,
+            "resolving a live duplicate versionableUuid must move both histories' bulk segments to live_history_bulk"
+        );
     }
 }
 

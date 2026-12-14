@@ -81,6 +81,13 @@ pub(super) fn plan_stale_temporaries(
             continue;
         };
         let metadata = std::fs::symlink_metadata(entry.path())?;
+        if !metadata.file_type().is_file() {
+            warnings.push(format!(
+                "temporary {name} is not a regular file and was retained"
+            ));
+            examined.advance(observer);
+            continue;
+        }
         let redundant = match kind {
             TemporaryKind::Journal => {
                 if metadata.len() == 0 {
@@ -148,4 +155,79 @@ pub(super) fn plan_stale_temporaries(
     examined.finish(observer);
     planned.sort_by(|left, right| left.file_name.cmp(&right.file_name));
     Ok(planned)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plan_stale_temporaries;
+    use crate::progress::DiscardedProgress;
+    use crate::store::Repository;
+    use crate::writer::maintenance::journal::scan_raw_journal;
+    use crate::writer::maintenance::test_support::*;
+
+    #[test]
+    fn directory_named_journal_log_compacting_is_retained_with_warning() {
+        let directory = TestDirectory::repository("temporary-directory");
+        std::fs::create_dir(directory.path.join("journal.log.compacting"))
+            .expect("create directory named journal.log.compacting");
+
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        let mut warnings = Vec::new();
+        let planned = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect("plan_stale_temporaries must not fail on a directory temporary");
+
+        assert!(
+            planned.is_empty(),
+            "non-regular temporary must never be planned for removal: {planned:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("journal.log.compacting")
+                    && warning.contains("not a regular file")),
+            "expected non-regular warning in {warnings:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_named_journal_log_compacting_is_never_followed_or_removed() {
+        let directory = TestDirectory::repository("temporary-symlink");
+        std::os::unix::fs::symlink(
+            directory.path.join("journal.log"),
+            directory.path.join("journal.log.compacting"),
+        )
+        .expect("create symlink named journal.log.compacting");
+
+        let repository = Repository::open(&directory.path).expect("open repository");
+        let journal = scan_raw_journal(&directory.path).expect("scan raw journal");
+        let mut warnings = Vec::new();
+        let planned = plan_stale_temporaries(
+            &directory.path,
+            &repository,
+            &journal,
+            &mut warnings,
+            &mut DiscardedProgress,
+        )
+        .expect("plan_stale_temporaries must skip symlinked temporary");
+
+        assert!(
+            planned.is_empty(),
+            "symlinked temporary must never be planned for removal: {planned:?}"
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.contains("journal.log.compacting")
+                    && warning.contains("not a regular file")),
+            "expected non-regular warning in {warnings:?}"
+        );
+    }
 }
