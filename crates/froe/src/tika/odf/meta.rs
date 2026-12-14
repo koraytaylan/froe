@@ -13,8 +13,9 @@
 
 use std::rc::Rc;
 
-use super::matcher::{self, Matcher, Matching, Passed};
+use super::matcher::{self, MAX_META_DEPTH, Matcher, Matching, Passed};
 use super::support::{java_trim, string};
+use crate::tika::Undecidable;
 use crate::tika::metadata::{Metadata, Property, PropertyTypeError, TITLE};
 use crate::tika::sink::{Halt, Step};
 use crate::tika::xml::sax::{Attribute, ContentHandler};
@@ -368,7 +369,7 @@ impl Branch {
         local_name: &str,
         attributes: &[Attribute],
     ) -> Step {
-        let Passed::Start(matches) = self.matching.start(uri, local_name, attributes) else {
+        let Passed::Start(matches) = self.matching.start(uri, local_name, attributes)? else {
             return Ok(());
         };
         match &mut self.delegate {
@@ -440,6 +441,7 @@ pub(crate) struct MetaState {
     /// `dc:date` and `dc:subject`, which follow `meta:creation-date`.
     dated: [ElementHandler; 2],
     branches: Vec<Branch>,
+    depth: usize,
 }
 
 impl MetaState {
@@ -483,6 +485,7 @@ impl MetaState {
                 ElementHandler::new("subject", SUBJECT),
             ],
             branches,
+            depth: 0,
         }
     }
 
@@ -515,6 +518,13 @@ impl MetaState {
         local_name: &str,
         attributes: &[Attribute],
     ) -> Step {
+        if self.depth >= MAX_META_DEPTH {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "ODF metadata nesting depth exceeds limit",
+            ));
+        }
+        self.depth += 1;
         let uri = super::body::map_old_ns(uri);
         self.each(
             metadata,
@@ -528,12 +538,23 @@ impl MetaState {
 
     /// `endElement`.
     pub(crate) fn end(&mut self, metadata: &mut Metadata, uri: &str, local_name: &str) -> Step {
+        self.depth = self.depth.saturating_sub(1);
         let uri = super::body::map_old_ns(uri);
         self.each(
             metadata,
             |handler, metadata| handler.end(metadata, &uri, local_name),
             Branch::end,
         )
+    }
+
+    /// Unwinds the `meta` element frame skipped by
+    /// `FlatOpenDocumentParserHandler` when `</meta>` switches back to
+    /// the default handler before `endElement`.
+    pub(crate) fn leave_meta(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+        for branch in &mut self.branches {
+            branch.matching.pop();
+        }
     }
 
     /// `characters`.
@@ -594,5 +615,58 @@ impl ContentHandler for MetaHandler<'_> {
     fn ignorable_whitespace(&mut self, units: &[u16]) -> Step {
         self.state.ignorable_whitespace(units);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::test_fixtures::stored_zip;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
+
+    #[test]
+    fn deeply_nested_elements_in_meta_xml_halt_with_heap_undecidable() {
+        let mut meta = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
+<office:meta>"#,
+        );
+        for i in 0..120 {
+            let _ = write!(meta, "<meta:keyword k=\"{i}\">");
+        }
+        meta.push_str("deep");
+        for _ in 0..120 {
+            meta.push_str("</meta:keyword>");
+        }
+        meta.push_str("</office:meta></office:document-meta>");
+
+        let content = stored_zip(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.text"),
+            ("meta.xml", meta.as_bytes()),
+        ]);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = crate::tika::odf::parse_odf(
+            &content,
+            "application/vnd.oasis.opendocument.text",
+            &mut metadata,
+            options,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

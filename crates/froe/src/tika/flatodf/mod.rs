@@ -114,11 +114,17 @@ impl ContentHandler for FlatHandler<'_, '_> {
     }
 
     fn end_element(&mut self, uri: &str, local_name: &str, qname: &str) -> Step {
+        let was_meta = self.current == Current::Meta;
         if local_name == "meta" || local_name == "body" {
             self.current = Current::Default;
         }
         match self.current {
-            Current::Default => Ok(()),
+            Current::Default => {
+                if was_meta && local_name == "meta" {
+                    self.meta.leave_meta();
+                }
+                Ok(())
+            }
             Current::Meta => {
                 let metadata = self.body.metadata();
                 self.meta.end(metadata, uri, local_name)
@@ -171,5 +177,81 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, options: Option
             Ok(()) => Err(halt),
             Err(replacing) => Err(replacing),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::*;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::Undecidable;
+
+    #[test]
+    fn deeply_nested_elements_inside_flat_office_meta_halt_with_heap_undecidable() {
+        let mut doc = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:meta>"#,
+        );
+        for i in 0..120 {
+            let _ = write!(doc, "<n{i}>");
+        }
+        doc.push_str("deep");
+        for i in (0..120).rev() {
+            let _ = write!(doc, "</n{i}>");
+        }
+        doc.push_str("</office:meta><office:body/></office:document>");
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse_flat_odf(
+            doc.as_bytes(),
+            "application/vnd.oasis.opendocument.flat.text",
+            &mut metadata,
+            options,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn sequential_meta_elements_in_flat_body_do_not_exhaust_depth() {
+        let mut doc = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:mimetype="application/vnd.oasis.opendocument.text">
+<office:meta/><office:body><office:text>"#,
+        );
+        for _ in 0..150 {
+            doc.push_str("<text:p><text:meta>x</text:meta></text:p>");
+        }
+        doc.push_str("</office:text></office:body></office:document>");
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let text = parse_flat_odf(
+            doc.as_bytes(),
+            "application/vnd.oasis.opendocument.flat.text",
+            &mut metadata,
+            options,
+        )
+        .expect("sequential meta elements should succeed");
+        assert!(text.to_rust_string().is_some());
     }
 }
