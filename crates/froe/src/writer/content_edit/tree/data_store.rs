@@ -504,7 +504,7 @@ fn existing_record(target: &Path, length: u64) -> Result<bool> {
     if !metadata.file_type().is_file() {
         return Err(Error::InvalidFormat {
             details: format!(
-                "{} is not a regular file; froe follows no link out of the data store",
+                "{} is not a regular file; froe follows no link outside the data store",
                 target.display()
             ),
         });
@@ -528,7 +528,7 @@ fn existing_record(target: &Path, length: u64) -> Result<bool> {
                 if !opened.file_type().is_file() {
                     return Err(Error::InvalidFormat {
                         details: format!(
-                            "{} is not a regular file; froe follows no link out of the data store",
+                            "{} is not a regular file; froe follows no link outside the data store",
                             target.display()
                         ),
                     });
@@ -596,8 +596,10 @@ pub(crate) enum ExternalBlobProblem {
     /// The blob lives in a blob store froe was not given: no `--data-store`
     /// names the `FileDataStore` (**R-external-blob-store**).
     NoDataStore(String),
-    /// Oak's `DataStoreBlobStore` fails reading it — no such record — and
-    /// `BlobStoreBlob` rethrows that as an `IllegalArgumentException`.
+    /// No record exists for this identifier in the named `FileDataStore`.
+    NotFound(String),
+    /// Oak's `DataStoreBlobStore` fails reading it and `BlobStoreBlob`
+    /// rethrows that as an `IllegalArgumentException`.
     Unreadable(String),
 }
 
@@ -688,6 +690,15 @@ pub(crate) fn external_length(
     Ok(metadata.len())
 }
 
+fn io_blob_problem(path: &Path, identifier: &str, error: &std::io::Error) -> ExternalBlobProblem {
+    let details = format!("{identifier}: {}: {error}", path.display());
+    if error.kind() == ErrorKind::NotFound {
+        ExternalBlobProblem::NotFound(details)
+    } else {
+        ExternalBlobProblem::Unreadable(details)
+    }
+}
+
 fn check_real_directory(
     path: &Path,
     identifier: &str,
@@ -697,7 +708,22 @@ fn check_real_directory(
     })?;
     if !metadata.file_type().is_dir() {
         return Err(ExternalBlobProblem::Unreadable(format!(
-            "{identifier}: {} is not a directory; froe follows no link out of the data store",
+            "{identifier}: {} is not a directory; froe follows no link outside the data store",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn check_real_bucket_directory(
+    path: &Path,
+    identifier: &str,
+) -> std::result::Result<(), ExternalBlobProblem> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| io_blob_problem(path, identifier, &error))?;
+    if !metadata.file_type().is_dir() {
+        return Err(ExternalBlobProblem::Unreadable(format!(
+            "{identifier}: {} is not a directory; froe follows no link outside the data store",
             path.display()
         )));
     }
@@ -705,12 +731,11 @@ fn check_real_directory(
 }
 
 fn check_real_file(path: &Path, identifier: &str) -> std::result::Result<(), ExternalBlobProblem> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|error| {
-        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
-    })?;
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| io_blob_problem(path, identifier, &error))?;
     if !metadata.file_type().is_file() {
         return Err(ExternalBlobProblem::Unreadable(format!(
-            "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+            "{identifier}: {} is not a regular file; froe follows no link outside the data store",
             path.display()
         )));
     }
@@ -722,15 +747,13 @@ fn open_verified_record(
     identifier: &str,
 ) -> std::result::Result<(PathBuf, File, std::fs::Metadata), ExternalBlobProblem> {
     let path = record_file(data_store, identifier)?;
-    let file = open_nofollow(&path).map_err(|error| {
-        ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
-    })?;
+    let file = open_nofollow(&path).map_err(|error| io_blob_problem(&path, identifier, &error))?;
     let metadata = file.metadata().map_err(|error| {
         ExternalBlobProblem::Unreadable(format!("{identifier}: {}: {error}", path.display()))
     })?;
     if !metadata.file_type().is_file() {
         return Err(ExternalBlobProblem::Unreadable(format!(
-            "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+            "{identifier}: {} is not a regular file; froe follows no link outside the data store",
             path.display()
         )));
     }
@@ -761,7 +784,7 @@ fn record_file(
             }
             Ok(_) => {
                 return Err(ExternalBlobProblem::Unreadable(format!(
-                    "{identifier}: {} is not a regular file; froe follows no link out of the data store",
+                    "{identifier}: {} is not a regular file; froe follows no link outside the data store",
                     shadowed.display()
                 )));
             }
@@ -778,7 +801,7 @@ fn record_file(
     let mut current = data_store.root.clone();
     for level in 0..3 {
         current = current.join(&name[level * 2..level * 2 + 2]);
-        check_real_directory(&current, identifier)?;
+        check_real_bucket_directory(&current, identifier)?;
     }
     let path = current.join(name);
     check_real_file(&path, identifier)?;

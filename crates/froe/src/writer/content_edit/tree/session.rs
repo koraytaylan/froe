@@ -493,10 +493,12 @@ fn external_blob(
         ExternalBlobProblem::NoDataStore(details) => {
             EditError::rule("R-external-blob-store", path.as_str(), details)
         }
-        ExternalBlobProblem::Unreadable(details) => session_refusal(
-            path,
-            format!("IllegalArgumentException: java.io.IOException: {details}"),
-        ),
+        ExternalBlobProblem::Unreadable(details) | ExternalBlobProblem::NotFound(details) => {
+            session_refusal(
+                path,
+                format!("IllegalArgumentException: java.io.IOException: {details}"),
+            )
+        }
     })
 }
 

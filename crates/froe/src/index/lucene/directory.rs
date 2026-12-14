@@ -727,7 +727,9 @@ fn external_chunk(
             rule: "R-external-blob-store",
             reason: format!("a Lucene index file's content is external: {details}"),
         }),
-        Err(ExternalBlobProblem::Unreadable(details)) => Err(malformed(&details)),
+        Err(ExternalBlobProblem::Unreadable(details) | ExternalBlobProblem::NotFound(details)) => {
+            Err(malformed(&details))
+        }
     }
 }
 
@@ -834,6 +836,13 @@ fn named_external_chunk(
             Ok((Chunk::Record(resolved), metadata.len()))
         }
         Err(ExternalBlobProblem::NoDataStore(_)) => Err(refused("and no --data-store is named")),
+        Err(ExternalBlobProblem::NotFound(_)) => match named {
+            Some(named) => Err(refused(&format!(
+                "whose record is not in the FileDataStore {}",
+                named.root.display()
+            ))),
+            None => Err(refused("and no --data-store is named")),
+        },
         Err(ExternalBlobProblem::Unreadable(details)) => Err(malformed(&details)),
     }
 }

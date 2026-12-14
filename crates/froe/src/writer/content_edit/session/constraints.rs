@@ -407,15 +407,17 @@ fn binary_length(
 ) -> Result<i64, ConstraintError> {
     let length = match binary {
         BinaryValue::Inline { length, .. } => *length,
-        BinaryValue::External { blob_identifier } => external_length(data_store, blob_identifier)
-            .map_err(|problem| match problem {
-            ExternalBlobProblem::NoDataStore(details) => {
-                ConstraintError::ExternalBlobStore(details)
-            }
-            ExternalBlobProblem::Unreadable(details) => ConstraintError::Oak(format!(
-                "IllegalArgumentException: Invalid blob id: {details}"
-            )),
-        })?,
+        BinaryValue::External { blob_identifier } => {
+            external_length(data_store, blob_identifier).map_err(|problem| match problem {
+                ExternalBlobProblem::NoDataStore(details) => {
+                    ConstraintError::ExternalBlobStore(details)
+                }
+                ExternalBlobProblem::Unreadable(details)
+                | ExternalBlobProblem::NotFound(details) => ConstraintError::Oak(format!(
+                    "IllegalArgumentException: Invalid blob id: {details}"
+                )),
+            })?
+        }
     };
     Ok(i64::try_from(length).unwrap_or(i64::MAX))
 }

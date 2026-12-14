@@ -114,7 +114,9 @@ fn binary_size(
         BinaryValue::External { blob_identifier } => {
             match external_length(data_store, blob_identifier) {
                 Ok(length) => Ok(i64::try_from(length).unwrap_or(i64::MAX)),
-                Err(ExternalBlobProblem::Unreadable(_)) => Ok(-1),
+                Err(ExternalBlobProblem::Unreadable(_) | ExternalBlobProblem::NotFound(_)) => {
+                    Ok(-1)
+                }
                 Err(ExternalBlobProblem::NoDataStore(details)) => Err(EditError::rule(
                     "R-external-blob-store",
                     path,

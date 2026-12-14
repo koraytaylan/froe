@@ -110,6 +110,7 @@ fn external(identifier: &str, path: &ContentPath) -> EditResult<Vec<u8>> {
     super::external_content(None, identifier).map_err(|problem| {
         let details = match problem {
             super::ExternalBlobProblem::NoDataStore(details)
+            | super::ExternalBlobProblem::NotFound(details)
             | super::ExternalBlobProblem::Unreadable(details) => details,
         };
         EditError::rule("R-external-blob-store", path.as_str(), details)
