@@ -756,4 +756,86 @@ mod tests {
             start.elapsed()
         );
     }
+
+    #[test]
+    fn deep_and_spine_with_wide_or_alternative_and_deep_not_complete_linearly() {
+        use crate::query::model::ast::{Operator, StaticOperand, work};
+        use crate::query::model::values::{PropertyValue, Value};
+
+        crate::query::engine::normalise::on_sized_thread(|| {
+            let and_terms: Vec<String> = (1..=2_998).map(|i| format!("[p{i}] = 1")).collect();
+            let or_terms: Vec<String> = (1..=1_000).map(|i| format!("[q{i}] = 1")).collect();
+            let sql = format!(
+                "select * from [nt:base] where ({}) and ({})",
+                and_terms.join(" and "),
+                or_terms.join(" or ")
+            );
+            let parsed = parse_query(&sql);
+
+            work::take();
+            let started = std::time::Instant::now();
+            let alt = alternative(&parsed, &Settings::IMAGE)?.expect("produces a union");
+            let elapsed = started.elapsed();
+            let ops = work::take();
+            assert!(
+                elapsed < std::time::Duration::from_secs(15),
+                "deep AND + wide OR alternative took {elapsed:?}"
+            );
+            assert!(ops <= 6_500_000, "unexpected quadratic work: {ops} ops");
+
+            // Count union branches (right-nested Union(left, right)) and spot-check
+            // exact java_text()/java_hash_code() parity on the recomposed constraint.
+            let mut count = 1usize;
+            let mut cursor = &alt;
+            let mut sample_constraint = None;
+            while let Statement::Union(union) = cursor {
+                count += 1;
+                if let Statement::Query(left) = &union.left
+                    && sample_constraint.is_none()
+                {
+                    sample_constraint = left.constraint.as_ref();
+                }
+                cursor = &union.right;
+            }
+            assert_eq!(count, 1_000);
+            let sample = sample_constraint.expect("branch constraint");
+            let not_sample = Constraint::Not(Box::new(sample.clone()));
+            assert_eq!(
+                not_sample.java_hash_code(),
+                not_sample.java_text().hash_code()
+            );
+
+            // Deep nested NOT(...) with Conversion::tree_hash + alternative.
+            let leaf = Constraint::Comparison {
+                operand1: DynamicOperand::PropertyValue {
+                    selector_name: "nt:base".into(),
+                    property_name: "p".into(),
+                    property_type: None,
+                },
+                operator: Operator::Equal,
+                operand2: StaticOperand::Literal(PropertyValue::single(
+                    PropertyType::Long,
+                    Value::Long(1),
+                )),
+            };
+            let mut deep_not = leaf.clone();
+            for _ in 0..2_000 {
+                deep_not = Constraint::Not(Box::new(deep_not));
+            }
+            assert_eq!(deep_not.java_hash_code(), deep_not.java_text().hash_code());
+
+            let mut not_query = parse_query("select * from [nt:base] where [a] = 1 or [b] = 2");
+            not_query.constraint = Some(Constraint::Or(vec![deep_not, leaf]));
+            work::take();
+            let started_not = std::time::Instant::now();
+            let not_alt =
+                alternative(&not_query, &Settings::IMAGE)?.expect("deep NOT OR produces union");
+            let ops_not = work::take();
+            assert!(started_not.elapsed() < std::time::Duration::from_secs(2));
+            assert!(ops_not < 20_000, "unexpected work for deep NOT: {ops_not}");
+            assert!(matches!(not_alt, Statement::Union(_)));
+            Ok(())
+        })
+        .expect("sized thread succeeds");
+    }
 }

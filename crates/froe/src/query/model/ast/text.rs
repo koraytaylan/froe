@@ -75,9 +75,88 @@ test_display!(
     StaticOperand,
 );
 
+/// Output sink for Java AST text: either materialising a [`JavaText`] or
+/// streaming its UTF-16 `String.hashCode()` without allocating.
+trait JavaTextSink {
+    fn push(&mut self, character: char);
+    fn push_str(&mut self, text: &str);
+    fn push_text(&mut self, text: &JavaText);
+    fn push_units(&mut self, units: &[u16]);
+}
+
+impl JavaTextSink for JavaText {
+    fn push(&mut self, character: char) {
+        Self::push(self, character);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        Self::push_str(self, text);
+    }
+
+    fn push_text(&mut self, text: &JavaText) {
+        Self::push_text(self, text);
+    }
+
+    fn push_units(&mut self, units: &[u16]) {
+        if !units.is_empty() {
+            Self::push_text(self, &Self::from_units(units));
+        }
+    }
+}
+
+/// Streaming `java.lang.String::hashCode` over UTF-16 code units.
+#[derive(Default)]
+struct Utf16Hasher(i32);
+
+impl Utf16Hasher {
+    #[inline]
+    fn push_unit(&mut self, unit: u16) {
+        self.0 = self.0.wrapping_mul(31).wrapping_add(i32::from(unit));
+    }
+}
+
+impl JavaTextSink for Utf16Hasher {
+    #[inline]
+    fn push(&mut self, character: char) {
+        let mut buffer = [0_u16; 2];
+        for &unit in &*character.encode_utf16(&mut buffer) {
+            self.push_unit(unit);
+        }
+    }
+
+    #[inline]
+    fn push_str(&mut self, text: &str) {
+        for unit in text.encode_utf16() {
+            self.push_unit(unit);
+        }
+    }
+
+    #[inline]
+    fn push_text(&mut self, text: &JavaText) {
+        if let Some(text) = text.as_str() {
+            self.push_str(text);
+        } else {
+            self.push_units(&text.units());
+        }
+    }
+
+    #[inline]
+    fn push_units(&mut self, units: &[u16]) {
+        for &unit in units {
+            self.push_unit(unit);
+        }
+    }
+}
+
+/// Internal streaming counterpart of [`JavaString`] for nodes that can be
+/// hashed directly into [`Utf16Hasher`].
+trait JavaSink {
+    fn write_sink(&self, out: &mut impl JavaTextSink);
+}
+
 /// `text` with every `from` replaced by `to`, appended to `out`: Java's
 /// `replace`/`replaceAll` of an ASCII character, unit by unit.
-fn push_replacing(out: &mut JavaText, text: &JavaText, from: char, to: &str) {
+fn push_replacing(out: &mut impl JavaTextSink, text: &JavaText, from: char, to: &str) {
     if let Some(text) = text.as_str() {
         for (index, part) in text.split(from).enumerate() {
             if index > 0 {
@@ -87,20 +166,21 @@ fn push_replacing(out: &mut JavaText, text: &JavaText, from: char, to: &str) {
         }
     } else {
         let from = u16::try_from(u32::from(from)).expect("an ASCII character");
-        let mut units = Vec::with_capacity(text.len_utf16());
-        for &unit in text.units().iter() {
+        let units = text.units();
+        let mut start = 0;
+        for (index, &unit) in units.iter().enumerate() {
             if unit == from {
-                units.extend(to.encode_utf16());
-            } else {
-                units.push(unit);
+                out.push_units(&units[start..index]);
+                out.push_str(to);
+                start = index + 1;
             }
         }
-        out.push_text(&JavaText::from_units(&units));
+        out.push_units(&units[start..]);
     }
 }
 
 /// `AstElement.quote`: `[name]`, every `]` doubled.
-fn quote(out: &mut JavaText, name: &JavaText) {
+fn quote(out: &mut impl JavaTextSink, name: &JavaText) {
     out.push('[');
     push_replacing(out, name, ']', "]]");
     out.push(']');
@@ -108,7 +188,7 @@ fn quote(out: &mut JavaText, name: &JavaText) {
 
 /// [`quote`] of a name the model holds as Rust text (a selector or a
 /// node type).
-fn quote_str(out: &mut JavaText, name: &str) {
+fn quote_str(out: &mut impl JavaTextSink, name: &str) {
     out.push('[');
     for (index, part) in name.split(']').enumerate() {
         if index > 0 {
@@ -120,21 +200,59 @@ fn quote_str(out: &mut JavaText, name: &str) {
 }
 
 /// `[selector].[property]`.
-fn quote_property(out: &mut JavaText, selector: &str, property: &JavaText) {
+fn quote_property(out: &mut impl JavaTextSink, selector: &str, property: &JavaText) {
     quote_str(out, selector);
     out.push('.');
     quote(out, property);
 }
 
+/// Whether `constraint.java_text().lossy().contains(' ')` holds, without
+/// materialising intermediate [`JavaText`] buffers.
+fn constraint_needs_parentheses(constraint: &Constraint) -> bool {
+    let mut current = constraint;
+    loop {
+        match current {
+            Constraint::And(children) | Constraint::Or(children) if children.len() == 1 => {
+                current = &children[0];
+            }
+            Constraint::And(children) | Constraint::Or(children) => {
+                return children.len() > 1;
+            }
+            Constraint::Not(_)
+            | Constraint::Comparison { .. }
+            | Constraint::In { .. }
+            | Constraint::PropertyExistence { .. }
+            | Constraint::PropertyInexistence { .. }
+            | Constraint::FullTextSearch { .. }
+            | Constraint::SameNode { .. }
+            | Constraint::ChildNode { .. }
+            | Constraint::DescendantNode { .. }
+            | Constraint::Spellcheck { .. }
+            | Constraint::Suggest { .. }
+            | Constraint::Similar { .. }
+            | Constraint::Native { .. } => return true,
+        }
+    }
+}
+
 /// `AstElement.protect`: the text, in parentheses if it holds a space.
-fn protect(out: &mut JavaText, constraint: &Constraint) {
-    let text = constraint.java_text();
-    if text.lossy().contains(' ') {
+fn protect(out: &mut impl JavaTextSink, constraint: &Constraint) {
+    if constraint_needs_parentheses(constraint) {
         out.push('(');
-        out.push_text(&text);
+        constraint.write_sink(out);
         out.push(')');
     } else {
-        out.push_text(&text);
+        constraint.write_sink(out);
+    }
+}
+
+/// `items` joined by `separator` into any [`JavaTextSink`].
+fn join_sink<T: JavaSink>(out: &mut impl JavaTextSink, items: &[T], separator: &str) {
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            out.push_str(separator);
+        }
+        item.write_sink(out);
     }
 }
 
@@ -159,9 +277,12 @@ fn order_by(out: &mut JavaText, orderings: &[Ordering]) {
     join(out, orderings, ", ");
 }
 
-/// `PropertyType.nameFromValue(t).toLowerCase(Locale.ENGLISH)`.
-fn lower_type_name(property_type: PropertyType) -> String {
-    property_type.jcr_name().to_ascii_lowercase()
+/// `PropertyType.nameFromValue(t).toLowerCase(Locale.ENGLISH)` streamed
+/// without allocating.
+fn write_lower_type_name(out: &mut impl JavaTextSink, property_type: PropertyType) {
+    for byte in property_type.jcr_name().bytes() {
+        out.push(char::from(byte.to_ascii_lowercase()));
+    }
 }
 
 /// `QueryImpl.toString()`.
@@ -324,7 +445,7 @@ impl JavaString for JoinCondition {
 }
 
 /// `<function>([first], [second])`.
-fn selector_pair(out: &mut JavaText, function: &str, first: &str, second: &str) {
+fn selector_pair(out: &mut impl JavaTextSink, function: &str, first: &str, second: &str) {
     out.push_str(function);
     quote_str(out, first);
     out.push_str(", ");
@@ -333,7 +454,7 @@ fn selector_pair(out: &mut JavaText, function: &str, first: &str, second: &str) 
 }
 
 /// `<function>([selector], [path])`.
-fn selector_and_path(out: &mut JavaText, function: &str, selector: &str, path: &JavaText) {
+fn selector_and_path(out: &mut impl JavaTextSink, function: &str, selector: &str, path: &JavaText) {
     out.push_str(function);
     quote_str(out, selector);
     out.push_str(", ");
@@ -371,12 +492,18 @@ pub(crate) mod work {
 /// The `toString()` of the `ConstraintImpl` subclasses.
 impl JavaString for Constraint {
     fn write_java(&self, out: &mut JavaText) {
+        self.write_sink(out);
+    }
+}
+
+impl JavaSink for Constraint {
+    fn write_sink(&self, out: &mut impl JavaTextSink) {
         #[cfg(test)]
         work::tick();
         match self {
             // `AndImpl` prints a lone child unprotected; `OrImpl` has no
             // such case.
-            Self::And(children) if children.len() == 1 => children[0].write_java(out),
+            Self::And(children) if children.len() == 1 => children[0].write_sink(out),
             Self::And(children) => protected_list(out, children, " and "),
             Self::Or(children) => protected_list(out, children, " or "),
             Self::Not(child) => {
@@ -388,16 +515,16 @@ impl JavaString for Constraint {
                 operator,
                 operand2,
             } => {
-                operand1.write_java(out);
+                operand1.write_sink(out);
                 out.push(' ');
-                out.push_str(&operator.to_string());
+                out.push_str(operator.as_str());
                 out.push(' ');
-                operand2.write_java(out);
+                operand2.write_sink(out);
             }
             Self::In { operand1, operand2 } => {
-                operand1.write_java(out);
+                operand1.write_sink(out);
                 out.push_str(" in(");
-                join(out, operand2, ", ");
+                join_sink(out, operand2, ", ");
                 out.push(')');
             }
             Self::PropertyExistence {
@@ -464,7 +591,7 @@ impl JavaString for Constraint {
                 out.push_str(", ");
                 quote_str(out, language);
                 out.push_str(", ");
-                expression.write_java(out);
+                expression.write_sink(out);
                 out.push(')');
             }
         }
@@ -473,7 +600,7 @@ impl JavaString for Constraint {
 
 /// `FullTextSearchImpl.toString()` / `NotFullTextSearchImpl.toString()`.
 fn write_full_text_search(
-    out: &mut JavaText,
+    out: &mut impl JavaTextSink,
     selector_name: &str,
     relative_path: Option<&JavaText>,
     property_name: Option<&JavaText>,
@@ -487,25 +614,30 @@ fn write_full_text_search(
     out.push_str("contains(");
     quote_str(out, selector_name);
     out.push('.');
-    let star = JavaText::from("*");
-    let name = property_name.unwrap_or(&star);
     match relative_path {
         Some(path) => {
-            let mut full = path.clone();
-            full.push('/');
-            full.push_text(name);
-            quote(out, &full);
+            out.push('[');
+            push_replacing(out, path, ']', "]]");
+            out.push('/');
+            match property_name {
+                Some(name) => push_replacing(out, name, ']', "]]"),
+                None => out.push('*'),
+            }
+            out.push(']');
         }
-        None => quote(out, name),
+        None => match property_name {
+            Some(name) => quote(out, name),
+            None => quote_str(out, "*"),
+        },
     }
     out.push_str(", ");
-    expression.write_java(out);
+    expression.write_sink(out);
     out.push(')');
 }
 
 /// `SimilarImpl.toString()`.
 fn write_similar(
-    out: &mut JavaText,
+    out: &mut impl JavaTextSink,
     selector_name: &str,
     property_name: Option<&JavaText>,
     path_expression: &StaticOperand,
@@ -517,12 +649,12 @@ fn write_similar(
         out.push_text(property);
     }
     out.push_str(", ");
-    path_expression.write_java(out);
+    path_expression.write_sink(out);
     out.push(')');
 }
 
 /// The children, each `protect`ed, joined by `separator`.
-fn protected_list(out: &mut JavaText, children: &[Constraint], separator: &str) {
+fn protected_list(out: &mut impl JavaTextSink, children: &[Constraint], separator: &str) {
     for (index, child) in children.iter().enumerate() {
         if index > 0 {
             out.push_str(separator);
@@ -533,7 +665,7 @@ fn protected_list(out: &mut JavaText, children: &[Constraint], separator: &str) 
 
 /// `<function>([sel], <operand>)`.
 fn selector_and_operand(
-    out: &mut JavaText,
+    out: &mut impl JavaTextSink,
     function: &str,
     selector: &str,
     operand: &StaticOperand,
@@ -541,14 +673,13 @@ fn selector_and_operand(
     out.push_str(function);
     quote_str(out, selector);
     out.push_str(", ");
-    operand.write_java(out);
+    operand.write_sink(out);
     out.push(')');
 }
 
-/// `Operator.toString()`: its `name`.
-impl Display for Operator {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
+impl Operator {
+    const fn as_str(self) -> &'static str {
+        match self {
             Self::Equal => "=",
             Self::NotEqual => "<>",
             Self::GreaterThan => ">",
@@ -556,18 +687,26 @@ impl Display for Operator {
             Self::LessThan => "<",
             Self::LessOrEqual => "<=",
             Self::Like => "like",
-        })
+        }
+    }
+}
+
+/// `Operator.toString()`: its `name`.
+impl Display for Operator {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
     }
 }
 
 /// The `toString()` of the `DynamicOperandImpl` subclasses.
 impl JavaString for DynamicOperand {
     fn write_java(&self, out: &mut JavaText) {
-        let wrapped = |out: &mut JavaText, function: &str, operand: &Self| {
-            out.push_str(function);
-            operand.write_java(out);
-            out.push(')');
-        };
+        self.write_sink(out);
+    }
+}
+
+impl JavaSink for DynamicOperand {
+    fn write_sink(&self, out: &mut impl JavaTextSink) {
         match self {
             Self::PropertyValue {
                 selector_name,
@@ -580,31 +719,38 @@ impl JavaString for DynamicOperand {
                     out.push_str("property(");
                     quote_property(out, selector_name, property_name);
                     out.push_str(", '");
-                    out.push_str(&lower_type_name(*property_type));
+                    write_lower_type_name(out, *property_type);
                     out.push_str("')");
                 }
             },
-            Self::Length(operand) => wrapped(out, "length(", operand),
+            Self::Length(operand) => wrapped_operand(out, "length(", operand),
             Self::NodeName(selector) => selector_function(out, "name(", selector),
             Self::NodeLocalName(selector) => selector_function(out, "localname(", selector),
             Self::Path(selector) => selector_function(out, "path(", selector),
             Self::Score(selector) => selector_function(out, "score(", selector),
-            Self::LowerCase(operand) => wrapped(out, "lower(", operand),
-            Self::UpperCase(operand) => wrapped(out, "upper(", operand),
+            Self::LowerCase(operand) => wrapped_operand(out, "lower(", operand),
+            Self::UpperCase(operand) => wrapped_operand(out, "upper(", operand),
             Self::Coalesce(first, second) => {
                 out.push_str("coalesce(");
-                first.write_java(out);
+                first.write_sink(out);
                 out.push_str(", ");
-                second.write_java(out);
+                second.write_sink(out);
                 out.push(')');
             }
-            Self::First(operand) => wrapped(out, "first(", operand),
+            Self::First(operand) => wrapped_operand(out, "first(", operand),
         }
     }
 }
 
+/// `<function>(<operand>)`.
+fn wrapped_operand(out: &mut impl JavaTextSink, function: &str, operand: &DynamicOperand) {
+    out.push_str(function);
+    operand.write_sink(out);
+    out.push(')');
+}
+
 /// `<function>([sel])`.
-fn selector_function(out: &mut JavaText, function: &str, selector: &str) {
+fn selector_function(out: &mut impl JavaTextSink, function: &str, selector: &str) {
     out.push_str(function);
     quote_str(out, selector);
     out.push(')');
@@ -618,6 +764,12 @@ fn selector_function(out: &mut JavaText, function: &str, selector: &str) {
 /// prints its operand, as its hash does ([`StaticOperand`]'s `JavaHashed`).
 impl JavaString for StaticOperand {
     fn write_java(&self, out: &mut JavaText) {
+        self.write_sink(out);
+    }
+}
+
+impl JavaSink for StaticOperand {
+    fn write_sink(&self, out: &mut impl JavaTextSink) {
         match self {
             Self::Literal(value) => write_literal(out, value),
             Self::BindVariable(name) => {
@@ -639,7 +791,7 @@ impl JavaString for StaticOperand {
 /// A literal is an in-memory single value without a stored binary, so its
 /// STRING read cannot fail; should it all the same (froe's error, an array
 /// literal Oak never builds), the joined value strings stand in.
-fn write_literal(out: &mut JavaText, value: &PropertyValue) {
+fn write_literal(out: &mut impl JavaTextSink, value: &PropertyValue) {
     let string = value
         .value_as(PropertyType::String, Origin::Memory, NO_STORE)
         .ok()
@@ -654,14 +806,14 @@ fn write_literal(out: &mut JavaText, value: &PropertyValue) {
             out.push_str("cast(");
             escape_string_literal(out, &string);
             out.push_str(" as ");
-            out.push_str(&lower_type_name(other));
+            write_lower_type_name(out, other);
             out.push(')');
         }
     }
 }
 
 /// `SQL2Parser.escapeStringLiteral`: `'…'`, every `'` doubled.
-fn escape_string_literal(out: &mut JavaText, value: &JavaText) {
+fn escape_string_literal(out: &mut impl JavaTextSink, value: &JavaText) {
     out.push('\'');
     push_replacing(out, value, '\'', "''");
     out.push('\'');
@@ -700,7 +852,11 @@ impl JavaHashed for Constraint {
             } => crate::hashing::utf16_string_hash(selector_name)
                 .wrapping_mul(31)
                 .wrapping_add(property_name.hash_code()),
-            _ => self.java_text().hash_code(),
+            _ => {
+                let mut hasher = Utf16Hasher::default();
+                self.write_sink(&mut hasher);
+                hasher.0
+            }
         }
     }
 
@@ -757,7 +913,9 @@ fn hash_sets_equal(mine: &[StaticOperand], theirs: &[StaticOperand]) -> bool {
 /// texts are. Not `Comparable` (the identity-hash decision applies).
 impl JavaHashed for DynamicOperand {
     fn java_hash_code(&self) -> i32 {
-        self.java_text().hash_code()
+        let mut hasher = Utf16Hasher::default();
+        self.write_sink(&mut hasher);
+        hasher.0
     }
 
     fn java_equals(&self, other: &Self) -> bool {
@@ -767,3 +925,40 @@ impl JavaHashed for DynamicOperand {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod regression_tests {
+    use super::*;
+    use crate::query::model::values::Value;
+
+    #[test]
+    fn deep_nested_not_hashes_and_renders_linearly() {
+        let mut node = Constraint::Comparison {
+            operand1: DynamicOperand::PropertyValue {
+                selector_name: "s".into(),
+                property_name: "p".into(),
+                property_type: None,
+            },
+            operator: Operator::Equal,
+            operand2: StaticOperand::Literal(PropertyValue::single(
+                PropertyType::Long,
+                Value::Long(1),
+            )),
+        };
+        for _ in 0..2_500 {
+            node = Constraint::Not(Box::new(node));
+        }
+        work::take();
+        let started = std::time::Instant::now();
+        let hash = node.java_hash_code();
+        let ops_hash = work::take();
+        let text = node.java_text();
+        let ops_text = work::take();
+
+        assert_eq!(hash, text.hash_code());
+        assert!(ops_hash <= 3_000, "unexpected hash ops: {ops_hash}");
+        assert!(ops_text <= 3_000, "unexpected text ops: {ops_text}");
+        assert!(started.elapsed().as_secs_f64() < 1.0);
+        assert!(constraint_needs_parentheses(&node));
+    }
+}
