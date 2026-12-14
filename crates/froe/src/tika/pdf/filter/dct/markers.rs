@@ -22,7 +22,11 @@
 //! neither JFIF nor JFXX also sets `saw_JFIF_marker`.
 
 use super::native::{Component, Decompress, HuffmanTable, SavedMarker, library_error};
-use crate::tika::pdf::cos::PdfResult;
+use crate::tika::Undecidable;
+use crate::tika::pdf::cos::{PdfError, PdfResult};
+
+/// Maximum number of progressive scans allowed in a single JPEG datastream.
+const MAX_PROGRESSIVE_SCANS: u32 = 256;
 
 /// `jpeg_natural_order`, with the 16 extra entries that absorb corrupt run
 /// lengths.
@@ -236,7 +240,14 @@ impl Decompress<'_> {
         self.scan.approximation_high = i32::from(approximation >> 4);
         self.scan.approximation_low = i32::from(approximation & 15);
         self.frame.next_restart_number = 0;
-        self.input.scan_number = self.input.scan_number.wrapping_add(1);
+        let next_scan = self.input.scan_number.saturating_add(1);
+        if u32::try_from(next_scan).is_ok_and(|scan| scan > MAX_PROGRESSIVE_SCANS) {
+            return Err(PdfError::Undecidable(
+                Undecidable::Hang,
+                format!("JPEG exceeded {MAX_PROGRESSIVE_SCANS} progressive scans"),
+            ));
+        }
+        self.input.scan_number = next_scan;
         self.sync(cursor);
         Ok(())
     }

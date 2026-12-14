@@ -180,23 +180,31 @@ impl ImageDecoder {
         let Some(mut entropy) = self.entropy.take() else {
             return;
         };
-        let layout = McuLayout::of(decompress, self.row);
-        let mut blocks = vec![[0i16; 64]; layout.blocks.len()];
-        for vertical in 0..layout.rows {
-            for column in 0..layout.columns {
-                let places = layout.places(vertical, column);
-                for (block, &(component, index)) in blocks.iter_mut().zip(&places) {
-                    *block = self.coefficients[component][index];
-                }
-                entropy.decode_mcu(decompress, &mut blocks);
-                for (block, &(component, index)) in blocks.iter().zip(&places) {
-                    self.coefficients[component][index] = *block;
+        if !entropy.is_exhausted(decompress) {
+            let layout = McuLayout::of(decompress, self.row);
+            let mut blocks = vec![[0i16; 64]; layout.blocks.len()];
+            'rows: for vertical in 0..layout.rows {
+                for column in 0..layout.columns {
+                    if entropy.is_exhausted(decompress) {
+                        break 'rows;
+                    }
+                    let places = layout.places(vertical, column);
+                    for (block, &(component, index)) in blocks.iter_mut().zip(&places) {
+                        *block = self.coefficients[component][index];
+                    }
+                    entropy.decode_mcu(decompress, &mut blocks);
+                    for (block, &(component, index)) in blocks.iter().zip(&places) {
+                        self.coefficients[component][index] = *block;
+                    }
                 }
             }
         }
+        let exhausted = entropy.is_exhausted(decompress);
         self.entropy = Some(entropy);
         self.row += 1;
-        if self.row >= decompress.input.total_rows {
+        if self.row >= decompress.input.total_rows
+            || (exhausted && (decompress.input.scan_number > 1 || self.row > 1))
+        {
             self.in_data = false;
         }
     }
@@ -394,6 +402,49 @@ mod tests {
         let err = decode::<PdfError>(&mut decompress, ColorSpace::Rgb, || Ok(())).unwrap_err();
         assert!(
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn excessive_progressive_scans_fail_promptly() {
+        let mut jpeg = vec![
+            0xff, 0xd8, // SOI
+            0xff, 0xdb, 0x00, 0x43, 0x00, // DQT table 0
+        ];
+        jpeg.extend_from_slice(&[1; 64]);
+        // Minimal DC Huffman table 0 and AC Huffman table 0.
+        jpeg.extend_from_slice(&[
+            0xff, 0xc4, 0x00, 0x14, 0x00, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        jpeg.extend_from_slice(&[
+            0xff, 0xc4, 0x00, 0x14, 0x10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        ]);
+        // SOF2 progressive: 8x8 grayscale, 1 component.
+        jpeg.extend_from_slice(&[
+            0xff, 0xc2, 0x00, 0x0b, 0x08, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+        ]);
+        // First SOS: DC first (Ss=0, Se=0, Ah=0, Al=0).
+        jpeg.extend_from_slice(&[
+            0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ]);
+        // 256 additional DC refine scans (total 257 > MAX_PROGRESSIVE_SCANS).
+        for _ in 0..256 {
+            jpeg.extend_from_slice(&[
+                0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x00, 0x10, 0x00,
+            ]);
+        }
+        jpeg.extend_from_slice(&[0xff, 0xd9]);
+
+        let mut decompress = Decompress::new(ImageStream::new(&jpeg));
+        assert!(matches!(
+            decompress.read_header(false),
+            Ok(Header::Image(_))
+        ));
+        let err =
+            decode::<PdfError>(&mut decompress, ColorSpace::Grayscale, || Ok(())).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Hang, _)),
             "unexpected error: {err:?}"
         );
     }

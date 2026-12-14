@@ -328,14 +328,22 @@ impl Entropy {
         })
     }
 
+    /// Whether the bit reader hit a marker with no restart interval to resume from.
+    pub(super) fn is_exhausted(&self, decompress: &Decompress<'_>) -> bool {
+        self.bits.insufficient && decompress.frame.restart_interval == 0
+    }
+
     /// `decode_mcu` for the scan's decoder over the MCU's blocks.
     pub(super) fn decode_mcu(&mut self, decompress: &mut Decompress<'_>, blocks: &mut [[i16; 64]]) {
         if decompress.frame.restart_interval != 0 && self.restarts_to_go == 0 {
             self.process_restart(decompress);
         }
+        if self.bits.insufficient {
+            self.restarts_to_go = self.restarts_to_go.wrapping_sub(1);
+            return;
+        }
         match self.mode {
             Mode::DcRefine => self.decode_dc_refine(decompress, blocks),
-            _ if self.bits.insufficient => {}
             Mode::Sequential => self.decode_sequential(decompress, blocks),
             Mode::DcFirst => self.decode_dc_first(decompress, blocks),
             Mode::AcFirst => self.decode_ac_first(decompress, &mut blocks[0]),
@@ -446,10 +454,13 @@ impl Entropy {
         self.ac_tables[0] = Some(table);
     }
 
-    /// `decode_mcu_DC_refine`: one bit per block, read even past a marker.
+    /// `decode_mcu_DC_refine`: one bit per block, stopping once bits are exhausted.
     fn decode_dc_refine(&mut self, decompress: &mut Decompress<'_>, blocks: &mut [[i16; 64]]) {
         let bit = 1i32 << self.approximation_low;
         for block in blocks.iter_mut() {
+            if self.bits.insufficient {
+                break;
+            }
             if self.bits.read_bits(decompress, 1) != 0 {
                 block[0] = (i32::from(block[0]) | bit) as i16;
             }
