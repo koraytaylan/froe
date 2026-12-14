@@ -81,6 +81,8 @@ struct Extractor<'a, 'm> {
     state: State,
     /// `namedFields`: names and tooltips in first-insertion order.
     fields: Vec<(String, Vec<u16>)>,
+    /// Index of each field name in `fields` for O(1) updates.
+    field_index: HashMap<String, usize>,
     /// `pdfObjRToValues`.
     values: HashMap<String, Vec<u16>>,
 }
@@ -97,9 +99,12 @@ impl Extractor<'_, '_> {
 
     /// `namedFields.put(name, field)`.
     fn put_field(&mut self, name: String, tool_tip: Vec<u16>) {
-        match self.fields.iter_mut().find(|(known, _)| *known == name) {
-            Some(entry) => entry.1 = tool_tip,
-            None => self.fields.push((name, tool_tip)),
+        if let Some(&index) = self.field_index.get(&name) {
+            self.fields[index].1 = tool_tip;
+        } else {
+            let index = self.fields.len();
+            self.field_index.insert(name.clone(), index);
+            self.fields.push((name, tool_tip));
         }
     }
 
@@ -108,6 +113,7 @@ impl Extractor<'_, '_> {
         if self.fields.is_empty() {
             return self.document.end("div");
         }
+        self.field_index.clear();
         self.document.start_with_class("div", Some("xfa_form"))?;
         self.document.start("ol")?;
         for (name, tool_tip) in std::mem::take(&mut self.fields) {
@@ -256,6 +262,7 @@ impl Extraction<'_, '_, '_> {
             document: self.document,
             state: State::Top,
             fields: Vec::new(),
+            field_index: HashMap::new(),
             values: HashMap::new(),
         };
         match sax::parse_stax(&bytes, &mut extractor) {
@@ -395,5 +402,61 @@ mod tests {
             extraction.extract_xfa(&xfa),
             Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
         ));
+    }
+
+    #[test]
+    fn xfa_50k_fields_preserves_first_insertion_order_and_replaces_tooltips() {
+        use std::fmt::Write as _;
+
+        use crate::tika::metadata::Metadata;
+        use crate::tika::sink::Document;
+
+        const COUNT: usize = 50_000;
+        let mut xml = String::from(
+            r#"<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><template xmlns="http://www.xfa.org/schema/xfa-template/3.3/">"#,
+        );
+        for i in 0..COUNT {
+            let _ = write!(
+                xml,
+                r#"<field name="f{i}"><toolTip>tip{i}</toolTip></field>"#
+            );
+        }
+        // Re-encounter earlier fields at the end: order must remain at first
+        // insertion and tooltips must be replaced.
+        xml.push_str(r#"<field name="f0"><toolTip>replaced0</toolTip></field>"#);
+        xml.push_str(r#"<field name="f25000"><toolTip>replaced25000</toolTip></field>"#);
+        xml.push_str(
+            "</template><xfa:datasets><xfa:data><f0>val0</f0><f25000>val25000</f25000></xfa:data></xfa:datasets></xdp:xdp>",
+        );
+
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        document
+            .start_with_class("div", Some("xfa_content"))
+            .unwrap();
+        let mut extractor = Extractor {
+            document: &mut document,
+            state: State::Top,
+            fields: Vec::new(),
+            field_index: HashMap::new(),
+            values: HashMap::new(),
+        };
+        sax::parse_stax(xml.as_bytes(), &mut extractor).unwrap();
+        let output = document
+            .finish(Ok(()))
+            .unwrap()
+            .to_rust_string()
+            .expect("valid UTF-16");
+
+        let lines: Vec<&str> = output
+            .lines()
+            .map(|line| line.trim_start_matches('\t'))
+            .filter(|line| !line.is_empty())
+            .collect();
+        assert_eq!(lines.len(), COUNT);
+        assert_eq!(lines[0], "replaced0: val0");
+        assert_eq!(lines[1], "tip1: ");
+        assert_eq!(lines[25_000], "replaced25000: val25000");
+        assert_eq!(lines[49_999], "tip49999: ");
     }
 }
