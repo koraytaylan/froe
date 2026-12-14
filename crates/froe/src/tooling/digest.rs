@@ -296,6 +296,7 @@ enum Step<'provider> {
     Visit {
         node: NodeState<'provider>,
         path: String,
+        raw_path: String,
     },
     Leave {
         record: RecordIdentifier,
@@ -355,6 +356,7 @@ impl Renderer<'_> {
         let mut stack = vec![Step::Visit {
             node: *root,
             path: root_path.to_owned(),
+            raw_path: root_path.to_owned(),
         }];
         let mut ancestors: HashSet<RecordIdentifier> = HashSet::new();
 
@@ -363,7 +365,11 @@ impl Renderer<'_> {
                 Step::Leave { record } => {
                     ancestors.remove(&record);
                 }
-                Step::Visit { node, path } => {
+                Step::Visit {
+                    node,
+                    path,
+                    raw_path,
+                } => {
                     let record = node.record_identifier();
                     if !ancestors.insert(record) {
                         return Err(Error::InvalidFormat {
@@ -399,12 +405,14 @@ impl Renderer<'_> {
                     }
                     for (name, child) in entries.into_iter().rev() {
                         let child_path = format!("{path}/{}", escape(&name));
-                        if excluded(&child_path, excluded_prefixes) {
+                        let raw_child_path = format!("{raw_path}/{name}");
+                        if excluded(&raw_child_path, excluded_prefixes) {
                             continue;
                         }
                         stack.push(Step::Visit {
                             node: child,
                             path: child_path,
+                            raw_path: raw_child_path,
                         });
                     }
                 }
@@ -777,5 +785,86 @@ mod tests {
             "expected clean digest for Double(NaN), got lookup failures: {:?}",
             summary.reported_lookup_failures
         );
+    }
+
+    #[test]
+    fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
+        use crate::store::Repository;
+        use crate::writer::record_writer::ChildNodesToWrite;
+        use crate::writer::store_writer::WritableRepository;
+
+        let path = std::env::temp_dir().join(format!(
+            "froe-digest-exclude-backslash-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create test repo");
+
+        {
+            let store = WritableRepository::open(&path).expect("open");
+            let generation = store.writing_generation().expect("generation");
+            let mut writer = store.record_writer(generation);
+            let secret = writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .expect("secret");
+            let excluded_node = writer
+                .write_node(
+                    Some("nt:unstructured"),
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "secret".to_owned(),
+                        node: secret,
+                    },
+                    &[],
+                )
+                .expect("foo\\bar");
+            let kept = writer
+                .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+                .expect("kept");
+            let root = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::Many(vec![
+                        (r"foo\bar".to_owned(), excluded_node),
+                        ("keep".to_owned(), kept),
+                    ]),
+                    &[],
+                )
+                .expect("root");
+            let head = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "root".to_owned(),
+                        node: root,
+                    },
+                    &[],
+                )
+                .expect("super root");
+            writer.finish().expect("finish");
+            let previous = store.head();
+            assert!(store.compare_and_set_head(previous, head));
+            store.close().expect("close");
+        }
+
+        let repository = Repository::open(&path).expect("open repository");
+        let mut rendered = Vec::new();
+        let summary = super::digest_repository_excluding(
+            &repository,
+            &[r"/foo\bar".to_owned()],
+            &[],
+            &mut rendered,
+        )
+        .expect("digest");
+        let _ = std::fs::remove_dir_all(&path);
+
+        assert!(summary.is_clean());
+        let text = String::from_utf8(rendered).expect("utf-8 digest");
+        assert!(text.starts_with("#excluded\t/foo\\\\bar\n"), "{text}");
+        assert!(text.contains("\n/keep\t"), "{text}");
+        assert!(!text.contains("\n/foo\\\\bar\t"), "{text}");
+        assert!(!text.contains("secret"), "{text}");
     }
 }
