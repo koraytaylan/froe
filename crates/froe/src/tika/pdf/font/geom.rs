@@ -11,7 +11,11 @@
 //!
 //! Written clean-room; no JDK or prior-port source consulted.
 
+use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
+
+/// Cap on `GeneralPath` segments before refusing an exponential `seac` DAG.
+const MAX_SHAPE_SEGMENTS: usize = 1 << 27;
 
 /// `PDType1Font`/`PDType1CFont.getWidthFromFont`'s last step: the x of
 /// the point `(width, 0)` through the font matrix scaled by 1000, narrowed
@@ -114,13 +118,25 @@ impl Shape {
 
     /// `append(other.getPathIterator(null), false)` of another path: its
     /// segments replayed, so its leading move replaces a trailing move here.
-    pub(crate) fn append(&mut self, other: Self) {
+    pub(crate) fn append(&mut self, other: Self) -> PdfResult<()> {
         let Some(last) = other.last else {
-            return;
+            return Ok(());
         };
         let merged = usize::from(self.last == Some(Kind::Move));
-        self.segments = self.segments + other.segments - merged;
+        let added = other.segments - merged;
+        let Some(total) = self
+            .segments
+            .checked_add(added)
+            .filter(|&segments| segments <= MAX_SHAPE_SEGMENTS)
+        else {
+            return Err(PdfError::Undecidable(
+                Undecidable::Heap,
+                "seac path segment count exceeds GeneralPath capacity".to_owned(),
+            ));
+        };
+        self.segments = total;
         self.last = Some(last);
+        Ok(())
     }
 
     /// `append(getPathIterator(null), false)` of the path to itself: a path

@@ -285,6 +285,13 @@ impl<R: Reader> Renderer<'_, R> {
             .with(self.key, |glyph| change(&mut glyph.shape))
     }
 
+    /// Changes the glyph's path, propagating any error from `change`.
+    fn try_shape(&self, change: impl FnOnce(&mut Shape) -> PdfResult<()>) -> PdfResult<()> {
+        self.reader
+            .glyphs()
+            .with(self.key, |glyph| change(&mut glyph.shape))?
+    }
+
     /// Sets the glyph's width.
     fn set_width(&self, width: i32) -> PdfResult<()> {
         self.reader
@@ -374,7 +381,7 @@ impl<R: Reader> Renderer<'_, R> {
                 if base == *self.key {
                     shape.append_itself()?;
                 } else {
-                    self.shape(|own| own.append(shape))?;
+                    self.try_shape(|own| own.append(shape))?;
                 }
             }
             Err(PdfError::Io(_)) => {}
@@ -387,7 +394,7 @@ impl<R: Reader> Renderer<'_, R> {
                 if accent == *self.key {
                     return Ok(());
                 }
-                self.shape(|own| own.append(shape))?;
+                self.try_shape(|own| own.append(shape))?;
             }
             Err(PdfError::Io(_)) => {}
             Err(error) => return Err(error),
@@ -503,5 +510,65 @@ mod tests {
         assert!(shape.append_itself().is_ok());
         shape.draw();
         assert!(shape.append_itself().is_err());
+    }
+
+    #[test]
+    fn exponential_seac_dag_depth_64_returns_undecidable_heap() {
+        use crate::tika::Undecidable;
+        use crate::tika::pdf::font_data::encoding::standard_encoding;
+
+        let encoding = standard_encoding();
+        let mut codes: Vec<(i32, &'static str)> = encoding
+            .code_to_name_map()
+            .keys()
+            .map(|&code| (code, encoding.name(code)))
+            .collect();
+        codes.sort_by_key(|(code, _)| *code);
+        assert!(codes.len() >= 65);
+
+        let mut sequences = Vec::with_capacity(65);
+        sequences.push((
+            codes[0].1,
+            vec![
+                number(0),
+                number(500),
+                command(13),
+                number(0),
+                number(0),
+                command(21),
+                number(10),
+                number(0),
+                command(5),
+                command(14),
+            ],
+        ));
+        for level in 1..=64 {
+            let child_code = codes[level - 1].0;
+            sequences.push((
+                codes[level].1,
+                vec![
+                    number(0),
+                    number(500),
+                    command(13),
+                    number(0),
+                    number(0),
+                    number(0),
+                    number(child_code),
+                    number(child_code),
+                    escaped(6),
+                ],
+            ));
+        }
+
+        let font = Font {
+            glyphs: Glyphs::new(),
+            sequences,
+        };
+        let root = font.char_string(codes[64].1).unwrap();
+        let err = width(&font, &root).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }

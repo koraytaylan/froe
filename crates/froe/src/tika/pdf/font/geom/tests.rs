@@ -70,7 +70,8 @@ fn path_case(case: &Case) -> Outcome {
     let mut one = build(first);
     let two = build(second);
     let built = describe(&one);
-    one.append(two);
+    one.append(two)
+        .expect("test paths stay below MAX_SHAPE_SEGMENTS");
     let appended = describe(&one);
     let itself = match one.append_itself() {
         Ok(()) => format!("ok:{}", describe(&one)),
@@ -191,6 +192,36 @@ fn spec_path_examples() {
     shape.close();
     assert_eq!(describe(&shape), "3:C:1");
     let mut other = build("mlZ");
-    other.append(build("ml"));
+    other
+        .append(build("ml"))
+        .expect("example path stays below MAX_SHAPE_SEGMENTS");
     assert_eq!(describe(&other), "5:D:1");
+}
+
+#[test]
+fn append_rejects_overflow_and_exceeding_segment_cap() {
+    let mut shape = Shape {
+        segments: super::MAX_SHAPE_SEGMENTS,
+        last: Some(Kind::Draw),
+    };
+    let one = build("ml");
+    assert!(matches!(
+        shape.append(one),
+        Err(crate::tika::pdf::cos::PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
+            _
+        ))
+    ));
+
+    let mut near_max = Shape {
+        segments: usize::MAX,
+        last: Some(Kind::Draw),
+    };
+    assert!(matches!(
+        near_max.append(one),
+        Err(crate::tika::pdf::cos::PdfError::Undecidable(
+            crate::tika::Undecidable::Heap,
+            _
+        ))
+    ));
 }
