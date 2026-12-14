@@ -20,6 +20,7 @@
 //! for the metadata Tika sets after the walk.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use super::store::{
     ChunkReference, Cursor, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, Outcome,
@@ -58,28 +59,43 @@ const MAX_STREAM_EXCEPTIONS: usize = 10_000;
 /// Maximum cumulative `walk_node` visits across a single `Walker::walk`
 /// so an emitting DAG cannot force exponential traversal.
 const MAX_WALK_VISITS: usize = 2_000_000;
+/// Maximum cumulative distinct author bytes retained across all author sets
+/// in [`Collected`] (64 MiB).
+const MAX_AUTHOR_BYTES: usize = 64 << 20;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
 /// Insertion-ordered set of distinct raw UTF-16LE author byte sequences.
 #[derive(Debug, Default)]
 pub(super) struct AuthorSet {
-    ordered: Vec<Vec<u8>>,
-    seen: HashSet<Vec<u8>>,
+    ordered: Vec<Rc<[u8]>>,
+    seen: HashSet<Rc<[u8]>>,
 }
 
 impl AuthorSet {
-    /// Inserts `bytes` if not already present, preserving first-seen order.
-    fn insert(&mut self, bytes: &[u8]) {
+    /// Inserts `bytes` if not already present, preserving first-seen order and
+    /// enforcing [`MAX_AUTHOR_BYTES`] cumulatively via `total_bytes`.
+    fn insert(&mut self, bytes: &[u8], total_bytes: &mut usize) -> Outcome {
         if !self.seen.contains(bytes) {
-            let owned = bytes.to_vec();
-            self.seen.insert(owned.clone());
+            let next_total = total_bytes
+                .checked_add(bytes.len())
+                .filter(|&total| total <= MAX_AUTHOR_BYTES)
+                .ok_or_else(|| {
+                    Fault::undecidable(
+                        Undecidable::Heap,
+                        "OneNoteParser: distinct author bytes exceed heap budget",
+                    )
+                })?;
+            let owned: Rc<[u8]> = Rc::from(bytes);
+            self.seen.insert(Rc::clone(&owned));
             self.ordered.push(owned);
+            *total_bytes = next_total;
         }
+        Ok(())
     }
 
     /// The distinct entries in first-seen order.
-    pub(super) fn as_slice(&self) -> &[Vec<u8>] {
+    pub(super) fn as_slice(&self) -> &[Rc<[u8]>] {
         &self.ordered
     }
 }
@@ -93,6 +109,8 @@ pub(super) struct Collected {
     pub(super) most_recent_authors: AuthorSet,
     /// `originalAuthors`.
     pub(super) original_authors: AuthorSet,
+    /// Cumulative distinct byte count stored across all three [`AuthorSet`]s.
+    author_bytes: usize,
     /// `lastModifiedTimestamp` in epoch seconds; `None` for `Instant.MIN`.
     pub(super) last_modified_timestamp: Option<i64>,
     /// `creationTimestamp`.
@@ -406,7 +424,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         } else {
             &mut self.collected.authors
         };
-        set.insert(bytes);
+        set.insert(bytes, &mut self.collected.author_bytes)?;
         self.most_recent_author_next = false;
         self.original_author_next = false;
         Ok(())
@@ -667,7 +685,16 @@ mod tests {
         };
         let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
         walker.walk().unwrap();
-        assert_eq!(walker.collected.authors.as_slice(), expected.as_slice());
+        assert_eq!(
+            walker
+                .collected
+                .authors
+                .as_slice()
+                .iter()
+                .map(AsRef::as_ref)
+                .collect::<Vec<&[u8]>>(),
+            expected.iter().map(Vec::as_slice).collect::<Vec<&[u8]>>()
+        );
     }
 
     #[test]
@@ -768,5 +795,63 @@ mod tests {
             matches!(err, Fault::Undecidable(Undecidable::Hang, _)),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn distinct_overlapping_multi_mb_authors_hit_max_author_bytes() {
+        use super::{MAX_AUTHOR_BYTES, property};
+
+        const SLICE_LEN: usize = 4 << 20;
+        const SLICES_NEEDED: usize = (MAX_AUTHOR_BYTES / SLICE_LEN) + 1;
+        let mut backing = vec![0x41_u8; SLICE_LEN + SLICES_NEEDED];
+        for (i, byte) in backing.iter_mut().take(SLICES_NEEDED).enumerate() {
+            *byte = i as u8;
+        }
+
+        let mut properties = Vec::with_capacity(SLICES_NEEDED * 2);
+        for index in 0..SLICES_NEEDED {
+            match index % 3 {
+                1 => properties.push(PropertyValue {
+                    property_id: property::AUTHOR_MOST_RECENT,
+                    ..PropertyValue::default()
+                }),
+                2 => properties.push(PropertyValue {
+                    property_id: property::AUTHOR_ORIGINAL,
+                    ..PropertyValue::default()
+                }),
+                _ => {}
+            }
+            properties.push(PropertyValue {
+                property_id: property::AUTHOR,
+                raw_data: ChunkReference {
+                    start: index as i64,
+                    count: SLICE_LEN as i64,
+                },
+                ..PropertyValue::default()
+            });
+        }
+
+        let root = FileNodeList {
+            has_header: true,
+            children: vec![FileNode {
+                property_set: Some(properties),
+                ..FileNode::default()
+            }],
+        };
+        let objects = HashMap::new();
+        let mut file = FileAccess::new(&backing);
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
+        let err = walker.walk().unwrap_err();
+        assert!(
+            matches!(err, Fault::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+        assert!(walker.collected.author_bytes <= MAX_AUTHOR_BYTES);
     }
 }

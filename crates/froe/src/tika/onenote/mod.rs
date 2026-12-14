@@ -233,11 +233,11 @@ fn set_walk_metadata(collected: &Collected, metadata: &mut Metadata) {
 
 /// The distinct authors of one set, decoded as UTF-16LE (whose decoder
 /// replaces every unpaired surrogate, so the strings are exact).
-fn distinct_authors(raw: &[Vec<u8>]) -> Vec<String> {
+fn distinct_authors<T: AsRef<[u8]>>(raw: &[T]) -> Vec<String> {
     let mut authors = Vec::with_capacity(raw.len());
     let mut seen: HashSet<Vec<u16>> = HashSet::with_capacity(raw.len());
     for bytes in raw {
-        let author = crate::tika::charsets::decode_fixed("UTF-16LE", bytes);
+        let author = crate::tika::charsets::decode_fixed("UTF-16LE", bytes.as_ref());
         if seen.insert(author.clone()) {
             authors.push(String::from_utf16_lossy(&author));
         }
