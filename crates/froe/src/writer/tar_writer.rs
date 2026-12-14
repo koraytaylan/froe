@@ -39,6 +39,9 @@ const INDEX_ENTRY_SIZE: usize = 33;
 /// Size of the trailer footers.
 const FOOTER_SIZE: usize = 16;
 
+/// Maximum size representable in an 11-octal-digit v7 tar header field.
+const MAX_TAR_ENTRY_SIZE: u64 = 0o777_7777_7777;
+
 /// Binary references grouped by generation triple, then by segment.
 type BinaryReferencesByGeneration =
     BTreeMap<(i32, i32, bool), BTreeMap<(u64, u64), BTreeSet<String>>>;
@@ -225,6 +228,22 @@ impl TarArchiveWriter {
                 details: format!("archive {} is already closed", self.file_name),
             });
         }
+        let padding = padding_size(content.len());
+        let new_length = self
+            .length
+            .checked_add(BLOCK_SIZE as u64)
+            .and_then(|value| value.checked_add(content.len() as u64))
+            .and_then(|value| value.checked_add(padding as u64));
+        let Some(new_length) = new_length.filter(|&total| i32::try_from(total).is_ok()) else {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "archive {} exceeds the 2 GiB limit; rotation is overdue",
+                    self.file_name
+                ),
+            });
+        };
+        let entry_name = format!("{identifier}.{:08x}", crc32(content));
+        let header = entry_header(&entry_name, content.len() as u64)?;
         if self.file.is_none() {
             let mut options = std::fs::OpenOptions::new();
             options.read(true).write(true);
@@ -240,25 +259,14 @@ impl TarArchiveWriter {
             }
         }
 
-        let entry_name = format!("{identifier}.{:08x}", crc32(content));
-        let header = entry_header(&entry_name, content.len() as u64);
         let file = self.file.as_mut().ok_or_else(|| Error::InvalidFormat {
             details: "the archive file disappeared after creation".to_owned(),
         })?;
         file.write_all(&header)?;
         let data_offset = self.length + BLOCK_SIZE as u64;
         file.write_all(content)?;
-        let padding = padding_size(content.len());
         file.write_all(&vec![0u8; padding])?;
-        self.length = data_offset + content.len() as u64 + padding as u64;
-        if self.length > i32::MAX as u64 {
-            return Err(Error::InvalidFormat {
-                details: format!(
-                    "archive {} exceeds the 2 GiB limit; rotation is overdue",
-                    self.file_name
-                ),
-            });
-        }
+        self.length = new_length;
 
         let position = self.index_entries.len();
         self.index_entries.push(PendingIndexEntry {
@@ -350,7 +358,7 @@ impl TarArchiveWriter {
         let header = entry_header(
             &format!("{}.idx", self.file_name),
             index_payload.len() as u64,
-        );
+        )?;
         file.write_all(&header)?;
         file.write_all(&index_payload)?;
 
@@ -445,7 +453,7 @@ impl TarArchiveWriter {
 /// then front padding, then the payload.
 fn write_trailer_entry(file: &mut File, entry_name: &str, payload: &[u8]) -> Result<()> {
     let padding = padding_size(payload.len());
-    let header = entry_header(entry_name, (payload.len() + padding) as u64);
+    let header = entry_header(entry_name, (payload.len() + padding) as u64)?;
     file.write_all(&header)?;
     file.write_all(&vec![0u8; padding])?;
     file.write_all(payload)?;
@@ -463,7 +471,14 @@ pub(crate) fn padding_size(size: usize) -> usize {
 /// Builds the 512-byte v7-style tar entry header Oak writes: name, mode
 /// `0000400`, zero uid/gid, octal size and modification time, checksum
 /// as six octal digits plus NUL plus space, and typeflag `'0'`.
-fn entry_header(name: &str, size: u64) -> [u8; BLOCK_SIZE] {
+fn entry_header(name: &str, size: u64) -> Result<[u8; BLOCK_SIZE]> {
+    if size > MAX_TAR_ENTRY_SIZE {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "tar entry {name:?} size {size} exceeds 11-octal-digit limit ({MAX_TAR_ENTRY_SIZE})"
+            ),
+        });
+    }
     let mut header = [0u8; BLOCK_SIZE];
     let name_bytes = name.as_bytes();
     let name_length = name_bytes.len().min(100);
@@ -483,7 +498,7 @@ fn entry_header(name: &str, size: u64) -> [u8; BLOCK_SIZE] {
     let checksum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
     let checksum_field = format!("{checksum:06o}\0 ");
     header[148..156].copy_from_slice(checksum_field.as_bytes());
-    header
+    Ok(header)
 }
 
 /// Reads exactly `target.len()` bytes at `position` without moving the
@@ -679,5 +694,50 @@ mod tests {
         assert_eq!(graph.adjacency, Vec::new());
         let references = reader.binary_references().expect("empty references parse");
         assert!(references.generations.is_empty());
+    }
+
+    #[test]
+    fn write_segment_past_2gib_fails_without_mutating_length_or_writing_bytes() {
+        let directory = TestDirectory::new("past-2gib");
+        let mut writer = TarArchiveWriter::new(&directory.path, "data00000a.tar");
+        let first = data_identifier(1);
+        let second = data_identifier(2);
+        writer
+            .write_segment(first, &[0x11u8; 64], test_generation(), &[], &[])
+            .expect("first segment");
+        let archive_path = directory.path.join("data00000a.tar");
+        let bytes_before = std::fs::metadata(&archive_path)
+            .expect("archive metadata")
+            .len();
+
+        let near_limit = i32::MAX as u64 - 512;
+        writer.length = near_limit;
+        let error = writer
+            .write_segment(second, &[0x22u8; 64], test_generation(), &[], &[])
+            .expect_err("segment pushing past 2 GiB must be rejected");
+        assert!(
+            error.to_string().contains("2 GiB"),
+            "unexpected error: {error}"
+        );
+        assert_eq!(
+            writer.length(),
+            near_limit,
+            "self.length must remain unchanged on 2 GiB rejection"
+        );
+        assert_eq!(writer.segment_count(), 1);
+        assert!(!writer.contains_segment(second));
+        assert_eq!(
+            std::fs::metadata(&archive_path)
+                .expect("archive metadata after error")
+                .len(),
+            bytes_before,
+            "no trailing bytes may be written on 2 GiB rejection"
+        );
+    }
+
+    #[test]
+    fn entry_header_rejects_sizes_exceeding_eleven_octal_digits() {
+        assert!(super::entry_header("ok.seg", super::MAX_TAR_ENTRY_SIZE).is_ok());
+        assert!(super::entry_header("too-big.seg", super::MAX_TAR_ENTRY_SIZE + 1).is_err());
     }
 }
