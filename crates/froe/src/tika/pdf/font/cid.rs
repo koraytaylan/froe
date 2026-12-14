@@ -8,8 +8,13 @@
 //! program both take the substitute [`mapper`](super::mapper) picks (a
 //! TrueType font, which a `PDCIDFontType0` reads by glyph name).
 
+use std::cell::OnceCell;
+
 use super::cff::CffFont;
-use super::cid_metrics::{RangeMap, read_vertical, read_widths};
+use super::cid_metrics::{
+    MAX_AVERAGE_WIDTH_EXPANSION, PositiveWidthSummary, RangeMap, add_repeated_f32, read_vertical,
+    read_widths,
+};
 use super::descriptor::{Descriptor, descriptor_dictionary};
 use super::is_io;
 use super::java::{float_compare_equals, int_to_float};
@@ -79,6 +84,8 @@ pub(crate) struct Cid {
     pub(crate) kind: CidKind,
     /// The program.
     program: CidProgram,
+    /// Cached `getAverageFontWidth()`.
+    average_width: OnceCell<PdfResult<f32>>,
 }
 
 /// `getCIDSystemInfo()`.
@@ -143,6 +150,7 @@ pub(crate) fn load_descendant(dictionary: &Dictionary, objects: &Objects) -> Pdf
         system_info,
         kind,
         program,
+        average_width: OnceCell::new(),
     })
 }
 
@@ -347,20 +355,49 @@ impl Cid {
         self.vertical.get(cid).unwrap_or(self.dw2[1])
     }
 
-    /// `getAverageFontWidth()`.
+    /// `getAverageFontWidth()` (cached per font).
     pub(crate) fn average_font_width(&self) -> PdfResult<f32> {
+        if let Some(cached) = self.average_width.get() {
+            return cached.clone();
+        }
+        let computed = self.compute_average_font_width();
+        let _ = self.average_width.set(computed.clone());
+        computed
+    }
+
+    /// Computes `getAverageFontWidth()` without caching.
+    fn compute_average_font_width(&self) -> PdfResult<f32> {
         if !self.is_type2() {
             return Ok(500.0);
         }
-        let order = self.widths.hash_order();
-        let (mut total, mut count) = (0.0_f32, 0_i32);
-        for cid in order {
-            let width = self.widths.get(cid).unwrap_or(0.0);
-            if width > 0.0 {
-                total += width;
-                count += 1;
+        let (total, count) = match self.widths.positive_width_summary() {
+            PositiveWidthSummary::None => return self.default_width.clone(),
+            PositiveWidthSummary::Uniform { width, count } => {
+                (add_repeated_f32(0.0, width, count), count)
             }
-        }
+            PositiveWidthSummary::Mixed => {
+                if self.widths.distinct() > MAX_AVERAGE_WIDTH_EXPANSION {
+                    self.widths.sum_positive_bijective_hash_order().ok_or_else(|| {
+                        PdfError::Undecidable(
+                            crate::tika::Undecidable::Heap,
+                            "CID average_font_width hash_order expansion exceeds MAX_AVERAGE_WIDTH_EXPANSION"
+                                .to_owned(),
+                        )
+                    })?
+                } else {
+                    let order = self.widths.hash_order()?;
+                    let (mut total, mut count) = (0.0_f32, 0_i32);
+                    for cid in order {
+                        let width = self.widths.get(cid).unwrap_or(0.0);
+                        if width > 0.0 {
+                            total += width;
+                            count += 1;
+                        }
+                    }
+                    (total, count)
+                }
+            }
+        };
         let mut average = 0.0_f32;
         if count != 0 {
             average = total / int_to_float(count);
@@ -483,8 +520,10 @@ mod tests {
 
         let start = Instant::now();
         let cid = load_descendant(&dictionary, &Objects::default()).expect("load_descendant");
-        let average = cid.average_font_width().expect("average_font_width");
-        assert_eq!(average, 500.0);
+        for _ in 0..10_000 {
+            let average = cid.average_font_width().expect("average_font_width");
+            assert_eq!(average, 500.0);
+        }
         assert_eq!(cid.width_for_cid(0).unwrap(), 500.0);
         assert_eq!(cid.width_for_cid(100).unwrap(), 500.0);
         assert_eq!(cid.width_for_cid(50_000).unwrap(), 500.0);
@@ -495,5 +534,103 @@ mod tests {
             "unexpectedly slow: {:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "regression checks exact Java float parity"
+    )]
+    fn four_million_zero_widths_with_zero_dw_are_fast_and_cached() {
+        let mut dictionary = Dictionary::new();
+        dictionary.set("Subtype", Object::Name(Rc::from("CIDFontType2")));
+        dictionary.set("DW", Object::Integer(0));
+        dictionary.set(
+            "W",
+            Object::Array(Rc::new(vec![
+                Object::Integer(0),
+                Object::Integer(4_000_000),
+                Object::Integer(0),
+            ])),
+        );
+
+        let start = Instant::now();
+        let cid = load_descendant(&dictionary, &Objects::default()).expect("load_descendant");
+        for _ in 0..50_000 {
+            assert_eq!(cid.average_font_width().unwrap(), 0.0);
+        }
+        assert!(cid.average_width.get().is_some());
+        assert!(
+            start.elapsed().as_secs() < 2,
+            "unexpectedly slow: {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    #[allow(
+        clippy::float_cmp,
+        reason = "regression checks exact Java float parity"
+    )]
+    fn big_identity_h_mixed_large_w_matches_pdfbox_bits_and_caches() {
+        let mut dictionary = Dictionary::new();
+        dictionary.set("Subtype", Object::Name(Rc::from("CIDFontType2")));
+        dictionary.set("DW", Object::Integer(0));
+        dictionary.set(
+            "W",
+            Object::Array(Rc::new(vec![
+                Object::Integer(0),
+                Object::Integer(1_000_000),
+                Object::Integer(250),
+                Object::Integer(32),
+                Object::Integer(32),
+                Object::Integer(0),
+                Object::Integer(40),
+                Object::Array(Rc::new(vec![
+                    Object::Integer(300),
+                    Object::Integer(0),
+                    Object::Integer(-5),
+                ])),
+            ])),
+        );
+
+        let start = Instant::now();
+        let cid = load_descendant(&dictionary, &Objects::default()).expect("load_descendant");
+        for _ in 0..10_000 {
+            let average = cid.average_font_width().expect("average_font_width");
+            assert_eq!(average.to_bits(), 0x437b_f292);
+        }
+        assert!(cid.average_width.get().is_some());
+        assert!(
+            start.elapsed().as_secs() < 2,
+            "unexpectedly slow: {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn out_of_range_mixed_large_w_returns_heap_undecidable() {
+        let mut dictionary = Dictionary::new();
+        dictionary.set("Subtype", Object::Name(Rc::from("CIDFontType2")));
+        dictionary.set(
+            "W",
+            Object::Array(Rc::new(vec![
+                Object::Integer(10_000_000),
+                Object::Integer(10_100_000),
+                Object::Integer(250),
+                Object::Integer(10_000_005),
+                Object::Integer(10_000_005),
+                Object::Integer(300),
+            ])),
+        );
+
+        let cid = load_descendant(&dictionary, &Objects::default()).expect("load_descendant");
+        assert!(matches!(
+            cid.average_font_width(),
+            Err(crate::tika::pdf::cos::PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                _
+            ))
+        ));
     }
 }

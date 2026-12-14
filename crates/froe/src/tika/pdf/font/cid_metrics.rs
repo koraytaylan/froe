@@ -26,6 +26,10 @@ const LOAD_LIMIT: u64 = 1 << 22;
 /// A range at most this long is stored CID by CID.
 const EXPAND_LIMIT: i64 = 64;
 
+/// Maximum distinct CIDs expanded into a [`JavaHashSet`] when computing
+/// `average_font_width` in Java `HashMap` iteration order.
+pub(crate) const MAX_AVERAGE_WIDTH_EXPANSION: u64 = 65_536;
+
 /// A range entry kept in [`RangeMap::ranges`], keyed by its `first` CID.
 #[derive(Clone, Copy, Debug)]
 struct RangeEntry<V> {
@@ -215,10 +219,22 @@ impl<V: Copy> RangeMap<V> {
         }
     }
 
-    /// The keys in the order `keySet()` (and `values()`) iterates them.
-    pub(crate) fn hash_order(&self) -> Vec<i32> {
+    /// `size()`: the number of distinct CIDs in the map.
+    pub(crate) fn distinct(&self) -> u64 {
+        self.distinct
+    }
+
+    /// The keys in the order `keySet()` (and `values()`) iterates them,
+    /// capped at [`MAX_AVERAGE_WIDTH_EXPANSION`].
+    pub(crate) fn hash_order(&self) -> PdfResult<Vec<i32>> {
+        if self.distinct > MAX_AVERAGE_WIDTH_EXPANSION {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "CID hash_order expansion exceeds MAX_AVERAGE_WIDTH_EXPANSION".to_owned(),
+            ));
+        }
         if self.first_puts.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut order = JavaHashSet::new();
         for &(first, last) in &self.first_puts {
@@ -226,7 +242,176 @@ impl<V: Copy> RangeMap<V> {
                 order.insert(cid);
             }
         }
-        order.iter().copied().collect()
+        Ok(order.iter().copied().collect())
+    }
+}
+
+/// Summary of live positive widths (`width > 0.0`) across `singles` and `ranges`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum PositiveWidthSummary {
+    /// No live entry has `width > 0.0` (`count == 0`).
+    None,
+    /// Every live positive entry shares the exact same `width > 0.0`, occurring `count` times.
+    Uniform {
+        /// The shared positive width.
+        width: f32,
+        /// Number of live CIDs with this width (`<= LOAD_LIMIT < i32::MAX`).
+        count: i32,
+    },
+    /// At least two distinct positive widths are live, so Java `HashMap`
+    /// iteration order affects IEEE-754 `f32` summation.
+    Mixed,
+}
+
+/// Adds `width` `count` times in IEEE-754 `f32` arithmetic, short-circuiting
+/// once addition stops changing the bit pattern of `total`.
+pub(crate) fn add_repeated_f32(mut total: f32, width: f32, count: i32) -> f32 {
+    for _ in 0..count {
+        let next = total + width;
+        if next.to_bits() == total.to_bits() {
+            break;
+        }
+        total = next;
+    }
+    total
+}
+
+/// Updates `(uniform, count)` with `occurrences` live CIDs of `value`,
+/// returning `false` when a second distinct positive width is observed.
+fn record_positive_uniform(
+    uniform: &mut Option<f32>,
+    count: &mut u64,
+    value: f32,
+    occurrences: u64,
+) -> bool {
+    if value <= 0.0 || occurrences == 0 {
+        return true;
+    }
+    match *uniform {
+        None => *uniform = Some(value),
+        Some(prev) if prev.to_bits() == value.to_bits() => {}
+        Some(_) => return false,
+    }
+    *count += occurrences;
+    true
+}
+
+impl RangeMap<f32> {
+    /// Summarizes live positive widths (`width > 0.0`) without expanding ranges.
+    pub(crate) fn positive_width_summary(&self) -> PositiveWidthSummary {
+        if self.distinct == 0 {
+            return PositiveWidthSummary::None;
+        }
+        let mut uniform: Option<f32> = None;
+        let mut count = 0_u64;
+
+        if self.singles.is_empty() {
+            for (&first, &entry) in &self.ranges {
+                let span = u64::try_from(i64::from(entry.last) - i64::from(first) + 1).unwrap_or(0);
+                if !record_positive_uniform(&mut uniform, &mut count, entry.value, span) {
+                    return PositiveWidthSummary::Mixed;
+                }
+            }
+        } else {
+            let mut shadowed_by_range: HashMap<i32, i64> = HashMap::new();
+            for (&cid, &(value, seq)) in &self.singles {
+                if let Some((&range_first, entry)) = self
+                    .ranges
+                    .range(..=cid)
+                    .next_back()
+                    .filter(|(_, entry)| cid <= entry.last)
+                {
+                    if entry.sequence > seq {
+                        continue;
+                    }
+                    *shadowed_by_range.entry(range_first).or_insert(0) += 1;
+                }
+                if !record_positive_uniform(&mut uniform, &mut count, value, 1) {
+                    return PositiveWidthSummary::Mixed;
+                }
+            }
+            for (&range_first, &entry) in &self.ranges {
+                let span = i64::from(entry.last) - i64::from(range_first) + 1;
+                let shadowed = shadowed_by_range.get(&range_first).copied().unwrap_or(0);
+                let live = u64::try_from(span - shadowed).unwrap_or(0);
+                if !record_positive_uniform(&mut uniform, &mut count, entry.value, live) {
+                    return PositiveWidthSummary::Mixed;
+                }
+            }
+        }
+
+        match uniform {
+            Some(width) if count > 0 => PositiveWidthSummary::Uniform {
+                width,
+                count: i32::try_from(count).unwrap_or(i32::MAX),
+            },
+            _ => PositiveWidthSummary::None,
+        }
+    }
+
+    /// Computes the `(total, count)` sum of positive widths in exact Java
+    /// `HashMap` iteration order without heap allocation when `distinct > 49_152`
+    /// and all covered CIDs lie in `0..cap` (making `spread(k) = k ^ (k >> 16)`
+    /// an exact collision-free involution on `0..cap`).
+    pub(crate) fn sum_positive_bijective_hash_order(&self) -> Option<(f32, i32)> {
+        if self.distinct <= 49_152 {
+            return None;
+        }
+        let distinct_usize = usize::try_from(self.distinct).ok()?;
+        let mut cap = 64_usize;
+        while (cap / 4 * 3) < distinct_usize {
+            cap <<= 1;
+        }
+        let (&min_cid, _) = self.covered.first_key_value()?;
+        let (_, &max_cid) = self.covered.last_key_value()?;
+        if min_cid < 0 || max_cid >= i64::try_from(cap).unwrap_or(i64::MAX) {
+            return None;
+        }
+        let block_count = cap >> 16;
+        let mut block_has_singles = [false; 128];
+        if block_count == 0 || block_count > block_has_singles.len() {
+            return None;
+        }
+        for &cid in self.singles.keys() {
+            let block = usize::try_from(cid).ok()? >> 16;
+            block_has_singles[block] = true;
+        }
+
+        let (mut total, mut count) = (0.0_f32, 0_i32);
+        for (hi, &has_singles) in block_has_singles[..block_count].iter().enumerate() {
+            let hi_u32 = u32::try_from(hi).ok()?;
+            let block_start = i32::try_from(hi << 16).ok()?;
+            let block_end = block_start + 65_535;
+            let covered = self
+                .covered
+                .range(..=i64::from(block_end))
+                .next_back()
+                .is_some_and(|(_, &end)| end >= i64::from(block_start));
+            if !covered {
+                continue;
+            }
+            if !has_singles
+                && let Some((&r_first, &r_entry)) = self.ranges.range(..=block_start).next_back()
+                && r_first <= block_start
+                && r_entry.last >= block_end
+            {
+                if r_entry.value > 0.0 {
+                    total = add_repeated_f32(total, r_entry.value, 65_536);
+                    count += 65_536;
+                }
+                continue;
+            }
+            for lo in 0..65_536_u32 {
+                let cid = i32::try_from((hi_u32 << 16) | (lo ^ hi_u32)).ok()?;
+                if let Some(width) = self.get(cid)
+                    && width > 0.0
+                {
+                    total += width;
+                    count += 1;
+                }
+            }
+        }
+        Some((total, count))
     }
 }
 
@@ -427,7 +612,7 @@ mod tests {
         let mut small = RangeMap::new();
         small.put_range(20, 21, 1.0).unwrap();
         small.put(3, 1.0);
-        assert_eq!(small.hash_order(), vec![3, 20, 21]);
+        assert_eq!(small.hash_order().unwrap(), vec![3, 20, 21]);
     }
 
     /// Repeated and overlapping puts count each CID once, in the order it
@@ -480,5 +665,71 @@ mod tests {
 
         map.put(500, 5.0);
         assert_eq!(map.get(500), Some(5.0));
+    }
+
+    #[test]
+    fn large_uniform_and_non_uniform_runs_avoid_hash_order_expansion() {
+        use super::{JavaHashSet, PositiveWidthSummary, add_repeated_f32};
+
+        let mut zeros = RangeMap::new();
+        zeros.put_range(0, 4_000_000, 0.0).unwrap();
+        assert_eq!(zeros.positive_width_summary(), PositiveWidthSummary::None);
+        assert!(matches!(
+            zeros.hash_order(),
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
+
+        let mut uniform = RangeMap::new();
+        uniform.put_range(0, 200_000, 250.0).unwrap();
+        uniform.put(32, 0.0);
+        assert_eq!(
+            uniform.positive_width_summary(),
+            PositiveWidthSummary::Uniform {
+                width: 250.0,
+                count: 200_000,
+            }
+        );
+        let mut direct_total = 0.0_f32;
+        for _ in 0..200_000 {
+            direct_total += 250.0_f32;
+        }
+        assert_eq!(
+            add_repeated_f32(0.0, 250.0, 200_000).to_bits(),
+            direct_total.to_bits()
+        );
+
+        let mut mixed = RangeMap::new();
+        mixed.put_range(0, 70_000, 250.0).unwrap();
+        mixed.put(32, 0.0);
+        mixed.put(40, 300.0);
+        mixed.put_range(65_530, 66_000, 175.5).unwrap();
+        mixed.put(68_000, 420.0);
+        assert_eq!(mixed.positive_width_summary(), PositiveWidthSummary::Mixed);
+        let (bijective_total, bijective_count) = mixed.sum_positive_bijective_hash_order().unwrap();
+
+        let mut reference_set = JavaHashSet::new();
+        for &(first, last) in &mixed.first_puts {
+            for cid in first..=last {
+                reference_set.insert(cid);
+            }
+        }
+        let (mut reference_total, mut reference_count) = (0.0_f32, 0_i32);
+        for &cid in reference_set.iter() {
+            if let Some(width) = mixed.get(cid)
+                && width > 0.0
+            {
+                reference_total += width;
+                reference_count += 1;
+            }
+        }
+        assert_eq!(bijective_count, reference_count);
+        assert_eq!(bijective_total.to_bits(), reference_total.to_bits());
+
+        let mut out_of_range = RangeMap::new();
+        out_of_range
+            .put_range(10_000_000, 10_100_000, 250.0)
+            .unwrap();
+        out_of_range.put(10_000_005, 300.0);
+        assert!(out_of_range.sum_positive_bijective_hash_order().is_none());
     }
 }
