@@ -35,7 +35,7 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{JournalEntry, read_journal};
+use crate::journal::{JournalEntry, parse_journal_bytes, read_journal_regular_file};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::{RecordIdentifier, RecordType};
@@ -202,17 +202,12 @@ impl WritableRepository {
         // path.
         let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
         let journal_path = directory.join("journal.log");
-        let journal_entries = match std::fs::symlink_metadata(&journal_path) {
-            Ok(metadata) => {
-                if !metadata.file_type().is_file() {
-                    return Err(Error::InvalidFormat {
-                        details: format!("{} is not a regular file", journal_path.display()),
-                    });
-                }
-                read_journal(&journal_path)?
+        let journal_entries = match read_journal_regular_file(&journal_path) {
+            Ok(entries) => entries,
+            Err(Error::InputOutput(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                Vec::new()
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(error),
         };
 
         // Writing needs collision-safe segment identifiers; without the
@@ -322,7 +317,7 @@ impl WritableRepository {
         crate::writer::identifier_generator::verify_entropy_source()?;
 
         let journal_path = directory.join("journal.log");
-        let journal_file = open_journal_append(&journal_path, false).map_err(|source| {
+        let mut journal_file = open_journal_append(&journal_path, false).map_err(|source| {
             if source.kind() == std::io::ErrorKind::NotFound {
                 Error::InvalidFormat {
                     details: format!(
@@ -352,7 +347,14 @@ impl WritableRepository {
             }
         })?;
 
-        let journal_entries = read_journal(&journal_path)?;
+        let journal_entries = {
+            use std::io::{Read as _, Seek as _, SeekFrom};
+            journal_file.seek(SeekFrom::Start(0))?;
+            let mut content =
+                Vec::with_capacity(usize::try_from(journal_file.metadata()?.len()).unwrap_or(0));
+            journal_file.read_to_end(&mut content)?;
+            parse_journal_bytes(&content)
+        };
         let persisted = journal_entries
             .iter()
             .filter_map(JournalEntry::record_identifier)
@@ -516,7 +518,7 @@ pub(super) fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
 /// the opened descriptor is a regular file.
 pub(super) fn open_journal_append(journal_path: &Path, create: bool) -> std::io::Result<File> {
     let mut options = std::fs::OpenOptions::new();
-    options.append(true);
+    options.read(true).append(true);
     if create {
         options.create(true);
     }
@@ -689,6 +691,14 @@ mod tests {
         assert!(
             WritableRepository::open(&directory.path).is_err(),
             "WritableRepository::open must reject a symlinked journal.log"
+        );
+        assert!(
+            WritableRepository::open_with_progress(
+                &directory.path,
+                &mut crate::progress::DiscardedProgress,
+            )
+            .is_err(),
+            "WritableRepository::open_with_progress must reject a symlinked journal.log"
         );
         assert_eq!(
             std::fs::read(&outside).expect("read outside target"),

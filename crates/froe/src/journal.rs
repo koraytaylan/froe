@@ -52,7 +52,57 @@ pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
             Error::InputOutput(source)
         }
     })?;
-    let content = String::from_utf8_lossy(&content);
+    Ok(parse_journal_bytes(&content))
+}
+
+/// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
+/// entries **newest first** like [`read_journal`].
+pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<JournalEntry>> {
+    use std::io::Read as _;
+
+    let link_metadata = std::fs::symlink_metadata(journal_path)?;
+    if !link_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("{} is not a regular file", journal_path.display()),
+        });
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = options.open(journal_path)?;
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("{} is not a regular file", journal_path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "journal {} changed file identity while opening",
+                    journal_path.display()
+                ),
+            });
+        }
+    }
+    let mut content = Vec::with_capacity(usize::try_from(file_metadata.len()).unwrap_or(0));
+    file.read_to_end(&mut content)?;
+    Ok(parse_journal_bytes(&content))
+}
+
+/// Parses raw `journal.log` bytes into entries **newest first** (the reverse
+/// of file order). Lines without a space are skipped; missing or malformed
+/// timestamps become -1.
+pub(crate) fn parse_journal_bytes(content: &[u8]) -> Vec<JournalEntry> {
+    let content = String::from_utf8_lossy(content);
     let mut entries = Vec::new();
     for line in content.split(['\n', '\r']).rev() {
         if !line.contains(' ') {
@@ -71,7 +121,7 @@ pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
             timestamp_milliseconds,
         });
     }
-    Ok(entries)
+    entries
 }
 
 /// Parses a record identifier string in either of the two forms Oak
@@ -118,7 +168,7 @@ pub fn parse_record_identifier_text(text: &str) -> Option<RecordIdentifier> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_record_identifier_text, read_journal};
+    use super::{parse_record_identifier_text, read_journal, read_journal_regular_file};
     use crate::segment::identifier::SegmentIdentifier;
 
     #[test]
@@ -217,5 +267,41 @@ mod tests {
     fn missing_journal_is_an_error() {
         let missing = std::path::Path::new("/nonexistent-froe-test/journal.log");
         assert!(read_journal(missing).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_journal_regular_file_rejects_symlinks() {
+        let directory = TestDirectory {
+            path: std::env::temp_dir().join(format!("froe-journal-symlink-{}", std::process::id())),
+        };
+        let _ = std::fs::remove_dir_all(&directory.path);
+        std::fs::create_dir_all(&directory.path).expect("create test directory");
+
+        let target = directory.path.join("outside-journal.log");
+        std::fs::write(
+            &target,
+            "11111111-1111-4111-a111-111111111111:100 root 1000\n",
+        )
+        .expect("write target");
+        let symlink = directory.path.join("journal.log");
+        std::os::unix::fs::symlink(&target, &symlink).expect("create symlink");
+
+        let error = read_journal_regular_file(&symlink)
+            .expect_err("symlinked journal.log must be rejected");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+
+        let dangling = directory.path.join("dangling.log");
+        std::os::unix::fs::symlink(directory.path.join("missing"), &dangling)
+            .expect("create dangling symlink");
+        let dangling_error = read_journal_regular_file(&dangling)
+            .expect_err("dangling symlinked journal.log must be rejected");
+        assert!(
+            matches!(dangling_error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {dangling_error:?}"
+        );
     }
 }
