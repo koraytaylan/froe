@@ -93,10 +93,14 @@ pub(crate) fn big_decimal_long_value(text: &str) -> Option<i64> {
         return None;
     }
     let fraction_length = i64::try_from(fraction.len()).ok()?;
-    let scale = fraction_length - exponent;
+    let scale = i128::from(fraction_length) - i128::from(exponent);
     let kept = if scale > 0 {
-        let dropped = usize::try_from(scale).unwrap_or(usize::MAX);
-        &unscaled[..unscaled.len().saturating_sub(dropped)]
+        let digits_len = i128::try_from(unscaled.len()).ok()?;
+        if scale >= digits_len {
+            return Some(0);
+        }
+        let dropped = usize::try_from(scale).ok()?;
+        &unscaled[..unscaled.len() - dropped]
     } else {
         &unscaled[..]
     };
@@ -106,14 +110,51 @@ pub(crate) fn big_decimal_long_value(text: &str) -> Option<i64> {
             .wrapping_add(u64::from(digit - b'0'))
     });
     if scale < 0 {
-        low_bits = if scale <= -64 {
+        let shift = scale.unsigned_abs();
+        low_bits = if shift >= 64 {
             0
         } else {
-            (0..-scale).fold(low_bits, |accumulated, _| accumulated.wrapping_mul(10))
+            (0..shift).fold(low_bits, |accumulated, _| accumulated.wrapping_mul(10))
         };
     }
     if negative {
         low_bits = low_bits.wrapping_neg();
     }
     Some(i64::from_ne_bytes(low_bits.to_ne_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::big_decimal_long_value;
+
+    #[test]
+    fn big_decimal_long_value_handles_extreme_exponents_without_overflow() {
+        assert_eq!(big_decimal_long_value("1.5e-9223372036854775808"), Some(0));
+        assert_eq!(big_decimal_long_value("-1.5e-9223372036854775808"), Some(0));
+        assert_eq!(big_decimal_long_value("1e-9223372036854775808"), Some(0));
+        assert_eq!(big_decimal_long_value("1e9223372036854775807"), Some(0));
+        assert_eq!(big_decimal_long_value("1.23e9223372036854775807"), Some(0));
+        assert_eq!(big_decimal_long_value("-1.23e9223372036854775807"), Some(0));
+    }
+
+    #[test]
+    fn big_decimal_long_value_matches_java_truncation_and_wrapping() {
+        assert_eq!(big_decimal_long_value("123.99"), Some(123));
+        assert_eq!(big_decimal_long_value("-123.99"), Some(-123));
+        assert_eq!(big_decimal_long_value("1.23e5"), Some(123_000));
+        assert_eq!(big_decimal_long_value("-1.23e5"), Some(-123_000));
+        assert_eq!(big_decimal_long_value("1.23e1"), Some(12));
+        assert_eq!(big_decimal_long_value("-1.23e1"), Some(-12));
+        assert_eq!(
+            big_decimal_long_value("-9223372036854775808"),
+            Some(i64::MIN)
+        );
+        assert_eq!(
+            big_decimal_long_value("9223372036854775808"),
+            Some(i64::MIN)
+        );
+        assert_eq!(big_decimal_long_value("18446744073709551617.99"), Some(1));
+        assert_eq!(big_decimal_long_value("1e63"), Some(i64::MIN));
+        assert_eq!(big_decimal_long_value("1e64"), Some(0));
+    }
 }
