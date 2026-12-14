@@ -35,9 +35,9 @@ impl RangeMapping {
     }
 }
 
-/// A `CFFCharset`.
+/// Explicit or predefined glyph mappings of a `CFFCharset`.
 #[derive(Debug, Default)]
-pub(super) struct Charset {
+pub(super) struct MappedCharset {
     /// `isCIDFont()`.
     cid: bool,
     /// `sidOrCidToGid`.
@@ -50,13 +50,22 @@ pub(super) struct Charset {
     ranges: Option<Vec<RangeMapping>>,
 }
 
+/// A `CFFCharset`.
+#[derive(Debug)]
+pub(super) enum Charset {
+    /// `EmptyCharset(numCharStrings)`: lazy identity mapping `0..=count`.
+    Empty(i32),
+    /// Explicit or predefined glyph mappings.
+    Mapped(MappedCharset),
+}
+
 impl Charset {
     /// An empty charset.
     pub(super) fn new(cid: bool) -> Self {
-        Self {
+        Self::Mapped(MappedCharset {
             cid,
-            ..Self::default()
-        }
+            ..MappedCharset::default()
+        })
     }
 
     /// A predefined charset: the SIDs of GIDs 0, 1, …
@@ -86,24 +95,23 @@ impl Charset {
     }
 
     /// `EmptyCharset(numCharStrings)`: CIDs 0 to `count` map to
-    /// themselves.
+    /// themselves lazily without populating maps.
     pub(super) fn empty(count: i32) -> Self {
-        let mut charset = Self::new(true);
-        charset.add_cid(0, 0);
-        for index in 1..=count {
-            charset.add_cid(index, index);
-        }
-        charset
+        Self::Empty(count)
     }
 
     /// Starts the range list of a format 1 or 2 CID charset.
     pub(super) fn start_ranges(&mut self) {
-        self.ranges = Some(Vec::new());
+        if let Self::Mapped(mapped) = self {
+            mapped.ranges = Some(Vec::new());
+        }
     }
 
     /// `rangesCID2GID.add(mapping)`.
     pub(super) fn add_range(&mut self, mapping: RangeMapping) {
-        if let Some(ranges) = &mut self.ranges {
+        if let Self::Mapped(mapped) = self
+            && let Some(ranges) = &mut mapped.ranges
+        {
             ranges.push(mapping);
         }
     }
@@ -111,34 +119,80 @@ impl Charset {
     /// `addSID(gid, sid, name)` (only called on a Type 1-equivalent
     /// charset).
     pub(super) fn add_sid(&mut self, gid: i32, sid: i32, name: &str) {
-        self.sid_or_cid_to_gid.insert(sid, gid);
-        self.gid_to_sid.insert(gid, sid);
-        self.name_to_sid.insert(name.to_owned(), sid);
+        if let Self::Mapped(mapped) = self {
+            mapped.sid_or_cid_to_gid.insert(sid, gid);
+            mapped.gid_to_sid.insert(gid, sid);
+            mapped.name_to_sid.insert(name.to_owned(), sid);
+        }
     }
 
     /// `addCID(gid, cid)` (only called on a CID charset).
     pub(super) fn add_cid(&mut self, gid: i32, cid: i32) {
-        self.sid_or_cid_to_gid.insert(cid, gid);
+        if let Self::Mapped(mapped) = self {
+            mapped.sid_or_cid_to_gid.insert(cid, gid);
+        }
+    }
+
+    /// Approximate heap bytes retained by explicit charset tables.
+    pub(super) fn allocated_bytes(&self) -> usize {
+        match self {
+            Self::Empty(_) => 0,
+            Self::Mapped(mapped) => mapped
+                .sid_or_cid_to_gid
+                .len()
+                .saturating_mul(std::mem::size_of::<(i32, i32)>())
+                .saturating_add(
+                    mapped
+                        .gid_to_sid
+                        .len()
+                        .saturating_mul(std::mem::size_of::<(i32, i32)>()),
+                )
+                .saturating_add(
+                    mapped
+                        .name_to_sid
+                        .len()
+                        .saturating_mul(std::mem::size_of::<(String, i32)>()),
+                )
+                .saturating_add(mapped.ranges.as_ref().map_or(0, |ranges| {
+                    ranges
+                        .len()
+                        .saturating_mul(std::mem::size_of::<RangeMapping>())
+                })),
+        }
     }
 
     /// `getSIDForGID(gid)`: 0 when unmapped.
     pub(super) fn sid_for_gid(&self, gid: i32) -> i32 {
-        self.gid_to_sid.get(&gid).copied().unwrap_or(0)
+        match self {
+            Self::Empty(_) => 0,
+            Self::Mapped(mapped) => mapped.gid_to_sid.get(&gid).copied().unwrap_or(0),
+        }
     }
 
     /// `getGIDForSID(sid)` / the base `getGIDForCID(cid)`: 0 when unmapped.
     fn mapped_gid(&self, sid_or_cid: i32) -> i32 {
-        self.sid_or_cid_to_gid
-            .get(&sid_or_cid)
-            .copied()
-            .unwrap_or(0)
+        match self {
+            Self::Empty(count) => {
+                if (0..=*count).contains(&sid_or_cid) {
+                    sid_or_cid
+                } else {
+                    0
+                }
+            }
+            Self::Mapped(mapped) => mapped
+                .sid_or_cid_to_gid
+                .get(&sid_or_cid)
+                .copied()
+                .unwrap_or(0),
+        }
     }
 
     /// `getGIDForCID(cid)`: the range mappings of a format 1 or 2
     /// charset first.
     pub(super) fn gid_for_cid(&self, cid: i32) -> i32 {
-        if self.cid
-            && let Some(ranges) = &self.ranges
+        if let Self::Mapped(mapped) = self
+            && mapped.cid
+            && let Some(ranges) = &mapped.ranges
             && let Some(mapping) = ranges
                 .iter()
                 .find(|mapping| cid >= mapping.mapped_start && cid <= mapping.mapped_end)
@@ -152,7 +206,12 @@ impl Charset {
 
     /// `CFFType1Font.nameToGID(name)`: `getGIDForSID(getSID(name))`.
     pub(super) fn name_to_gid(&self, name: &str) -> i32 {
-        self.mapped_gid(self.name_to_sid.get(name).copied().unwrap_or(0))
+        match self {
+            Self::Empty(_) => 0,
+            Self::Mapped(mapped) => {
+                self.mapped_gid(mapped.name_to_sid.get(name).copied().unwrap_or(0))
+            }
+        }
     }
 }
 
@@ -228,6 +287,16 @@ pub(super) enum FdSelect {
 }
 
 impl FdSelect {
+    /// Approximate heap bytes retained by this `FDSelect`.
+    pub(super) fn allocated_bytes(&self) -> usize {
+        match self {
+            Self::Format0(fds) => fds.len().saturating_mul(std::mem::size_of::<i32>()),
+            Self::Format3 { ranges, .. } => ranges
+                .len()
+                .saturating_mul(std::mem::size_of::<(i32, i32)>()),
+        }
+    }
+
     /// `getFDIndex(gid)`: 0 when unmapped, -1 past the sentinel.
     pub(super) fn fd_index(&self, gid: i32) -> PdfResult<i32> {
         match self {

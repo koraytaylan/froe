@@ -43,7 +43,7 @@ enum FontKind {
         /// `encoding`.
         encoding: CffEncoding,
         /// `privateDict`.
-        private: Private,
+        private: Rc<Private>,
     },
     /// `CFFCIDFont`.
     Cid {
@@ -64,9 +64,9 @@ pub(crate) struct CffFont {
     /// `topDict.get("FontBBox")`.
     font_bounding_box: Vec<Number>,
     /// `charStrings`.
-    char_strings: Vec<Vec<u8>>,
+    char_strings: Rc<Vec<Vec<u8>>>,
     /// `globalSubrIndex`.
-    global_subrs: Option<Vec<Vec<u8>>>,
+    global_subrs: Option<Rc<Vec<Vec<u8>>>>,
     /// `charset`.
     charset: Charset,
     /// The subclass's part.
@@ -100,8 +100,8 @@ impl CffFont {
         name: &str,
         font_matrix: Vec<Number>,
         font_bounding_box: Vec<Number>,
-        char_strings: Vec<Vec<u8>>,
-        global_subrs: Option<Vec<Vec<u8>>>,
+        char_strings: Rc<Vec<Vec<u8>>>,
+        global_subrs: Option<Rc<Vec<Vec<u8>>>>,
         charset: Charset,
         kind: FontKind,
     ) -> Self {
@@ -179,7 +179,7 @@ impl CffFont {
         if self.glyphs.contains(&key) {
             return Ok(key);
         }
-        let global = self.global_subrs.as_deref();
+        let global = self.global_subrs.as_deref().map(Vec::as_slice);
         let sequence = match &self.kind {
             FontKind::Type1 { private, .. } => {
                 let count = i32::try_from(self.char_strings.len()).unwrap_or(i32::MAX);

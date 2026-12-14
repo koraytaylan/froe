@@ -19,16 +19,20 @@ use crate::tika::pdf::font::charstring::Number;
 /// JVM's allocation would depend on its heap.
 const PADDED_COPY_LIMIT: usize = 1 << 26;
 
-/// Aggregate bytes allowed across distinct `Private` DICTs and their
-/// local `Subrs` `INDEX`es: beyond this the JVM heap decides.
-const PRIVATE_MEMORY_LIMIT: usize = 64 << 20;
+/// Aggregate bytes allowed across `INDEX`/font allocations while parsing a
+/// CFF `FontSet`: beyond this the JVM heap decides.
+const CFF_MEMORY_LIMIT: usize = 64 << 20;
 
 /// `CFFParser`'s state while parsing one program.
 struct Parser {
     /// `stringIndex`.
     strings: Option<Vec<String>>,
-    /// Cumulative bytes allocated across distinct `Private`/`Subrs` reads.
-    private_bytes: usize,
+    /// Cached `CharStrings` `INDEX`es keyed by file offset.
+    char_strings: HashMap<i32, Rc<Vec<Vec<u8>>>>,
+    /// Cached `Private` DICTs keyed by `(size, offset)`.
+    privates: HashMap<(i32, i32), Rc<Private>>,
+    /// Cumulative bytes allocated across `INDEX`/font structures.
+    allocated_bytes: usize,
 }
 
 /// `new CFFParser().parse(bytes, source).get(0)`.
@@ -59,9 +63,14 @@ pub(super) fn parse(bytes: &[u8]) -> PdfResult<CffFont> {
     let top_dicts = read_index(&mut input)?;
     let mut parser = Parser {
         strings: read_string_index(&mut input)?,
-        private_bytes: 0,
+        char_strings: HashMap::new(),
+        privates: HashMap::new(),
+        allocated_bytes: 0,
     };
-    let global_subrs = read_index(&mut input)?;
+    let global_subrs = read_index(&mut input)?.map(Rc::new);
+    if let Some(subrs) = &global_subrs {
+        parser.account_bytes(index_allocated_bytes(subrs))?;
+    }
     let mut first = None;
     for (index, name) in names.iter().enumerate() {
         let top = top_dicts
@@ -73,7 +82,8 @@ pub(super) fn parse(bytes: &[u8]) -> PdfResult<CffFont> {
                     "ArrayIndexOutOfBoundsException: Index {index} out of bounds"
                 ))
             })?;
-        let font = parser.parse_font(&mut input, name, top, global_subrs.clone())?;
+        let font =
+            parser.parse_font(&mut input, name, top, global_subrs.as_ref().map(Rc::clone))?;
         first.get_or_insert(font);
     }
     first.ok_or_else(|| {
@@ -183,14 +193,46 @@ impl Parser {
         Ok(())
     }
 
+    /// Accounts `bytes` toward the cumulative CFF allocation limit.
+    fn account_bytes(&mut self, bytes: usize) -> PdfResult<()> {
+        self.allocated_bytes = self.allocated_bytes.saturating_add(bytes);
+        if self.allocated_bytes > CFF_MEMORY_LIMIT {
+            return Err(PdfError::Undecidable(
+                Undecidable::Heap,
+                "CFF font allocation exceeds heap limit".to_owned(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Returns a cached `CharStrings` `INDEX` for `offset`, reading and
+    /// accounting for its allocation only on first sight.
+    fn read_cached_char_strings(
+        &mut self,
+        input: &mut Input<'_>,
+        offset: i32,
+    ) -> PdfResult<Rc<Vec<Vec<u8>>>> {
+        if let Some(cached) = self.char_strings.get(&offset) {
+            return Ok(Rc::clone(cached));
+        }
+        input.set_position(offset);
+        let index = read_index(input)?
+            .ok_or_else(|| PdfError::Io("CharStringsIndex is missing".to_owned()))?;
+        self.account_bytes(index_allocated_bytes(&index))?;
+        let shared = Rc::new(index);
+        self.char_strings.insert(offset, Rc::clone(&shared));
+        Ok(shared)
+    }
+
     /// `parseFont(input, name, topDictIndex)`.
     fn parse_font(
         &mut self,
         input: &mut Input<'_>,
         name: &str,
         top_bytes: &[u8],
-        global_subrs: Option<Vec<Vec<u8>>>,
+        global_subrs: Option<Rc<Vec<Vec<u8>>>>,
     ) -> PdfResult<CffFont> {
+        self.account_bytes(std::mem::size_of::<CffFont>().saturating_add(name.len()))?;
         let top = read_dict(&mut Input::new(top_bytes))?;
         if top.entry("SyntheticBase").is_some() {
             return Err(PdfError::Io("Synthetic Fonts are not supported".to_owned()));
@@ -221,9 +263,7 @@ impl Parser {
             .array("FontBBox")
             .unwrap_or_else(|| vec![Number::Integer(0); 4]);
         let offset = required_int(&top, "CharStrings", "CharStrings is missing or empty")?;
-        input.set_position(offset);
-        let char_strings = read_index(input)?
-            .ok_or_else(|| PdfError::Io("CharStringsIndex is missing".to_owned()))?;
+        let char_strings = self.read_cached_char_strings(input, offset)?;
         let count = i32::try_from(char_strings.len()).unwrap_or(i32::MAX);
         let charset = self.font_charset(input, &top, cid, count)?;
         let kind = if cid {
@@ -253,7 +293,7 @@ impl Parser {
     /// The `charset` entry: a predefined charset, one read at its offset,
     /// or the default.
     fn font_charset(
-        &self,
+        &mut self,
         input: &mut Input<'_>,
         top: &Dict,
         cid: bool,
@@ -265,7 +305,9 @@ impl Parser {
             Some(2) if !cid => Ok(Charset::expert_subset()),
             Some(offset) => {
                 input.set_position(offset);
-                self.read_charset(input, count, cid)
+                let charset = self.read_charset(input, count, cid)?;
+                self.account_bytes(charset.allocated_bytes())?;
+                Ok(charset)
             }
             None if cid => Ok(Charset::empty(count)),
             None => Ok(Charset::iso_adobe()),
@@ -336,7 +378,7 @@ impl Parser {
             .entry("Private")
             .filter(|operands| operands.len() >= 2)
             .ok_or_else(|| PdfError::Io("Private dictionary entry missing for font".to_owned()))?;
-        let private = read_private(input, private, &mut self.private_bytes)?;
+        let private = self.read_cached_private(input, private)?;
         Ok(FontKind::Type1 { encoding, private })
     }
 
@@ -396,8 +438,14 @@ impl Parser {
         let fd_index = read_index(input)?.ok_or_else(|| {
             PdfError::Io("Font dict index is missing for a CIDKeyed Font".to_owned())
         })?;
+        self.account_bytes(
+            index_allocated_bytes(&fd_index).saturating_add(
+                fd_index
+                    .len()
+                    .saturating_mul(std::mem::size_of::<Option<Rc<Private>>>()),
+            ),
+        )?;
         let mut privates = Vec::with_capacity(fd_index.len());
-        let mut cache: HashMap<(i32, i32), Rc<Private>> = HashMap::new();
         let mut first_matrix = None;
         for (index, bytes) in fd_index.iter().enumerate() {
             let font_dict = read_dict(&mut Input::new(bytes))?;
@@ -410,7 +458,7 @@ impl Parser {
                 .filter(|operands| operands.len() >= 2)
             {
                 Some(entry) => {
-                    privates.push(Some(self.read_cached_private(input, entry, &mut cache)?));
+                    privates.push(Some(self.read_cached_private(input, entry)?));
                 }
                 None => privates.push(None),
             }
@@ -423,6 +471,7 @@ impl Parser {
         let offset = required_int(top, "FDSelect", "FDSelect is missing or empty")?;
         input.set_position(offset);
         let fd_select = read_fd_select(input, count)?;
+        self.account_bytes(fd_select.allocated_bytes())?;
         Ok((
             FontKind::Cid {
                 fd_select,
@@ -438,25 +487,22 @@ impl Parser {
         &mut self,
         input: &mut Input<'_>,
         entry: &[Number],
-        cache: &mut HashMap<(i32, i32), Rc<Private>>,
     ) -> PdfResult<Rc<Private>> {
         let key = (entry[0].int_value(), entry[1].int_value());
-        if let Some(cached) = cache.get(&key) {
+        if let Some(cached) = self.privates.get(&key) {
             return Ok(Rc::clone(cached));
         }
-        let parsed = Rc::new(read_private(input, entry, &mut self.private_bytes)?);
-        cache.insert(key, Rc::clone(&parsed));
+        let private = read_private(input, entry)?;
+        self.account_bytes(private_allocated_bytes(&private))?;
+        let parsed = Rc::new(private);
+        self.privates.insert(key, Rc::clone(&parsed));
         Ok(parsed)
     }
 }
 
 /// `readPrivateDict` over the `Private` entry's (size, offset), with the
 /// local `Subrs` when its offset is a positive `Integer`.
-fn read_private(
-    input: &mut Input<'_>,
-    entry: &[Number],
-    allocated_bytes: &mut usize,
-) -> PdfResult<Private> {
+fn read_private(input: &mut Input<'_>, entry: &[Number]) -> PdfResult<Private> {
     let offset = entry[1].int_value();
     input.set_position(offset);
     let size = entry[0].int_value();
@@ -468,29 +514,26 @@ fn read_private(
         input.set_position(offset.wrapping_add(subrs_offset));
         subrs = read_index(input)?;
     }
-    let private = Private {
+    Ok(Private {
         default_width: dict.number("defaultWidthX").unwrap_or(Number::Integer(0)),
         nominal_width: dict.number("nominalWidthX").unwrap_or(Number::Integer(0)),
         subrs,
-    };
-    *allocated_bytes = allocated_bytes.saturating_add(private_allocated_bytes(&private));
-    if *allocated_bytes > PRIVATE_MEMORY_LIMIT {
-        return Err(PdfError::Undecidable(
-            Undecidable::Heap,
-            "CFF Private/Subrs allocation exceeds heap limit".to_owned(),
-        ));
-    }
-    Ok(private)
+    })
+}
+
+/// Bytes retained by one parsed `INDEX` (`Vec<Vec<u8>>`).
+fn index_allocated_bytes(items: &[Vec<u8>]) -> usize {
+    items
+        .len()
+        .saturating_mul(std::mem::size_of::<Vec<u8>>())
+        .saturating_add(items.iter().map(Vec::len).sum::<usize>())
 }
 
 /// Bytes retained by one parsed [`Private`] DICT and its local `Subrs` `INDEX`.
 fn private_allocated_bytes(private: &Private) -> usize {
     let mut bytes = std::mem::size_of::<Private>();
     if let Some(subrs) = &private.subrs {
-        bytes = bytes.saturating_add(subrs.len().saturating_mul(std::mem::size_of::<Vec<u8>>()));
-        for subr in subrs {
-            bytes = bytes.saturating_add(subr.len());
-        }
+        bytes = bytes.saturating_add(index_allocated_bytes(subrs));
     }
     bytes
 }
@@ -671,6 +714,126 @@ mod tests {
     #[test]
     fn distinct_fd_array_privates_exceeding_heap_cap_fail() {
         let bytes = build_cid_cff(65, 1024 * 1024, true);
+        let err = parse(&bytes).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    /// Appends a CFF `INDEX` containing `items` using 4-byte offsets.
+    fn push_index_4(out: &mut Vec<u8>, items: &[&[u8]]) {
+        out.extend_from_slice(&u16::try_from(items.len()).unwrap().to_be_bytes());
+        if items.is_empty() {
+            return;
+        }
+        out.push(4);
+        let mut offset = 1_u32;
+        out.extend_from_slice(&offset.to_be_bytes());
+        for item in items {
+            offset += u32::try_from(item.len()).unwrap();
+            out.extend_from_slice(&offset.to_be_bytes());
+        }
+        for item in items {
+            out.extend_from_slice(item);
+        }
+    }
+
+    /// Builds a multi-font CID CFF `FontSet` with omitted `charset`, shared
+    /// `Global Subrs` (containing one `global_subr_len`-byte subroutine), and
+    /// either one shared `CharStrings` `INDEX` or one per font.
+    fn build_multi_font_cid_cff(
+        font_count: usize,
+        glyph_count: usize,
+        global_subr_len: usize,
+        distinct_charstrings: bool,
+    ) -> Vec<u8> {
+        let mut out = vec![1, 0, 4, 4];
+        let names = vec![b"F".as_slice(); font_count];
+        push_index_4(&mut out, &names);
+
+        let top_dicts_offset = out.len();
+        let top_dict_len = 25;
+        let top_dicts_size = 3 + 4 * (font_count + 1) + font_count * top_dict_len;
+        out.resize(top_dicts_offset + top_dicts_size, 0);
+
+        // Empty String INDEX.
+        out.extend_from_slice(&[0, 0]);
+        // Global Subrs INDEX: 1 subroutine (`return` = 11).
+        let global_subr = vec![11_u8; global_subr_len];
+        push_index_4(&mut out, &[&global_subr]);
+
+        let fd_select_offset = i32::try_from(out.len()).unwrap();
+        out.extend_from_slice(&[3, 0, 1, 0, 0, 0]);
+        out.extend_from_slice(&u16::try_from(glyph_count).unwrap().to_be_bytes());
+
+        let private_offset = i32::try_from(out.len()).unwrap();
+        out.extend_from_slice(&[139, 20]); // defaultWidthX = 0
+
+        let fd_array_offset = i32::try_from(out.len()).unwrap();
+        let mut font_dict = Vec::new();
+        push_int(&mut font_dict, 2);
+        push_int(&mut font_dict, private_offset);
+        font_dict.push(18);
+        push_index_4(&mut out, &[&font_dict]);
+
+        // CharStrings INDEX(es): first glyph calls global subr 0 (`-107 callgsubr endchar`).
+        let first_glyph = [28_u8, 0xff, 0x95, 29, 14];
+        let other_glyph = [14_u8];
+        let mut glyph_slices = Vec::with_capacity(glyph_count);
+        glyph_slices.push(first_glyph.as_slice());
+        glyph_slices.resize(glyph_count, other_glyph.as_slice());
+
+        let charstrings_count = if distinct_charstrings { font_count } else { 1 };
+        let mut charstrings_offsets = Vec::with_capacity(charstrings_count);
+        for _ in 0..charstrings_count {
+            charstrings_offsets.push(i32::try_from(out.len()).unwrap());
+            push_index_4(&mut out, &glyph_slices);
+        }
+
+        // Fill in Top DICT INDEX now that all table offsets are known.
+        let mut top_index = Vec::with_capacity(top_dicts_size);
+        let mut top_dicts = Vec::with_capacity(font_count);
+        for index in 0..font_count {
+            let cs_offset = charstrings_offsets[if distinct_charstrings { index } else { 0 }];
+            let mut dict = Vec::with_capacity(top_dict_len);
+            dict.extend_from_slice(&[139, 139, 139, 12, 30]); // ROS (0, 0, 0)
+            push_int(&mut dict, cs_offset);
+            dict.push(17);
+            push_int(&mut dict, fd_array_offset);
+            dict.extend_from_slice(&[12, 36]);
+            push_int(&mut dict, fd_select_offset);
+            dict.extend_from_slice(&[12, 37]);
+            debug_assert_eq!(dict.len(), top_dict_len);
+            top_dicts.push(dict);
+        }
+        let top_refs: Vec<&[u8]> = top_dicts.iter().map(Vec::as_slice).collect();
+        push_index_4(&mut top_index, &top_refs);
+        debug_assert_eq!(top_index.len(), top_dicts_size);
+        out[top_dicts_offset..top_dicts_offset + top_dicts_size].copy_from_slice(&top_index);
+        out
+    }
+
+    #[test]
+    fn multi_font_cff_shares_global_subrs_charstrings_and_lazy_charset() {
+        let bytes = build_multi_font_cid_cff(4_000, 1_000, 16 * 1024, false);
+        let font = parse(&bytes).expect("shared multi-font CFF should parse cleanly");
+        assert_eq!(font.name(), "F");
+        assert!(matches!(font.charset, super::Charset::Empty(1_000)));
+        assert_eq!(font.charset.gid_for_cid(0), 0);
+        assert_eq!(font.charset.gid_for_cid(999), 999);
+        assert_eq!(font.charset.gid_for_cid(1_001), 0);
+        assert_eq!(font.width_of_glyph(0).unwrap().to_bits(), 0.0_f32.to_bits());
+        assert_eq!(
+            font.width_of_glyph(500).unwrap().to_bits(),
+            0.0_f32.to_bits()
+        );
+        assert!(font.width_of_glyph(1_000).is_err());
+    }
+
+    #[test]
+    fn multi_font_cff_distinct_charstrings_exceeding_heap_cap_fail() {
+        let bytes = build_multi_font_cid_cff(1_200, 2_500, 1, true);
         let err = parse(&bytes).unwrap_err();
         assert!(
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
