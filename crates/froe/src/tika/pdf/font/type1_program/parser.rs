@@ -63,6 +63,7 @@ fn parse_ascii(bytes: Vec<u8>, font: &mut Type1Program) -> PdfResult<()> {
     }
     let mut parser = Parser {
         lexer: Lexer::new(bytes)?,
+        decrypted_bytes: 0,
     };
     let Some(start) = parser.lexer.peek_token() else {
         return Err(PdfError::Runtime(
@@ -189,6 +190,7 @@ fn parse_binary(bytes: &[u8], font: &mut Type1Program) -> PdfResult<()> {
     };
     let mut parser = Parser {
         lexer: Lexer::new(decrypted)?,
+        decrypted_bytes: 0,
     };
     loop {
         match parser.lexer.peek_token() {
@@ -289,7 +291,27 @@ fn hex_to_binary(bytes: &[u8]) -> Vec<u8> {
 /// dropping the first `n` bytes (a negative `n` other than -1 pads with
 /// zeros instead).
 pub(super) fn decrypt(cipher: &[u8], key: u32, skip: i32) -> PdfResult<Vec<u8>> {
+    let mut total = 0_i64;
+    decrypt_with_total(cipher, key, skip, &mut total)
+}
+
+/// Shared `decrypt` implementation that tracks cumulative decrypted bytes in
+/// `total_decrypted` against [`DECRYPTED_LIMIT`].
+fn decrypt_with_total(
+    cipher: &[u8],
+    key: u32,
+    skip: i32,
+    total_decrypted: &mut i64,
+) -> PdfResult<Vec<u8>> {
     if skip == -1 {
+        *total_decrypted =
+            total_decrypted.saturating_add(i64::try_from(cipher.len()).unwrap_or(i64::MAX));
+        if *total_decrypted > DECRYPTED_LIMIT {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "Type 1 decrypted data exceeds what the port allocates".to_owned(),
+            ));
+        }
         return Ok(cipher.to_vec());
     }
     let length = i32::try_from(cipher.len()).unwrap_or(i32::MAX);
@@ -302,7 +324,8 @@ pub(super) fn decrypt(cipher: &[u8], key: u32, skip: i32) -> PdfResult<Vec<u8>> 
             "NegativeArraySizeException: {size}"
         )));
     }
-    if i64::from(size) > DECRYPTED_LIMIT {
+    *total_decrypted = total_decrypted.saturating_add(i64::from(size));
+    if *total_decrypted > DECRYPTED_LIMIT {
         return Err(PdfError::Undecidable(
             crate::tika::Undecidable::Heap,
             "a Type 1 charstring padded beyond what the port allocates".to_owned(),
@@ -332,6 +355,8 @@ pub(super) fn decrypt(cipher: &[u8], key: u32, skip: i32) -> PdfResult<Vec<u8>> 
 struct Parser {
     /// `lexer`.
     lexer: Lexer,
+    /// Cumulative decrypted bytes across `Subrs` and `CharStrings`.
+    decrypted_bytes: i64,
 }
 
 impl Parser {
@@ -590,6 +615,12 @@ impl Parser {
         self.read_named(Kind::Name, "def")
     }
 
+    /// Decrypts a `Subrs` or `CharStrings` entry against the cumulative
+    /// [`DECRYPTED_LIMIT`].
+    fn decrypt_entry(&mut self, data: &[u8], length_iv: i32) -> PdfResult<Vec<u8>> {
+        decrypt_with_total(data, CHAR_STRING_KEY, length_iv, &mut self.decrypted_bytes)
+    }
+
     /// `readSubrs(lenIV)`.
     fn read_subrs(&mut self, font: &mut Type1Program, length_iv: i32) -> PdfResult<()> {
         let length = self.read(Kind::Integer)?.int_value()?;
@@ -612,13 +643,13 @@ impl Parser {
             let data = self.read(Kind::CharString)?.data;
             if let Ok(index) = usize::try_from(index) {
                 if index < font.subrs.size {
-                    let decrypted = decrypt(&data, CHAR_STRING_KEY, length_iv)?;
+                    let decrypted = self.decrypt_entry(&data, length_iv)?;
                     font.subrs.entries.insert(index, decrypted);
                 }
             } else {
                 // `subrs.set(j, decrypt(…))`: the argument first, then the
                 // index check.
-                decrypt(&data, CHAR_STRING_KEY, length_iv)?;
+                self.decrypt_entry(&data, length_iv)?;
                 return Err(PdfError::Runtime(format!(
                     "IndexOutOfBoundsException: Index {index} out of bounds"
                 )));
@@ -661,7 +692,7 @@ impl Parser {
             let name = self.read_text(Kind::Literal)?;
             self.read(Kind::Integer)?;
             let data = self.read(Kind::CharString)?.data;
-            let decrypted = decrypt(&data, CHAR_STRING_KEY, length_iv)?;
+            let decrypted = self.decrypt_entry(&data, length_iv)?;
             font.char_strings.insert(name, decrypted);
             self.read_def()?;
         }
@@ -705,8 +736,22 @@ impl Parser {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use std::fmt::Write as _;
+
+    use super::{EEXEC_KEY, parse};
+    use crate::tika::Undecidable;
     use crate::tika::pdf::cos::PdfError;
+
+    fn eexec_hex(plain: &[u8]) -> Vec<u8> {
+        let mut state = EEXEC_KEY;
+        let mut hex = String::new();
+        for &byte in [0_u8; 4].iter().chain(plain.iter()) {
+            let cipher = (u32::from(byte) ^ (state >> 8)) & 0xFF;
+            state = (cipher + state).wrapping_mul(52845).wrapping_add(22719) & 0xFFFF;
+            write!(hex, "{cipher:02X}").unwrap();
+        }
+        hex.into_bytes()
+    }
 
     #[test]
     fn nested_systemdict_wrappers_hit_stack_depth() {
@@ -720,10 +765,20 @@ mod tests {
         ascii.extend_from_slice(b"def\nend\ncurrentfile eexec\n");
         let err = parse(ascii, &[]).unwrap_err();
         assert!(
-            matches!(
-                err,
-                PdfError::Undecidable(crate::tika::Undecidable::StackDepth, _)
-            ),
+            matches!(err, PdfError::Undecidable(Undecidable::StackDepth, _)),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn negative_len_iv_across_subrs_and_charstrings_hits_cumulative_limit() {
+        let ascii = b"%!FontType1-1.0\n0 dict dup begin\nend\ncurrentfile eexec\n".to_vec();
+        let binary = eexec_hex(
+            b"/Private 2 dict dup begin /lenIV -35000000 def /Subrs 1 array dup 0 1 RD X put def end /CharStrings 1 dict dup begin /a 1 RD X def end",
+        );
+        let err = parse(ascii, &binary).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"
         );
     }
