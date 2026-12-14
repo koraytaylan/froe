@@ -90,6 +90,8 @@ impl<'a> Search<'a> {
         let entry = self.saved_span(direct);
         let mut position = at;
         for _ in 0..repeat.minimum {
+            let before_anchor = self.carried.grapheme_anchor;
+            let before_span = self.saved_span(direct);
             let Some(end) = self.one_first_way(repeat, position)? else {
                 // A possessive repetition keeps what its iterations
                 // captured even short of its minimum (probe family
@@ -99,7 +101,10 @@ impl<'a> Search<'a> {
                 }
                 return Ok(false);
             };
-            if end == position {
+            if end == position
+                && self.carried.grapheme_anchor == before_anchor
+                && self.saved_span(direct) == before_span
+            {
                 break;
             }
             position = end;

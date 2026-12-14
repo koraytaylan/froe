@@ -102,6 +102,13 @@ impl Parser<'_> {
 
     /// Members up to the class's `]`, which is consumed when `closes`.
     fn class_members(&mut self, closes: bool) -> Result<Operand, RegexError> {
+        let start_nesting = self.nesting;
+        let result = self.class_members_inner(closes);
+        self.nesting = start_nesting;
+        result
+    }
+
+    fn class_members_inner(&mut self, closes: bool) -> Result<Operand, RegexError> {
         let mut operand = Operand::default();
         let mut first = true;
         loop {
@@ -120,6 +127,7 @@ impl Parser<'_> {
                     operand.add_node(set, wide);
                 }
                 '&' if self.next_is_ampersand() => {
+                    self.enter()?;
                     self.at += 2;
                     self.intersection(&mut operand)?;
                 }

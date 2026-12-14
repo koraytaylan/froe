@@ -272,9 +272,18 @@ impl Matcher {
         replacement: &[u16],
     ) -> Result<(), RegexError> {
         let groups = self.groups.as_ref().ok_or_else(no_match)?;
+        let (start, end) = groups[0].unwrap_or((self.append_position, self.append_position));
+        if self.append_position > start || end > self.text.len() || start > end {
+            return Err(RegexError::Exception(JavaException::index_out_of_bounds(
+                format!(
+                    "Invalid appendReplacement bounds: append_position={}, start={start}, end={end}, len={}",
+                    self.append_position,
+                    self.text.len()
+                ),
+            )));
+        }
         let expanded =
             substitution::expand(replacement, self.pattern.program(), groups, &self.text)?;
-        let (start, end) = groups[0].unwrap_or((self.append_position, self.append_position));
         output.extend_from_slice(&self.text[self.append_position..start]);
         output.extend_from_slice(&expanded);
         self.append_position = end;

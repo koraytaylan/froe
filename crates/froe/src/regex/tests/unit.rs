@@ -62,3 +62,44 @@ fn syntax_errors_display_as_get_message() {
         "Dangling meta character '*' near index 2\nx**\n  ^"
     );
 }
+
+#[test]
+fn grapheme_boundary_repeat_does_not_skip_second_iteration_and_empty_repeat_is_fast() {
+    let bg = Pattern::compile(r"a\b{g}{2}b").expect("compiles");
+    assert_eq!(bg.matches("ab"), Ok(false));
+
+    let empty = Pattern::compile("(?:){2147483647}").expect("compiles");
+    assert_eq!(empty.matches(""), Ok(true));
+}
+
+#[test]
+fn deep_class_intersection_chains_are_refused_without_stack_overflow() {
+    let flat_chain = format!("[a{}]", "&&a".repeat(200));
+    assert_eq!(
+        Pattern::compile(&flat_chain).err(),
+        Some(RegexError::TooComplex(Limit::Nesting))
+    );
+
+    let bracketed_chain = format!("[a{}]", "&&[a]".repeat(200));
+    assert_eq!(
+        Pattern::compile(&bracketed_chain).err(),
+        Some(RegexError::TooComplex(Limit::Nesting))
+    );
+}
+
+#[test]
+fn double_append_replacement_returns_error_without_panicking() {
+    let pattern = Pattern::compile("a").expect("compiles");
+    let text: Vec<u16> = "bab".encode_utf16().collect();
+    let replacement: Vec<u16> = "X".encode_utf16().collect();
+    let mut matcher = pattern.matcher(&text);
+    assert_eq!(matcher.find(), Ok(true));
+    let mut output = Vec::new();
+    matcher
+        .append_replacement(&mut output, &replacement)
+        .expect("first append_replacement");
+    let err = matcher
+        .append_replacement(&mut output, &replacement)
+        .expect_err("second append_replacement must fail");
+    assert!(matches!(err, RegexError::Exception(_)));
+}
