@@ -354,10 +354,10 @@ impl Scan<'_> {
         }
         let mut kept = Vec::new();
         let mut at = first;
-        let mut failed_gen = vec![0_u32; end + 1];
+        let mut failed_gen = vec![0_u32; end - first + 1];
         let mut generation = 1_u32;
         loop {
-            let search = self.search(at, end, &mut failed_gen, generation);
+            let search = self.search(first, at, end, &mut failed_gen, generation);
             if generation == u32::MAX {
                 failed_gen.fill(0);
                 generation = 1;
@@ -410,49 +410,115 @@ impl Scan<'_> {
     /// The depth-first search for a path of words from `from`, longest
     /// word first. A position from which the search failed once fails
     /// again, and cannot improve the furthest walk, so it is not repeated.
-    fn search(&self, from: usize, end: usize, failed: &mut [u32], generation: u32) -> Search {
-        let mut furthest: Option<(usize, Vec<usize>)> = None;
+    fn search(
+        &self,
+        first: usize,
+        from: usize,
+        end: usize,
+        failed: &mut [u32],
+        generation: u32,
+    ) -> Search {
+        let mut best: Option<(usize, Option<usize>)> = None;
         // Each frame: a position on the path and the word ends from it not
         // yet tried, shortest first (so the longest pops first).
         let mut stack: Vec<(usize, Vec<usize>)> = Vec::new();
-        let mut path: Vec<usize> = Vec::new();
+        // Parent-pointer arena for candidate paths: `(word_end, parent_idx)`.
+        let mut nodes: Vec<(usize, Option<usize>)> = Vec::new();
+        let mut current: Option<usize> = None;
         let mut visit = Some(from);
         loop {
             if let Some(at) = visit.take() {
-                if at == end || (!path.is_empty() && !self.dictionary.in_alphabet(self.points[at]))
+                if at == end || (current.is_some() && !self.dictionary.in_alphabet(self.points[at]))
                 {
                     return Search {
-                        complete: Some((path, at)),
-                        furthest,
+                        complete: Some((reconstruct_path(&nodes, current), at)),
+                        furthest: None,
                     };
                 }
                 let (ends, mut reached) = self.walk(at, end);
                 if reached >= end && end == self.len() {
                     reached = end - 1;
                 }
-                if furthest.as_ref().is_none_or(|(best, _)| reached > *best) {
-                    furthest = Some((reached, path.clone()));
+                if best.is_none_or(|(best_reached, _)| reached > best_reached) {
+                    best = Some((reached, current));
                 }
                 stack.push((at, ends));
             }
             let Some((at, ends)) = stack.last_mut() else {
                 return Search {
                     complete: None,
-                    furthest,
+                    furthest: best.map(|(reached, node)| (reached, reconstruct_path(&nodes, node))),
                 };
             };
             match ends.pop() {
-                Some(next) if failed[next] != generation => {
-                    path.push(next);
+                Some(next) if failed[next - first] != generation => {
+                    nodes.push((next, current));
+                    current = Some(nodes.len() - 1);
                     visit = Some(next);
                 }
                 Some(_) => {}
                 None => {
-                    failed[*at] = generation;
+                    failed[*at - first] = generation;
                     stack.pop();
-                    path.pop();
+                    current = current.and_then(|idx| nodes[idx].1);
                 }
             }
         }
+    }
+}
+
+/// Reconstructs the word-end sequence ending at `node` in forward order.
+fn reconstruct_path(nodes: &[(usize, Option<usize>)], mut node: Option<usize>) -> Vec<usize> {
+    let mut path = Vec::new();
+    while let Some(idx) = node {
+        let (end, parent) = nodes[idx];
+        path.push(end);
+        node = parent;
+    }
+    path.reverse();
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::BreakIterator;
+
+    fn collect_boundaries(text: &[u16]) -> Vec<usize> {
+        let mut iterator = BreakIterator::thai_words(text);
+        let mut boundaries = Vec::new();
+        loop {
+            let next = iterator.next();
+            if next == BreakIterator::DONE {
+                break;
+            }
+            boundaries.push(usize::try_from(next).expect("non-negative boundary"));
+        }
+        boundaries
+    }
+
+    #[test]
+    fn many_short_two_char_thai_runs_segment_promptly() {
+        let unit: Vec<u16> = "กข ".encode_utf16().collect();
+        let single = collect_boundaries(&unit);
+        let repeats = 25_000;
+        let mut text = Vec::with_capacity(unit.len() * repeats);
+        for _ in 0..repeats {
+            text.extend_from_slice(&unit);
+        }
+        let boundaries = collect_boundaries(&text);
+        assert_eq!(boundaries.len(), single.len() * repeats);
+        assert_eq!(boundaries.last().copied(), Some(text.len()));
+    }
+
+    #[test]
+    fn long_repeating_thai_word_chain_segments_promptly() {
+        let mut text = "กง".repeat(10_000);
+        text.push('\u{0E03}');
+        text.push_str(&"ภาษาไทย".repeat(3_000));
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let boundaries = collect_boundaries(&utf16);
+        assert!(boundaries.len() >= 10_000);
+        assert!(boundaries.windows(2).all(|pair| pair[0] < pair[1]));
+        assert_eq!(boundaries.last().copied(), Some(utf16.len()));
     }
 }
