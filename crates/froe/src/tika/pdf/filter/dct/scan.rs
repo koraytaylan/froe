@@ -21,7 +21,9 @@ use super::entropy::Entropy;
 use super::markers::Reached;
 use super::native::{ColorSpace, Decompress, library_error};
 use super::output::{Conversion, Sampling, render, smoothing_latch};
+use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
+use crate::tika::pdf::filter::MAXIMUM_DECODED;
 
 /// `D_MAX_BLOCKS_IN_MCU`.
 const MAXIMUM_BLOCKS_IN_MCU: usize = 10;
@@ -89,17 +91,52 @@ impl ImageDecoder {
             ));
         }
         let count = decompress.components().len();
-        if decompress.frame.progressive {
-            decompress.input.coefficient_bits = Some(vec![[-1; 64]; count]);
-        }
-        let mut coefficients = Vec::with_capacity(count);
-        let mut stride = Vec::with_capacity(count);
+        let mut coeff_bytes = 0_u64;
+        let mut component_dims = Vec::with_capacity(count);
         for component in decompress.components() {
             let columns = (component.width_in_blocks as usize)
                 .next_multiple_of(component.horizontal_sampling as usize);
             let rows = (component.height_in_blocks as usize)
                 .next_multiple_of(component.vertical_sampling as usize);
-            coefficients.push(vec![[0i16; 64]; columns * rows]);
+            let blocks = columns.checked_mul(rows).ok_or_else(|| {
+                PdfError::Undecidable(
+                    Undecidable::Heap,
+                    "JPEG coefficient buffer exceeds memory limit".to_owned(),
+                )
+            })?;
+            let bytes = (blocks as u64)
+                .checked_mul(std::mem::size_of::<[i16; 64]>() as u64)
+                .ok_or_else(|| {
+                    PdfError::Undecidable(
+                        Undecidable::Heap,
+                        "JPEG coefficient buffer exceeds memory limit".to_owned(),
+                    )
+                })?;
+            coeff_bytes = coeff_bytes.checked_add(bytes).ok_or_else(|| {
+                PdfError::Undecidable(
+                    Undecidable::Heap,
+                    "JPEG coefficient buffer exceeds memory limit".to_owned(),
+                )
+            })?;
+            component_dims.push((columns, blocks));
+        }
+        let raster_bytes = u64::from(decompress.frame.width)
+            .checked_mul(u64::from(decompress.frame.height))
+            .and_then(|pixels| pixels.checked_mul(count.max(conversion.components()) as u64));
+        let peak_bytes = raster_bytes.and_then(|raster| coeff_bytes.checked_add(raster));
+        if peak_bytes.is_none_or(|peak| peak > MAXIMUM_DECODED as u64) {
+            return Err(PdfError::Undecidable(
+                Undecidable::Heap,
+                "JPEG coefficient and raster peak exceeds memory limit".to_owned(),
+            ));
+        }
+        if decompress.frame.progressive {
+            decompress.input.coefficient_bits = Some(vec![[-1; 64]; count]);
+        }
+        let mut coefficients = Vec::with_capacity(count);
+        let mut stride = Vec::with_capacity(count);
+        for (columns, blocks) in component_dims {
+            coefficients.push(vec![[0i16; 64]; blocks]);
             stride.push(columns);
         }
         let mut decoder = Self {
@@ -324,5 +361,40 @@ pub(super) fn decode<E: From<PdfError>>(
     while !decompress.input.end_reached {
         decoder.consume(decompress)?;
     }
-    Ok(render(decompress, &decoder, conversion, &sampling))
+    Ok(render(decompress, decoder, conversion, &sampling))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tika::pdf::filter::dct::native::Header;
+    use crate::tika::pdf::filter::dct::stream::ImageStream;
+
+    #[test]
+    fn combined_coefficient_and_raster_peak_hits_heap_limit() {
+        // 8000 x 8000 RGB SOF0 header: 192 MiB raster (< 256 MiB) + ~384 MiB coeffs (> 256 MiB).
+        #[rustfmt::skip]
+        let jpeg = [
+            0xff, 0xd8,
+            0xff, 0xc0, 0x00, 0x11, 0x08,
+            0x1f, 0x40, // height = 8000
+            0x1f, 0x40, // width = 8000
+            0x03,       // 3 components
+            0x01, 0x11, 0x00,
+            0x02, 0x11, 0x00,
+            0x03, 0x11, 0x00,
+            0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x00, 0x03, 0x00, 0x00, 0x3f, 0x00,
+            0xff, 0xd9,
+        ];
+        let mut decompress = Decompress::new(ImageStream::new(&jpeg));
+        assert!(matches!(
+            decompress.read_header(false),
+            Ok(Header::Image(_))
+        ));
+        let err = decode::<PdfError>(&mut decompress, ColorSpace::Rgb, || Ok(())).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
+    }
 }

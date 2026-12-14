@@ -434,7 +434,10 @@ fn allocate<T: Clone + Default>(length: i32) -> PdfResult<Vec<T>> {
             "java.lang.NegativeArraySizeException: {length}"
         )));
     };
-    if size > MAXIMUM_DECODED {
+    if size
+        .checked_mul(std::mem::size_of::<T>())
+        .is_none_or(|bytes| bytes > MAXIMUM_DECODED)
+    {
         return Err(super::heap(&format!("a CCITT buffer of {size} entries")));
     }
     Ok(vec![T::default(); size])
@@ -857,4 +860,29 @@ pub(super) fn decode(
         }
     }
     Ok(decompressed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+
+    #[test]
+    fn ccitt_large_columns_counts_bytes_against_maximum_decoded() {
+        let mut parms = Dictionary::new();
+        parms.set("Columns", Object::Integer(268_435_454));
+        parms.set("Rows", Object::Integer(1));
+        let mut dict = Dictionary::new();
+        dict.set("Filter", Object::Name(Rc::from("CCITTFaxDecode")));
+        dict.set("DecodeParms", Object::Dictionary(Rc::new(parms)));
+        let err = decode(&[0x00], &dict, 0, &Objects::default()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PdfError::Undecidable(crate::tika::Undecidable::Heap, _)
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
 }

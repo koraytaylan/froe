@@ -118,7 +118,7 @@ struct Plane {
 /// row.
 pub(super) fn render(
     decompress: &Decompress<'_>,
-    image: &ImageDecoder,
+    mut image: ImageDecoder,
     conversion: Conversion,
     sampling: &Sampling,
 ) -> Vec<u8> {
@@ -129,19 +129,19 @@ pub(super) fn render(
     let latch = smoothing_latch(decompress);
     let mut upsampled = Vec::with_capacity(count);
     for (index, component) in components[..count].iter().enumerate() {
+        let blocks = std::mem::take(&mut image.coefficients[index]);
         let plane = inverse_transform(
-            image,
-            index,
+            &blocks,
+            image.stride[index],
             component,
             latch.as_ref().map(|latch| latch[index]),
         );
-        upsampled.push(upsample(
-            &plane,
-            component,
-            sampling.methods[index],
-            (width, height),
-        ));
+        drop(blocks);
+        let upsampled_plane = upsample(&plane, component, sampling.methods[index], (width, height));
+        drop(plane);
+        upsampled.push(upsampled_plane);
     }
+    drop(image);
     convert(&upsampled, conversion, width * height)
 }
 
@@ -177,8 +177,8 @@ pub(super) fn smoothing_latch(decompress: &Decompress<'_>) -> Option<Vec<[i32; 6
 
 /// The IDCT of every block of a component (smoothed first when `latch`).
 fn inverse_transform(
-    image: &ImageDecoder,
-    index: usize,
+    blocks: &[[i16; 64]],
+    stride: usize,
     component: &Component,
     latch: Option<[i32; 6]>,
 ) -> Plane {
@@ -190,8 +190,6 @@ fn inverse_transform(
         width,
     };
     let table = component.quantization.unwrap_or([0; 64]);
-    let blocks = &image.coefficients[index];
-    let stride = image.stride[index];
     for row in 0..rows {
         for column in 0..columns {
             let block = &blocks[row * stride + column];
