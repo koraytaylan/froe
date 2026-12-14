@@ -71,16 +71,21 @@ impl NGramTokenizer {
             .into());
         }
         check_gram_sizes(min_gram, max_gram)?;
-        let size = max_gram.wrapping_mul(2).wrapping_add(1024);
-        if size < 2 {
+        let wrapped_size = max_gram.wrapping_mul(2).wrapping_add(1024);
+        if wrapped_size < 2 {
             return Err(JavaException::illegal_argument("buffersize must be >= 2").into());
         }
-        if size > LARGEST_BUFFER {
+        let size = i64::from(max_gram) * 2 + 1024;
+        if size > i64::from(LARGEST_BUFFER) {
             return Err(AnalysisError::Unsupported(format!(
                 "an n-gram buffer of {size} units depends on the JVM's heap"
             )));
         }
-        let length = size as usize;
+        let length = usize::try_from(size).map_err(|_| {
+            AnalysisError::Unsupported(format!(
+                "an n-gram buffer of {size} units depends on the JVM's heap"
+            ))
+        })?;
         Ok(Self {
             input: TokenizerInput::default(),
             characters: CharacterBuffer::new(length, version),
@@ -282,10 +287,13 @@ impl TokenStream for Lucene43NGramTokenizer {
             }
         }
         let length = self.text.len() as i32;
-        if self.position + self.gram_size > length {
+        if i64::from(self.position) + i64::from(self.gram_size) > i64::from(length) {
             self.position = 0;
+            if self.gram_size >= self.max_gram {
+                return Ok(false);
+            }
             self.gram_size += 1;
-            if self.gram_size > self.max_gram || self.position + self.gram_size > length {
+            if i64::from(self.position) + i64::from(self.gram_size) > i64::from(length) {
                 return Ok(false);
             }
         }
@@ -508,5 +516,42 @@ impl TokenizerFactory for NGramTokenizerFactory {
                 self.max_gram,
             )?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::reader::StringReader;
+    use super::*;
+
+    #[test]
+    fn ngram_tokenizer_rejects_max_gram_i32_max_without_wrapping() {
+        let result = NGramTokenizer::new(Version::Lucene47, 1, i32::MAX, false);
+        assert!(matches!(result, Err(AnalysisError::Unsupported(_))));
+
+        let edge_result = NGramTokenizer::new(Version::Lucene47, 1, i32::MAX, true);
+        assert!(matches!(edge_result, Err(AnalysisError::Unsupported(_))));
+    }
+
+    #[test]
+    fn lucene43_ngram_tokenizer_handles_max_gram_i32_max_without_panicking() {
+        for min_gram in [1, i32::MAX] {
+            let mut tokenizer =
+                Lucene43NGramTokenizer::new(min_gram, i32::MAX).expect("valid gram sizes");
+            tokenizer
+                .set_reader(Box::new(StringReader::new("ab".encode_utf16().collect())))
+                .expect("set reader");
+            tokenizer.reset().expect("reset");
+            let mut attrs = Attributes::default();
+            let mut tokens = Vec::new();
+            while tokenizer.increment_token(&mut attrs).expect("increment") {
+                tokens.push(String::from_utf16_lossy(&attrs.term));
+            }
+            if min_gram == 1 {
+                assert_eq!(tokens, vec!["a", "b", "ab"]);
+            } else {
+                assert_eq!(tokens, Vec::<String>::new());
+            }
+        }
     }
 }

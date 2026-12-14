@@ -120,6 +120,11 @@ impl CharacterBuffer {
         input: &mut TokenizerInput,
         limit: usize,
     ) -> AnalysisResult<bool> {
+        let limit = limit.min(self.buffer.len());
+        if limit == 0 {
+            self.length = 0;
+            return Ok(true);
+        }
         if self.per_unit {
             self.length = input.read_fully(&mut self.buffer[..limit])?;
             self.last_trailing_high_surrogate = None;
@@ -132,10 +137,21 @@ impl CharacterBuffer {
             }
             None => 0,
         };
+        if offset >= limit {
+            self.length = limit;
+            if self.length > 0 && is_high_surrogate(self.buffer[self.length - 1]) {
+                self.length -= 1;
+                self.last_trailing_high_surrogate = Some(self.buffer[self.length]);
+            }
+            return Ok(true);
+        }
         let read = input.read_fully(&mut self.buffer[offset..limit])?;
         self.length = offset + read;
         if self.length < limit {
             return Ok(false);
+        }
+        if self.length == 0 {
+            return Ok(true);
         }
         if is_high_surrogate(self.buffer[self.length - 1]) {
             self.length -= 1;
@@ -317,5 +333,39 @@ impl CharTokenizerFactory {
 impl TokenizerFactory for CharTokenizerFactory {
     fn create(&self) -> AnalysisResult<Box<dyn TokenStream>> {
         Ok(Box::new(CharTokenizer::new(self.kind, self.version)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::reader::StringReader;
+    use super::*;
+
+    #[test]
+    fn fill_limited_handles_zero_and_trailing_high_surrogate_limits() {
+        let mut input = TokenizerInput::default();
+        input
+            .set_reader(Box::new(StringReader::new(vec![
+                0xD83D,
+                0xDE00,
+                u16::from(b'a'),
+            ])))
+            .expect("set reader");
+        input.reset();
+
+        let mut buf = CharacterBuffer::new(4, Version::Lucene47);
+        assert!(buf.fill_limited(&mut input, 1).expect("fill 1"));
+        assert_eq!(buf.units(), []);
+
+        // With a buffered high surrogate, limit=0 must not panic on buffer[1..0].
+        assert!(buf.fill_limited(&mut input, 0).expect("fill 0"));
+        assert_eq!(buf.units(), []);
+
+        // With a buffered high surrogate, limit=1 must not panic on buffer[1..1].
+        assert!(buf.fill_limited(&mut input, 1).expect("fill 1 again"));
+        assert_eq!(buf.units(), []);
+
+        assert!(!buf.fill_limited(&mut input, 4).expect("fill rest"));
+        assert_eq!(buf.units(), &[0xD83D, 0xDE00, u16::from(b'a')]);
     }
 }
