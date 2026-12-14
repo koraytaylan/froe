@@ -143,10 +143,9 @@ pub(super) fn predict_shared_bulk_segments(
                 }
                 traced.advance(observer);
                 let node = repository.node(record);
-                for property in node.properties()? {
-                    if property.property_type != crate::content::property::PropertyType::Binary {
-                        continue;
-                    }
+                for property in node.properties_matching(|_, ty| {
+                    ty == crate::content::property::PropertyType::Binary
+                })? {
                     let values = match &property.values {
                         crate::content::node::PropertyValues::Single(value) => {
                             std::slice::from_ref(value)

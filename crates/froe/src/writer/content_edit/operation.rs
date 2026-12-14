@@ -556,7 +556,8 @@ fn verify_published(
             if change.scope == ChangeScope::Subtree {
                 crate::tooling::check::verify_node_tree(provider, after)?;
             } else {
-                crate::content::node::NodeState::new(provider, after).properties()?;
+                crate::content::node::NodeState::new(provider, after)
+                    .verify_properties_shallow(false)?;
             }
         }
     }

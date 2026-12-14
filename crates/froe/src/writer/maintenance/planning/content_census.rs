@@ -7,7 +7,7 @@
 //! [`VerifiedContentObserver`] and can never influence it.
 
 use crate::content::node::{PropertyState, PropertyValues};
-use crate::content::property::PropertyValue;
+use crate::content::property::{PropertyType, PropertyValue};
 use crate::content::provider::SegmentProvider;
 use crate::content::value::BinaryValue;
 use crate::segment::identifier::SegmentIdentifier;
@@ -40,6 +40,10 @@ pub(crate) struct PlanningContentCensus {
 }
 
 impl VerifiedContentObserver for PlanningContentCensus {
+    fn wants_property(&self, name: &str, property_type: PropertyType) -> bool {
+        property_type == PropertyType::Binary || (self.match_live_identifiers && name == "jcr:uuid")
+    }
+
     fn node_verified(
         &mut self,
         provider: &dyn SegmentProvider,
@@ -240,5 +244,124 @@ mod tests {
         assert_eq!(parse_length_suffix("a#b#42"), Some(42));
         assert_eq!(parse_length_suffix("abc"), None);
         assert_eq!(parse_length_suffix("abc#notanumber"), None);
+    }
+
+    fn build_over_64mib_provider() -> (
+        crate::content::provider::tests::MemorySegmentProvider,
+        crate::segment::identifier::SegmentIdentifier,
+        crate::segment::record::RecordIdentifier,
+    ) {
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::content::value::{BLOCK_SIZE, MEDIUM_VALUE_LIMIT};
+        use crate::segment::MAXIMUM_SEGMENT_SIZE;
+        use crate::segment::parsed_segment::tests::{
+            bulk_segment_identifier, data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::segment::record::RecordIdentifier;
+
+        let small_string = |text: &str| -> Vec<u8> {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let local_id = |record_number: u32| -> [u8; 6] {
+            let mut bytes = [0u8; 6];
+            bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+            bytes
+        };
+        let foreign_id = |segment_reference: u16, record_number: u32| -> [u8; 6] {
+            let mut bytes = [0u8; 6];
+            bytes[0..2].copy_from_slice(&segment_reference.to_be_bytes());
+            bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+            bytes
+        };
+        let repeated_ids = |record_number: u32, count: usize| -> Vec<u8> {
+            let id = local_id(record_number);
+            let mut bytes = Vec::with_capacity(count * id.len());
+            for _ in 0..count {
+                bytes.extend_from_slice(&id);
+            }
+            bytes
+        };
+
+        let data_segment = data_segment_identifier(10);
+        let bulk_segment = bulk_segment_identifier(11);
+        let huge_len = 64 * 1024 * 1024u64 + BLOCK_SIZE;
+        let top_entries = huge_len.div_ceil(BLOCK_SIZE).div_ceil(255) as usize;
+        let mut huge_string_record = ((huge_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        huge_string_record.extend_from_slice(&local_id(11));
+
+        let bulk_bytes = vec![0xCDu8; BLOCK_SIZE as usize];
+        let bulk_virtual_offset = (MAXIMUM_SEGMENT_SIZE - bulk_bytes.len()) as u32;
+        let binary_len = BLOCK_SIZE * 5;
+        let mut inline_binary_record = ((binary_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        inline_binary_record.extend_from_slice(&local_id(15));
+        let binary_block_list = [foreign_id(1, bulk_virtual_offset); 5].concat();
+        let name_bucket = [local_id(1), local_id(2), local_id(3)].concat();
+        let value_bucket = [local_id(12), local_id(5), local_id(16)].concat();
+        let node_bytes = [local_id(30), local_id(20), local_id(14)].concat();
+
+        let records = vec![
+            (1, 4, small_string("huge")),
+            (2, 4, small_string("jcr:uuid")),
+            (3, 4, small_string("jcr:data")),
+            (4, 5, vec![b'a'; BLOCK_SIZE as usize]),
+            (5, 4, small_string("550e8400-e29b-41d4-a716-446655440000")),
+            (10, 2, repeated_ids(4, 255)),
+            (11, 2, repeated_ids(10, top_entries)),
+            (12, 4, huge_string_record),
+            (13, 2, name_bucket),
+            (14, 2, value_bucket),
+            (15, 2, binary_block_list),
+            (16, 4, inline_binary_record),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(13), &[1, 1, 2]),
+            ),
+            (30, 7, node_bytes),
+        ];
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            data_segment,
+            synthetic_data_segment(&[bulk_segment], &records),
+        );
+        provider.insert(bulk_segment, bulk_bytes);
+        (
+            provider,
+            bulk_segment,
+            RecordIdentifier::new(data_segment, 30),
+        )
+    }
+
+    #[test]
+    fn verify_node_tree_and_planning_census_succeed_with_over_64mib_string_uuid_and_inline_binary()
+    {
+        use super::PlanningContentCensus;
+        use crate::progress::DiscardedProgress;
+        use crate::tooling::{NodeTreeVerifier, verify_node_tree};
+
+        let (provider, bulk_segment, root) = build_over_64mib_provider();
+        verify_node_tree(&provider, root).expect(
+            "verify_node_tree accepts node with >64 MiB string, jcr:uuid, and inline binary",
+        );
+
+        let mut census = PlanningContentCensus {
+            match_live_identifiers: true,
+            ..Default::default()
+        };
+        NodeTreeVerifier::new(&provider)
+            .verify_collecting_with_progress(root, &mut census, &mut DiscardedProgress)
+            .expect("PlanningContentCensus succeeds without materializing >64 MiB string");
+        assert!(
+            census.live_bulk.contains(&bulk_segment),
+            "inline binary bulk segment must be recorded by PlanningContentCensus"
+        );
     }
 }

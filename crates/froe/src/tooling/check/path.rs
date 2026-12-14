@@ -2,8 +2,8 @@
 //! node shallowly, and saying where it sits relative to the root.
 
 use super::{
-    BinaryCheck, Error, NodeState, PackedRecordSet, PathRoot, PathToCheck, RecordIdentifier,
-    Result, SegmentProvider, SubtreeChecks, VerifiedNodeCount, materialize_binary, verify_subtree,
+    BinaryCheck, Error, NodeState, PackedRecordSet, PathRoot, PathToCheck, Result, SegmentProvider,
+    SubtreeChecks, VerifiedNodeCount, verify_subtree,
 };
 
 /// Checks one path at one revision: resolves it under its root,
@@ -100,34 +100,6 @@ pub(crate) fn display_relative(relative_path: &str) -> &str {
     } else {
         relative_path
     }
-}
-
-/// Checks one node without recursing: every property is decoded, and —
-/// when asked — every inline binary is read, exactly Java's `checkNode`.
-/// Returns the decoded properties, which the walk already paid for, so a
-/// caller collecting content facts never decodes a node twice.
-pub(crate) fn check_node_shallow(
-    provider: &dyn SegmentProvider,
-    record: RecordIdentifier,
-    binary_check: BinaryCheck,
-) -> std::result::Result<Vec<crate::content::node::PropertyState>, String> {
-    let node = NodeState::new(provider, record);
-    let properties = node.properties().map_err(|error| error.to_string())?;
-    if binary_check == BinaryCheck::EveryBlock {
-        for property in &properties {
-            match &property.values {
-                crate::content::node::PropertyValues::Single(value) => {
-                    materialize_binary(provider, value).map_err(|error| error.to_string())?;
-                }
-                crate::content::node::PropertyValues::Multiple(values) => {
-                    for value in values {
-                        materialize_binary(provider, value).map_err(|error| error.to_string())?;
-                    }
-                }
-            }
-        }
-    }
-    Ok(properties)
 }
 
 /// Resolves a content path under its root: the head's content root, or a

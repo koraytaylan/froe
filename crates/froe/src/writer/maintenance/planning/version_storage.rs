@@ -758,14 +758,13 @@ pub(crate) fn demoted_by_inbound_references(
                 visited.insert(record);
                 traced.advance(observer);
                 let node = repository.node(record);
-                for property in node.properties()? {
-                    if !matches!(
-                        property.property_type,
+                for property in node.properties_matching(|_, ty| {
+                    matches!(
+                        ty,
                         crate::content::property::PropertyType::Reference
                             | crate::content::property::PropertyType::WeakReference
-                    ) {
-                        continue;
-                    }
+                    )
+                })? {
                     for value in property_values(&property) {
                         if let Some(target) = value.as_text().as_deref().and_then(parse_identifier)
                             && let Some(history) = candidate_identifiers.get(&target)

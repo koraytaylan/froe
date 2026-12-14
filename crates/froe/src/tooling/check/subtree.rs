@@ -4,9 +4,10 @@
 
 use super::{
     BinaryCheck, DiscardedProgress, Error, HashSet, NodeState, PackedRecordSet, ProgressObserver,
-    RecordIdentifier, Result, SegmentProvider, StrideCounter, check_node_shallow, display_relative,
+    RecordIdentifier, Result, SegmentProvider, StrideCounter, display_relative,
 };
 use crate::content::node::PropertyState;
+use crate::content::property::PropertyType;
 
 /// Receives every distinct node a verification walk certifies, exactly once
 /// per walk, with the properties the walk already decoded for its checks.
@@ -18,9 +19,19 @@ use crate::content::node::PropertyState;
 /// Like a [`ProgressObserver`], an implementation is strictly additive: it
 /// can never influence the walk, and it must not mutate the repository.
 pub(crate) trait VerifiedContentObserver {
+    /// Whether this observer inspects any properties at all.
+    fn needs_properties(&self) -> bool {
+        true
+    }
+
+    /// Whether this observer inspects a property with `(name, property_type)`.
+    fn wants_property(&self, _name: &str, _property_type: PropertyType) -> bool {
+        true
+    }
+
     /// One node passed its shallow checks. `path` is relative to the walked
     /// root — empty for the root itself — and `properties` is the node's
-    /// full decoded property list, synthesized type properties included.
+    /// filtered property list.
     /// The provider is the one the walk reads through, so a collector can
     /// resolve what a property references — binary block lists above all —
     /// without a provider of its own.
@@ -37,6 +48,10 @@ pub(crate) trait VerifiedContentObserver {
 pub(crate) struct DiscardedVerifiedContent;
 
 impl VerifiedContentObserver for DiscardedVerifiedContent {
+    fn needs_properties(&self) -> bool {
+        false
+    }
+
     fn node_verified(
         &mut self,
         _provider: &dyn SegmentProvider,
@@ -328,18 +343,13 @@ pub(crate) fn open(
         return Ok(None);
     }
     ancestors.insert(record);
-    // Not `map_err(corrupt_here)`: different clippy versions disagree
-    // about the borrow there, and an explicit struct keeps both quiet.
-    let properties = match check_node_shallow(provider, record, checks.binaries) {
-        Ok(properties) => properties,
-        Err(reason) => {
-            return Err(CorruptLocation {
-                path: path.to_owned(),
-                reason,
-            });
-        }
-    };
     let node = NodeState::new(provider, record);
+    if let Err(error) = node.verify_properties_shallow(checks.binaries == BinaryCheck::EveryBlock) {
+        return Err(CorruptLocation {
+            path: path.to_owned(),
+            reason: error.to_string(),
+        });
+    }
     if checks.stable_identifiers
         && let Err(error) = node.stable_identifier_bytes()
     {
@@ -348,6 +358,12 @@ pub(crate) fn open(
             reason: error.to_string(),
         });
     }
+    let properties = if content.needs_properties() {
+        node.properties_matching(|name, ty| content.wants_property(name, ty))
+            .map_err(|error| corrupt_here(error.to_string()))?
+    } else {
+        Vec::new()
+    };
     // Observed only after every shallow check passed, so a collector never
     // counts content the walk is about to refuse.
     content.node_verified(provider, path, &node, &properties);
@@ -463,24 +479,6 @@ pub(crate) fn verify_subtree_pruned_with_cache(
         }
         path.truncate(finished.parent_path_length);
     }
-}
-
-/// Resolves and reads every block of an inline binary without holding the
-/// content in memory (a multi-gigabyte binary must not have to fit);
-/// external binaries have no local content to check.
-pub(crate) fn materialize_binary(
-    provider: &dyn SegmentProvider,
-    value: &crate::content::property::PropertyValue,
-) -> Result<()> {
-    use crate::content::property::PropertyValue;
-    use crate::content::value::BinaryValue;
-    if let PropertyValue::Binary(BinaryValue::Inline {
-        record_identifier, ..
-    }) = value
-    {
-        crate::content::value::verify_binary_content(provider, *record_identifier)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]
