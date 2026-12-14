@@ -675,48 +675,66 @@ fn write_facet_configuration<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
     dimensions: &[FacetDimension],
 ) -> Result<RecordIdentifier> {
-    let mut children = Vec::new();
+    let mut root = FacetNode::default();
     for dimension in dimensions {
         if !dimension.multi_valued {
             continue;
         }
-        let elements: Vec<&str> = dimension
+        let mut cursor = &mut root;
+        for element in dimension
             .name
             .split('/')
             .filter(|element| !element.is_empty())
-            .collect();
-        let Some((first, below)) = elements.split_first() else {
-            continue;
-        };
-        // Bottom-up, because a record names the children it is written
-        // with: the deepest element first, then each element above it
-        // carrying the one below under its own name.
-        let mut record = write_multi_valued_element(writer, None)?;
-        for element in below.iter().rev() {
-            record = write_multi_valued_element(writer, Some(((*element).to_owned(), record)))?;
+        {
+            cursor = cursor.children.entry(element.to_owned()).or_default();
         }
-        children.push(((*first).to_owned(), record));
     }
+    let children = write_facet_trie_children(writer, &root.children)?;
     writer.write_node(
         Some(UNSTRUCTURED_TYPE),
         &[],
-        &match children.as_slice() {
-            [] => crate::writer::record_writer::ChildNodesToWrite::Zero,
-            [(name, node)] => crate::writer::record_writer::ChildNodesToWrite::One {
-                name: name.clone(),
-                node: *node,
-            },
-            many => crate::writer::record_writer::ChildNodesToWrite::Many(many.to_vec()),
-        },
+        &child_nodes_to_write(children),
         &[],
     )
 }
 
-/// One element of a multi-valued dimension's path, with the element below
-/// it when there is one.
+#[derive(Default)]
+struct FacetNode {
+    children: std::collections::BTreeMap<String, FacetNode>,
+}
+
+/// Writes the trie bottom-up because a segment record embeds the child map
+/// containing its already-written descendants.
+fn write_facet_trie_children<Sink: SegmentSink>(
+    writer: &mut RecordWriter<Sink>,
+    children: &std::collections::BTreeMap<String, FacetNode>,
+) -> Result<Vec<(String, RecordIdentifier)>> {
+    let mut written = Vec::with_capacity(children.len());
+    for (name, child) in children {
+        let child_nodes = write_facet_trie_children(writer, &child.children)?;
+        let node = write_multi_valued_element(writer, child_nodes)?;
+        written.push((name.clone(), node));
+    }
+    Ok(written)
+}
+
+fn child_nodes_to_write(
+    children: Vec<(String, RecordIdentifier)>,
+) -> crate::writer::record_writer::ChildNodesToWrite {
+    match children.as_slice() {
+        [] => crate::writer::record_writer::ChildNodesToWrite::Zero,
+        [(name, node)] => crate::writer::record_writer::ChildNodesToWrite::One {
+            name: name.clone(),
+            node: *node,
+        },
+        _ => crate::writer::record_writer::ChildNodesToWrite::Many(children),
+    }
+}
+
+/// One element of a multi-valued dimension's path, with its children when any.
 fn write_multi_valued_element<Sink: SegmentSink>(
     writer: &mut RecordWriter<Sink>,
-    below: Option<(String, RecordIdentifier)>,
+    children: Vec<(String, RecordIdentifier)>,
 ) -> Result<RecordIdentifier> {
     let truth = writer.write_string("true")?;
     let properties = vec![PropertyToWrite {
@@ -727,12 +745,7 @@ fn write_multi_valued_element<Sink: SegmentSink>(
     writer.write_node(
         Some(UNSTRUCTURED_TYPE),
         &[],
-        &match below {
-            None => crate::writer::record_writer::ChildNodesToWrite::Zero,
-            Some((name, node)) => {
-                crate::writer::record_writer::ChildNodesToWrite::One { name, node }
-            }
-        },
+        &child_nodes_to_write(children),
         &properties,
     )
 }
@@ -784,108 +797,6 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
     (year + i64::from(month <= 2), month, day)
 }
 
-// The fixture this module's one test builds on lives in the fault-injection
-// harness, which forks a child and is therefore Unix-only. A test that
-// cannot be built without it is Unix-only too, and saying so here is what
-// keeps `cargo check --all-targets` honest on Windows, where `cfg(test)`
-// code is still part of the compilation surface.
-#[cfg(all(test, unix))]
-mod tests {
-    use crate::index::lucene::documents::binaries::{BinaryTextFallback, BinaryTextPolicy};
-    use crate::writer::fault_injection::lucene_fixture::write_lucene_reindex_fixture;
-    use crate::writer::fault_injection::test_support::{TestDirectory, reindex_work_directory};
-    use crate::writer::index::{ReindexOptions, WorkDirectory, reindex};
-
-    /// A file no segment names, left in the segment directory, never
-    /// reaches `:data`: the copy takes the set `finish` returned.
-    #[test]
-    fn a_stray_file_in_the_segment_directory_is_not_copied() {
-        let directory = TestDirectory::new("lucene-stray-file");
-        let store = write_lucene_reindex_fixture(&directory.path);
-        super::plant_stray_file(Some("stray-run-0.tmp".to_owned()));
-        let options = ReindexOptions::new()
-            .with_work_directory(WorkDirectory::OperatorNamed(reindex_work_directory(&store)))
-            .with_binary_text_policy(BinaryTextPolicy::new(BinaryTextFallback::Marker));
-        let outcome = reindex(&store, options);
-        super::plant_stray_file(None);
-        outcome.expect("the rebuild runs");
-
-        let repository = crate::store::Repository::open(&store).expect("open the repository");
-        let data = repository
-            .node_at_path("/oak:index/lucene/:data")
-            .expect("resolve :data")
-            .expect(":data exists");
-        let names: Vec<String> = data
-            .child_node_entries()
-            .expect("the files")
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-        assert!(
-            !names.iter().any(|name| name.starts_with("stray")),
-            "a file no segment names reached the store: {names:?}"
-        );
-        assert_eq!(names.len(), 5, "{names:?}");
-    }
-
-    #[test]
-    fn copy_segment_into_store_refuses_symlinked_segment_file() {
-        use crate::index::definitions_json_reader::ParsedNode;
-        use crate::index::lucene::writer::IndexWriterStatistics;
-        use crate::index::lucene::writer::WrittenIndex;
-        use crate::progress::DiscardedProgress;
-        use crate::writer::index::lucene_import::materialize::materialize;
-        use crate::writer::memory_segments::MemorySegments;
-        use crate::writer::record_writer::RecordWriter;
-        use crate::writer::segment_builder::GarbageCollectionGeneration;
-
-        let root =
-            std::env::temp_dir().join(format!("froe-reindex-copy-symlink-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let seg_dir = root.join("seg");
-        std::fs::create_dir_all(&seg_dir).expect("create seg dir");
-        let outside = root.join("secret.txt");
-        std::fs::write(&outside, b"secret").expect("write outside");
-        std::os::unix::fs::symlink(&outside, seg_dir.join("_0.cfs")).expect("symlink");
-
-        let parsed = ParsedNode {
-            properties: std::collections::BTreeMap::new(),
-            children: std::collections::BTreeMap::new(),
-        };
-        let mat = materialize(&parsed).expect("materialize");
-        let definition =
-            crate::index::IndexDefinition::read(&mat.node(), "/oak:index/lucene").expect("def");
-        let segment = super::WrittenSegment {
-            index: WrittenIndex {
-                files: vec!["_0.cfs".to_owned()],
-                document_count: 1,
-                deleted_count: 0,
-                statistics: IndexWriterStatistics {
-                    skipped_over_long_terms: 0,
-                },
-            },
-            nodes_visited: 1,
-            facet_dimensions: Vec::new(),
-            closed: vec!["_0.cfs".to_owned()],
-        };
-        let mut writer = RecordWriter::new(
-            MemorySegments::default(),
-            GarbageCollectionGeneration {
-                generation: 1,
-                full_generation: 1,
-                is_compacted: false,
-            },
-        );
-        super::copy_segment_into_store(
-            &definition,
-            &seg_dir,
-            &segment,
-            None,
-            &mut writer,
-            &mut DiscardedProgress,
-        )
-        .expect_err("O_NOFOLLOW must reject symlinked segment file");
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-}
+#[cfg(test)]
+#[path = "lucene_reindex_tests.rs"]
+mod tests;
