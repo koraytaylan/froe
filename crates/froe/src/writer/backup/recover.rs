@@ -49,7 +49,8 @@ pub fn recover_journal_with_progress(
 
     // A read-only view of every archive, opened without needing a
     // resolvable journal.
-    let archives = crate::store::open_all_archives_with_progress(directory, observer)?;
+    let archives =
+        crate::store::open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let mut candidates = collect_super_root_candidates(&provider, observer);
     let candidates_examined = candidates.len();
@@ -387,6 +388,35 @@ mod tests {
         assert!(
             std::fs::symlink_metadata(directory.path.join("journal.log.recovered")).is_err(),
             "staging file must be cleaned up when write_recovered_journal fails"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recover_journal_with_progress_refuses_symlinked_archive() {
+        let directory = TestDirectory::new("recover-symlinked-archive");
+        populate(&directory.path);
+
+        let journal_path = directory.path.join("journal.log");
+        let original_journal = std::fs::read(&journal_path).expect("read original journal");
+        let archive_bytes =
+            std::fs::read(directory.path.join("data00000a.tar")).expect("read data00000a.tar");
+        let outside_archive = directory.path.join("outside.tar");
+        std::fs::write(&outside_archive, &archive_bytes).expect("write outside archive");
+        std::os::unix::fs::symlink(&outside_archive, directory.path.join("data00000b.tar"))
+            .expect("symlink data00000b.tar");
+
+        let mut observer = crate::progress::DiscardedProgress;
+        let error = super::recover_journal_with_progress(&directory.path, &mut observer)
+            .expect_err("recover_journal_with_progress must refuse a symlinked archive");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+        assert_eq!(
+            std::fs::read(&journal_path).expect("read journal after refusal"),
+            original_journal,
+            "journal.log must not be modified when archive validation fails"
         );
     }
 }

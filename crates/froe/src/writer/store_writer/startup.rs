@@ -3,7 +3,7 @@
 
 use super::archive_numbering::physical_archive_names;
 use super::file_identity::sync_directory_strict;
-use super::recovery::open_archive_numbers_for_writing;
+use super::recovery::{open_archive_numbers_for_writing, validate_archive_file_names_regular};
 use super::repository::{UncommittedManifestUpgrade, create_exclusive_manifest_staging};
 use crate::error::Result;
 use crate::tar_archive::archive::TarArchiveReader;
@@ -87,6 +87,7 @@ pub(super) fn initialize_archives_for_writing(
             file_names.push(name);
         }
     }
+    validate_archive_file_names_regular(directory, &file_names)?;
     // Validate against duplicate (number, letter) pairs.
     select_newest_file_generations(&file_names)?;
 
@@ -414,5 +415,39 @@ mod tests {
                 "symlink target must not be modified"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn writable_open_refuses_symlinked_archive_without_deleting_stale_generation() {
+        let directory = TestDirectory::new("symlinked-archive-open");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let original_path = directory.path.join("data00000a.tar");
+        let original_bytes = std::fs::read(&original_path).expect("read original archive");
+        let external_archive = directory.path.join("outside.tar");
+        std::fs::write(&external_archive, &original_bytes).expect("write external archive");
+
+        let symlink_path = directory.path.join("data00000b.tar");
+        std::os::unix::fs::symlink(&external_archive, &symlink_path)
+            .expect("create symlinked data00000b.tar");
+
+        let Err(error) = WritableRepository::open(&directory.path) else {
+            panic!("WritableRepository::open must refuse a symlinked archive");
+        };
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat refusal, got {error:?}"
+        );
+        assert!(
+            original_path.exists(),
+            "legitimate data00000a.tar must not be deleted when data00000b.tar is a symlink"
+        );
+        assert_eq!(
+            std::fs::read(&original_path).expect("read original archive after refusal"),
+            original_bytes
+        );
     }
 }

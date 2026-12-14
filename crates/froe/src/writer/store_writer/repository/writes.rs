@@ -570,16 +570,19 @@ impl WritableRepository {
         if !tar_writer.close()? {
             return Ok(());
         }
-        if let Some(source_metadata) = &self.cleanup_archive_metadata {
+        let reopened_file = if let Some(source_metadata) = &self.cleanup_archive_metadata {
             let file = open_regular_file_no_follow(&path, FileAccess::ReadWrite)?;
             preserve_file_metadata(&file, source_metadata)?;
-        }
+            file
+        } else {
+            open_regular_file_no_follow(&path, FileAccess::ReadOnly)?
+        };
         // Reopen what was just finished. A rotated archive's segments must
         // stay readable for the rest of the session — a later record can
         // reference one — and a mapping is how they stay readable without
         // the session holding their bytes. Reopening also drops the file
         // descriptor: `TarArchiveReader` keeps only the mapping.
-        let reopened = TarArchiveReader::open(&path)?;
+        let reopened = TarArchiveReader::open_file(&path, &reopened_file)?;
         self.session_archives
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

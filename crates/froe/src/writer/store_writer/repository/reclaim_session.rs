@@ -3,6 +3,7 @@
 //! replacements are proven.
 
 use super::*;
+use crate::writer::store_writer::file_identity::{FileAccess, open_regular_file_no_follow};
 
 /// Proves every segment in one finalized session archive against what the
 /// session recorded for it, and rebuilds the graph and binary-reference
@@ -378,10 +379,11 @@ impl WritableRepository {
             // serves no archive for. Opening it would fail outright, so the
             // skip has to hold here too or compaction inherits the failure
             // that opening was fixed to avoid.
-            if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() == 0) {
+            let file = open_regular_file_no_follow(&path, FileAccess::ReadOnly)?;
+            if file.metadata()?.len() == 0 {
                 continue;
             }
-            session_archives.push(TarArchiveReader::open(&path)?);
+            session_archives.push(TarArchiveReader::open_file(&path, &file)?);
         }
         session_archives.sort_by_key(|archive| {
             std::cmp::Reverse(

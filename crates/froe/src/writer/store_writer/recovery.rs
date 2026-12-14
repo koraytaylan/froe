@@ -18,6 +18,80 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+fn validate_archive_path_regular(path: &Path) -> Result<std::fs::Metadata> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    if !metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    Ok(metadata)
+}
+
+pub(super) fn validate_archive_file_names_regular(
+    directory: &Path,
+    file_names: &[String],
+) -> Result<()> {
+    for file_name in file_names {
+        validate_archive_path_regular(&directory.join(file_name))?;
+    }
+    Ok(())
+}
+
+fn validate_generation_paths_regular(
+    directory: &Path,
+    generations: &[ArchiveFileName],
+) -> Result<()> {
+    for generation in generations {
+        validate_archive_path_regular(&directory.join(&generation.file_name))?;
+    }
+    Ok(())
+}
+
+fn open_regular_archive_candidate_no_follow(path: &Path) -> Result<Option<TarArchiveReader>> {
+    let link_metadata = validate_archive_path_regular(path)?;
+    if link_metadata.len() == 0 {
+        return Ok(None);
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("archive {} is not a regular file", path.display()),
+        });
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "archive {} changed file identity while opening",
+                    path.display()
+                ),
+            });
+        }
+    }
+    if file_metadata.len() == 0 {
+        return Ok(None);
+    }
+    TarArchiveReader::open_file(path, &file).map(Some)
+}
+
+fn open_regular_archive_nonempty_no_follow(path: &Path) -> Result<TarArchiveReader> {
+    open_regular_archive_candidate_no_follow(path)?.ok_or_else(|| Error::InvalidFormat {
+        details: format!("archive {} is empty", path.display()),
+    })
+}
+
 /// Picks the generation letter of one archive number to write against:
 /// newest letter first, the first valid index wins. Also reports whether
 /// any letter held bytes at all.
@@ -32,17 +106,23 @@ pub(super) fn select_writable_generation(
     directory: &Path,
     generations: &[ArchiveFileName],
 ) -> (Option<TarArchiveReader>, bool) {
+    if validate_generation_paths_regular(directory, generations).is_err() {
+        return (None, true);
+    }
     let mut any_nonempty = false;
     for candidate in generations.iter().rev() {
         let path = directory.join(&candidate.file_name);
-        if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() == 0) {
-            continue;
-        }
-        any_nonempty = true;
-        if let Ok(reader) = TarArchiveReader::open(&path)
-            && !reader.is_recovered()
-        {
-            return (Some(reader), any_nonempty);
+        match open_regular_archive_candidate_no_follow(&path) {
+            Ok(None) => {}
+            Ok(Some(reader)) => {
+                any_nonempty = true;
+                if !reader.is_recovered() {
+                    return (Some(reader), any_nonempty);
+                }
+            }
+            Err(_) => {
+                any_nonempty = true;
+            }
         }
     }
     (None, any_nonempty)
@@ -55,6 +135,9 @@ pub(super) fn open_archive_numbers_for_writing(
     by_number: std::collections::BTreeMap<u32, Vec<ArchiveFileName>>,
     observer: &mut dyn crate::progress::ProgressObserver,
 ) -> Result<Vec<TarArchiveReader>> {
+    for generations in by_number.values() {
+        validate_generation_paths_regular(directory, generations)?;
+    }
     let archive_numbers = by_number.len();
     let mut archives = Vec::new();
     for (opened, (_, mut generations)) in by_number.into_iter().enumerate() {
@@ -176,7 +259,7 @@ pub(super) fn recover_archive_number(
     generations: &[ArchiveFileName],
     authorize: &mut dyn AuthorizeVersionTwoWrite,
 ) -> Result<TarArchiveReader> {
-    let recovered = scan_recoverable_segments(directory, generations);
+    let recovered = scan_recoverable_segments(directory, generations)?;
     // A non-empty file that yields no segment is residue this function
     // cannot act on: writing the replacement would produce an archive with
     // no entries, which `TarArchiveWriter` never creates at all, and the
@@ -230,7 +313,7 @@ pub(super) fn recover_archive_number(
         return Err(error);
     }
     crate::writer::compaction::fsync_directory(directory);
-    match TarArchiveReader::open(&temporary_path) {
+    match open_regular_archive_nonempty_no_follow(&temporary_path) {
         Ok(validated) if !validated.is_recovered() => drop(validated),
         Ok(_) => {
             let _ = std::fs::remove_file(&temporary_path);
@@ -351,21 +434,27 @@ fn write_recovery_replacement(
 /// side reads off its already-open readers, so both callers now derive the
 /// predicate the same way and cannot drift apart.
 pub(super) fn any_recoverable_segment(directory: &Path, generations: &[ArchiveFileName]) -> bool {
+    if validate_generation_paths_regular(directory, generations).is_err() {
+        return false;
+    }
     generations.iter().any(|generation| {
-        TarArchiveReader::open(&directory.join(&generation.file_name))
-            .is_ok_and(|reader| reader.segment_count() > 0)
+        open_regular_archive_candidate_no_follow(&directory.join(&generation.file_name))
+            .ok()
+            .flatten()
+            .is_some_and(|reader| reader.segment_count() > 0)
     })
 }
 
 pub(super) fn scan_recoverable_segments(
     directory: &Path,
     generations: &[ArchiveFileName],
-) -> Vec<(SegmentIdentifier, Vec<u8>)> {
+) -> Result<Vec<(SegmentIdentifier, Vec<u8>)>> {
+    validate_generation_paths_regular(directory, generations)?;
     let mut recovered: Vec<(SegmentIdentifier, Vec<u8>)> = Vec::new();
     let mut positions: HashMap<SegmentIdentifier, usize> = HashMap::new();
     for generation in generations {
         let path = directory.join(&generation.file_name);
-        if let Ok(reader) = TarArchiveReader::open(&path) {
+        if let Some(reader) = open_regular_archive_candidate_no_follow(&path)? {
             for identifier in reader.segment_identifiers() {
                 if let Some(bytes) = reader.segment_data(identifier) {
                     if let Some(&position) = positions.get(&identifier) {
@@ -378,7 +467,7 @@ pub(super) fn scan_recoverable_segments(
             }
         }
     }
-    recovered
+    Ok(recovered)
 }
 
 /// Retires the original generation letters to `.bak` names and installs
@@ -399,6 +488,8 @@ pub(super) fn install_recovered_archive(
     target_name: &str,
     temporary_path: &Path,
 ) -> Result<TarArchiveReader> {
+    validate_generation_paths_regular(directory, generations)?;
+    validate_archive_path_regular(temporary_path)?;
     let mut renamed: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut target_backup: Option<PathBuf> = None;
     let roll_back = |renamed: &[(PathBuf, PathBuf)]| {
@@ -411,7 +502,17 @@ pub(super) fn install_recovered_archive(
         // Zero-length letters hold nothing to preserve and are not archives;
         // retiring one would only manufacture an empty `.bak`. They stay for
         // the stale-archive task, which plans and confirms their removal.
-        if std::fs::metadata(&path).is_ok_and(|metadata| metadata.len() == 0) {
+        let link_metadata = match validate_archive_path_regular(&path) {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                if let Some(backup) = &target_backup {
+                    let _ = std::fs::remove_file(backup);
+                }
+                roll_back(&renamed);
+                return Err(error);
+            }
+        };
+        if link_metadata.len() == 0 {
             continue;
         }
         let backup = backup_path(directory, &generation.file_name);
@@ -442,7 +543,7 @@ pub(super) fn install_recovered_archive(
         return Err(error.into());
     }
     crate::writer::compaction::fsync_directory(directory);
-    match TarArchiveReader::open(&target_path) {
+    match open_regular_archive_nonempty_no_follow(&target_path) {
         Ok(reader) => Ok(reader),
         Err(error) => {
             // The replacement was validated before installation, so a

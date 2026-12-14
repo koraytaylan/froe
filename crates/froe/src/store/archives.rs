@@ -137,6 +137,19 @@ pub fn open_all_archives_with_progress(
     open_archives_newest_valid_first(directory, &file_names, observer)
 }
 
+/// Opens every archive in a directory read-only, exactly like
+/// [`open_all_archives_with_progress`], while verifying every `.tar` path is
+/// a regular file and opening each archive with `O_NOFOLLOW` and inode checks.
+pub(crate) fn open_regular_archives_no_follow_with_progress(
+    directory: &Path,
+    observer: &mut dyn ProgressObserver,
+) -> Result<Vec<TarArchiveReader>> {
+    let file_names = list_archive_file_names(directory)?;
+    check_manifest(directory, ArchivePresence::of(&file_names))?;
+    let (archives, _) = open_regular_archives_no_follow(directory, &file_names, observer)?;
+    Ok(archives)
+}
+
 /// Opens one archive per number read-only: the highest generation letter
 /// whose *index is valid* wins — a partial next-letter file left by an
 /// interrupted sweep must never shadow the complete previous letter
