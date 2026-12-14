@@ -8,8 +8,12 @@
 //! visible child's fate by its own definition's action — a frozen copy, an
 //! `nt:versionedChild`, or nothing.
 
+use std::collections::HashSet;
+
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
+use crate::error::Error;
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{ContentPath, OnParentVersion, TypedProperty};
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditResult};
@@ -212,7 +216,7 @@ impl VersionWrites<'_, '_> {
         identifier: &str,
         frozen_path: &ContentPath,
     ) -> EditResult<EditedNode> {
-        let mut identities: Vec<ContentPath> = Vec::new();
+        let mut guard = FrozenBuildGuard::default();
         let mut frozen = {
             let provider = self.provider();
             let view = self
@@ -226,11 +230,11 @@ impl VersionWrites<'_, '_> {
                 identifier,
                 frozen_path,
                 CopyMode::Version,
-                &mut identities,
+                &mut guard,
             )?
         };
         if self.frozen_referenceable {
-            for path in identities {
+            for path in guard.identities {
                 let fresh = self.identifier(&path, "jcr:uuid")?;
                 if let Some(node) = descend(&mut frozen, frozen_path, &path) {
                     node.properties
@@ -240,6 +244,18 @@ impl VersionWrites<'_, '_> {
         }
         Ok(frozen)
     }
+}
+
+const MAX_FROZEN_BUILD_DEPTH: usize = 256;
+const MAX_FROZEN_DIFF_DEPTH: usize = 1024;
+const MAX_FROZEN_VISITS: usize = 1_000_000;
+
+#[derive(Default)]
+struct FrozenBuildGuard {
+    identities: Vec<ContentPath>,
+    active_records: HashSet<RecordIdentifier>,
+    depth: usize,
+    visits: usize,
 }
 
 /// The frozen node of one level and, recursively, its copies; the frozen
@@ -256,7 +272,67 @@ fn build<'provider>(
     identifier: &str,
     frozen_path: &ContentPath,
     mode: CopyMode,
-    identities: &mut Vec<ContentPath>,
+    guard: &mut FrozenBuildGuard,
+) -> EditResult<EditedNode> {
+    if guard.depth >= MAX_FROZEN_BUILD_DEPTH {
+        return Err(EditError::Store(Error::InvalidFormat {
+            details: format!(
+                "frozen tree build at {source} exceeds maximum depth of {MAX_FROZEN_BUILD_DEPTH}"
+            ),
+        }));
+    }
+    guard.visits += 1;
+    if guard.visits > MAX_FROZEN_VISITS {
+        return Err(EditError::Store(Error::InvalidFormat {
+            details: format!("frozen tree build exceeds {MAX_FROZEN_VISITS} nodes"),
+        }));
+    }
+    let stored = match view {
+        NodeView::Stored(node) => {
+            let record = node.record_identifier();
+            if !guard.active_records.insert(record) {
+                return Err(EditError::Store(Error::InvalidFormat {
+                    details: format!(
+                        "node record {record} is contained in its own subtree; the node records \
+                         form a cycle"
+                    ),
+                }));
+            }
+            Some(record)
+        }
+        NodeView::Edited(_) => None,
+    };
+    guard.depth += 1;
+    let result = build_level(
+        provider,
+        registry,
+        view,
+        source,
+        identifier,
+        frozen_path,
+        mode,
+        guard,
+    );
+    guard.depth -= 1;
+    if let Some(record) = stored {
+        guard.active_records.remove(&record);
+    }
+    result
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the recursion carries the source, its identity and the frozen path together"
+)]
+fn build_level<'provider>(
+    provider: &'provider dyn SegmentProvider,
+    registry: &NodeTypeRegistry<'provider>,
+    view: &NodeView<'_, 'provider>,
+    source: &ContentPath,
+    identifier: &str,
+    frozen_path: &ContentPath,
+    mode: CopyMode,
+    guard: &mut FrozenBuildGuard,
 ) -> EditResult<EditedNode> {
     let level = level(provider, registry, view, source, mode)?;
     // `initFrozen`'s `primaryTypeOf(node)` precedes `copyProperties` and
@@ -267,7 +343,7 @@ fn build<'provider>(
     if let Some(failure) = level.failure {
         return Err(failure);
     }
-    identities.push(frozen_path.clone());
+    guard.identities.push(frozen_path.clone());
     let mut frozen = new_node("nt:frozenNode");
     frozen
         .properties
@@ -306,7 +382,7 @@ fn build<'provider>(
                 &child_identifier(identifier, &child_name, own_identifier),
                 &child_frozen_path,
                 CopyMode::Copy,
-                identities,
+                guard,
             )?,
         };
         frozen
@@ -333,6 +409,22 @@ fn descend<'node>(
     Some(node)
 }
 
+enum DiffStep<'provider> {
+    Complete {
+        before: RecordIdentifier,
+        after: RecordIdentifier,
+    },
+    Visit {
+        before: NodeState<'provider>,
+        after: NodeState<'provider>,
+        before_path: ContentPath,
+        after_path: ContentPath,
+        mode: CopyMode,
+        identifier: String,
+        depth: usize,
+    },
+}
+
 /// §5.2: whether the frozen state of the versionable `before` (in the
 /// batch's start state) differs from that of `after` (in its end state),
 /// both identified by `identifier`. Identifiers of frozen nodes and
@@ -349,105 +441,192 @@ pub(crate) fn frozen_states_differ<'provider>(
     after_path: &ContentPath,
     identifier: &str,
 ) -> EditResult<bool> {
-    type Pending<'provider> = (
-        NodeState<'provider>,
-        NodeState<'provider>,
-        ContentPath,
-        ContentPath,
-        CopyMode,
-        String,
-    );
-    let mut pending: Vec<Pending<'provider>> = vec![(
+    let mut active_before = HashSet::new();
+    let mut active_after = HashSet::new();
+    let mut visits = 0usize;
+    let mut pending = vec![DiffStep::Visit {
         before,
         after,
-        before_path.clone(),
-        after_path.clone(),
-        CopyMode::Version,
-        identifier.to_owned(),
-    )];
-    while let Some((before, after, before_path, after_path, mode, identifier)) = pending.pop() {
-        if before.record_identifier() == after.record_identifier() {
+        before_path: before_path.clone(),
+        after_path: after_path.clone(),
+        mode: CopyMode::Version,
+        identifier: identifier.to_owned(),
+        depth: 0,
+    }];
+    while let Some(step) = pending.pop() {
+        let (before, after, before_path, after_path, mode, identifier, depth) = match step {
+            DiffStep::Complete { before, after } => {
+                active_before.remove(&before);
+                active_after.remove(&after);
+                continue;
+            }
+            DiffStep::Visit {
+                before,
+                after,
+                before_path,
+                after_path,
+                mode,
+                identifier,
+                depth,
+            } => (
+                before,
+                after,
+                before_path,
+                after_path,
+                mode,
+                identifier,
+                depth,
+            ),
+        };
+        let before_id = before.record_identifier();
+        let after_id = after.record_identifier();
+        if before_id == after_id {
             continue;
         }
+        if depth >= MAX_FROZEN_DIFF_DEPTH {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!(
+                    "frozen diff traversal exceeds maximum depth of {MAX_FROZEN_DIFF_DEPTH}"
+                ),
+            }));
+        }
+        visits += 1;
+        if visits > MAX_FROZEN_VISITS {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!("frozen diff traversal exceeds {MAX_FROZEN_VISITS} nodes"),
+            }));
+        }
+        if !active_before.insert(before_id) {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!(
+                    "node record {before_id} is contained in its own subtree; the node records \
+                     form a cycle"
+                ),
+            }));
+        }
+        if !active_after.insert(after_id) {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: format!(
+                    "node record {after_id} is contained in its own subtree; the node records \
+                     form a cycle"
+                ),
+            }));
+        }
+        pending.push(DiffStep::Complete {
+            before: before_id,
+            after: after_id,
+        });
         let before_view = NodeView::Stored(before);
         let after_view = NodeView::Stored(after);
         let old = level(provider, registry, &before_view, &before_path, mode)?;
         let new = level(provider, registry, &after_view, &after_path, mode)?;
-        // A level Oak's check-in fails on differs when the failure does;
-        // with the same failure on both sides its other items still decide
-        // (case 9: an ABORT property kept, a COPY property changed).
-        if old
-            .failure
-            .as_ref()
-            .map(|failure| failure.to_string().replace(before_path.as_str(), ""))
-            != new
-                .failure
-                .as_ref()
-                .map(|failure| failure.to_string().replace(after_path.as_str(), ""))
-        {
+        if levels_differ(&old, &new, &before_path, &after_path) {
             return Ok(true);
         }
-        if old.primary != new.primary
-            || old.mixins != new.mixins
-            || without_version_properties(&old.properties)
-                != without_version_properties(&new.properties)
-        {
+        if queue_child_diffs(
+            old.children,
+            new.children,
+            &before_path,
+            &after_path,
+            &identifier,
+            depth,
+            &mut pending,
+        ) {
             return Ok(true);
-        }
-        let names = |level: &FrozenLevel<'_, '_>| -> Vec<String> {
-            let mut names: Vec<String> = level
-                .children
-                .iter()
-                .map(|(child, _)| child.clone())
-                .collect();
-            names.sort();
-            names
-        };
-        if names(&old) != names(&new) {
-            return Ok(true);
-        }
-        let mut new_children = new.children;
-        for (child_name, old_child) in old.children {
-            let position = new_children
-                .iter()
-                .position(|(other, _)| *other == child_name)
-                .unwrap_or_else(|| unreachable!("the names are equal"));
-            let (_, new_child) = new_children.swap_remove(position);
-            match (old_child, new_child) {
-                (FrozenChild::Versioned(old_history), FrozenChild::Versioned(new_history)) => {
-                    if old_history != new_history {
-                        return Ok(true);
-                    }
-                }
-                (
-                    FrozenChild::Copy {
-                        view: NodeView::Stored(old_node),
-                        own_identifier: old_identifier,
-                    },
-                    FrozenChild::Copy {
-                        view: NodeView::Stored(new_node),
-                        own_identifier: new_identifier,
-                    },
-                ) => {
-                    let old_identifier = child_identifier(&identifier, &child_name, old_identifier);
-                    let new_identifier = child_identifier(&identifier, &child_name, new_identifier);
-                    if old_identifier != new_identifier {
-                        return Ok(true);
-                    }
-                    pending.push((
-                        old_node,
-                        new_node,
-                        child_path(&before_path, &child_name),
-                        child_path(&after_path, &child_name),
-                        CopyMode::Copy,
-                        old_identifier,
-                    ));
-                }
-                _ => return Ok(true),
-            }
         }
     }
     Ok(false)
+}
+
+fn levels_differ(
+    old: &FrozenLevel<'_, '_>,
+    new: &FrozenLevel<'_, '_>,
+    before_path: &ContentPath,
+    after_path: &ContentPath,
+) -> bool {
+    // A level Oak's check-in fails on differs when the failure does;
+    // with the same failure on both sides its other items still decide
+    // (case 9: an ABORT property kept, a COPY property changed).
+    if old
+        .failure
+        .as_ref()
+        .map(|failure| failure.to_string().replace(before_path.as_str(), ""))
+        != new
+            .failure
+            .as_ref()
+            .map(|failure| failure.to_string().replace(after_path.as_str(), ""))
+    {
+        return true;
+    }
+    if old.primary != new.primary
+        || old.mixins != new.mixins
+        || without_version_properties(&old.properties)
+            != without_version_properties(&new.properties)
+    {
+        return true;
+    }
+    let names = |level: &FrozenLevel<'_, '_>| -> Vec<String> {
+        let mut names: Vec<String> = level
+            .children
+            .iter()
+            .map(|(child, _)| child.clone())
+            .collect();
+        names.sort();
+        names
+    };
+    names(old) != names(new)
+}
+
+fn queue_child_diffs<'provider>(
+    old_children: Vec<(String, FrozenChild<'_, 'provider>)>,
+    mut new_children: Vec<(String, FrozenChild<'_, 'provider>)>,
+    before_path: &ContentPath,
+    after_path: &ContentPath,
+    identifier: &str,
+    depth: usize,
+    pending: &mut Vec<DiffStep<'provider>>,
+) -> bool {
+    for (child_name, old_child) in old_children {
+        let position = new_children
+            .iter()
+            .position(|(other, _)| *other == child_name)
+            .unwrap_or_else(|| unreachable!("the names are equal"));
+        let (_, new_child) = new_children.swap_remove(position);
+        match (old_child, new_child) {
+            (FrozenChild::Versioned(old_history), FrozenChild::Versioned(new_history)) => {
+                if old_history != new_history {
+                    return true;
+                }
+            }
+            (
+                FrozenChild::Copy {
+                    view: NodeView::Stored(old_node),
+                    own_identifier: old_identifier,
+                },
+                FrozenChild::Copy {
+                    view: NodeView::Stored(new_node),
+                    own_identifier: new_identifier,
+                },
+            ) => {
+                let old_identifier = child_identifier(identifier, &child_name, old_identifier);
+                let new_identifier = child_identifier(identifier, &child_name, new_identifier);
+                if old_identifier != new_identifier {
+                    return true;
+                }
+                pending.push(DiffStep::Visit {
+                    before: old_node,
+                    after: new_node,
+                    before_path: child_path(before_path, &child_name),
+                    after_path: child_path(after_path, &child_name),
+                    mode: CopyMode::Copy,
+                    identifier: old_identifier,
+                    depth: depth + 1,
+                });
+            }
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// The copied properties without the version properties, which Oak

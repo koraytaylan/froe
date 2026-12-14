@@ -43,6 +43,9 @@ pub(crate) fn session_refusal(path: &ContentPath, details: impl Into<String>) ->
     EditError::rule("Session", path.as_str(), details)
 }
 
+/// Maximum nested depth of autocreated child definitions.
+pub(crate) const MAX_AUTOCREATE_DEPTH: usize = 64;
+
 /// What the session layer works with while an operation builds or changes
 /// nodes: the registry, the child-order model and the generated values.
 pub(crate) struct Session<'context, 'provider> {
@@ -50,6 +53,7 @@ pub(crate) struct Session<'context, 'provider> {
     pub(crate) registry: &'context NodeTypeRegistry<'provider>,
     pub(crate) builder: &'context mut SessionBuilder,
     pub(crate) values: &'context mut SessionValues,
+    pub(crate) autocreate_types: Vec<String>,
 }
 
 /// What an operation supplies itself, which autocreation leaves to it: a
@@ -119,6 +123,41 @@ pub(crate) fn effective_types_of<'provider>(
 
 /// `TreeUtil.autoCreateItems` for one type on `node`.
 pub(crate) fn autocreate(
+    session: &mut Session<'_, '_>,
+    node: &mut EditedNode,
+    node_type: &NodeType<'_>,
+    path: &ContentPath,
+    supplied: &Supplied<'_>,
+) -> EditResult<()> {
+    if session
+        .autocreate_types
+        .iter()
+        .any(|active| active == &node_type.name)
+    {
+        return Err(session_refusal(
+            path,
+            format!(
+                "ConstraintViolationException: Cyclic autocreated node type '{}'",
+                node_type.name
+            ),
+        ));
+    }
+    if session.autocreate_types.len() >= MAX_AUTOCREATE_DEPTH {
+        return Err(session_refusal(
+            path,
+            format!(
+                "ConstraintViolationException: Autocreated child depth exceeds maximum of \
+                 {MAX_AUTOCREATE_DEPTH}"
+            ),
+        ));
+    }
+    session.autocreate_types.push(node_type.name.clone());
+    let result = autocreate_items(session, node, node_type, path, supplied);
+    session.autocreate_types.pop();
+    result
+}
+
+fn autocreate_items(
     session: &mut Session<'_, '_>,
     node: &mut EditedNode,
     node_type: &NodeType<'_>,
@@ -230,6 +269,28 @@ pub(crate) fn add_child<'provider>(
     requested: Option<&str>,
 ) -> EditResult<EditedNode> {
     let node_type = child_type(session.registry, parent_types, path, requested)?;
+    if session
+        .autocreate_types
+        .iter()
+        .any(|active| active == &node_type.name)
+    {
+        return Err(session_refusal(
+            path,
+            format!(
+                "ConstraintViolationException: Cyclic autocreated node type '{}'",
+                node_type.name
+            ),
+        ));
+    }
+    if session.autocreate_types.len() >= MAX_AUTOCREATE_DEPTH {
+        return Err(session_refusal(
+            path,
+            format!(
+                "ConstraintViolationException: Autocreated child depth exceeds maximum of \
+                 {MAX_AUTOCREATE_DEPTH}"
+            ),
+        ));
+    }
     let name = path.name().unwrap_or("");
     session.builder.update(path);
     append_to_child_order(session.provider, session.builder, parent, parent_path, name)?;
@@ -494,6 +555,7 @@ impl<'provider> EditTree<'provider> {
                 registry: &self.registry,
                 builder: &mut self.session,
                 values: &mut self.values,
+                autocreate_types: Vec::new(),
             },
             &mut self.root,
         )

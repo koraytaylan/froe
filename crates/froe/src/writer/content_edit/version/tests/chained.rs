@@ -195,3 +195,40 @@ fn a_multi_valued_child_history_fails_as_the_segment_property_does() {
     ));
     assert_eq!(rule, "IllegalStateException", "{details}");
 }
+
+#[test]
+fn cyclic_version_history_returns_error_instead_of_stack_overflow() {
+    use crate::writer::content_edit::model::{TypedProperty, TypedValue};
+    use crate::writer::content_edit::tree::{EditTree, set_property};
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let (head, _) = with_removed_child(&staged, head, "/content/v/w", "/content/v");
+    let v_history = history(&staged, head, "/content/v");
+    let v_history_uuid = value(&staged, head, &v_history, "jcr:uuid").unwrap();
+    let frozen = format!("{v_history}/1.1/jcr:frozenNode/w");
+    let mut tree = EditTree::new(&staged, head).unwrap();
+    let names: Vec<&str> = frozen.trim_start_matches('/').split('/').collect();
+    let node = tree.node_at_segments(&names, false).unwrap().unwrap();
+    let cyclic = TypedProperty::single(TypedValue::Reference(v_history_uuid));
+    set_property(&staged, node, "jcr:childVersionHistory", Some(cyclic)).unwrap();
+    let generation = crate::writer::content_edit::fixture::GENERATION;
+    let mut writer = RecordWriter::new(staged.sink(), generation);
+    let written = tree
+        .write_with_data_store(&mut writer, None)
+        .unwrap()
+        .unwrap();
+    writer.finish().unwrap();
+    drop(tree);
+    let error = stage_lines(
+        &staged,
+        written.head,
+        &[&version_op("restore", "/content/v", r#","version":"1.1""#)],
+        true,
+    )
+    .expect_err("cyclic version history must return Err");
+    assert!(
+        matches!(error, EditError::Store(crate::Error::InvalidFormat { .. }))
+            && error.to_string().contains("cyclic version history"),
+        "unexpected error: {error}"
+    );
+}

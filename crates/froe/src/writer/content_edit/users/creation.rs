@@ -11,6 +11,8 @@
 //! `jcr:all` for a user other than `admin` and `anonymous`, `jcr:read` for
 //! a group, nothing for a system user (§1.3, §2.7).
 
+use std::collections::HashSet;
+
 use crate::writer::content_edit::model::{
     AccessControlEntry, ContentPath, CreationPins, Password, TypedProperty, TypedValue,
     validate_item_name,
@@ -18,7 +20,7 @@ use crate::writer::content_edit::model::{
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::GeneratedKind;
 use crate::writer::content_edit::system::SessionPath;
-use crate::writer::content_edit::tree::EditTree;
+use crate::writer::content_edit::tree::{EditTree, NodeView};
 
 use super::content_identifier::content_identifier;
 use super::password::stored_password;
@@ -445,6 +447,8 @@ fn create_folders(
     Ok(folder)
 }
 
+const MAX_COLLIDING_FOLDER_DEPTH: usize = 256;
+
 /// The collision descent of `createFolderNodes`: while the folder has a
 /// child of the node's name that is itself a folder, go into it.
 fn descend_colliding_folders(
@@ -452,13 +456,34 @@ fn descend_colliding_folders(
     mut folder: ContentPath,
     node_name: &str,
 ) -> EditResult<ContentPath> {
-    loop {
+    let mut visited_records = HashSet::new();
+    if let Some(NodeView::Stored(state)) = tree.view(&folder)? {
+        visited_records.insert(state.record_identifier());
+    }
+    for _ in 0..MAX_COLLIDING_FOLDER_DEPTH {
         let child = folder.stored_child(node_name);
+        if let Some(NodeView::Stored(state)) = tree.view(&child)?
+            && !visited_records.insert(state.record_identifier())
+        {
+            return Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!(
+                    "node record {} is contained in its own subtree; the node records form a \
+                     cycle",
+                    state.record_identifier()
+                ),
+            }));
+        }
         match tree.item(&child)? {
             Some(item) if item.primary_type.as_deref() == Some(FOLDER_TYPE) => folder = child,
             _ => return Ok(folder),
         }
     }
+    Err(EditError::Store(crate::Error::InvalidFormat {
+        details: format!(
+            "authorizable folder collision descent at {folder} exceeds \
+             {MAX_COLLIDING_FOLDER_DEPTH} levels"
+        ),
+    }))
 }
 
 /// The node's name: `node_name`, or with the smallest suffix from 1 that

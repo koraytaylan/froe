@@ -7,12 +7,13 @@
 //! registry nodes are (none of them is orderable); where Oak iterates a
 //! child map, the caller reads the order from the stored record.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{TypedProperty, TypedValue};
 use crate::writer::content_edit::snapshot::typed_property;
 use crate::writer::content_edit::tree::internal::property_names_of;
@@ -28,6 +29,9 @@ pub(super) struct MemoryNode {
     pub(super) children: BTreeMap<String, MemoryNode>,
 }
 
+const MAX_MEMORY_NODE_DEPTH: usize = 256;
+const MAX_MEMORY_NODE_VISITS: usize = 1_000_000;
+
 impl MemoryNode {
     /// A node with only a primary type.
     pub(super) fn typed(primary_type: &str) -> Self {
@@ -38,18 +42,58 @@ impl MemoryNode {
 
     /// Reads a stored node and its whole subtree.
     pub(super) fn read(node: &NodeState<'_>) -> Result<Self> {
-        let mut properties = BTreeMap::new();
-        for property in node.properties()? {
-            properties.insert(property.name.clone(), typed_property(property));
+        let mut active_records = HashSet::new();
+        let mut visits = 0;
+        Self::read_bounded(node, &mut active_records, 0, &mut visits)
+    }
+
+    fn read_bounded(
+        node: &NodeState<'_>,
+        active_records: &mut HashSet<RecordIdentifier>,
+        depth: usize,
+        visits: &mut usize,
+    ) -> Result<Self> {
+        if depth >= MAX_MEMORY_NODE_DEPTH {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "memory node read exceeds maximum depth of {MAX_MEMORY_NODE_DEPTH}"
+                ),
+            });
         }
-        let mut children = BTreeMap::new();
-        for (name, child) in node.child_node_entries()? {
-            children.insert(name, Self::read(&child)?);
+        *visits += 1;
+        if *visits > MAX_MEMORY_NODE_VISITS {
+            return Err(Error::InvalidFormat {
+                details: format!("memory node read exceeds {MAX_MEMORY_NODE_VISITS} nodes"),
+            });
         }
-        Ok(Self {
-            properties,
-            children,
-        })
+        let record = node.record_identifier();
+        if !active_records.insert(record) {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "node record {record} is contained in its own subtree; the node records form \
+                     a cycle"
+                ),
+            });
+        }
+        let result = (|| {
+            let mut properties = BTreeMap::new();
+            for property in node.properties()? {
+                properties.insert(property.name.clone(), typed_property(property));
+            }
+            let mut children = BTreeMap::new();
+            for (name, child) in node.child_node_entries()? {
+                children.insert(
+                    name,
+                    Self::read_bounded(&child, active_records, depth + 1, visits)?,
+                );
+            }
+            Ok(Self {
+                properties,
+                children,
+            })
+        })();
+        active_records.remove(&record);
+        result
     }
 
     pub(super) fn property(&self, name: &str) -> Option<&TypedProperty> {

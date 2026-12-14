@@ -478,3 +478,23 @@ fn property_definition_lists_iterate_in_the_in_memory_hash_order() {
         long_declared_first.into_iter().rev().collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn self_referential_autocreated_cnd_type_returns_error_instead_of_stack_overflow() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let cnd = "<ex='http://example.com/ns/1.0'>\n\
+               [ex:SelfCycle] > nt:unstructured\n  \
+               + ex:child (ex:SelfCycle) = ex:SelfCycle autocreated";
+    let (rule, _, details) = refusal(run(
+        &staged,
+        head,
+        &operations(&[
+            &cnd_line(cnd),
+            r#"{"op":"add-node","path":"/content/t","primaryType":"ex:SelfCycle"}"#,
+        ]),
+    ));
+    assert_eq!(rule, "Session");
+    assert!(details.contains("Cyclic autocreated"), "{details}");
+}

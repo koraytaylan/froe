@@ -9,12 +9,17 @@
 //! of its own history, the version chosen by Oak's `DateVersionSelector`
 //! with the outer version's `jcr:created`.
 
+use std::collections::HashSet;
+
 use crate::content::node::{PropertyState, PropertyValues};
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::TypedValue;
 use crate::writer::content_edit::model::{ContentPath, OnParentVersion, TypedProperty};
 use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::snapshot::typed_property;
-use crate::writer::content_edit::tree::{EditedNode, set_mixin_property, set_primary_type_of};
+use crate::writer::content_edit::tree::{
+    EditedNode, NodeView, set_mixin_property, set_primary_type_of,
+};
 
 use super::opv::{EffectiveTypes, lookup_failure};
 use super::storage::{VersionWrites, storage_root};
@@ -45,6 +50,15 @@ struct Absent {
     multiple: bool,
 }
 
+const MAX_RESTORE_DEPTH: usize = 256;
+
+#[derive(Default)]
+struct RestoreGuard {
+    active_histories: HashSet<String>,
+    active_frozen_records: HashSet<RecordIdentifier>,
+    depth: usize,
+}
+
 impl VersionWrites<'_, '_> {
     /// `restore(versionable, id, null)`: the versionable at `versionable`
     /// restored to the version of its history identified by `identifier`
@@ -55,7 +69,8 @@ impl VersionWrites<'_, '_> {
         versionable: &ContentPath,
         identifier: &str,
     ) -> EditResult<()> {
-        self.restore_selected(versionable, identifier, None)
+        let mut guard = RestoreGuard::default();
+        self.restore_selected(versionable, identifier, None, &mut guard)
     }
 
     /// `ReadWriteVersionManager.restore(versionable, id, selector)`, the
@@ -67,11 +82,41 @@ impl VersionWrites<'_, '_> {
         versionable: &ContentPath,
         identifier: &str,
         selector: Option<i64>,
+        guard: &mut RestoreGuard,
     ) -> EditResult<()> {
+        if guard.depth >= MAX_RESTORE_DEPTH {
+            return Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!(
+                    "version restore at {versionable} exceeds maximum depth of {MAX_RESTORE_DEPTH}"
+                ),
+            }));
+        }
         // `getOrCreateVersionHistory` (which creates a missing history, in
         // which the version then is not), and the child of that history
         // named as `getIdentifierManager().getPath(versionUUID)`.
         let history = self.get_or_create_history(versionable, None)?;
+        let history_key = history.path.as_str().to_owned();
+        if !guard.active_histories.insert(history_key.clone()) {
+            return Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!("cyclic version history restore at {}", history.path),
+            }));
+        }
+        guard.depth += 1;
+        let result =
+            self.restore_selected_in_history(versionable, identifier, selector, &history, guard);
+        guard.depth -= 1;
+        guard.active_histories.remove(&history_key);
+        result
+    }
+
+    fn restore_selected_in_history(
+        &mut self,
+        versionable: &ContentPath,
+        identifier: &str,
+        selector: Option<i64>,
+        history: &super::storage::History,
+        guard: &mut RestoreGuard,
+    ) -> EditResult<()> {
         let version_path = self.path_of(&history.path, identifier)?;
         let name = version_path
             .and_then(|path| path.name().map(str::to_owned))
@@ -104,7 +149,7 @@ impl VersionWrites<'_, '_> {
             None => self.created_of(&version)?,
         };
         let frozen = child_path(&version, FROZEN_NODE);
-        self.restore_frozen(&frozen, versionable, selector)?;
+        self.restore_frozen(&frozen, versionable, selector, guard)?;
         // `restoreVersionable`: `uuidFromNode(history)`, then
         // `uuidFromNode(version)`.
         self.set(versionable, IS_CHECKED_OUT, Some(boolean(false)))?;
@@ -203,6 +248,7 @@ impl VersionWrites<'_, '_> {
         dest: &ContentPath,
         name: &str,
         selector: i64,
+        guard: &mut RestoreGuard,
     ) -> EditResult<()> {
         let history_identifier = self
             .property(versioned_child, "jcr:childVersionHistory")?
@@ -263,6 +309,11 @@ impl VersionWrites<'_, '_> {
                 format!("Version history does not exist: {history}"),
             ));
         }
+        if guard.active_histories.contains(history.as_str()) {
+            return Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!("cyclic version history restore at {history}"),
+            }));
+        }
         let Some(version_name) = self.select_version(&history, selector)? else {
             return Err(EditError::rule(
                 "OakVersion0004",
@@ -283,7 +334,45 @@ impl VersionWrites<'_, '_> {
         let version_identifier = self
             .text(&version, "jcr:uuid")?
             .ok_or_else(|| not_referenceable(&version))?;
-        self.restore_selected(&target, &version_identifier, Some(selector))
+        self.restore_selected(&target, &version_identifier, Some(selector), guard)
+    }
+
+    fn enter_frozen(
+        &self,
+        frozen: &ContentPath,
+        guard: &mut RestoreGuard,
+    ) -> EditResult<Option<RecordIdentifier>> {
+        if guard.depth >= MAX_RESTORE_DEPTH {
+            return Err(EditError::Store(crate::Error::InvalidFormat {
+                details: format!(
+                    "version restore at {frozen} exceeds maximum depth of {MAX_RESTORE_DEPTH}"
+                ),
+            }));
+        }
+        let stored = match self.view(frozen)? {
+            Some(NodeView::Stored(node)) => {
+                let record = node.record_identifier();
+                if !guard.active_frozen_records.insert(record) {
+                    return Err(EditError::Store(crate::Error::InvalidFormat {
+                        details: format!(
+                            "node record {record} is contained in its own subtree; the node \
+                             records form a cycle"
+                        ),
+                    }));
+                }
+                Some(record)
+            }
+            _ => None,
+        };
+        guard.depth += 1;
+        Ok(stored)
+    }
+
+    fn leave_frozen(guard: &mut RestoreGuard, stored: Option<RecordIdentifier>) {
+        guard.depth -= 1;
+        if let Some(record) = stored {
+            guard.active_frozen_records.remove(&record);
+        }
     }
 
     /// `restoreFrozen(frozen, dest, selector)` (§3.9 steps 1–5).
@@ -292,6 +381,20 @@ impl VersionWrites<'_, '_> {
         frozen: &ContentPath,
         dest: &ContentPath,
         selector: i64,
+        guard: &mut RestoreGuard,
+    ) -> EditResult<()> {
+        let stored = self.enter_frozen(frozen, guard)?;
+        let result = self.restore_frozen_inner(frozen, dest, selector, guard);
+        Self::leave_frozen(guard, stored);
+        result
+    }
+
+    fn restore_frozen_inner(
+        &mut self,
+        frozen: &ContentPath,
+        dest: &ContentPath,
+        selector: i64,
+        guard: &mut RestoreGuard,
     ) -> EditResult<()> {
         let frozen_properties = self.properties_at(frozen)?;
         // OAK-9459: a node without a type yet — a chained restore's new
@@ -371,7 +474,7 @@ impl VersionWrites<'_, '_> {
                 OnParentVersion::Ignore | OnParentVersion::Compute => {}
             }
         }
-        self.restore_children(frozen, dest, selector)
+        self.restore_children(frozen, dest, selector, guard)
     }
 
     /// Step 2 (`restoreFrozenTypeAndUUID`): the restored node's primary
@@ -432,6 +535,7 @@ impl VersionWrites<'_, '_> {
         frozen: &ContentPath,
         dest: &ContentPath,
         selector: i64,
+        guard: &mut RestoreGuard,
     ) -> EditResult<()> {
         let frozen_children: Vec<String> = self
             .child_names(frozen)?
@@ -465,17 +569,17 @@ impl VersionWrites<'_, '_> {
                             ..EditedNode::default()
                         },
                     )?;
-                    self.restore_frozen(&frozen_child, &dest_child, selector)?;
+                    self.restore_frozen(&frozen_child, &dest_child, selector, guard)?;
                 }
                 (OnParentVersion::Version, Some("nt:versionedChild")) => {
                     // Only a child that does not exist is restored, by a
                     // chained restore (JCR 15.7.5).
                     if self.view(&dest_child)?.is_none() {
-                        self.restore_versioned_child(&frozen_child, dest, name, selector)?;
+                        self.restore_versioned_child(&frozen_child, dest, name, selector, guard)?;
                     }
                 }
                 (OnParentVersion::Version | OnParentVersion::Copy, _) => {
-                    self.restore_copied(&frozen_child, dest, name, selector)?;
+                    self.restore_copied(&frozen_child, dest, name, selector, guard)?;
                 }
                 _ => {}
             }
@@ -515,6 +619,21 @@ impl VersionWrites<'_, '_> {
         dest: &ContentPath,
         name: &str,
         selector: i64,
+        guard: &mut RestoreGuard,
+    ) -> EditResult<()> {
+        let stored = self.enter_frozen(frozen, guard)?;
+        let result = self.restore_copied_inner(frozen, dest, name, selector, guard);
+        Self::leave_frozen(guard, stored);
+        result
+    }
+
+    fn restore_copied_inner(
+        &mut self,
+        frozen: &ContentPath,
+        dest: &ContentPath,
+        name: &str,
+        selector: i64,
+        guard: &mut RestoreGuard,
     ) -> EditResult<()> {
         let target = child_path(dest, name);
         self.place(
@@ -534,7 +653,7 @@ impl VersionWrites<'_, '_> {
             }
             self.set(&target, &property, Some(value))?;
         }
-        self.restore_children(frozen, &target, selector)
+        self.restore_children(frozen, &target, selector, guard)
     }
 }
 

@@ -9,10 +9,13 @@
 //! (`:childOrder`, index storage) and are not part of the edit model; they
 //! are left out, as the format refuses them. `froe node` shows them.
 
+use std::collections::HashSet;
+
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
 use crate::content::property::{PropertyType, PropertyValue};
 use crate::content::value::BinaryValue;
-use crate::error::Result;
+use crate::error::{Error, Result};
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{
     BinarySource, ContentPath, NodeSpec, TypedProperty, TypedValue,
 };
@@ -101,9 +104,58 @@ fn names_of(property: &PropertyState) -> Option<Vec<String>> {
         .collect()
 }
 
+const MAX_NODE_SPEC_DEPTH: usize = 256;
+const MAX_NODE_SPEC_VISITS: usize = 1_000_000;
+
 /// Reads a node into the edit model, with its children `depth` levels
 /// deep (0: the node's own properties only).
 pub fn node_spec(node: &NodeState<'_>, depth: usize) -> Result<NodeSpec> {
+    let mut active_records = HashSet::new();
+    let mut visits = 0;
+    node_spec_bounded(node, depth, &mut active_records, 0, &mut visits)
+}
+
+fn node_spec_bounded(
+    node: &NodeState<'_>,
+    remaining_depth: usize,
+    active_records: &mut HashSet<RecordIdentifier>,
+    current_depth: usize,
+    visits: &mut usize,
+) -> Result<NodeSpec> {
+    if current_depth >= MAX_NODE_SPEC_DEPTH {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "node snapshot traversal exceeds maximum depth of {MAX_NODE_SPEC_DEPTH}"
+            ),
+        });
+    }
+    *visits += 1;
+    if *visits > MAX_NODE_SPEC_VISITS {
+        return Err(Error::InvalidFormat {
+            details: format!("node snapshot traversal exceeds {MAX_NODE_SPEC_VISITS} nodes"),
+        });
+    }
+    let record = node.record_identifier();
+    if !active_records.insert(record) {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "node record {record} is contained in its own subtree; the node records form a \
+                 cycle"
+            ),
+        });
+    }
+    let result = node_spec_inner(node, remaining_depth, active_records, current_depth, visits);
+    active_records.remove(&record);
+    result
+}
+
+fn node_spec_inner(
+    node: &NodeState<'_>,
+    remaining_depth: usize,
+    active_records: &mut HashSet<RecordIdentifier>,
+    current_depth: usize,
+    visits: &mut usize,
+) -> Result<NodeSpec> {
     let mut spec = NodeSpec::default();
     for property in node.properties()? {
         if property.name.starts_with(':') {
@@ -128,10 +180,19 @@ pub fn node_spec(node: &NodeState<'_>, depth: usize) -> Result<NodeSpec> {
                 .push((property.name.clone(), typed_property(property))),
         }
     }
-    if depth > 0 {
+    if remaining_depth > 0 {
         for (name, child) in node.child_node_entries()? {
             if !name.starts_with(':') {
-                spec.children.push((name, node_spec(&child, depth - 1)?));
+                spec.children.push((
+                    name,
+                    node_spec_bounded(
+                        &child,
+                        remaining_depth - 1,
+                        active_records,
+                        current_depth + 1,
+                        visits,
+                    )?,
+                ));
             }
         }
     }
@@ -335,5 +396,49 @@ mod tests {
 
         let printed = print_node_spec(&deep);
         assert_eq!(parse_node_spec(&printed).unwrap(), deep);
+    }
+
+    #[test]
+    fn cyclic_node_spec_returns_error_instead_of_stack_overflow() {
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        let identifier_bytes = |record_number: u32| {
+            let mut bytes = [0u8; 6];
+            bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+            bytes
+        };
+        let segment = data_segment_identifier(1);
+        let mut child_name = vec![4u8];
+        child_name.extend_from_slice(b"self");
+        let mut node = Vec::new();
+        node.extend_from_slice(&identifier_bytes(30)); // stable identifier
+        node.extend_from_slice(&identifier_bytes(21)); // template
+        node.extend_from_slice(&identifier_bytes(30)); // child: itself
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, child_name),
+                    (
+                        21,
+                        6,
+                        template_record(None, &[], &TemplateArity::One(1), None, &[]),
+                    ),
+                    (30, 7, node),
+                ],
+            ),
+        );
+        let root = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let error = node_spec(&root, 1000).expect_err("cyclic node_spec must fail");
+        assert!(
+            matches!(error, crate::Error::InvalidFormat { .. })
+                && error.to_string().contains("cycle"),
+            "unexpected error: {error}"
+        );
     }
 }

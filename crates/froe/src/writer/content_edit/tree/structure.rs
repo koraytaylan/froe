@@ -23,11 +23,12 @@
 //! session's child-order model in Oak's order, including the flushes a
 //! move's `:source-path` walk makes (§4.3).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::node_types::{NodeType, NodeTypeRegistry};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
@@ -420,6 +421,38 @@ struct Copier<'copy, 'provider> {
     values: &'copy mut SessionValues,
 }
 
+const MAX_COPY_DEPTH: usize = 256;
+const MAX_COPY_VISITS: usize = 1_000_000;
+
+fn enter_source_node(
+    source: &NodeState<'_>,
+    active_records: &mut HashSet<RecordIdentifier>,
+    depth: usize,
+    visits: &mut usize,
+) -> EditResult<RecordIdentifier> {
+    if depth >= MAX_COPY_DEPTH {
+        return Err(EditError::Store(crate::Error::InvalidFormat {
+            details: format!("copy traversal exceeds maximum depth of {MAX_COPY_DEPTH}"),
+        }));
+    }
+    *visits += 1;
+    if *visits > MAX_COPY_VISITS {
+        return Err(EditError::Store(crate::Error::InvalidFormat {
+            details: format!("copy traversal exceeds {MAX_COPY_VISITS} nodes"),
+        }));
+    }
+    let record = source.record_identifier();
+    if !active_records.insert(record) {
+        return Err(EditError::Store(crate::Error::InvalidFormat {
+            details: format!(
+                "node record {record} is contained in its own subtree; the node records form a \
+                 cycle"
+            ),
+        }));
+    }
+    Ok(record)
+}
+
 impl<'provider> Copier<'_, 'provider> {
     /// The child names a copy iterates the source in: `getChildren()` of
     /// the source in a fresh root — its `NAMES` `:childOrder`, then the
@@ -465,6 +498,42 @@ impl<'provider> Copier<'_, 'provider> {
         path: &ContentPath,
         parent_types: &[std::rc::Rc<NodeType<'provider>>],
     ) -> EditResult<EditedNode> {
+        let mut active_records = HashSet::new();
+        let mut visits = 0;
+        self.copy_bounded(
+            source,
+            path,
+            parent_types,
+            &mut active_records,
+            0,
+            &mut visits,
+        )
+    }
+
+    fn copy_bounded(
+        &mut self,
+        source: &NodeState<'_>,
+        path: &ContentPath,
+        parent_types: &[std::rc::Rc<NodeType<'provider>>],
+        active_records: &mut HashSet<RecordIdentifier>,
+        depth: usize,
+        visits: &mut usize,
+    ) -> EditResult<EditedNode> {
+        let record = enter_source_node(source, active_records, depth, visits)?;
+        let result = self.copy_node(source, path, parent_types, active_records, depth, visits);
+        active_records.remove(&record);
+        result
+    }
+
+    fn copy_node(
+        &mut self,
+        source: &NodeState<'_>,
+        path: &ContentPath,
+        parent_types: &[std::rc::Rc<NodeType<'provider>>],
+        active_records: &mut HashSet<RecordIdentifier>,
+        depth: usize,
+        visits: &mut usize,
+    ) -> EditResult<EditedNode> {
         let template = source.template()?;
         let node_type = child_type(
             self.registry,
@@ -500,6 +569,7 @@ impl<'provider> Copier<'_, 'provider> {
             registry: self.registry,
             builder: &mut self.session,
             values: self.values,
+            autocreate_types: Vec::new(),
         };
         autocreate(&mut session, &mut node, &node_type, path, &supplied)?;
         set_mixin_property(provider, &mut node, None)?;
@@ -540,7 +610,14 @@ impl<'provider> Copier<'_, 'provider> {
             let child_source = source
                 .child_node(name)?
                 .ok_or_else(|| not_found(&child_path))?;
-            let child = self.copy(&child_source, &child_path, &child_types)?;
+            let child = self.copy_bounded(
+                &child_source,
+                &child_path,
+                &child_types,
+                active_records,
+                depth + 1,
+                visits,
+            )?;
             if !child.is_unchanged() {
                 node.children
                     .insert(name.clone(), EditedChild::Present(Box::new(child)));
@@ -566,9 +643,38 @@ impl<'provider> Copier<'_, 'provider> {
         node: &mut EditedNode,
         path: &ContentPath,
     ) -> EditResult<()> {
+        let mut active_records = HashSet::new();
+        let mut visits = 0;
+        self.remap_bounded(source, node, path, &mut active_records, 0, &mut visits)
+    }
+
+    fn remap_bounded(
+        &self,
+        source: &NodeState<'_>,
+        node: &mut EditedNode,
+        path: &ContentPath,
+        active_records: &mut HashSet<RecordIdentifier>,
+        depth: usize,
+        visits: &mut usize,
+    ) -> EditResult<()> {
         if self.translated.is_empty() {
             return Ok(());
         }
+        let record = enter_source_node(source, active_records, depth, visits)?;
+        let result = self.remap_node(source, node, path, active_records, depth, visits);
+        active_records.remove(&record);
+        result
+    }
+
+    fn remap_node(
+        &self,
+        source: &NodeState<'_>,
+        node: &mut EditedNode,
+        path: &ContentPath,
+        active_records: &mut HashSet<RecordIdentifier>,
+        depth: usize,
+        visits: &mut usize,
+    ) -> EditResult<()> {
         for property in source.stored_properties()? {
             if !matches!(
                 property.property_type,
@@ -622,7 +728,14 @@ impl<'provider> Copier<'_, 'provider> {
                 Some(EditedChild::Removed) => continue,
                 None => EditedNode::stored(child_source.record_identifier()),
             };
-            self.remap(&child_source, &mut child, &child_path)?;
+            self.remap_bounded(
+                &child_source,
+                &mut child,
+                &child_path,
+                active_records,
+                depth + 1,
+                visits,
+            )?;
             if !child.is_unchanged() {
                 node.children
                     .insert(name, EditedChild::Present(Box::new(child)));

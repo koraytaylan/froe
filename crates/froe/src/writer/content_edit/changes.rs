@@ -12,8 +12,12 @@
 //! Hidden children are walked too: `NameValidator` sees them. Consumers
 //! that Oak wraps in `VisibleEditor` skip them by path.
 
+use std::collections::HashSet;
+
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
+use crate::error::Error;
+use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
 
@@ -68,28 +72,101 @@ pub(crate) fn for_each_node_change<'provider, E: From<crate::error::Error>>(
     Ok(())
 }
 
-type Pending<'provider> = (
-    ContentPath,
-    Option<NodeState<'provider>>,
-    Option<NodeState<'provider>>,
-    Option<NodeState<'provider>>,
-);
+const MAX_WALK_DEPTH: usize = 1024;
+const MAX_WALK_VISITS: usize = 1_000_000;
+
+enum Step<'provider> {
+    Complete {
+        before: Option<RecordIdentifier>,
+        after: Option<RecordIdentifier>,
+    },
+    Visit {
+        path: ContentPath,
+        before: Option<NodeState<'provider>>,
+        after: Option<NodeState<'provider>>,
+        walked_parent: Option<NodeState<'provider>>,
+        depth: usize,
+    },
+}
+
+fn enter_side(
+    node: Option<&NodeState<'_>>,
+    active: &mut HashSet<RecordIdentifier>,
+) -> std::result::Result<Option<RecordIdentifier>, Error> {
+    let Some(node) = node else {
+        return Ok(None);
+    };
+    let record = node.record_identifier();
+    if !active.insert(record) {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "node record {record} is contained in its own subtree; the node records form a \
+                 cycle"
+            ),
+        });
+    }
+    Ok(Some(record))
+}
 
 /// Visits a subtree's nodes on both sides, parents first, with an explicit
 /// stack so a deep subtree cannot exhaust the thread's.
-fn walk<'provider, E: From<crate::error::Error>>(
+fn walk<'provider, E: From<Error>>(
     path: &ContentPath,
     before: Option<NodeState<'provider>>,
     after: Option<NodeState<'provider>>,
     visit: &mut dyn FnMut(NodeChange<'provider>) -> std::result::Result<(), E>,
 ) -> std::result::Result<(), E> {
-    let mut pending: Vec<Pending<'provider>> = vec![(path.clone(), before, after, None)];
-    while let Some((path, before, after, walked_parent)) = pending.pop() {
+    let mut active_before = HashSet::new();
+    let mut active_after = HashSet::new();
+    let mut visits = 0usize;
+    let mut pending = vec![Step::Visit {
+        path: path.clone(),
+        before,
+        after,
+        walked_parent: None,
+        depth: 0,
+    }];
+    while let Some(step) = pending.pop() {
+        let (path, before, after, walked_parent, depth) = match step {
+            Step::Complete { before, after } => {
+                if let Some(record) = before {
+                    active_before.remove(&record);
+                }
+                if let Some(record) = after {
+                    active_after.remove(&record);
+                }
+                continue;
+            }
+            Step::Visit {
+                path,
+                before,
+                after,
+                walked_parent,
+                depth,
+            } => (path, before, after, walked_parent, depth),
+        };
         if let (Some(before), Some(after)) = (&before, &after)
             && before.record_identifier() == after.record_identifier()
         {
             continue;
         }
+        if depth >= MAX_WALK_DEPTH {
+            return Err(E::from(Error::InvalidFormat {
+                details: format!("change walk exceeds maximum depth of {MAX_WALK_DEPTH}"),
+            }));
+        }
+        visits += 1;
+        if visits > MAX_WALK_VISITS {
+            return Err(E::from(Error::InvalidFormat {
+                details: format!("change walk exceeds {MAX_WALK_VISITS} nodes"),
+            }));
+        }
+        let before_id = enter_side(before.as_ref(), &mut active_before)?;
+        let after_id = enter_side(after.as_ref(), &mut active_after)?;
+        pending.push(Step::Complete {
+            before: before_id,
+            after: after_id,
+        });
         let before_children: Vec<(String, NodeState<'provider>)> = match &before {
             Some(node) => node.child_node_entries()?,
             None => Vec::new(),
@@ -98,21 +175,33 @@ fn walk<'provider, E: From<crate::error::Error>>(
             Some(node) => node.child_node_entries()?,
             None => Vec::new(),
         };
-        let mut children: Vec<Pending<'provider>> = Vec::new();
+        let mut children = Vec::new();
         for (name, child) in &before_children {
             let other = after_children
                 .iter()
                 .find(|(other, _)| other == name)
                 .map(|(_, node)| *node);
-            children.push((path.stored_child(name), Some(*child), other, after));
+            children.push(Step::Visit {
+                path: path.stored_child(name),
+                before: Some(*child),
+                after: other,
+                walked_parent: after,
+                depth: depth + 1,
+            });
         }
         for (name, child) in &after_children {
             if !before_children.iter().any(|(other, _)| other == name) {
-                children.push((path.stored_child(name), None, Some(*child), after));
+                children.push(Step::Visit {
+                    path: path.stored_child(name),
+                    before: None,
+                    after: Some(*child),
+                    walked_parent: after,
+                    depth: depth + 1,
+                });
             }
         }
         visit(NodeChange {
-            path: path.clone(),
+            path,
             before,
             after,
             walked_parent,
