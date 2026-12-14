@@ -55,12 +55,35 @@ pub(crate) fn inspect_table(path: &Path) -> TableFile {
     if !metadata.file_type().is_file() {
         return TableFile::Foreign(format!("{} is not a regular file", path.display()));
     }
-    let file = match std::fs::File::open(path) {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match options.open(path) {
         Ok(file) => file,
         Err(error) => {
             return TableFile::Foreign(format!("{} cannot be read: {error}", path.display()));
         }
     };
+    let fd_metadata = match file.metadata() {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            return TableFile::Foreign(format!("{} cannot be inspected: {error}", path.display()));
+        }
+    };
+    if !fd_metadata.file_type().is_file() {
+        return TableFile::Foreign(format!("{} is not a regular file", path.display()));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if (fd_metadata.dev(), fd_metadata.ino()) != (metadata.dev(), metadata.ino()) {
+            return TableFile::Foreign(format!("{} was replaced while opening", path.display()));
+        }
+    }
     match SerializedFileReader::new(file) {
         Ok(reader) => match provenance_of(&reader) {
             Some(provenance) => TableFile::Stamped { provenance, reader },
@@ -529,6 +552,37 @@ mod tests {
                 super::ExportAssessment::Guarded(_)
             ),
             "the assessment agrees"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inspect_table_rejects_live_and_dangling_symlinks() {
+        let directory = TestDirectory::new("inspect-table-symlinks");
+        populate_first(&directory.store());
+        let export_dir = directory.export();
+        full_export(&directory.store(), "/content", None, &export_dir, None);
+
+        let live_link = directory.path.join("live-nodes.parquet");
+        std::os::unix::fs::symlink(export_dir.join("nodes.parquet"), &live_link)
+            .expect("live symlink");
+        assert!(
+            matches!(
+                super::inspect_table(&live_link),
+                super::TableFile::Foreign(_)
+            ),
+            "a live symlink to a valid export must be rejected as Foreign"
+        );
+
+        let dangling_link = directory.path.join("dangling-nodes.parquet");
+        std::os::unix::fs::symlink(directory.path.join("missing.parquet"), &dangling_link)
+            .expect("dangling symlink");
+        assert!(
+            matches!(
+                super::inspect_table(&dangling_link),
+                super::TableFile::Foreign(_)
+            ),
+            "a dangling symlink must be rejected as Foreign"
         );
     }
 
