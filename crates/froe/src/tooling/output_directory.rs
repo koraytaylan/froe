@@ -15,42 +15,156 @@
 //! test; the duplication is recorded at both sites rather than resolved by
 //! forcing one shape onto both.
 
-use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::{Error, Result};
 
-fn push_normalized_component(target: &mut PathBuf, component: Component<'_>) {
-    match component {
-        Component::Prefix(prefix) => target.push(prefix.as_os_str()),
-        Component::RootDir => target.push(Component::RootDir.as_os_str()),
-        Component::CurDir => {}
-        Component::ParentDir => {
-            if matches!(target.components().next_back(), Some(Component::Normal(_))) {
-                target.pop();
-            }
-        }
-        Component::Normal(part) => target.push(part),
-    }
-}
+/// Caps recursive `read_link` expansion for dangling symlinks, matching
+/// POSIX `SYMLOOP_MAX` / Linux `MAXSYMLINKS` so cyclic dangling targets fail
+/// cleanly instead of recursing until stack overflow.
+const MAX_SYMLINK_HOPS: usize = 40;
 
-fn normalize_lexical(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        push_normalized_component(&mut normalized, component);
-    }
-    normalized
-}
-
-fn missing_ancestor_error(directory: &Path) -> Error {
-    std::io::Error::new(
-        std::io::ErrorKind::NotFound,
-        format!(
-            "cannot locate an existing ancestor for output directory {}",
+fn inside_repository_error(directory: &Path) -> Error {
+    Error::InvalidFormat {
+        details: format!(
+            "output directory {} is inside the repository directory; a stray entry \
+             there could be mistaken for damage at the next open",
             directory.display()
         ),
+    }
+}
+
+fn canonicalize_if_exists(path: &mut PathBuf) -> Result<()> {
+    match std::fs::symlink_metadata(&*path) {
+        Ok(_) => {
+            *path = std::fs::canonicalize(&*path)?;
+            Ok(())
+        }
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn resolve_dangling_symlink(
+    symlink_path: &Path,
+    repository_directory: &Path,
+    display_directory: &Path,
+    symlink_hops: usize,
+) -> Result<PathBuf> {
+    if symlink_hops >= MAX_SYMLINK_HOPS {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!(
+                "too many levels of symbolic links while resolving {}",
+                display_directory.display()
+            ),
+        )
+        .into());
+    }
+    let target = std::fs::read_link(symlink_path)?;
+    let base = if target.is_absolute() {
+        PathBuf::new()
+    } else {
+        let mut parent = symlink_path.to_path_buf();
+        parent.pop();
+        parent
+    };
+    resolve_components(
+        base,
+        &target,
+        repository_directory,
+        display_directory,
+        symlink_hops + 1,
     )
-    .into()
+}
+
+fn resolve_segment(
+    resolved: &mut PathBuf,
+    repository_directory: &Path,
+    display_directory: &Path,
+    symlink_hops: usize,
+) -> Result<()> {
+    match std::fs::symlink_metadata(&*resolved) {
+        Ok(metadata) => match std::fs::canonicalize(&*resolved) {
+            Ok(canonical) => {
+                *resolved = canonical;
+                Ok(())
+            }
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && metadata.file_type().is_symlink() =>
+            {
+                *resolved = resolve_dangling_symlink(
+                    resolved,
+                    repository_directory,
+                    display_directory,
+                    symlink_hops,
+                )?;
+                Ok(())
+            }
+            Err(error) => Err(error.into()),
+        },
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            // `create_dir_all` creates each missing intermediate directory before
+            // later `..` segments can leave it, so any non-existent segment inside
+            // the repository would leave a stray directory in the store.
+            if resolved.starts_with(repository_directory) {
+                return Err(inside_repository_error(display_directory));
+            }
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn resolve_components(
+    mut resolved: PathBuf,
+    path: &Path,
+    repository_directory: &Path,
+    display_directory: &Path,
+    symlink_hops: usize,
+) -> Result<PathBuf> {
+    for component in path.components() {
+        match component {
+            Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
+            Component::RootDir => {
+                resolved.push(Component::RootDir.as_os_str());
+                canonicalize_if_exists(&mut resolved)?;
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(
+                    resolved.components().next_back(),
+                    Some(Component::Normal(_))
+                ) {
+                    resolved.pop();
+                    canonicalize_if_exists(&mut resolved)?;
+                }
+            }
+            Component::Normal(segment) => {
+                resolved.push(segment);
+                resolve_segment(
+                    &mut resolved,
+                    repository_directory,
+                    display_directory,
+                    symlink_hops,
+                )?;
+            }
+        }
+    }
+    Ok(resolved)
 }
 
 /// Refuses `directory` when it resolves inside `repository_path`.
@@ -59,51 +173,22 @@ fn missing_ancestor_error(directory: &Path) -> Error {
 /// and makes it. An already existing directory outside the repository is
 /// fine — `froe export` and its refresh both depend on that.
 ///
-/// The directory may not exist yet, and only existing paths canonicalize, so
-/// the check first resolves relative paths and normalizes `.`/`..` lexically,
-/// then canonicalizes the deepest existing ancestor before re-attaching the
-/// non-existent suffix. That stops both `nonexistent/../repo` traversal and
-/// symlinks on the way in from smuggling the target into the repository.
+/// Components are resolved left-to-right so every existing symlink is
+/// canonicalized before any following `..` can pop it, dangling symlinks
+/// are expanded via `read_link` (up to 40 hops), and any
+/// non-existent segment that would be created inside the repository is
+/// refused immediately even if a trailing `..` leaves the repository again.
 pub fn refuse_output_inside_repository(repository_path: &Path, directory: &Path) -> Result<()> {
     let repository_directory = std::fs::canonicalize(repository_path)?;
-    let absolute = if directory.is_relative() {
-        std::env::current_dir()?.join(directory)
+    let initial = if directory.is_relative() {
+        std::fs::canonicalize(std::env::current_dir()?)?
     } else {
-        directory.to_path_buf()
+        PathBuf::new()
     };
-    let normalized = normalize_lexical(&absolute);
-
-    let mut existing_ancestor = normalized.as_path();
-    let mut suffix: Vec<&OsStr> = Vec::new();
-    while !existing_ancestor.exists() {
-        let Some(file_name) = existing_ancestor.file_name() else {
-            return Err(missing_ancestor_error(directory));
-        };
-        let Some(parent) = existing_ancestor.parent() else {
-            return Err(missing_ancestor_error(directory));
-        };
-        if parent == existing_ancestor {
-            return Err(missing_ancestor_error(directory));
-        }
-        suffix.push(file_name);
-        existing_ancestor = parent;
-    }
-
-    let mut resolved = std::fs::canonicalize(existing_ancestor)?;
-    for segment in suffix.into_iter().rev() {
-        for component in Path::new(segment).components() {
-            push_normalized_component(&mut resolved, component);
-        }
-    }
+    let resolved = resolve_components(initial, directory, &repository_directory, directory, 0)?;
 
     if resolved.starts_with(&repository_directory) {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "output directory {} is inside the repository directory; a stray entry \
-                 there could be mistaken for damage at the next open",
-                directory.display()
-            ),
-        });
+        return Err(inside_repository_error(directory));
     }
     Ok(())
 }
@@ -132,6 +217,26 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn refuses_parent_traversal_through_symlink_into_repository() {
+        let temp = TestDirectory::new("symlink-traversal");
+        let repo = temp.path.join("repo");
+        let sub = repo.join("sub");
+        std::fs::create_dir_all(&sub).expect("create repo/sub");
+
+        let link = temp.path.join("link");
+        std::os::unix::fs::symlink(&sub, &link).expect("create symlink to repo/sub");
+
+        let traversal = link.join("..").join("out");
+        let error = refuse_output_inside_repository(&repo, &traversal)
+            .expect_err("symlink/../out into repository must be refused");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "unexpected error: {error:?}"
+        );
+    }
+
     #[test]
     fn refuses_parent_traversal_through_nonexistent_sibling_into_repository() {
         let temp = TestDirectory::new("traversal");
@@ -153,6 +258,32 @@ mod tests {
     }
 
     #[test]
+    fn refuses_nonexistent_intermediate_directory_inside_repository() {
+        let temp = TestDirectory::new("newdir-inside-repo");
+        let repo = temp.path.join("repo");
+        std::fs::create_dir(&repo).expect("create repo");
+
+        let traversal = repo.join("newdir").join("..").join("outside");
+        let error = refuse_output_inside_repository(&repo, &traversal)
+            .expect_err("repo/newdir/../outside must be refused");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "unexpected error: {error:?}"
+        );
+    }
+
+    #[test]
+    fn accepts_parent_traversal_from_existing_repository_to_outside() {
+        let temp = TestDirectory::new("repo-parent-outside");
+        let repo = temp.path.join("repo");
+        std::fs::create_dir(&repo).expect("create repo");
+
+        let outside = repo.join("..").join("outside");
+        refuse_output_inside_repository(&repo, &outside)
+            .expect("repo/../outside should be accepted");
+    }
+
+    #[test]
     fn accepts_normal_sibling_under_nonexistent_directory() {
         let temp = TestDirectory::new("sibling");
         let repo = temp.path.join("repo");
@@ -161,5 +292,27 @@ mod tests {
         let sibling = temp.path.join("nonexistent").join("out");
         refuse_output_inside_repository(&repo, &sibling)
             .expect("normal sibling outside repository should be accepted");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_dangling_symlink_chain_exceeding_hop_cap() {
+        let temp = TestDirectory::new("dangling-hop-cap");
+        let repo = temp.path.join("repo");
+        std::fs::create_dir(&repo).expect("create repo");
+
+        let mut previous = temp.path.join("missing-target");
+        for index in 0..=super::MAX_SYMLINK_HOPS {
+            let link = temp.path.join(format!("hop-{index}"));
+            std::os::unix::fs::symlink(&previous, &link).expect("create chained symlink");
+            previous = link;
+        }
+
+        let error = refuse_output_inside_repository(&repo, &previous)
+            .expect_err("dangling symlink chain past hop cap must fail");
+        assert!(
+            matches!(error, crate::error::Error::InputOutput(_)),
+            "unexpected error: {error:?}"
+        );
     }
 }
