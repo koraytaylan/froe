@@ -87,7 +87,7 @@ pub(crate) const IO_EXCEPTION: &str = "java.io.IOException";
 pub(crate) const ILLEGAL_ARGUMENT: &str = "java.lang.IllegalArgumentException";
 /// Maximum total inflated bytes accepted for buffered ZIP entries or archives (64 MiB).
 pub(crate) const MAX_INFLATED_BYTES: usize = 64 * 1024 * 1024;
-/// Maximum total inflated bytes streamed through an unbuffered entry (384 MiB).
+/// Maximum total inflated bytes streamed across an unbuffered entry or archive (384 MiB).
 pub(crate) const MAX_STREAMED_BYTES: usize = 384 * 1024 * 1024;
 const INFLATE_LIMIT_MESSAGE: &str = "inflated entry exceeds limit";
 

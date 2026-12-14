@@ -64,6 +64,8 @@ pub(crate) struct ZipInputStream<'a> {
     /// The bytes the last read took and lost by throwing: a STORED entry's
     /// last read, whose CRC check fails after it consumed them.
     lost: usize,
+    /// Total inflated/read bytes produced across all entries of the archive.
+    total_inflated: u64,
 }
 
 /// How reading an entry to its end ended.
@@ -108,6 +110,7 @@ impl<'a> ZipInputStream<'a> {
             entry_end: false,
             fills: Vec::new(),
             lost: 0,
+            total_inflated: 0,
         }
     }
 
@@ -191,13 +194,16 @@ impl<'a> ZipInputStream<'a> {
     }
 
     /// `closeEntry()`: reads the rest of the current entry up to
-    /// [`super::MAX_INFLATED_BYTES`].
+    /// [`super::MAX_INFLATED_BYTES`] per skipped entry and
+    /// [`super::MAX_STREAMED_BYTES`] across the archive.
     fn close_entry(&mut self) -> Result<(), ZipError> {
         let mut buffer = [0u8; SKIP_BUFFER];
         let mut skipped = 0_u64;
         while let Some(count) = self.read(&mut buffer)? {
             skipped = skipped.saturating_add(count as u64);
-            if skipped > super::MAX_INFLATED_BYTES as u64 {
+            if skipped > super::MAX_INFLATED_BYTES as u64
+                || self.total_inflated > super::MAX_STREAMED_BYTES as u64
+            {
                 return Err(ZipError::inflate_limit());
             }
         }
@@ -274,19 +280,30 @@ impl<'a> ZipInputStream<'a> {
         if buffer.is_empty() {
             return Ok(Some(0));
         }
-        match current.entry.method {
-            STORED => self.read_stored(buffer),
+        if self.total_inflated > super::MAX_STREAMED_BYTES as u64 {
+            return Err(ZipError::inflate_limit());
+        }
+        let result = match current.entry.method {
+            STORED => self.read_stored(buffer)?,
             DEFLATED => {
                 if let Some(count) = self.inflate(buffer)? {
                     self.crc.update(&buffer[..count]);
-                    return Ok(Some(count));
+                    Some(count)
+                } else {
+                    self.end_deflated_entry()?;
+                    self.finish_entry();
+                    None
                 }
-                self.end_deflated_entry()?;
-                self.finish_entry();
-                Ok(None)
             }
-            _ => Err(ZipError::zip("invalid compression method")),
+            _ => return Err(ZipError::zip("invalid compression method")),
+        };
+        if let Some(count) = result {
+            self.total_inflated = self.total_inflated.saturating_add(count as u64);
+            if self.total_inflated > super::MAX_STREAMED_BYTES as u64 {
+                return Err(ZipError::inflate_limit());
+            }
         }
+        Ok(result)
     }
 
     /// A read of a STORED entry: at most what is left of it, the CRC
@@ -472,7 +489,7 @@ mod tests {
     use crate::checksum::Crc32;
     use crate::zlib::{CompressionLevel, Deflater, FlushMode, Wrapper};
 
-    fn deflated_bomb_zip(uncompressed_bytes: usize) -> Vec<u8> {
+    fn deflate_zeros(uncompressed_bytes: usize) -> (Vec<u8>, u32) {
         let mut deflater = Deflater::new(CompressionLevel::BEST_COMPRESSION, Wrapper::Raw);
         let mut crc = Crc32::new();
         let zeros = vec![0_u8; 65_536];
@@ -494,21 +511,34 @@ mod tests {
             let n = deflater.deflate(&mut out, FlushMode::None).unwrap();
             compressed.extend_from_slice(&out[..n]);
         }
+        (compressed, crc.finish())
+    }
 
-        let name = b"bomb.bin";
-        let mut zip = Vec::new();
+    fn push_deflated_entry(
+        zip: &mut Vec<u8>,
+        name: &[u8],
+        compressed: &[u8],
+        crc: u32,
+        uncompressed_bytes: usize,
+    ) {
         zip.extend_from_slice(&LOCAL_HEADER.to_le_bytes());
         zip.extend_from_slice(&20_u16.to_le_bytes());
         zip.extend_from_slice(&0_u16.to_le_bytes());
         zip.extend_from_slice(&DEFLATED.to_le_bytes());
         zip.extend_from_slice(&[0_u8; 4]);
-        zip.extend_from_slice(&crc.finish().to_le_bytes());
+        zip.extend_from_slice(&crc.to_le_bytes());
         zip.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
         zip.extend_from_slice(&(uncompressed_bytes as u32).to_le_bytes());
         zip.extend_from_slice(&(name.len() as u16).to_le_bytes());
         zip.extend_from_slice(&0_u16.to_le_bytes());
         zip.extend_from_slice(name);
-        zip.extend_from_slice(&compressed);
+        zip.extend_from_slice(compressed);
+    }
+
+    fn deflated_bomb_zip(uncompressed_bytes: usize) -> Vec<u8> {
+        let (compressed, crc) = deflate_zeros(uncompressed_bytes);
+        let mut zip = Vec::new();
+        push_deflated_entry(&mut zip, b"bomb.bin", &compressed, crc, uncompressed_bytes);
         zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
         zip.extend_from_slice(&[0_u8; 18]);
         zip
@@ -526,6 +556,28 @@ mod tests {
 
         let mut zip = ZipInputStream::new(&bomb);
         assert!(zip.next_entry().unwrap().is_some());
+        let err = zip.next_entry().unwrap_err();
+        assert!(err.is_inflate_limit(), "unexpected error: {err:?}");
+    }
+
+    #[test]
+    fn skipped_entries_enforce_cumulative_streamed_cap() {
+        const ENTRY_BYTES: usize = 60 * 1024 * 1024;
+        const ENTRY_COUNT: usize = 7; // 420 MiB > MAX_STREAMED_BYTES (384 MiB), each <= 64 MiB.
+        let (compressed, crc) = deflate_zeros(ENTRY_BYTES);
+        let mut archive = Vec::new();
+        for index in 0..ENTRY_COUNT {
+            let name = format!("skip{index}.bin");
+            push_deflated_entry(&mut archive, name.as_bytes(), &compressed, crc, ENTRY_BYTES);
+        }
+        archive.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
+        archive.extend_from_slice(&[0_u8; 18]);
+
+        let mut zip = ZipInputStream::new(&archive);
+        for index in 0..ENTRY_COUNT {
+            let entry = zip.next_entry().expect("within archive cap");
+            assert!(entry.is_some(), "missing entry {index}");
+        }
         let err = zip.next_entry().unwrap_err();
         assert!(err.is_inflate_limit(), "unexpected error: {err:?}");
     }

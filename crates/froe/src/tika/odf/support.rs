@@ -191,7 +191,7 @@ pub(crate) enum XmlEnd {
 pub(crate) struct Entry<'z, 'a> {
     zip: &'z mut ZipInputStream<'a>,
     position: Rc<Cell<u64>>,
-    inflated: usize,
+    kept_inflated: Rc<Cell<usize>>,
 }
 
 #[cfg(test)]
@@ -203,7 +203,7 @@ impl<'z, 'a> Entry<'z, 'a> {
         Self {
             zip,
             position,
-            inflated: 0,
+            kept_inflated: Rc::new(Cell::new(0)),
         }
     }
 }
@@ -227,6 +227,14 @@ impl Entry<'_, '_> {
     pub(crate) fn read_all(&mut self) -> Result<Vec<u8>, Halt> {
         let data = self.zip.read_to_end(STRING_LIMIT + 1);
         self.position.set(self.zip.position());
+        let kept = self
+            .kept_inflated
+            .get()
+            .saturating_add(usize::try_from(data.length).unwrap_or(usize::MAX));
+        self.kept_inflated.set(kept);
+        if kept > MAX_INFLATED_BYTES {
+            return Err(inflate_limit_halt());
+        }
         if data.length > STRING_LIMIT as u64 {
             return Err(Halt::undecidable(
                 Undecidable::Heap,
@@ -235,10 +243,7 @@ impl Entry<'_, '_> {
         }
         match data.end {
             EntryEnd::Complete => Ok(data.bytes),
-            EntryEnd::Throws(error) if error.is_inflate_limit() => Err(Halt::undecidable(
-                Undecidable::Heap,
-                "zip entry inflated bytes exceed limit",
-            )),
+            EntryEnd::Throws(error) if error.is_inflate_limit() => Err(inflate_limit_halt()),
             EntryEnd::Throws(error) => Err(Halt::failed(error.to_string())),
         }
     }
@@ -279,17 +284,16 @@ impl Entry<'_, '_> {
             match read {
                 Ok(Some(count)) => {
                     delivered += count;
-                    let limit = if keeping {
-                        MAX_INFLATED_BYTES
+                    let exceeded = if keeping {
+                        let total_kept = self.kept_inflated.get().saturating_add(count);
+                        self.kept_inflated.set(total_kept);
+                        total_kept > MAX_INFLATED_BYTES
                     } else {
-                        MAX_STREAMED_BYTES
+                        delivered > MAX_STREAMED_BYTES
                     };
-                    if delivered > limit {
+                    if exceeded {
                         entry.reads.push((delivered as u64, self.zip.position()));
-                        entry.end = Err(Halt::undecidable(
-                            Undecidable::Heap,
-                            "zip entry inflated bytes exceed limit",
-                        ));
+                        entry.end = Err(inflate_limit_halt());
                         break;
                     }
                     if keeping {
@@ -309,7 +313,7 @@ impl Entry<'_, '_> {
                     entry.reads.push((delivered as u64, self.zip.position()));
                     entry.throws_again = self.zip.failure_repeats();
                     entry.lost = chunk[..self.zip.lost()].to_vec();
-                    entry.end = Err(Halt::failed(error.to_string()));
+                    entry.end = Err(zip_halt(&error));
                     break;
                 }
             }
@@ -343,16 +347,15 @@ impl ByteStream for Entry<'_, '_> {
         self.position.set(self.zip.position());
         match read {
             Ok(Some(count)) => {
-                self.inflated = self.inflated.saturating_add(count);
-                if self.inflated > MAX_INFLATED_BYTES {
-                    return Err(SaxError::Handler(Halt::undecidable(
-                        Undecidable::Heap,
-                        "zip entry inflated bytes exceed limit",
-                    )));
+                let total_kept = self.kept_inflated.get().saturating_add(count);
+                self.kept_inflated.set(total_kept);
+                if total_kept > MAX_INFLATED_BYTES {
+                    return Err(SaxError::Handler(inflate_limit_halt()));
                 }
                 Ok(Some(count))
             }
             Ok(None) => Ok(None),
+            Err(error) if error.is_inflate_limit() => Err(SaxError::Handler(inflate_limit_halt())),
             Err(error) => Err(SaxError::Other(error.to_string())),
         }
     }
@@ -380,13 +383,14 @@ pub(crate) fn each_entry<'d>(
             "java.io.IOException: No entries found in ZipInputStream",
         ));
     }
+    let kept_inflated = Rc::new(Cell::new(0_usize));
     while let Some(entry) = next {
         document.bytes_read = zip.position();
         let position = Rc::new(Cell::new(zip.position()));
         let mut stream = Entry {
             zip: &mut zip,
             position,
-            inflated: 0,
+            kept_inflated: Rc::clone(&kept_inflated),
         };
         each(&entry, &mut stream, document)?;
         next = zip.next_entry().map_err(|error| zip_halt(&error))?;
@@ -394,10 +398,14 @@ pub(crate) fn each_entry<'d>(
     Ok(())
 }
 
+fn inflate_limit_halt() -> Halt {
+    Halt::undecidable(Undecidable::Heap, "zip entry inflated bytes exceed limit")
+}
+
 /// Maps a [`ZipError`] from `ZipInputStream::next_entry` to a [`Halt`].
 fn zip_halt(error: &ZipError) -> Halt {
     if error.is_inflate_limit() {
-        Halt::undecidable(Undecidable::Heap, "zip entry inflated bytes exceed limit")
+        inflate_limit_halt()
     } else {
         Halt::failed(error.to_string())
     }
@@ -450,8 +458,7 @@ mod tests {
         (compressed, crc.finish())
     }
 
-    fn zip_single_deflated(name: &str, compressed: &[u8], crc: u32, size: u32) -> Vec<u8> {
-        let mut zip = Vec::new();
+    fn push_deflated_entry(zip: &mut Vec<u8>, name: &str, compressed: &[u8], crc: u32, size: u32) {
         zip.extend_from_slice(&0x0403_4b50_u32.to_le_bytes());
         zip.extend_from_slice(&20_u16.to_le_bytes());
         zip.extend_from_slice(&0_u16.to_le_bytes());
@@ -464,9 +471,20 @@ mod tests {
         zip.extend_from_slice(&0_u16.to_le_bytes());
         zip.extend_from_slice(name.as_bytes());
         zip.extend_from_slice(compressed);
+    }
+
+    fn zip_with_deflated_entries(entries: &[(&str, &[u8], u32, u32)]) -> Vec<u8> {
+        let mut zip = Vec::new();
+        for &(name, compressed, crc, size) in entries {
+            push_deflated_entry(&mut zip, name, compressed, crc, size);
+        }
         zip.extend_from_slice(&0x0605_4b50_u32.to_le_bytes());
         zip.extend_from_slice(&[0_u8; 18]);
         zip
+    }
+
+    fn zip_single_deflated(name: &str, compressed: &[u8], crc: u32, size: u32) -> Vec<u8> {
+        zip_with_deflated_entries(&[(name, compressed, crc, size)])
     }
 
     #[test]
@@ -506,5 +524,85 @@ mod tests {
                 "unexpected error: {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn multi_entry_skipped_bomb_and_cumulative_xml_halt_with_undecidable_heap() {
+        const ODT: &str = "application/vnd.oasis.opendocument.text";
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+
+        // 7 skipped entries of 60 MiB each (420 MiB > MAX_STREAMED_BYTES = 384 MiB),
+        // while each entry individually stays under MAX_INFLATED_BYTES (64 MiB).
+        let skipped_len = 60 * 1024 * 1024;
+        let (skipped_compressed, skipped_crc) = deflate_with_fill(&[], 0, skipped_len, &[]);
+        let mut skipped_entries = Vec::new();
+        let names: Vec<String> = (0..7).map(|i| format!("ignored{i}.bin")).collect();
+        for name in &names {
+            skipped_entries.push((
+                name.as_str(),
+                skipped_compressed.as_slice(),
+                skipped_crc,
+                skipped_len as u32,
+            ));
+        }
+        let skipped_bomb = zip_with_deflated_entries(&skipped_entries);
+        let mut metadata = Metadata::new();
+        let err = parse(&skipped_bomb, ODT, &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "skipped bomb unexpected error: {err:?}"
+        );
+
+        // Two XML entries each under 64 MiB, cumulatively 70 MiB > MAX_INFLATED_BYTES.
+        let xml_fill = 35 * 1024 * 1024;
+        let styles_prefix =
+            b"<office:document-styles xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\">";
+        let styles_suffix = b"</office:document-styles>";
+        let (styles_compressed, styles_crc) =
+            deflate_with_fill(styles_prefix, b' ', xml_fill, styles_suffix);
+        let styles_len = styles_prefix.len() + xml_fill + styles_suffix.len();
+
+        let content_prefix =
+            b"<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\">";
+        let content_suffix = b"</office:document-content>";
+        let (content_compressed, content_crc) =
+            deflate_with_fill(content_prefix, b' ', xml_fill, content_suffix);
+        let content_len = content_prefix.len() + xml_fill + content_suffix.len();
+
+        let xml_bomb = zip_with_deflated_entries(&[
+            (
+                "styles.xml",
+                &styles_compressed,
+                styles_crc,
+                styles_len as u32,
+            ),
+            (
+                "content.xml",
+                &content_compressed,
+                content_crc,
+                content_len as u32,
+            ),
+        ]);
+        let mut metadata = Metadata::new();
+        let err = parse(&xml_bomb, ODT, &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "cumulative XML unexpected error: {err:?}"
+        );
     }
 }
