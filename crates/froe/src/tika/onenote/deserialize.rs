@@ -156,7 +156,7 @@ impl<'a> Deserializer<'a> {
         path: &mut [usize],
         first: (i64, i64),
     ) -> Outcome {
-        let mut visited = vec![(first, list.children.len())];
+        let mut visited = HashMap::from([(first, list.children.len())]);
         let mut idle_revisits = 0;
         loop {
             let next = self.fragment(cursor, list, path)?;
@@ -165,10 +165,11 @@ impl<'a> Deserializer<'a> {
             }
             let mut following = Cursor::at_file(&self.file);
             following.reposition(&mut self.file, next)?;
+            self.charge_entries(1)?;
             *cursor = following;
             let key = (cursor.offset, cursor.end);
-            if let Some(entry) = visited.iter_mut().find(|(seen, _)| *seen == key) {
-                if entry.1 != list.children.len() {
+            if let Some(&seen_len) = visited.get(&key) {
+                if seen_len != list.children.len() {
                     // Every round adds the same nodes again: the list grows
                     // until the heap is exhausted (or an exception ends it).
                     return Err(Fault::thrown(
@@ -184,7 +185,7 @@ impl<'a> Deserializer<'a> {
                     ));
                 }
             } else {
-                visited.push((key, list.children.len()));
+                visited.insert(key, list.children.len());
             }
         }
     }
@@ -817,4 +818,69 @@ fn is_hex_digit(unit: u16) -> bool {
     RANGES
         .iter()
         .any(|&(first, last)| (first..=last).contains(&unit))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse_onenote;
+    use super::{FOOTER_MAGIC, LIST_MAGIC, MAXIMUM_ENTRIES};
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
+
+    #[test]
+    fn long_zero_node_fragment_chain_hits_entry_limit_without_quadratic_slowdown() {
+        const HEADER_SIZE: usize = 1024;
+        const PREFIX_SIZE: usize = 20;
+        const FOOTER_SIZE: usize = 20;
+        let fragments = usize::try_from(MAXIMUM_ENTRIES).unwrap() + 2;
+
+        let mut bytes = vec![0_u8; HEADER_SIZE + PREFIX_SIZE + fragments * FOOTER_SIZE];
+        let root_start = HEADER_SIZE as i64;
+        let first_count = (PREFIX_SIZE + FOOTER_SIZE) as u32;
+        bytes[172..180].copy_from_slice(&root_start.to_le_bytes());
+        bytes[180..184].copy_from_slice(&first_count.to_le_bytes());
+
+        // Shared fragment header + 4-byte `node.id == 0` sentinel at `HEADER_SIZE`.
+        bytes[HEADER_SIZE..HEADER_SIZE + 8].copy_from_slice(&LIST_MAGIC.to_le_bytes());
+        bytes[HEADER_SIZE + 8..HEADER_SIZE + 12].copy_from_slice(&0x10_u32.to_le_bytes());
+
+        // Each footer at `HEADER_SIZE + PREFIX_SIZE + i * FOOTER_SIZE` points back to
+        // `HEADER_SIZE` with `count` increased by 20 so every fragment range `(offset, end)`
+        // is distinct and every fragment contains only `node.id == 0`.
+        for i in 0..fragments {
+            let footer_offset = HEADER_SIZE + PREFIX_SIZE + i * FOOTER_SIZE;
+            if i + 1 < fragments {
+                let next_count = ((PREFIX_SIZE + (i + 2) * FOOTER_SIZE) as u32).to_le_bytes();
+                bytes[footer_offset..footer_offset + 8].copy_from_slice(&root_start.to_le_bytes());
+                bytes[footer_offset + 8..footer_offset + 12].copy_from_slice(&next_count);
+            } else {
+                bytes[footer_offset..footer_offset + 8].copy_from_slice(&(-1_i64).to_le_bytes());
+            }
+            bytes[footer_offset + 12..footer_offset + 20]
+                .copy_from_slice(&FOOTER_MAGIC.to_le_bytes());
+        }
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse_onenote(
+            &bytes,
+            "application/onenote; format=one",
+            &mut metadata,
+            options,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
 }
