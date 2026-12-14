@@ -339,11 +339,20 @@ impl WritableRepository {
         // writer open deliberately repairs/deletes here; doing that behind a
         // cleanup task's back would violate task isolation and dry-run.
         let base_archives = crate::store::open_all_archives(directory)?;
-        let cleanup_archive_metadata = base_archives
-            .first()
-            .map(|archive| std::fs::metadata(archive.path()))
-            .transpose()?
-            .ok_or_else(|| Error::InvalidFormat {
+        let mut cleanup_archive_metadata = None;
+        for archive in &base_archives {
+            let metadata = std::fs::symlink_metadata(archive.path())?;
+            if !metadata.file_type().is_file() {
+                return Err(Error::InvalidFormat {
+                    details: format!("archive {} is not a regular file", archive.path().display()),
+                });
+            }
+            if cleanup_archive_metadata.is_none() {
+                cleanup_archive_metadata = Some(metadata);
+            }
+        }
+        let cleanup_archive_metadata =
+            cleanup_archive_metadata.ok_or_else(|| Error::InvalidFormat {
                 details: format!(
                     "{} has no active source archive from which cleanup can inherit file metadata",
                     directory.display()
@@ -789,6 +798,29 @@ mod tests {
             std::fs::read(&outside).expect("read outside"),
             b"store.version=1\n",
             "symlink target must not be modified"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_prepared_rejects_symlinked_archive_path() {
+        let directory = TestDirectory::new("open-prepared-symlink-archive");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let archive_path = directory.path.join("data00000a.tar");
+        let target_path = directory.path.join("outside-archive.bak");
+        std::fs::rename(&archive_path, &target_path).expect("move archive outside");
+        std::os::unix::fs::symlink(&target_path, &archive_path).expect("symlink archive");
+
+        let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+        let Err(error) = WritableRepository::open_prepared(&directory.path, lock, 1) else {
+            panic!("open_prepared must reject a symlinked archive path");
+        };
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
         );
     }
 }
