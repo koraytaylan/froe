@@ -1,0 +1,522 @@
+use super::{NodeDifference, PropertyChange, diff_properties, diff_revisions};
+use crate::content::node::{NodeState, PropertyValues};
+use crate::content::property::{PropertyType, PropertyValue};
+use crate::writer::record_writer::test_support::new_writer;
+use crate::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
+use crate::writer::store_writer::WritableRepository;
+
+struct TestDirectory {
+    path: std::path::PathBuf,
+}
+
+impl TestDirectory {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("froe-diff-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        Self { path }
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+/// Writes a `/content` node with the given title and child names,
+/// returns the head revision string.
+fn write_revision(directory: &std::path::Path, title: &str, children: &[&str]) -> String {
+    let store = WritableRepository::open(directory).expect("open");
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+    let mut child_nodes = Vec::new();
+    for name in children {
+        let child = writer
+            .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+            .expect("child");
+        child_nodes.push(((*name).to_owned(), child));
+    }
+    let value = writer.write_string(title).expect("value");
+    let child_structure = if child_nodes.is_empty() {
+        ChildNodesToWrite::Zero
+    } else {
+        ChildNodesToWrite::Many(child_nodes)
+    };
+    let content = writer
+        .write_node(
+            Some("nt:unstructured"),
+            &[],
+            &child_structure,
+            &[PropertyToWrite {
+                name: "title".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(value),
+            }],
+        )
+        .expect("content");
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "content".to_owned(),
+                node: content,
+            },
+            &[],
+        )
+        .expect("root");
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super root");
+    writer.finish().expect("finish");
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.close().expect("close");
+    format!("{}:{}", head.segment, head.record_number as i32)
+}
+
+/// Writes a revision whose content is one chain `levels` deep, with the
+/// deepest node carrying `title`, and returns its revision string.
+fn write_deep_revision(directory: &std::path::Path, title: &str, levels: usize) -> String {
+    let store = WritableRepository::open(directory).expect("open");
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+    let value = writer.write_string(title).expect("value");
+    let mut node = writer
+        .write_node(
+            Some("nt:unstructured"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[PropertyToWrite {
+                name: "title".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(value),
+            }],
+        )
+        .expect("deepest");
+    for _ in 0..levels {
+        node = writer
+            .write_node(
+                Some("nt:unstructured"),
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "down".to_owned(),
+                    node,
+                },
+                &[],
+            )
+            .expect("level");
+    }
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "content".to_owned(),
+                node,
+            },
+            &[],
+        )
+        .expect("root");
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super root");
+    writer.finish().expect("finish");
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.close().expect("close");
+    format!("{}:{}", head.segment, head.record_number as i32)
+}
+
+#[test]
+fn a_tree_deeper_than_any_call_stack_diffs_whole() {
+    // On the 2 MiB stack a spawned thread gets by default. The diff used
+    // to recurse twice a level and overflowed here around 1600.
+    let handle = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(|| {
+            let directory = TestDirectory::new("deep-chain");
+            let before = write_deep_revision(&directory.path, "original", 60_000);
+            let after = write_deep_revision(&directory.path, "changed", 60_000);
+            let differences = diff_revisions(&directory.path, &before, &after, "/")
+                .expect("a deep diff completes rather than aborting");
+            // The chains are identical except for the title on the
+            // deepest node, so exactly one difference is correct — and
+            // reaching it means the walk descended the whole chain and
+            // built the path the whole way down.
+            let [NodeDifference::PropertyChanged { path, .. }] = differences.as_slice() else {
+                panic!("expected one property change, got {differences:?}");
+            };
+            assert_eq!(
+                path.matches('/').count(),
+                60_001,
+                "the change is reported at the bottom of the chain, at {path}"
+            );
+        })
+        .expect("spawn");
+    handle.join().expect("the walk stays off the call stack");
+}
+
+#[test]
+fn detects_property_and_child_changes() {
+    let directory = TestDirectory::new("changes");
+    let before = write_revision(&directory.path, "original", &["alpha"]);
+    let after = write_revision(&directory.path, "updated", &["alpha", "beta"]);
+
+    let differences = diff_revisions(&directory.path, &before, &after, "/content").expect("diff");
+
+    let title_changed = differences.iter().any(|difference| {
+        matches!(
+            difference,
+            NodeDifference::PropertyChanged {
+                change: PropertyChange::Changed { before, after },
+                ..
+            } if before.name == "title"
+                && before.values
+                    == PropertyValues::Single(PropertyValue::String("original".to_owned()))
+                && after.values
+                    == PropertyValues::Single(PropertyValue::String("updated".to_owned()))
+        )
+    });
+    assert!(
+        title_changed,
+        "the title change is reported: {differences:?}"
+    );
+
+    // The "beta" child was added.
+    let beta_added = differences.iter().any(|difference| {
+        matches!(difference, NodeDifference::NodeAdded { path } if path == "/content/beta")
+    });
+    assert!(beta_added, "the added child is reported: {differences:?}");
+}
+
+#[test]
+fn identical_revisions_have_no_differences() {
+    let directory = TestDirectory::new("identical");
+    let revision = write_revision(&directory.path, "same", &["child"]);
+    let differences =
+        diff_revisions(&directory.path, &revision, &revision, "/content").expect("diff");
+    assert!(differences.is_empty(), "no differences: {differences:?}");
+}
+
+/// Writes a `/content` node carrying one single-valued property
+/// (`single_prop = "x"`) and one empty multi-valued property
+/// (`multi_prop`), both of the given types.
+fn write_typed_revision(
+    directory: &std::path::Path,
+    single_type: PropertyType,
+    multiple_type: PropertyType,
+) -> String {
+    let store = WritableRepository::open(directory).expect("open");
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+    let single_value = writer.write_string("x").expect("value");
+    let content = writer
+        .write_node(
+            Some("nt:unstructured"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[
+                PropertyToWrite {
+                    name: "single_prop".to_owned(),
+                    property_type: single_type,
+                    values: PropertyValuesToWrite::Single(single_value),
+                },
+                PropertyToWrite {
+                    name: "multi_prop".to_owned(),
+                    property_type: multiple_type,
+                    values: PropertyValuesToWrite::Multiple(Vec::new()),
+                },
+            ],
+        )
+        .expect("content");
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "content".to_owned(),
+                node: content,
+            },
+            &[],
+        )
+        .expect("root");
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super root");
+    writer.finish().expect("finish");
+    let previous = store.head();
+    assert!(store.compare_and_set_head(previous, head));
+    store.close().expect("close");
+    format!("{}:{}", head.segment, head.record_number as i32)
+}
+
+#[test]
+fn detects_type_only_property_changes() {
+    let directory = TestDirectory::new("type-changes");
+    let before = write_typed_revision(&directory.path, PropertyType::String, PropertyType::String);
+    let after = write_typed_revision(&directory.path, PropertyType::Name, PropertyType::Long);
+
+    let differences = diff_revisions(&directory.path, &before, &after, "/content").expect("diff");
+
+    let type_of = |name: &str| {
+        differences.iter().find_map(|difference| match difference {
+            NodeDifference::PropertyChanged {
+                change: PropertyChange::Changed { before, after },
+                ..
+            } if before.name == name => Some((before.property_type, after.property_type)),
+            _ => None,
+        })
+    };
+    assert_eq!(
+        type_of("single_prop"),
+        Some((PropertyType::String, PropertyType::Name)),
+        "a same-bytes String-to-Name retype is reported: {differences:?}"
+    );
+    assert_eq!(
+        type_of("multi_prop"),
+        Some((PropertyType::String, PropertyType::Long)),
+        "an empty String[]-to-Long[] retype is reported: {differences:?}"
+    );
+}
+
+#[test]
+fn head_resolves_to_the_newest_revision() {
+    let directory = TestDirectory::new("head");
+    let before = write_revision(&directory.path, "first", &[]);
+    write_revision(&directory.path, "second", &[]);
+    let differences = diff_revisions(&directory.path, &before, "head", "/content").expect("diff");
+    assert!(
+        !differences.is_empty(),
+        "the title differs between the revisions"
+    );
+}
+
+#[test]
+fn entries_of_one_name_pair_by_record_then_in_order() {
+    use super::{DiffWork, child_pairs_to_visit};
+    use crate::hashing::map_entry_hash;
+
+    let mut writer = new_writer();
+    let leaf = |writer: &mut crate::writer::record_writer::RecordWriter<_>| {
+        writer
+            .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
+            .unwrap()
+    };
+    let kept = leaf(&mut writer);
+    let mut dropped_node = leaf(&mut writer);
+    while dropped_node == kept {
+        dropped_node = leaf(&mut writer);
+    }
+    let key = writer.write_string("a").unwrap();
+    let other = writer.write_string("b").unwrap();
+    // Before: two entries "a" and one "b"; after: the second "a" and "b".
+    let mut before_entries = vec![
+        (map_entry_hash("a"), "a".to_owned(), key, dropped_node),
+        (map_entry_hash("a"), "a".to_owned(), key, kept),
+        (map_entry_hash("b"), "b".to_owned(), other, kept),
+    ];
+    let before_map = writer.write_map_leaf(&mut before_entries, 0).unwrap();
+    let mut after_entries = vec![
+        (map_entry_hash("a"), "a".to_owned(), key, kept),
+        (map_entry_hash("b"), "b".to_owned(), other, kept),
+    ];
+    let after_map = writer.write_map_leaf(&mut after_entries, 0).unwrap();
+    let before = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::ManyExistingMap(before_map),
+            &[],
+        )
+        .unwrap();
+    let after = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::ManyExistingMap(after_map),
+            &[],
+        )
+        .unwrap();
+    let store = writer.finish().unwrap();
+    let pairs = child_pairs_to_visit(
+        &NodeState::new(&store, before),
+        &NodeState::new(&store, after),
+        "",
+    )
+    .unwrap();
+    let shown: Vec<(Option<_>, Option<_>, String)> = pairs
+        .into_iter()
+        .map(|pair| match pair {
+            DiffWork::Visit {
+                before,
+                after,
+                path,
+            } => (
+                before.map(|node| node.record_identifier()),
+                after.map(|node| node.record_identifier()),
+                path,
+            ),
+            DiffWork::Leave(_) => unreachable!("only visits are scheduled"),
+        })
+        .collect();
+    let a_after = shown.iter().find(|pair| pair.2 == "/a").unwrap();
+    assert_eq!((a_after.0, a_after.1), (Some(kept), Some(kept)));
+    assert!(
+        shown.contains(&(Some(dropped_node), None, "/a".to_owned())),
+        "{shown:?}"
+    );
+    assert_eq!(shown.len(), 3);
+}
+
+fn build_wide_property_nodes(
+    property_count: usize,
+) -> (
+    crate::writer::memory_segments::MemorySegments,
+    crate::segment::record::RecordIdentifier,
+    crate::segment::record::RecordIdentifier,
+) {
+    let mut writer = new_writer();
+    let shared_value = writer.write_string("same").expect("write shared");
+    let before_changed = writer.write_string("old").expect("write old");
+    let after_changed = writer.write_string("new").expect("write new");
+    let removed_value = writer.write_string("gone").expect("write removed");
+    let added_value = writer.write_string("here").expect("write added");
+
+    let mut before_props = Vec::with_capacity(property_count + 1);
+    let mut after_props = Vec::with_capacity(property_count + 1);
+    for index in 0..property_count {
+        let name = format!("prop_{index:04}");
+        let unchanged = index != property_count / 2;
+        before_props.push(PropertyToWrite {
+            name: name.clone(),
+            property_type: PropertyType::String,
+            values: PropertyValuesToWrite::Single(if unchanged {
+                shared_value
+            } else {
+                before_changed
+            }),
+        });
+        after_props.push(PropertyToWrite {
+            name,
+            property_type: PropertyType::String,
+            values: PropertyValuesToWrite::Single(if unchanged {
+                shared_value
+            } else {
+                after_changed
+            }),
+        });
+    }
+    before_props.push(PropertyToWrite {
+        name: "removed_prop".to_owned(),
+        property_type: PropertyType::String,
+        values: PropertyValuesToWrite::Single(removed_value),
+    });
+    after_props.push(PropertyToWrite {
+        name: "added_prop".to_owned(),
+        property_type: PropertyType::String,
+        values: PropertyValuesToWrite::Single(added_value),
+    });
+
+    let before_node = writer
+        .write_node(
+            Some("nt:unstructured"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &before_props,
+        )
+        .expect("write before");
+    let after_node = writer
+        .write_node(
+            Some("nt:unstructured"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &after_props,
+        )
+        .expect("write after");
+    (writer.finish().expect("finish"), before_node, after_node)
+}
+
+#[test]
+fn diff_properties_handles_wide_nodes_in_linear_time() {
+    let (store, before_node, after_node) = build_wide_property_nodes(5_000);
+    let before_state = NodeState::new(&store, before_node);
+    let after_state = NodeState::new(&store, after_node);
+    let mut differences = Vec::new();
+    let started = std::time::Instant::now();
+    diff_properties(
+        &store,
+        &before_state,
+        &after_state,
+        "/wide",
+        &mut |difference| differences.push(difference),
+    )
+    .expect("diff wide properties");
+    let elapsed = started.elapsed();
+
+    assert!(
+        elapsed < std::time::Duration::from_secs(2),
+        "wide property diff should run in linear time, took {elapsed:?}"
+    );
+    assert_eq!(differences.len(), 3, "{differences:?}");
+    assert!(differences.iter().any(|difference| {
+        matches!(
+            difference,
+            NodeDifference::PropertyChanged {
+                path,
+                change: PropertyChange::Changed { before, after },
+            } if path == "/wide"
+                && before.name == "prop_2500"
+                && before.values == PropertyValues::Single(PropertyValue::String("old".to_owned()))
+                && after.values == PropertyValues::Single(PropertyValue::String("new".to_owned()))
+        )
+    }));
+    assert!(differences.iter().any(|difference| {
+        matches!(
+            difference,
+            NodeDifference::PropertyChanged {
+                path,
+                change: PropertyChange::Added(property),
+            } if path == "/wide"
+                && property.name == "added_prop"
+                && property.values
+                    == PropertyValues::Single(PropertyValue::String("here".to_owned()))
+        )
+    }));
+    assert!(differences.iter().any(|difference| {
+        matches!(
+            difference,
+            NodeDifference::PropertyChanged {
+                path,
+                change: PropertyChange::Removed(property),
+            } if path == "/wide"
+                && property.name == "removed_prop"
+                && property.values
+                    == PropertyValues::Single(PropertyValue::String("gone".to_owned()))
+        )
+    }));
+}
