@@ -12,8 +12,10 @@ use froe::content::value::BinaryValue;
 use froe::content::{PropertyValue, PropertyValues};
 
 /// Appends `text` to `buffer` as a JSON string literal with escaping.
-/// C1 controls and DEL are escaped too — JSON permits them literally,
-/// but terminals interpret C1 bytes as control sequences.
+/// C1 controls, DEL, and Unicode bidirectional format characters are
+/// escaped too — JSON permits them literally, but terminals interpret
+/// C1 bytes as control sequences and bidi overrides can visually
+/// reorder surrounding text.
 pub fn append_json_string(buffer: &mut String, text: &str) {
     buffer.push('"');
     for character in text.chars() {
@@ -23,13 +25,20 @@ pub fn append_json_string(buffer: &mut String, text: &str) {
             '\n' => buffer.push_str("\\n"),
             '\r' => buffer.push_str("\\r"),
             '\t' => buffer.push_str("\\t"),
-            control if control.is_control() => {
+            control if control.is_control() || is_bidi_format_char(control) => {
                 let _ = write!(buffer, "\\u{:04x}", control as u32);
             }
             other => buffer.push(other),
         }
     }
     buffer.push('"');
+}
+
+fn is_bidi_format_char(character: char) -> bool {
+    matches!(
+        character,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
 }
 
 /// Appends one property value as JSON: strings as strings, longs and
@@ -107,6 +116,19 @@ mod tests {
         let mut buffer = String::new();
         append_json_string(&mut buffer, "say \"hi\"\n\tback\\slash\u{1}");
         assert_eq!(buffer, "\"say \\\"hi\\\"\\n\\tback\\\\slash\\u0001\"");
+    }
+
+    #[test]
+    fn escapes_unicode_bidi_format_characters() {
+        let mut buffer = String::new();
+        append_json_string(
+            &mut buffer,
+            "a\u{061C}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}b",
+        );
+        assert_eq!(
+            buffer,
+            r#""a\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069b""#
+        );
     }
 
     #[test]

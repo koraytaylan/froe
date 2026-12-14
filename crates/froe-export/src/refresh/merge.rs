@@ -55,6 +55,12 @@ pub(crate) fn merge_tables(
     // verdict into Unusable afterwards — the partial merged files are
     // then discarded and a full export replaces the unparseable base.
     let failure = RefCell::new(None::<String>);
+    let previous_nodes = NodeRows::new(nodes.previous, &failure, RowSource::PreviousExport)?;
+    let previous_properties =
+        PropertyRows::new(properties.previous, &failure, RowSource::PreviousExport)?;
+    if let Some(reason) = failure.borrow().clone() {
+        return Ok(MergeVerdict::Unusable(reason));
+    }
 
     let nodes_out = create_export_output(repository.directory(), nodes.merged)?;
     let properties_out = create_export_output(repository.directory(), properties.merged)?;
@@ -66,7 +72,7 @@ pub(crate) fn merge_tables(
     )?;
     let index = RangeIndex::new(ranges);
     merge_row_streams(
-        NodeRows::new(nodes.previous, &failure, RowSource::PreviousExport)?,
+        previous_nodes,
         NodeRows::new(&delta_nodes_reader, &failure, RowSource::FreshDelta)?,
         ranges,
         &index,
@@ -81,7 +87,7 @@ pub(crate) fn merge_tables(
         },
     )?;
     merge_row_streams(
-        PropertyRows::new(properties.previous, &failure, RowSource::PreviousExport)?,
+        previous_properties,
         PropertyRows::new(&delta_properties_reader, &failure, RowSource::FreshDelta)?,
         ranges,
         &index,
@@ -205,10 +211,11 @@ pub(crate) enum RowSource {
 }
 
 /// An iterator decoding nodes-table rows. A decode failure records in
-/// `failure` and ends the stream. A read error is hard, except on the
-/// previous export's stream, where it records instead.
+/// `failure` and ends the stream. A Parquet format or corruption error
+/// on the previous export's stream records in `failure` and ends the
+/// stream; OS I/O errors and fresh-delta errors remain hard failures.
 pub(crate) struct NodeRows<'a> {
-    pub(crate) inner: ::parquet::record::reader::RowIter<'a>,
+    pub(crate) inner: Option<::parquet::record::reader::RowIter<'a>>,
     pub(crate) failure: &'a RefCell<Option<String>>,
     pub(crate) source: RowSource,
 }
@@ -222,7 +229,7 @@ impl<'a> NodeRows<'a> {
     ) -> froe::Result<Self> {
         use ::parquet::file::reader::FileReader;
         Ok(Self {
-            inner: reader.get_row_iter(None).map_err(parquet_read_error)?,
+            inner: resolve_row_iter_result(reader.get_row_iter(None), failure, source)?,
             failure,
             source,
         })
@@ -233,39 +240,19 @@ impl Iterator for NodeRows<'_> {
     type Item = froe::Result<NodeRow>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.inner.next()? {
-            Ok(row) => {
-                if let Some(decoded) = NodeRow::decode(&row) {
-                    Some(Ok(decoded))
-                } else {
-                    record_read_failure(
-                        self.failure,
-                        "an export file's rows do not match the export schema; \
-                         the files were not written by this export"
-                            .to_owned(),
-                    );
-                    None
-                }
-            }
-            Err(error) => {
-                if self.source == RowSource::PreviousExport {
-                    record_read_failure(
-                        self.failure,
-                        format!("the existing export's rows are not readable: {error}"),
-                    );
-                    None
-                } else {
-                    Some(Err(parquet_read_error(error)))
-                }
-            }
-        }
+        decode_next_row(
+            self.inner.as_mut()?.next(),
+            self.failure,
+            self.source,
+            NodeRow::decode,
+        )
     }
 }
 
 /// An iterator decoding properties-table rows; behaves like
 /// [`NodeRows`].
 pub(crate) struct PropertyRows<'a> {
-    pub(crate) inner: ::parquet::record::reader::RowIter<'a>,
+    pub(crate) inner: Option<::parquet::record::reader::RowIter<'a>>,
     pub(crate) failure: &'a RefCell<Option<String>>,
     pub(crate) source: RowSource,
 }
@@ -279,7 +266,7 @@ impl<'a> PropertyRows<'a> {
     ) -> froe::Result<Self> {
         use ::parquet::file::reader::FileReader;
         Ok(Self {
-            inner: reader.get_row_iter(None).map_err(parquet_read_error)?,
+            inner: resolve_row_iter_result(reader.get_row_iter(None), failure, source)?,
             failure,
             source,
         })
@@ -290,30 +277,72 @@ impl Iterator for PropertyRows<'_> {
     type Item = froe::Result<PropertyRow>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.inner.next()? {
-            Ok(row) => {
-                if let Some(decoded) = PropertyRow::decode(&row) {
-                    Some(Ok(decoded))
-                } else {
-                    record_read_failure(
-                        self.failure,
-                        "an export file's rows do not match the export schema; \
-                         the files were not written by this export"
-                            .to_owned(),
-                    );
-                    None
-                }
+        decode_next_row(
+            self.inner.as_mut()?.next(),
+            self.failure,
+            self.source,
+            PropertyRow::decode,
+        )
+    }
+}
+
+fn is_parquet_format_error(error: &::parquet::errors::ParquetError) -> bool {
+    !matches!(
+        error,
+        ::parquet::errors::ParquetError::External(source)
+            if source
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io_error| io_error.raw_os_error().is_some())
+    )
+}
+
+fn resolve_row_iter_result<'a>(
+    result: ::parquet::errors::Result<::parquet::record::reader::RowIter<'a>>,
+    failure: &'a RefCell<Option<String>>,
+    source: RowSource,
+) -> froe::Result<Option<::parquet::record::reader::RowIter<'a>>> {
+    match result {
+        Ok(iter) => Ok(Some(iter)),
+        Err(error) if source == RowSource::PreviousExport && is_parquet_format_error(&error) => {
+            record_read_failure(
+                failure,
+                format!("the existing export's rows are not readable: {error}"),
+            );
+            Ok(None)
+        }
+        Err(error) => Err(parquet_read_error(error)),
+    }
+}
+
+fn decode_next_row<R>(
+    next_result: Option<::parquet::errors::Result<::parquet::record::Row>>,
+    failure: &RefCell<Option<String>>,
+    source: RowSource,
+    decode: impl FnOnce(&::parquet::record::Row) -> Option<R>,
+) -> Option<froe::Result<R>> {
+    match next_result? {
+        Ok(row) => {
+            if let Some(decoded) = decode(&row) {
+                Some(Ok(decoded))
+            } else {
+                record_read_failure(
+                    failure,
+                    "an export file's rows do not match the export schema; \
+                     the files were not written by this export"
+                        .to_owned(),
+                );
+                None
             }
-            Err(error) => {
-                if self.source == RowSource::PreviousExport {
-                    record_read_failure(
-                        self.failure,
-                        format!("the existing export's rows are not readable: {error}"),
-                    );
-                    None
-                } else {
-                    Some(Err(parquet_read_error(error)))
-                }
+        }
+        Err(error) => {
+            if source == RowSource::PreviousExport && is_parquet_format_error(&error) {
+                record_read_failure(
+                    failure,
+                    format!("the existing export's rows are not readable: {error}"),
+                );
+                None
+            } else {
+                Some(Err(parquet_read_error(error)))
             }
         }
     }
@@ -577,6 +606,101 @@ mod tests {
                 .iter()
                 .all(|row| !row.path.contains("evil")),
             "no rogue row survives under the new stamp"
+        );
+    }
+
+    #[test]
+    fn row_iterator_open_format_errors_on_previous_export_record_unusable() {
+        let failure = std::cell::RefCell::new(None::<String>);
+        let previous = super::resolve_row_iter_result(
+            Err(::parquet::errors::ParquetError::General(
+                "corrupt schema".to_owned(),
+            )),
+            &failure,
+            super::RowSource::PreviousExport,
+        )
+        .expect("previous export format error becomes unusable");
+        assert!(
+            previous.is_none(),
+            "failed previous iterator yields no rows"
+        );
+        let reason = failure.into_inner().expect("failure recorded");
+        assert!(
+            reason.contains("not readable"),
+            "unexpected failure reason: {reason}"
+        );
+
+        let delta_failure = std::cell::RefCell::new(None::<String>);
+        let delta_err = super::resolve_row_iter_result(
+            Err(::parquet::errors::ParquetError::General(
+                "corrupt delta".to_owned(),
+            )),
+            &delta_failure,
+            super::RowSource::FreshDelta,
+        )
+        .err()
+        .expect("fresh delta error must remain fatal");
+        assert!(matches!(delta_err, froe::Error::InputOutput(_)));
+
+        let os_failure = std::cell::RefCell::new(None::<String>);
+        let os_err = super::resolve_row_iter_result(
+            Err(::parquet::errors::ParquetError::External(Box::new(
+                std::io::Error::from_raw_os_error(5),
+            ))),
+            &os_failure,
+            super::RowSource::PreviousExport,
+        )
+        .err()
+        .expect("OS I/O error must remain fatal");
+        assert!(matches!(os_err, froe::Error::InputOutput(_)));
+    }
+
+    #[test]
+    fn corrupt_base_row_data_with_intact_footer_falls_back_to_not_reusable() {
+        let directory = TestDirectory::new("corrupt-base-rows");
+        populate_first(&directory.store());
+        full_export(
+            &directory.store(),
+            "/content",
+            None,
+            &directory.export(),
+            None,
+        );
+
+        // Overwrite column-chunk page bytes while leaving the leading magic
+        // and trailing Thrift footer + provenance stamp intact.
+        for name in ["nodes.parquet", "properties.parquet"] {
+            let path = directory.export().join(name);
+            let mut bytes = std::fs::read(&path).expect("read parquet");
+            let footer_len = u32::from_le_bytes(
+                bytes[bytes.len() - 8..bytes.len() - 4]
+                    .try_into()
+                    .expect("footer len"),
+            ) as usize;
+            let body_end = bytes.len() - 8 - footer_len;
+            assert!(body_end > 32, "unexpectedly small parquet body");
+            for byte in &mut bytes[4..body_end.min(64)] {
+                *byte ^= 0xFF;
+            }
+            std::fs::write(&path, bytes).expect("write corrupt parquet");
+        }
+
+        populate_second(&directory.store());
+        let outcome = refresh(&directory.store(), "/content", None, &directory.export());
+        let crate::refresh::ParquetRefresh::NotReusable {
+            reason,
+            replaceable,
+        } = outcome
+        else {
+            panic!("corrupt base rows must return NotReusable: {outcome:?}");
+        };
+        assert!(
+            reason.contains("not readable"),
+            "unexpected reason: {reason}"
+        );
+        assert!(
+            replaceable,
+            "stamped corrupt base must be eligible for automatic rebuild"
         );
     }
 }
