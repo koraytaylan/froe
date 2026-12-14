@@ -214,12 +214,29 @@ impl ScratchDirectory {
     }
 }
 
+/// Validates that `name` is a single normal filename without traversal or separators.
+fn validate_scratch_file_name(name: &str) -> Result<()> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\', '\0']) {
+        return Err(Error::InvalidFormat {
+            details: format!("invalid scratch file name {name:?}"),
+        });
+    }
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(()),
+        _ => Err(Error::InvalidFormat {
+            details: format!("invalid scratch file name {name:?}"),
+        }),
+    }
+}
+
 impl SegmentDirectory for ScratchDirectory {
     fn write_file(
         &mut self,
         name: &str,
         write: &mut dyn FnMut(&mut dyn std::io::Write) -> Result<()>,
     ) -> Result<()> {
+        validate_scratch_file_name(name)?;
         let path = self.path.join(name);
         let mut file = std::io::BufWriter::new(std::fs::File::create(&path)?);
         write(&mut file)?;

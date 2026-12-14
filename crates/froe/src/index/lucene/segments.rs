@@ -343,7 +343,16 @@ where
     let mut segments = Vec::new();
     let mut generation_files = Vec::new();
     for _ in 0..segment_count {
+        let name_offset = reader.position()?;
         let name = reader.read_string(STRING_BOUND)?;
+        if name.is_empty() || name == "." || name.contains(['/', '\\', '\0']) || name.contains("..")
+        {
+            return Err(LuceneReadError::Malformed {
+                file: file_name.to_owned(),
+                offset: name_offset,
+                details: format!("segment name {name:?} contains invalid path characters"),
+            });
+        }
         let codec_name = reader.read_string(STRING_BOUND)?;
 
         // Mid-record, as `SegmentInfos.read` does.
@@ -403,4 +412,65 @@ where
         user_data,
         generation_files,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::*;
+
+    fn encode_commit_with_segment_name(segment_name: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        // CodecHeader: magic, codec name, version
+        out.extend_from_slice(&CODEC_MAGIC.to_be_bytes());
+        out.push(u8::try_from(SEGMENTS_CODEC_NAME.len()).expect("short codec name"));
+        out.extend_from_slice(SEGMENTS_CODEC_NAME.as_bytes());
+        out.extend_from_slice(&SEGMENTS_VERSION_46.to_be_bytes());
+        // version (long), counter (int), segment_count (int = 1)
+        out.extend_from_slice(&1_i64.to_be_bytes());
+        out.extend_from_slice(&1_i32.to_be_bytes());
+        out.extend_from_slice(&1_i32.to_be_bytes());
+        // segment name (VInt length + utf8 bytes)
+        let bytes = segment_name.as_bytes();
+        out.push(u8::try_from(bytes.len()).expect("short test string"));
+        out.extend_from_slice(bytes);
+        out
+    }
+
+    #[test]
+    fn read_commit_file_rejects_traversal_segment_names() {
+        for bad_name in [
+            "/tmp/pwn",
+            "../../../../tmp/pwn",
+            "foo/bar",
+            "foo\\bar",
+            "foo\0bar",
+            "seg..1",
+            "..",
+            ".",
+            "",
+        ] {
+            let bytes = encode_commit_with_segment_name(bad_name);
+            let len = bytes.len() as u64;
+            let mut reader = Reader::new(Cursor::new(bytes), "segments_1", len);
+            let mut open_called = false;
+            let result = read_commit_file(&mut reader, "segments_1", |_info_name| {
+                open_called = true;
+                Err::<Reader<Cursor<Vec<u8>>>, _>(LuceneReadError::Malformed {
+                    file: String::new(),
+                    offset: 0,
+                    details: String::new(),
+                })
+            });
+            assert!(
+                matches!(result, Err(LuceneReadError::Malformed { .. })),
+                "expected Malformed for segment name {bad_name:?}, got {result:?}"
+            );
+            assert!(
+                !open_called,
+                "open_info must not be called for invalid segment name {bad_name:?}"
+            );
+        }
+    }
 }

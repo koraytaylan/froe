@@ -381,3 +381,47 @@ fn a_doc_value_type_the_index_already_holds_wins_over_a_later_commit() {
 fn the_tiered_policy_merges_where_lucene_merges() {
     replay("merge", MergePolicyChoice::Tiered);
 }
+
+#[test]
+fn scratch_directory_rejects_path_traversal_and_absolute_names() {
+    use super::ScratchDirectory;
+    use crate::index::lucene::codec::segment_info::SegmentDirectory;
+
+    let temp_dir = std::env::temp_dir().join(format!(
+        "froe_scratch_traversal_test_{}_{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let _ = std::fs::remove_dir_all(&temp_dir);
+    let mut scratch = ScratchDirectory::new(&temp_dir).expect("create scratch directory");
+
+    for bad_name in [
+        "/tmp/pwn_1.del",
+        "../../../../tmp/pwn_1.del",
+        "../outside.del",
+        "sub/file.del",
+        "sub\\file.del",
+        "bad\0.del",
+        ".",
+        "..",
+        "",
+    ] {
+        let mut callback_ran = false;
+        let result = scratch.write_file(bad_name, &mut |sink| {
+            callback_ran = true;
+            std::io::Write::write_all(sink, b"evil")?;
+            Ok(())
+        });
+        assert!(
+            matches!(result, Err(Error::InvalidFormat { .. })),
+            "expected InvalidFormat for {bad_name:?}, got {result:?}"
+        );
+        assert!(
+            !callback_ran,
+            "write callback must not run for invalid name {bad_name:?}"
+        );
+    }
+
+    assert!(!Path::new("/tmp/pwn_1.del").exists());
+    let _ = std::fs::remove_dir_all(&temp_dir);
+}
