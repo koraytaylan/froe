@@ -251,13 +251,7 @@ fn render<R: Reader>(reader: &R, key: &R::Key, depth: usize) -> PdfResult<()> {
     for item in sequence.iter() {
         match item {
             Item::Number(number) => numbers.push(*number),
-            Item::Command(command) => {
-                let results = renderer.handle(&numbers, command)?;
-                numbers.clear();
-                if let Some(results) = results {
-                    numbers = results;
-                }
-            }
+            Item::Command(command) => renderer.handle(&mut numbers, command)?,
         }
     }
     Ok(())
@@ -308,8 +302,10 @@ impl<R: Reader> Renderer<'_, R> {
         self.shape(Shape::move_to)
     }
 
-    /// `handleCommand(numbers, command)`: the numbers it returns, if any.
-    fn handle(&mut self, numbers: &[Number], command: &Command) -> PdfResult<Option<Vec<Number>>> {
+    /// `handleCommand(numbers, command)`: mutates `numbers` in place, clearing
+    /// it for every command except `div` (which replaces the top two operands
+    /// with their quotient).
+    fn handle(&mut self, numbers: &mut Vec<Number>, command: &Command) -> PdfResult<()> {
         let size = numbers.len();
         match command.type1_name() {
             Some("rmoveto") if size >= 2 => self.move_to()?,
@@ -329,11 +325,12 @@ impl<R: Reader> Renderer<'_, R> {
             Some("seac") if size >= 5 => self.seac(numbers[3], numbers[4])?,
             Some("callothersubr") if size >= 1 => self.call_other_subr(numbers[0].int_value())?,
             Some("div") if size >= 2 => {
-                let divisor = numbers[size - 1].float_value();
-                let dividend = numbers[size - 2].float_value();
-                let mut list = numbers[..size - 2].to_vec();
-                list.push(Number::Float(dividend / divisor));
-                return Ok(Some(list));
+                if let (Some(divisor), Some(dividend)) = (numbers.pop(), numbers.pop()) {
+                    numbers.push(Number::Float(
+                        dividend.float_value() / divisor.float_value(),
+                    ));
+                }
+                return Ok(());
             }
             Some(name @ ("escape" | "pop")) => {
                 return Err(PdfError::Runtime(format!(
@@ -346,7 +343,8 @@ impl<R: Reader> Renderer<'_, R> {
             // with too few numbers change nothing the text path reads.
             _ => {}
         }
-        Ok(None)
+        numbers.clear();
+        Ok(())
     }
 
     /// `callothersubr(num)`: 1 starts a flex, 0 ends it with two curves
@@ -570,5 +568,51 @@ mod tests {
             matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn many_div_commands_mutate_stack_in_place() {
+        use super::Renderer;
+
+        let font = Font {
+            glyphs: Glyphs::new(),
+            sequences: vec![],
+        };
+        let key = "div_test".to_owned();
+        let div = Command::escaped(12, 12);
+
+        let mut numbers = Vec::with_capacity(100_000);
+        numbers.resize(49_999, Number::Integer(0));
+        numbers.push(Number::Integer(1000));
+        numbers.push(Number::Integer(2));
+        numbers.resize(100_000, Number::Integer(1));
+
+        let mut renderer = Renderer {
+            reader: &font,
+            key: &key,
+            depth: 0,
+            flex: false,
+            flex_points: 0,
+        };
+        for _ in 0..50_000 {
+            renderer.handle(&mut numbers, &div).unwrap();
+        }
+        assert_eq!(numbers.len(), 50_000);
+        assert_eq!(numbers[49_999], Number::Float(500.0));
+
+        // Also verify full render() via width() with 100,000 numbers and 99,998 divs + hsbw.
+        let mut sequence = Vec::with_capacity(199_999);
+        sequence.push(number(0));
+        sequence.push(number(1000));
+        sequence.push(number(2));
+        sequence.resize(100_000, number(1));
+        sequence.resize(199_998, escaped(12));
+        sequence.push(command(13));
+        let font = Font {
+            glyphs: Glyphs::new(),
+            sequences: vec![("A", sequence)],
+        };
+        let a = font.char_string("A").unwrap();
+        assert_eq!(width(&font, &a).unwrap(), 500);
     }
 }
