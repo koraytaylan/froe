@@ -203,8 +203,8 @@ pub(super) fn planned_metadata_sources(
     Ok(metadata_sources)
 }
 
-/// Refuses a store whose newest active archive could not be re-owned under
-/// `open_prepared`'s `preserve_file_metadata`, **without a plan**.
+/// Refuses a store whose newest active archive (or v1 manifest) could not be
+/// re-owned under `open_prepared`'s `preserve_file_metadata`, **without a plan**.
 ///
 /// `open_prepared` takes its metadata from the first active archive in
 /// newest-number-first order, whatever the caller intends to do afterwards.
@@ -224,6 +224,24 @@ pub(crate) fn validate_metadata_source_apply_identity(directory: &Path) -> Resul
     )
 }
 
+#[cfg(unix)]
+fn metadata_issue_for_path(
+    path: &Path,
+    metadata: &std::fs::Metadata,
+    possible_created_gids: &BTreeSet<u32>,
+    credentials: &ApplyCredentials,
+) -> Option<String> {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    metadata_source_apply_identity_issue(
+        path,
+        metadata.uid(),
+        metadata.gid(),
+        metadata.permissions().mode(),
+        possible_created_gids,
+        credentials,
+    )
+}
+
 /// The same gate against supplied credentials, so a test can model an
 /// identity the process does not have.
 #[cfg(unix)]
@@ -240,28 +258,38 @@ pub(super) fn validate_metadata_source_apply_identity_for_credentials(
         credentials,
     );
 
+    let mut sources = Vec::with_capacity(2);
+    let manifest_path = directory.join("manifest");
+    match std::fs::symlink_metadata(&manifest_path) {
+        Ok(metadata)
+            if metadata.file_type().is_file()
+                && crate::store::read_manifest_store_version(&manifest_path)? < 2 =>
+        {
+            sources.push((manifest_path, metadata));
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
     // The first active archive, which is what `open_prepared` reads its
-    // metadata from. A store with no archive has no metadata source and
-    // nothing to refuse.
-    let Some(archive) = crate::store::open_all_archives(directory)?
+    // metadata from. A store with no archive has no archive metadata source.
+    if let Some(archive) = crate::store::open_all_archives(directory)?
         .into_iter()
         .next()
-    else {
-        return Ok(());
-    };
-    let path = directory.join(archive.file_name());
-    let metadata = std::fs::symlink_metadata(&path)?;
-    if let Some(details) = metadata_source_apply_identity_issue(
-        &path,
-        metadata.uid(),
-        metadata.gid(),
-        metadata.permissions().mode(),
-        &possible_created_gids,
-        credentials,
-    ) {
-        return Err(Error::InvalidFormat {
-            details: format!("{details}; conservatively refusing before any record is written"),
-        });
+    {
+        let path = directory.join(archive.file_name());
+        let metadata = std::fs::symlink_metadata(&path)?;
+        sources.push((path, metadata));
+    }
+
+    for (path, metadata) in sources {
+        if let Some(details) =
+            metadata_issue_for_path(&path, &metadata, &possible_created_gids, credentials)
+        {
+            return Err(Error::InvalidFormat {
+                details: format!("{details}; conservatively refusing before any record is written"),
+            });
+        }
     }
     Ok(())
 }
@@ -316,14 +344,9 @@ pub(super) fn planned_apply_identity_issue(
     for name in planned_metadata_sources_for_plan(directory, plan)? {
         let path = directory.join(&name);
         let metadata = std::fs::symlink_metadata(&path)?;
-        if let Some(issue) = metadata_source_apply_identity_issue(
-            &path,
-            metadata.uid(),
-            metadata.gid(),
-            metadata.permissions().mode(),
-            &possible_created_gids,
-            credentials,
-        ) {
+        if let Some(issue) =
+            metadata_issue_for_path(&path, &metadata, &possible_created_gids, credentials)
+        {
             return Ok(Some(issue));
         }
     }
@@ -458,32 +481,35 @@ pub(super) fn append_apply_identity_preview_warning_for_credentials(
 mod tests {
     use super::*;
     use crate::store::Repository;
-
     use crate::writer::maintenance::options::*;
     use crate::writer::maintenance::plan::*;
-
     use crate::writer::maintenance::prepared::*;
-
     use crate::writer::maintenance::test_support::*;
     use crate::writer::record_writer::ChildNodesToWrite;
     use crate::writer::segment_builder::GarbageCollectionGeneration;
     use crate::writer::store_writer::WritableRepository;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
-    #[cfg(unix)]
+    fn different_id(id: u32) -> u32 {
+        if id == u32::MAX { id - 1 } else { id + 1 }
+    }
+
+    fn single_group_credentials(uid: u32, gid: u32) -> ApplyCredentials {
+        ApplyCredentials {
+            effective_uid: uid,
+            effective_gid: gid,
+            group_ids: BTreeSet::from([gid]),
+        }
+    }
+
     #[test]
     fn apply_identity_mismatch_is_detected_before_lock_creation() {
-        use std::os::unix::fs::MetadataExt;
-
         let directory = TestDirectory::repository("wrong-service-user");
         std::fs::remove_file(directory.path.join("repo.lock")).expect("remove old lock inode");
         let owner = std::fs::metadata(directory.path.join("journal.log"))
             .expect("journal metadata")
             .uid();
-        let different_uid = if owner == u32::MAX {
-            owner - 1
-        } else {
-            owner + 1
-        };
+        let different_uid = different_id(owner);
 
         let error = validate_apply_identity_for_uid(&directory.path, different_uid)
             .expect_err("different service uid must be rejected");
@@ -491,31 +517,16 @@ mod tests {
         assert!(error.to_string().contains("service user"));
         assert!(!directory.path.join("repo.lock").exists());
     }
-    #[cfg(unix)]
     #[test]
     fn authoritative_plan_rejects_a_foreign_owned_archive_rewrite_before_mutation() {
-        use std::os::unix::fs::MetadataExt as _;
-
         let (directory, source_name, _, _) =
             rewrite_certificate_fixture("foreign-owned-rewrite-preflight");
         let options = CompactionOptions::default().with_tasks([MaintenanceTask::Segments]);
         let plan = plan_compaction(&directory.path, &options).expect("healthy rewrite plan");
-        let owner = std::fs::metadata(directory.path.join(&source_name))
-            .expect("source metadata")
-            .uid();
-        let source_gid = std::fs::metadata(directory.path.join(&source_name))
-            .expect("source metadata")
-            .gid();
-        let different_uid = if owner == u32::MAX {
-            owner - 1
-        } else {
-            owner + 1
-        };
-        let credentials = ApplyCredentials {
-            effective_uid: different_uid,
-            effective_gid: source_gid,
-            group_ids: BTreeSet::from([source_gid]),
-        };
+        let meta = std::fs::metadata(directory.path.join(&source_name)).expect("source metadata");
+        let (owner, source_gid) = (meta.uid(), meta.gid());
+        let different_uid = different_id(owner);
+        let credentials = single_group_credentials(different_uid, source_gid);
         let before = file_bytes(&directory.path);
 
         let error =
@@ -540,27 +551,14 @@ mod tests {
     /// its metadata from the newest active archive, and an operation that
     /// cannot re-own it must refuse *before* it writes rather than fail
     /// inside `flush` with every record already on disk.
-    #[cfg(unix)]
     #[test]
     fn the_plan_independent_gate_refuses_a_foreign_owned_metadata_source() {
-        use std::os::unix::fs::MetadataExt as _;
-
         let (directory, source_name, _, _) =
             rewrite_certificate_fixture("foreign-owned-metadata-source");
         let source = directory.path.join(&source_name);
         let metadata = std::fs::metadata(&source).expect("source metadata");
         let owner = metadata.uid();
-        let source_gid = metadata.gid();
-        let different_uid = if owner == u32::MAX {
-            owner - 1
-        } else {
-            owner + 1
-        };
-        let credentials = ApplyCredentials {
-            effective_uid: different_uid,
-            effective_gid: source_gid,
-            group_ids: BTreeSet::from([source_gid]),
-        };
+        let credentials = single_group_credentials(different_id(owner), metadata.gid());
         let before = file_bytes(&directory.path);
 
         let error =
@@ -588,7 +586,6 @@ mod tests {
     /// The same store passes under the identity that actually owns it, so
     /// the refusal above is about ownership rather than about the gate
     /// refusing everything.
-    #[cfg(unix)]
     #[test]
     fn the_plan_independent_gate_passes_for_the_owning_identity() {
         let (directory, _, _, _) = rewrite_certificate_fixture("owned-metadata-source");
@@ -596,11 +593,8 @@ mod tests {
             .expect("the process owns the archive it just wrote");
     }
 
-    #[cfg(unix)]
     #[test]
     fn planned_identity_preflight_uses_the_real_repository_directory_gid_and_mode() {
-        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-
         let directory = TestDirectory::repository("planned-identity-directory-metadata");
         let plan = plan_compaction(&directory.path, &CompactionOptions::new().with_tasks([]))
             .expect("plan health-only cleanup");
@@ -611,16 +605,8 @@ mod tests {
         std::fs::set_permissions(&directory.path, permissions)
             .expect("install a distinctive repository mode");
         let metadata = std::fs::symlink_metadata(&directory.path).expect("repository metadata");
-        let synthetic_gid = if metadata.gid() == u32::MAX {
-            metadata.gid() - 1
-        } else {
-            metadata.gid() + 1
-        };
-        let credentials = ApplyCredentials {
-            effective_uid: 42_424,
-            effective_gid: synthetic_gid,
-            group_ids: BTreeSet::from([synthetic_gid]),
-        };
+        let synthetic_gid = different_id(metadata.gid());
+        let credentials = single_group_credentials(42_424, synthetic_gid);
         let _ = take_possible_created_group_ids_input();
 
         let issue = planned_apply_identity_issue(&directory.path, &plan, &credentials)
@@ -633,11 +619,8 @@ mod tests {
             "the group model must receive the repository directory's real gid and mode"
         );
     }
-    #[cfg(unix)]
     #[test]
     fn ownership_preview_emits_a_known_mismatch_and_matches_the_apply_gate() {
-        use std::os::unix::fs::MetadataExt as _;
-
         let directory = TestDirectory::repository("preview-service-user-warning");
         let mut plan = plan_compaction(
             &directory.path,
@@ -647,16 +630,8 @@ mod tests {
         let journal_owner = std::fs::symlink_metadata(directory.path.join("journal.log"))
             .expect("journal metadata")
             .uid();
-        let other_uid = if journal_owner == u32::MAX {
-            journal_owner - 1
-        } else {
-            journal_owner + 1
-        };
-        let credentials = ApplyCredentials {
-            effective_uid: other_uid,
-            effective_gid: 0,
-            group_ids: BTreeSet::from([0]),
-        };
+        let other_uid = different_id(journal_owner);
+        let credentials = single_group_credentials(other_uid, 0);
 
         let issue = preview_apply_identity_issue(&directory.path, &plan, &credentials)
             .expect("preview identity analysis")
@@ -686,11 +661,8 @@ mod tests {
         assert!(warning.contains(&shared_issue), "{warning}");
         assert!(warning.contains("authoritative apply"), "{warning}");
     }
-    #[cfg(unix)]
     #[test]
     fn ownership_preview_emits_a_warning_when_analysis_is_unprovable() {
-        use std::os::unix::fs::MetadataExt as _;
-
         let (directory, source_name, _, _) =
             rewrite_certificate_fixture("preview-unprovable-warning");
         let mut plan = plan_compaction(
@@ -700,11 +672,7 @@ mod tests {
         .expect("read-only rewrite plan");
         let journal_metadata = std::fs::symlink_metadata(directory.path.join("journal.log"))
             .expect("journal metadata");
-        let credentials = ApplyCredentials {
-            effective_uid: journal_metadata.uid(),
-            effective_gid: journal_metadata.gid(),
-            group_ids: BTreeSet::from([journal_metadata.gid()]),
-        };
+        let credentials = single_group_credentials(journal_metadata.uid(), journal_metadata.gid());
         std::fs::rename(
             directory.path.join(&source_name),
             directory
@@ -981,5 +949,26 @@ mod tests {
             sources,
             BTreeSet::from(["data00001a.tar".to_owned(), "journal.log".to_owned()])
         );
+    }
+    #[test]
+    fn the_plan_independent_gate_checks_v1_manifest_ownership() {
+        let directory = TestDirectory::repository("v1-manifest-apply-identity");
+        let manifest = directory.path.join("manifest");
+        let meta = std::fs::symlink_metadata(&manifest).expect("manifest metadata");
+        let credentials = single_group_credentials(different_id(meta.uid()), meta.gid());
+
+        let v2_error =
+            validate_metadata_source_apply_identity_for_credentials(&directory.path, &credentials)
+                .expect_err("foreign archive still fails on v2");
+        assert!(
+            v2_error.to_string().contains("data00000a.tar"),
+            "{v2_error}"
+        );
+
+        std::fs::write(&manifest, "store.version=1\n").expect("write v1 manifest");
+        let v1_error =
+            validate_metadata_source_apply_identity_for_credentials(&directory.path, &credentials)
+                .expect_err("v1 manifest with incompatible ownership must fail");
+        assert!(v1_error.to_string().contains("manifest"), "{v1_error}");
     }
 }
