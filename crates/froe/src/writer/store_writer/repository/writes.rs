@@ -6,6 +6,7 @@
 //! of it.
 
 use super::*;
+use crate::writer::store_writer::file_identity::{FileAccess, open_regular_file_no_follow};
 
 /// Walks every archive this session wrote and proves each of its segments
 /// is exactly what the session recorded: right archive, right position,
@@ -570,10 +571,7 @@ impl WritableRepository {
             return Ok(());
         }
         if let Some(source_metadata) = &self.cleanup_archive_metadata {
-            let file = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&path)?;
+            let file = open_regular_file_no_follow(&path, FileAccess::ReadWrite)?;
             preserve_file_metadata(&file, source_metadata)?;
         }
         // Reopen what was just finished. A rotated archive's segments must
@@ -736,6 +734,66 @@ mod tests {
         assert_eq!(
             std::fs::read(&next_archive).expect("read planted"),
             b"occupied"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn close_archive_writer_refuses_symlink_before_metadata_preservation() {
+        use crate::writer::repository_lock::RepositoryLock;
+        use crate::writer::store_writer::repository::WritableRepository;
+        use crate::writer::store_writer::test_support::{
+            data_identifier, generation, open_prepared_store,
+        };
+        use crate::writer::tar_writer::TarArchiveWriter;
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::Arc;
+
+        let directory = TestDirectory::new("close-archive-symlink");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        std::fs::set_permissions(
+            directory.path.join("data00000a.tar"),
+            std::fs::Permissions::from_mode(0o640),
+        )
+        .expect("set source archive permissions");
+
+        let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+        let store = open_prepared_store(&directory.path, Arc::clone(&lock));
+
+        let archive_path = directory.path.join("data00001a.tar");
+        let mut tar_writer = TarArchiveWriter::new_exclusive(&directory.path, "data00001a.tar");
+        tar_writer
+            .write_segment(
+                data_identifier(1),
+                &[0u8; 64],
+                generation(0, 0, false),
+                &[],
+                &[],
+            )
+            .expect("write segment");
+
+        std::fs::remove_file(&archive_path).expect("unlink created archive");
+        let victim = directory.path.join("victim.tar");
+        std::fs::write(&victim, b"victim").expect("create victim");
+        std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o600))
+            .expect("set victim permissions");
+        std::os::unix::fs::symlink(&victim, &archive_path).expect("plant symlink");
+
+        store
+            .close_archive_writer(tar_writer)
+            .expect_err("close_archive_writer must refuse symlinked archive path");
+
+        let victim_mode = std::fs::symlink_metadata(&victim)
+            .expect("victim metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            victim_mode, 0o600,
+            "symlink target permissions must remain untouched"
         );
     }
 }

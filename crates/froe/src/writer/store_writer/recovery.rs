@@ -1,7 +1,7 @@
 //! Recovering an archive number whose newest generation cannot be
 //! opened, by scanning the segments still readable in it.
 
-use super::file_identity::preserve_file_metadata;
+use super::file_identity::{FileAccess, open_regular_file_no_follow, preserve_file_metadata};
 use super::providers::ArchiveSegmentsProvider;
 use super::providers::read_blob_identifiers;
 use super::repair::{AuthorizeVersionTwoWrite, VersionTwoAlreadyEstablished};
@@ -143,12 +143,13 @@ pub(super) fn inherit_replaced_archive_metadata(
     target_name: &str,
     temporary_path: &Path,
 ) -> Result<()> {
-    let Ok(source_metadata) = std::fs::metadata(directory.join(target_name)) else {
+    let Ok(source_metadata) = std::fs::symlink_metadata(directory.join(target_name)) else {
         return Ok(());
     };
-    let staged = std::fs::OpenOptions::new()
-        .write(true)
-        .open(temporary_path)?;
+    if !source_metadata.file_type().is_file() {
+        return Ok(());
+    }
+    let staged = open_regular_file_no_follow(temporary_path, FileAccess::ReadWrite)?;
     preserve_file_metadata(&staged, &source_metadata)
 }
 
@@ -755,6 +756,76 @@ mod tests {
         assert!(
             !victim_target.exists(),
             "dangling symlink target must not be created"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherit_replaced_archive_metadata_ignores_symlinked_source() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = TestDirectory::new("inherit-metadata-symlink-source");
+        let outside_source = directory.path.join("outside-source.tar");
+        std::fs::write(&outside_source, b"source").expect("write outside source");
+        std::fs::set_permissions(&outside_source, std::fs::Permissions::from_mode(0o640))
+            .expect("set outside source permissions");
+
+        let source_link = directory.path.join("data00000a.tar");
+        std::os::unix::fs::symlink(&outside_source, &source_link).expect("symlink source");
+
+        let temporary = directory.path.join("data00000a.tar.recovering");
+        std::fs::write(&temporary, b"staged").expect("write temporary");
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))
+            .expect("set temporary permissions");
+
+        super::inherit_replaced_archive_metadata(&directory.path, "data00000a.tar", &temporary)
+            .expect("symlinked source should be ignored");
+
+        let temporary_mode = std::fs::symlink_metadata(&temporary)
+            .expect("temporary metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            temporary_mode, 0o600,
+            "temporary must not inherit permissions from a symlinked source"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherit_replaced_archive_metadata_refuses_symlinked_temporary() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = TestDirectory::new("inherit-metadata-symlink-temp");
+        let source = directory.path.join("data00000a.tar");
+        std::fs::write(&source, b"source").expect("write source");
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o640))
+            .expect("set source permissions");
+
+        let victim = directory.path.join("victim.tar");
+        std::fs::write(&victim, b"victim").expect("write victim");
+        std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o600))
+            .expect("set victim permissions");
+
+        let temporary_link = directory.path.join("data00000a.tar.recovering");
+        std::os::unix::fs::symlink(&victim, &temporary_link).expect("symlink temporary");
+
+        super::inherit_replaced_archive_metadata(
+            &directory.path,
+            "data00000a.tar",
+            &temporary_link,
+        )
+        .expect_err("inherit_replaced_archive_metadata must refuse symlinked temporary");
+
+        let victim_mode = std::fs::symlink_metadata(&victim)
+            .expect("victim metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            victim_mode, 0o600,
+            "symlinked temporary target permissions must remain untouched"
         );
     }
 }
