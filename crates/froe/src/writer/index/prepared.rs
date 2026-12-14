@@ -385,7 +385,7 @@ fn run_directory_residue(directory: &Path) -> Result<Vec<PathBuf>> {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        if !name.starts_with(RUN_DIRECTORY_PREFIX) || !entry.path().is_dir() {
+        if !name.starts_with(RUN_DIRECTORY_PREFIX) || !entry.file_type()?.is_dir() {
             continue;
         }
         // A subdirectory whose lock file is held belongs to a live run.
@@ -628,5 +628,72 @@ mod tests {
             );
         }
         drop(prepared);
+    }
+
+    #[test]
+    fn run_directory_residue_matches_randomized_suffix_and_ignores_symlinks() {
+        let root = std::env::temp_dir().join(format!("froe-residue-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let work = root.join("work");
+        let target = root.join("target");
+        std::fs::create_dir_all(&work).expect("create work");
+        std::fs::create_dir_all(&target).expect("create target");
+
+        let real_residue = work.join("froe-reindex-0123456789abcdef-fedcba9876543210");
+        std::fs::create_dir_all(&real_residue).expect("create residue");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, work.join("froe-reindex-symlink"))
+            .expect("create symlink");
+
+        let found = super::run_directory_residue(&work).expect("residue scan");
+        assert_eq!(found, vec![real_residue]);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_directory_uses_0700_randomized_names_and_refuses_existing_targets() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        use crate::writer::index::apply::{RunDirectory, create_exclusive_dir_0700};
+
+        let root =
+            std::env::temp_dir().join(format!("froe-run-dir-hardening-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (work, store) = (root.join("work"), root.join("store"));
+        std::fs::create_dir_all(&store).expect("create store");
+
+        let first = RunDirectory::create_in(&work, &store).expect("first run dir");
+        let second = RunDirectory::create_in(&work, &store).expect("second run dir");
+        assert_ne!(first.path, second.path);
+        let mode = std::fs::symlink_metadata(&first.path)
+            .expect("metadata")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700);
+
+        let existing = root.join("existing-dir");
+        std::fs::create_dir_all(&existing).expect("existing dir");
+        assert_eq!(
+            create_exclusive_dir_0700(&existing)
+                .expect_err("existing dir")
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+
+        let symlink = root.join("symlink-target");
+        std::os::unix::fs::symlink(&existing, &symlink).expect("symlink");
+        assert_eq!(
+            create_exclusive_dir_0700(&symlink)
+                .expect_err("symlink")
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+
+        first.remove();
+        second.remove();
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

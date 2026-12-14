@@ -255,31 +255,69 @@ pub(crate) fn apply_prepared(
 }
 
 /// The run's own subdirectory, named from the store so residue is per store.
-struct RunDirectory {
-    path: PathBuf,
+pub(super) struct RunDirectory {
+    pub(super) path: PathBuf,
     _lock: crate::writer::repository_lock::RepositoryLock,
 }
 
 impl RunDirectory {
     fn create(prepared: &PreparedReindex) -> Result<Self> {
-        let name = format!(
-            "{RUN_DIRECTORY_PREFIX}{:016x}",
-            store_name_hash(&prepared.directory)
-        );
-        let path = prepared.plan.work_directory.join(name);
-        std::fs::create_dir_all(&path)?;
-        // Held for the run's duration, so a concurrent run on *another*
-        // store is neither refused nor warned about, and this one's
-        // subdirectory is recognizably live rather than residue.
-        let lock = crate::writer::repository_lock::RepositoryLock::acquire(&path)?;
-        Ok(Self { path, _lock: lock })
+        Self::create_in(&prepared.plan.work_directory, &prepared.directory)
     }
 
-    fn remove(self) {
+    pub(super) fn create_in(work_directory: &Path, store_directory: &Path) -> Result<Self> {
+        std::fs::create_dir_all(work_directory)?;
+        let store_hash = store_name_hash(store_directory);
+        let mut last_error = None;
+        for _ in 0..32 {
+            let mut suffix = [0u8; 8];
+            crate::writer::identifier_generator::random_bytes(&mut suffix)?;
+            let name = format!(
+                "{RUN_DIRECTORY_PREFIX}{store_hash:016x}-{:016x}",
+                u64::from_be_bytes(suffix)
+            );
+            let path = work_directory.join(name);
+            match create_exclusive_dir_0700(&path) {
+                Ok(()) => {
+                    // Held for the run's duration, so a concurrent run on *another*
+                    // store is neither refused nor warned about, and this one's
+                    // subdirectory is recognizably live rather than residue.
+                    let lock = crate::writer::repository_lock::RepositoryLock::acquire(&path)?;
+                    return Ok(Self { path, _lock: lock });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    last_error = Some(error);
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Err(last_error
+            .unwrap_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    "exhausted randomized run directory creation attempts",
+                )
+            })
+            .into())
+    }
+
+    pub(super) fn remove(self) {
         let path = self.path.clone();
         drop(self);
         let _ = std::fs::remove_dir_all(path);
     }
+}
+
+/// Creates a new directory exclusively (`AlreadyExists` on collision or symlink)
+/// with owner-only `0o700` permissions on Unix.
+pub(super) fn create_exclusive_dir_0700(path: &Path) -> std::io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    builder.create(path)
 }
 
 /// A stable hash of the canonical store directory, so two stores never share

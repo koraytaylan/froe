@@ -514,7 +514,7 @@ fn copy_segment_into_store<Sink: SegmentSink>(
                 probe(MID_FILE_COPY)?;
             }
             let path = segment_directory.join(name);
-            let file = std::fs::File::open(&path)?;
+            let file = crate::index::lucene::check::open_regular_file_no_follow(&path)?;
             bytes += file.metadata()?.len();
             directory.add_file(name, file)?;
             observer.step_advanced(count(at + 1));
@@ -826,5 +826,66 @@ mod tests {
             "a file no segment names reached the store: {names:?}"
         );
         assert_eq!(names.len(), 5, "{names:?}");
+    }
+
+    #[test]
+    fn copy_segment_into_store_refuses_symlinked_segment_file() {
+        use crate::index::definitions_json_reader::ParsedNode;
+        use crate::index::lucene::writer::IndexWriterStatistics;
+        use crate::index::lucene::writer::WrittenIndex;
+        use crate::progress::DiscardedProgress;
+        use crate::writer::index::lucene_import::materialize::materialize;
+        use crate::writer::memory_segments::MemorySegments;
+        use crate::writer::record_writer::RecordWriter;
+        use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+        let root =
+            std::env::temp_dir().join(format!("froe-reindex-copy-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let seg_dir = root.join("seg");
+        std::fs::create_dir_all(&seg_dir).expect("create seg dir");
+        let outside = root.join("secret.txt");
+        std::fs::write(&outside, b"secret").expect("write outside");
+        std::os::unix::fs::symlink(&outside, seg_dir.join("_0.cfs")).expect("symlink");
+
+        let parsed = ParsedNode {
+            properties: std::collections::BTreeMap::new(),
+            children: std::collections::BTreeMap::new(),
+        };
+        let mat = materialize(&parsed).expect("materialize");
+        let definition =
+            crate::index::IndexDefinition::read(&mat.node(), "/oak:index/lucene").expect("def");
+        let segment = super::WrittenSegment {
+            index: WrittenIndex {
+                files: vec!["_0.cfs".to_owned()],
+                document_count: 1,
+                deleted_count: 0,
+                statistics: IndexWriterStatistics {
+                    skipped_over_long_terms: 0,
+                },
+            },
+            nodes_visited: 1,
+            facet_dimensions: Vec::new(),
+            closed: vec!["_0.cfs".to_owned()],
+        };
+        let mut writer = RecordWriter::new(
+            MemorySegments::default(),
+            GarbageCollectionGeneration {
+                generation: 1,
+                full_generation: 1,
+                is_compacted: false,
+            },
+        );
+        super::copy_segment_into_store(
+            &definition,
+            &seg_dir,
+            &segment,
+            None,
+            &mut writer,
+            &mut DiscardedProgress,
+        )
+        .expect_err("O_NOFOLLOW must reject symlinked segment file");
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
