@@ -17,7 +17,11 @@
 //! [`Query::Null`](crate::index::lucene::search::api::Query::Null), printed
 //! `null`.
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+
+/// Maximum `"?"` gap placeholders emitted by [`write_phrase`] and [`write_multi_phrase`].
+const MAX_POSITION_GAP_PLACEHOLDERS: usize = 65_536;
 
 use crate::index::lucene::search::api::{ConstantScoreInner, NumericBounds, Occur, Query, Term};
 use crate::java_number::{double_to_string, float_to_string};
@@ -288,22 +292,43 @@ fn write_phrase(
         write_field(out, &first.field, field);
     }
     out.push('"');
-    // `maxPosition` starts at 0; Oak and both parsers add positions >= 0.
-    let max_position = positions.iter().copied().fold(0, i32::max);
-    let mut pieces: Vec<Option<String>> = vec![None; max_position as usize + 1];
+    let mut by_position: BTreeMap<i32, String> = BTreeMap::new();
     for (term, position) in terms.iter().zip(positions) {
-        let piece = &mut pieces[(*position).max(0) as usize];
+        let pos = (*position).max(0);
         let text = term_text(&term.bytes);
-        *piece = Some(match piece.take() {
-            None => text,
-            Some(earlier) => format!("{earlier}|{text}"),
-        });
+        by_position
+            .entry(pos)
+            .and_modify(|earlier| {
+                earlier.push('|');
+                earlier.push_str(&text);
+            })
+            .or_insert(text);
     }
-    for (index, piece) in pieces.iter().enumerate() {
-        if index > 0 {
-            out.push(' ');
+    if by_position.is_empty() {
+        out.push('?');
+    } else {
+        let mut expected = 0_i32;
+        let mut first = true;
+        let mut remaining_gaps = MAX_POSITION_GAP_PLACEHOLDERS;
+        for (pos, text) in by_position {
+            let gap = usize::try_from(pos.saturating_sub(expected))
+                .unwrap_or(0)
+                .min(remaining_gaps);
+            remaining_gaps -= gap;
+            for _ in 0..gap {
+                if !first {
+                    out.push(' ');
+                }
+                first = false;
+                out.push('?');
+            }
+            if !first {
+                out.push(' ');
+            }
+            first = false;
+            out.push_str(&text);
+            expected = pos.saturating_add(1);
         }
-        out.push_str(piece.as_deref().unwrap_or("?"));
     }
     out.push('"');
     if slop != 0 {
@@ -330,10 +355,15 @@ fn write_multi_phrase(
     }
     out.push('"');
     let mut last_position = -1_i32;
+    let mut remaining_gaps = MAX_POSITION_GAP_PLACEHOLDERS;
     for (index, (terms, position)) in term_arrays.iter().zip(positions).enumerate() {
         if index > 0 {
             out.push(' ');
-            for _ in 1..position.saturating_sub(last_position) {
+            let gap = usize::try_from(position.saturating_sub(last_position).saturating_sub(1))
+                .unwrap_or(0)
+                .min(remaining_gaps);
+            remaining_gaps -= gap;
+            for _ in 0..gap {
                 out.push_str("? ");
             }
         }
@@ -678,6 +708,23 @@ mod tests {
             boost: 1.0,
         };
         assert_eq!(query_to_string(&empty), "null:\"\"");
+    }
+
+    #[test]
+    fn phrase_and_multi_phrase_cap_huge_position_gaps() {
+        let expected = format!("f:\"a{} b\"", " ?".repeat(MAX_POSITION_GAP_PLACEHOLDERS));
+
+        let huge_phrase = phrase("f", &[("a", 0), ("b", 1_000_000_000)], 0);
+        assert_eq!(query_to_string(&huge_phrase), expected);
+
+        let huge_multi = Query::MultiPhrase {
+            field: Some("f".into()),
+            term_arrays: vec![vec![term("f", "a")], vec![term("f", "b")]],
+            positions: vec![0, 1_000_000_000],
+            slop: 0,
+            boost: 1.0,
+        };
+        assert_eq!(query_to_string(&huge_multi), expected);
     }
 
     #[test]
