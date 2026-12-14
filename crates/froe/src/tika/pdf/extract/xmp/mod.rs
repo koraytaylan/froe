@@ -161,13 +161,7 @@ fn multilingual(
     property: &Property,
     schema: &Schema<'_>,
 ) -> PdfResult<()> {
-    for language in schema.languages(property.name) {
-        let Some(value) = schema.language_property(property.name, &language) else {
-            continue;
-        };
-        if value.is_empty() {
-            continue;
-        }
+    for value in schema.multilingual_values(property.name) {
         add_property(metadata, property, Some(&value))?;
         if !property.multi_valued {
             return Ok(());
@@ -339,4 +333,100 @@ fn extract_pdfa(metadata: &mut Metadata, identification: &Schema<'_>) -> PdfResu
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::{Class, DESCRIPTION, Dom, Metadata, TITLE, multilingual, schema_by_class};
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::metadata::Property;
+
+    fn parse_dc(xmp: &str) -> (Metadata, Dom) {
+        let dom = Dom::parse(xmp.as_bytes(), &JdkCharsets).expect("valid XMP");
+        (Metadata::new(), dom)
+    }
+
+    #[test]
+    fn fifty_thousand_empty_rdf_li_complete_in_linear_time() {
+        let mut xmp = String::from(
+            r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title><rdf:Alt>"#,
+        );
+        for _ in 0..50_000 {
+            xmp.push_str("<rdf:li/>");
+        }
+        xmp.push_str(
+            r#"<rdf:li xml:lang="x-default">Linear Title</rdf:li></rdf:Alt></dc:title>
+      <dc:description><rdf:Alt>"#,
+        );
+        for i in 0..50_000 {
+            let _ = write!(xmp, r#"<rdf:li xml:lang="l{i}"/>"#);
+        }
+        xmp.push_str(
+            r#"<rdf:li xml:lang="en">Linear Description</rdf:li></rdf:Alt></dc:description>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>"#,
+        );
+
+        let (mut metadata, dom) = parse_dc(&xmp);
+        let dc = schema_by_class(&dom, Class::DublinCore).expect("dc schema");
+        multilingual(&mut metadata, &TITLE, &dc).unwrap();
+        multilingual(&mut metadata, &DESCRIPTION, &dc).unwrap();
+        assert_eq!(metadata.get("dc:title"), Some("Linear Title"));
+        assert_eq!(metadata.get("title"), Some("Linear Title"));
+        assert_eq!(metadata.get("dc:description"), Some("Linear Description"));
+        assert_eq!(metadata.get("description"), Some("Linear Description"));
+    }
+
+    #[test]
+    fn multilingual_preserves_discovery_order_whitespace_and_first_wins() {
+        let xmp = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/">
+  <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+    <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>
+        <rdf:Alt>
+          <rdf:li xml:lang="fr"/>
+          <rdf:li xml:lang="fr">Premier</rdf:li>
+          <rdf:li xml:lang="x-default">Default</rdf:li>
+          <rdf:li xml:lang="en">English</rdf:li>
+        </rdf:Alt>
+      </dc:title>
+      <dc:description>
+        <rdf:Alt>
+          <rdf:li xml:lang="de">   </rdf:li>
+          <rdf:li xml:lang="en">Desc</rdf:li>
+        </rdf:Alt>
+      </dc:description>
+    </rdf:Description>
+  </rdf:RDF>
+</x:xmpmeta>"#;
+
+        let (mut metadata, dom) = parse_dc(xmp);
+        let dc = schema_by_class(&dom, Class::DublinCore).expect("dc schema");
+        multilingual(&mut metadata, &TITLE, &dc).unwrap();
+        multilingual(&mut metadata, &DESCRIPTION, &dc).unwrap();
+        // `fr`'s first entry was empty, so `fr` produces nothing even though a
+        // second `fr` entry is non-empty; discovery then picks `x-default`.
+        assert_eq!(metadata.get("dc:title"), Some("Default"));
+        // Whitespace-only `<rdf:li>` is non-empty, matching `value.is_empty()`.
+        assert_eq!(metadata.get("dc:description"), Some("   "));
+
+        let bag = Property::bag("test:bag");
+        let mut bag_meta = Metadata::new();
+        multilingual(&mut bag_meta, &bag, &dc).unwrap();
+        assert_eq!(
+            bag_meta.values("test:bag"),
+            &[] as &[String],
+            "property.name is test:bag so alternatives looks up test:bag"
+        );
+        assert_eq!(
+            dc.multilingual_values("dc:title"),
+            vec!["Default".to_owned(), "English".to_owned()]
+        );
+    }
 }

@@ -1,6 +1,8 @@
 //! jempbox 1.8.17's `XMPMetadata.getSchemaByClass` and the `XMPSchema`
 //! getters Tika calls, over [`Dom`].
 
+use std::collections::HashSet;
+
 use super::dom::{DOCUMENT, Dom};
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 
@@ -143,27 +145,24 @@ impl Schema<'_> {
             .unwrap_or_default()
     }
 
-    /// `getLanguagePropertyLanguages(name)`: each item's `xml:lang`, ""
-    /// where it has none.
-    pub(super) fn languages(&self, name: &str) -> Vec<String> {
-        self.alternatives(name)
-            .into_iter()
-            .map(|item| {
-                self.dom
-                    .attribute(item, "xml:lang")
-                    .unwrap_or_default()
-                    .to_owned()
-            })
-            .collect()
-    }
-
-    /// `getLanguageProperty(name, language)` for a language listed by
-    /// [`Self::languages`]: the first item in that language.
-    pub(super) fn language_property(&self, name: &str, language: &str) -> Option<String> {
-        self.alternatives(name)
-            .into_iter()
-            .find(|&item| self.dom.attribute(item, "xml:lang").unwrap_or_default() == language)
-            .map(|item| self.dom.string_value(item))
+    /// The first non-empty value for each `xml:lang` (or `""` when absent)
+    /// under the first `rdf:Alt` of `name`, in language discovery order.
+    /// When a language's first item is empty, later items for that language
+    /// are still ignored (first-wins per language).
+    pub(super) fn multilingual_values(&self, name: &str) -> Vec<String> {
+        let mut seen = HashSet::new();
+        let mut values = Vec::new();
+        for item in self.alternatives(name) {
+            let language = self.dom.attribute(item, "xml:lang").unwrap_or_default();
+            if !seen.insert(language) {
+                continue;
+            }
+            let value = self.dom.string_value(item);
+            if !value.is_empty() {
+                values.push(value);
+            }
+        }
+        values
     }
 
     /// The first `name` element under the description.
