@@ -115,6 +115,9 @@ impl Optimiser<'_> {
         while let Some((header, s2)) = spine.pop() {
             let s2 = self.statement(s2)?;
             let mut union = Statement::union(result, s2);
+            if union.unions >= self.limits.union_statements {
+                return Err(too_many_statements(self.limits.union_statements));
+            }
             union.explain = header.explain;
             union.measure = header.measure;
             union.order_list = header.order_list;
@@ -150,6 +153,9 @@ impl Optimiser<'_> {
         if members.len() == 1 {
             return Ok(statement);
         }
+        if members.len() > self.limits.union_statements {
+            return Err(too_many_statements(self.limits.union_statements));
+        }
         let (column_selector, column_list, selectors) =
             (*column_selector, column_list.clone(), selectors.clone());
         let mut union: Option<Statement> = None;
@@ -177,7 +183,11 @@ impl Optimiser<'_> {
                 Some(union) => {
                     let s1 = self.statement(union)?;
                     let s2 = self.statement(s)?;
-                    Statement::union(s1, s2)
+                    let union = Statement::union(s1, s2);
+                    if union.unions >= self.limits.union_statements {
+                        return Err(too_many_statements(self.limits.union_statements));
+                    }
+                    union
                 }
             });
         }
@@ -849,5 +859,25 @@ mod tests {
             ..Limits::IMAGE
         };
         assert_eq!(refusal(&or_chain(3), limits).refusal, Some("R-query-heap"));
+    }
+
+    #[test]
+    fn multi_branch_unions_exceeding_limit_fail_promptly() {
+        let small = Limits {
+            union_statements: 16,
+            ..Limits::IMAGE
+        };
+        assert_eq!(
+            refusal(&or_chain(1001), small).refusal,
+            Some("R-query-stack-depth")
+        );
+
+        let branches: Vec<String> = (0..64).map(|i| format!("b{i}")).collect();
+        let ors: Vec<String> = (0..200).map(|i| format!("@p{i} = 1")).collect();
+        let multi_branch = format!("/jcr:root/({})/*[{}]", branches.join("|"), ors.join(" or "));
+        assert_eq!(
+            refusal(&multi_branch, Limits::IMAGE).refusal,
+            Some("R-query-stack-depth")
+        );
     }
 }
