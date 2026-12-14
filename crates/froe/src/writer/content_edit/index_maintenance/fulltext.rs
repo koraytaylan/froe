@@ -757,17 +757,33 @@ pub(super) fn sync_lucene_failure(index_path: &str, error: crate::Error) -> Edit
 
 /// A fresh private directory for the segment and the spill runs.
 pub(super) fn scratch_directory() -> EditResult<std::path::PathBuf> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos());
-    let path = std::env::temp_dir().join(format!(
-        "froe-sync-lucene-{}-{nanos}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&path).map_err(crate::Error::from)?;
-    Ok(path)
+    const MAX_ATTEMPTS: usize = 32;
+    let base = std::env::temp_dir();
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        builder.mode(0o700);
+    }
+    for attempt in 1..=MAX_ATTEMPTS {
+        let path = base.join(format!(
+            "froe-sync-lucene-{}-{:08x}{:08x}",
+            std::process::id(),
+            crate::writer::identifier_generator::random_u32(),
+            crate::writer::identifier_generator::random_u32()
+        ));
+        match builder.create(&path) {
+            Ok(()) => return Ok(path),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::AlreadyExists && attempt < MAX_ATTEMPTS => {}
+            Err(error) => return Err(crate::Error::from(error).into()),
+        }
+    }
+    Err(crate::Error::from(std::io::Error::new(
+        std::io::ErrorKind::AlreadyExists,
+        "failed to create a unique scratch directory",
+    ))
+    .into())
 }
 
 /// A scratch directory removed when it goes out of scope.
@@ -776,5 +792,19 @@ pub(super) struct RemovedOnDrop(pub(super) std::path::PathBuf);
 impl Drop for RemovedOnDrop {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn scratch_directory_has_private_mode_0700() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let guard = super::RemovedOnDrop(super::scratch_directory().unwrap());
+        let metadata = std::fs::symlink_metadata(&guard.0).unwrap();
+        assert!(metadata.file_type().is_dir());
+        assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
     }
 }

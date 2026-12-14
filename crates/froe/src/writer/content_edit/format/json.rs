@@ -115,6 +115,9 @@ impl Reader<'_> {
             .bytes
             .get(self.at..self.at + 4)
             .ok_or_else(|| self.malformed("truncated \\u escape"))?;
+        if !digits.iter().all(u8::is_ascii_hexdigit) {
+            return Err(self.malformed("invalid \\u escape"));
+        }
         let text = std::str::from_utf8(digits).map_err(|_| self.malformed("invalid \\u escape"))?;
         let value =
             u32::from_str_radix(text, 16).map_err(|_| self.malformed("invalid \\u escape"))?;

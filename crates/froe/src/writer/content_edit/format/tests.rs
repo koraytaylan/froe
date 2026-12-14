@@ -796,3 +796,12 @@ fn generated_values_are_read_from_entries_and_from_an_outcome() {
         assert_eq!((error.line, error.field.as_str()), (2, field), "{line}");
     }
 }
+
+#[test]
+fn unicode_escape_with_leading_plus_is_rejected_by_batch_parser() {
+    let line =
+        br#"{"op":"set","path":"/a","property":"p","value":{"type":"String","value":"\u+041"}}"#;
+    let error = parse_batch(&line[..]).expect_err(r"\u+041 must be rejected");
+    assert_eq!(error.line, 1);
+    assert!(matches!(error.problem, FormatProblem::MalformedJson { .. }));
+}

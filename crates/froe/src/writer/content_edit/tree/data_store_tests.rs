@@ -557,9 +557,26 @@ fn binaries_created_under_the_lock_other_than_the_plans_are_refused() {
 }
 
 #[cfg(unix)]
+fn assert_external_reads_refuse_symlink(store: &DataStore, name: &str) {
+    use super::{ExternalBlobProblem, external_content, external_length, external_source};
+
+    assert!(matches!(
+        external_content(Some(store), name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_length(Some(store), name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+    assert!(matches!(
+        external_source(Some(store), name),
+        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
+    ));
+}
+
+#[cfg(unix)]
 #[test]
 fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
-    use super::{ExternalBlobProblem, external_content, external_length, external_source};
     let scratch = Scratch::new("data-store-external-symlinks");
     let root = scratch.0.join("root");
     let outside = scratch.0.join("outside");
@@ -576,19 +593,7 @@ fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
     std::fs::create_dir_all(record.parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&outside_file, &record).unwrap();
     let store = data_store(&root, 4096, false);
-
-    assert!(matches!(
-        external_content(Some(&store), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
-    assert!(matches!(
-        external_length(Some(&store), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
-    assert!(matches!(
-        external_source(Some(&store), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
+    assert_external_reads_refuse_symlink(&store, &name);
 
     // 2. Symlink at the `xx/` intermediate directory.
     let root2 = scratch.0.join("root2");
@@ -598,19 +603,7 @@ fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
     std::fs::write(outside_sub.join(&name), &payload).unwrap();
     std::os::unix::fs::symlink(&outside, root2.join(&name[0..2])).unwrap();
     let store2 = data_store(&root2, 4096, false);
-
-    assert!(matches!(
-        external_content(Some(&store2), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
-    assert!(matches!(
-        external_length(Some(&store2), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
-    assert!(matches!(
-        external_source(Some(&store2), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
+    assert_external_reads_refuse_symlink(&store2, &name);
 
     // 3. Symlink at the data-store root itself.
     let real_root = scratch.0.join("real_root");
@@ -626,15 +619,24 @@ fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
         writes: false,
         shadow: None,
     };
+    assert_external_reads_refuse_symlink(&store3, &name);
+}
 
-    assert!(matches!(
-        external_content(Some(&store3), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
-    assert!(matches!(
-        external_length(Some(&store3), &name),
-        Err(ExternalBlobProblem::Unreadable(ref message)) if message.contains("follows no link")
-    ));
+#[cfg(unix)]
+#[test]
+fn shadow_directory_has_private_mode_0700() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = Scratch::new("data-store-shadow-mode");
+    let store = DataStore::open(&DataStoreOptions::new(&scratch.0), &[]).unwrap();
+    let payload = content(20_000);
+    let mut writer = writer();
+    write_binary_value(&mut writer, payload.as_slice(), Some(&store)).unwrap();
+
+    let shadow_root = store.shadow.as_ref().unwrap().root_dir().unwrap();
+    let metadata = std::fs::symlink_metadata(&shadow_root).unwrap();
+    assert!(metadata.file_type().is_dir());
+    assert_eq!(metadata.permissions().mode() & 0o777, 0o700);
 }
 
 #[cfg(unix)]

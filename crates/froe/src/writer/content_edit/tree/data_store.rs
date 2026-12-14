@@ -108,46 +108,98 @@ pub(crate) struct DataStore {
 /// A private scratch directory of records a hashing store computed.
 #[derive(Debug)]
 struct Shadow {
-    root: PathBuf,
+    root: std::sync::Mutex<Option<PathBuf>>,
 }
 
 impl Shadow {
     fn new() -> std::sync::Arc<Self> {
         std::sync::Arc::new(Shadow {
-            root: std::env::temp_dir().join(format!(
+            root: std::sync::Mutex::new(None),
+        })
+    }
+
+    fn root_dir(&self) -> Option<PathBuf> {
+        self.root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The shadow copy of record `name`, once the directory exists.
+    fn record(&self, name: &str) -> Option<PathBuf> {
+        self.root_dir().map(|root| root.join(name))
+    }
+
+    fn ensure_root(&self) -> Result<PathBuf> {
+        const MAX_ATTEMPTS: usize = 32;
+        let mut guard = self
+            .root
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(root) = guard.as_ref() {
+            return Ok(root.clone());
+        }
+        let base = std::env::temp_dir();
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt as _;
+            builder.mode(0o700);
+        }
+        for attempt in 1..=MAX_ATTEMPTS {
+            let candidate = base.join(format!(
                 "froe-data-store-shadow-{}-{:08x}{:08x}",
                 std::process::id(),
                 crate::writer::identifier_generator::random_u32(),
                 crate::writer::identifier_generator::random_u32()
-            )),
-        })
-    }
-
-    /// The shadow copy of record `name`.
-    fn record(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+            ));
+            match builder.create(&candidate) {
+                Ok(()) => {
+                    *guard = Some(candidate.clone());
+                    return Ok(candidate);
+                }
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists && attempt < MAX_ATTEMPTS => {}
+                Err(error) => return Err(with_path(&candidate, &error)),
+            }
+        }
+        Err(Error::InputOutput(std::io::Error::new(
+            ErrorKind::AlreadyExists,
+            "failed to create a unique data-store shadow directory",
+        )))
     }
 
     /// Opens the shadow copy of a record being hashed.
     fn create(&self) -> Result<(PathBuf, File)> {
-        std::fs::create_dir_all(&self.root).map_err(|error| with_path(&self.root, &error))?;
-        let path = self.root.join(format!(
-            "tmp{}{}.tmp",
-            crate::writer::identifier_generator::random_u32(),
-            crate::writer::identifier_generator::random_u32()
-        ));
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| with_path(&path, &error))?;
-        Ok((path, file))
+        const MAX_ATTEMPTS: usize = 16;
+        let root = self.ensure_root()?;
+        for attempt in 1..=MAX_ATTEMPTS {
+            let path = root.join(format!(
+                "tmp{}{}.tmp",
+                crate::writer::identifier_generator::random_u32(),
+                crate::writer::identifier_generator::random_u32()
+            ));
+            match File::options().write(true).create_new(true).open(&path) {
+                Ok(file) => return Ok((path, file)),
+                Err(error)
+                    if error.kind() == ErrorKind::AlreadyExists && attempt < MAX_ATTEMPTS => {}
+                Err(error) => return Err(with_path(&path, &error)),
+            }
+        }
+        Err(Error::InputOutput(std::io::Error::new(
+            ErrorKind::AlreadyExists,
+            "failed to create a unique shadow temporary file",
+        )))
     }
 }
 
 impl Drop for Shadow {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        if let Ok(mut guard) = self.root.lock()
+            && let Some(root) = guard.take()
+        {
+            let _ = std::fs::remove_dir_all(root);
+        }
     }
 }
 
@@ -311,8 +363,13 @@ impl DataStore {
             })?;
         drop(file);
         let name = lower_hex(&sha.finish());
-        std::fs::rename(&temporary, shadow.record(&name))
-            .map_err(|error| with_path(&temporary, &error))?;
+        let destination = shadow.record(&name).ok_or_else(|| {
+            Error::InputOutput(std::io::Error::new(
+                ErrorKind::NotFound,
+                "data-store shadow directory missing after create",
+            ))
+        })?;
+        std::fs::rename(&temporary, destination).map_err(|error| with_path(&temporary, &error))?;
         Ok((name, length))
     }
 
@@ -368,6 +425,7 @@ impl DataStore {
     /// Publishes the fsynced `temporary` as the record `name` of `length`
     /// bytes, or confirms the record already there.
     fn place(&self, temporary: &Path, name: &str, length: u64) -> Result<()> {
+        const MAX_PLACE_ATTEMPTS: usize = 8;
         let mut directories = vec![self.root.clone()];
         for level in 0..3 {
             let directory = directories[level].join(&name[level * 2..level * 2 + 2]);
@@ -375,7 +433,6 @@ impl DataStore {
             directories.push(directory);
         }
         let target = directories[3].join(name);
-        const MAX_PLACE_ATTEMPTS: usize = 8;
         let mut placed = existing_record(&target, length)?;
         for _ in 0..MAX_PLACE_ATTEMPTS {
             if placed {
@@ -694,11 +751,12 @@ fn record_file(
     let name = record_name(identifier).ok_or_else(|| {
         ExternalBlobProblem::Unreadable(format!("{identifier} names no data-store record"))
     })?;
-    if let Some(shadow) = &data_store.shadow {
-        let shadowed = shadow.record(name);
+    if let Some(shadow) = &data_store.shadow
+        && let (Some(shadow_root), Some(shadowed)) = (shadow.root_dir(), shadow.record(name))
+    {
         match std::fs::symlink_metadata(&shadowed) {
             Ok(metadata) if metadata.file_type().is_file() => {
-                check_real_directory(&shadow.root, identifier)?;
+                check_real_directory(&shadow_root, identifier)?;
                 return Ok(shadowed);
             }
             Ok(_) => {
