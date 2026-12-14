@@ -25,6 +25,9 @@ use crate::tika::{ExtractionError, embedded, mime};
 
 /// `AbstractPDF2XHTML.MAX_RECURSION_DEPTH`.
 const MAXIMUM_DEPTH: usize = 100;
+/// Maximum cumulative entry puts across a `/EmbeddedFiles` tree walk so a
+/// shared-node DAG cannot multiply entries exponentially.
+const MAX_EMBEDDED_PUTS: usize = 100_000;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: Property =
     Property::bag("X-TIKA:EXCEPTION:embedded_stream_exception");
@@ -41,9 +44,6 @@ struct Entries {
     positions: HashMap<String, usize>,
 }
 
-/// A name tree key and its file specification.
-type NameEntry = (String, Option<Node>);
-
 impl Entries {
     /// `put`.
     fn put(&mut self, key: String, value: Option<Node>) {
@@ -55,11 +55,30 @@ impl Entries {
         }
     }
 
-    /// Every put of `other`, in order.
-    fn put_all(&mut self, other: &Self) {
-        for (key, value) in &other.list {
-            self.put(key.clone(), value.clone());
+    /// `put`, enforcing the cumulative tree-walk entry budget.
+    fn put_budgeted(
+        &mut self,
+        key: String,
+        value: Option<Node>,
+        puts: &mut usize,
+    ) -> PdfResult<()> {
+        *puts += 1;
+        if *puts > MAX_EMBEDDED_PUTS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "embedded files tree walk exceeds entry budget".to_owned(),
+            ));
         }
+        self.put(key, value);
+        Ok(())
+    }
+
+    /// Every put of `other`, in order, within `puts` budget.
+    fn put_all(&mut self, other: &Self, puts: &mut usize) -> PdfResult<()> {
+        for (key, value) in &other.list {
+            self.put_budgeted(key.clone(), value.clone(), puts)?;
+        }
+        Ok(())
     }
 }
 
@@ -88,6 +107,8 @@ struct TreeWalk<'a> {
     objects: &'a crate::tika::pdf::cos::Objects,
     /// The nodes walked so far, by identity.
     visits: HashMap<usize, Visit>,
+    /// Cumulative entry puts performed across the walk.
+    puts: usize,
 }
 
 impl TreeWalk<'_> {
@@ -112,13 +133,8 @@ impl TreeWalk<'_> {
             None => {}
         }
         self.visits.insert(node.identity(), Visit::Active);
-        let mut entries = Entries::default();
         // `getNames()`, whose `IOException` the walk swallows.
-        if let Some(names) = self.names(node)? {
-            for (key, value) in names {
-                entries.put(key, value);
-            }
-        }
+        let mut entries = self.names(node)?.unwrap_or_default();
         let mut height = 0;
         if let Some(kids) = lookup::array(self.objects, node.dictionary(), "Kids")? {
             for kid in kids.iter() {
@@ -128,7 +144,7 @@ impl TreeWalk<'_> {
                 match self.walk(kid.as_ref(), depth + 1)? {
                     Walk::TooDeep => return Ok(Walk::TooDeep),
                     Walk::Done(kid_entries, kid_height) => {
-                        entries.put_all(&kid_entries);
+                        entries.put_all(&kid_entries, &mut self.puts)?;
                         height = height.max(kid_height + 1);
                     }
                 }
@@ -144,7 +160,7 @@ impl TreeWalk<'_> {
     /// `LinkedHashMap` of key strings to file specifications, `None` for
     /// no `/Names` array or where it throws its `IOException` (a key that
     /// is not a string, a value that is not a dictionary).
-    fn names(&self, node: &Node) -> PdfResult<Option<Vec<NameEntry>>> {
+    fn names(&mut self, node: &Node) -> PdfResult<Option<Entries>> {
         let Some(array) = lookup::array(self.objects, node.dictionary(), "Names")? else {
             return Ok(None);
         };
@@ -161,10 +177,10 @@ impl TreeWalk<'_> {
                     None => return Ok(None),
                 },
             };
-            names.put(text_string(&key), value);
+            names.put_budgeted(text_string(&key), value, &mut self.puts)?;
             index += 2;
         }
-        Ok(Some(names.list))
+        Ok(Some(names))
     }
 }
 
@@ -188,6 +204,7 @@ impl Extraction<'_, '_, '_> {
         let mut walk = TreeWalk {
             objects,
             visits: HashMap::new(),
+            puts: 0,
         };
         let entries = match walk.walk(Some(&tree), 0)? {
             Walk::TooDeep => return Err(PdfError::Io("Hit max recursion depth".to_owned())),
@@ -328,15 +345,26 @@ pub(super) fn record_stream_exception(document: &mut Document<'_>, message: &str
 
 #[cfg(test)]
 mod tests {
-    use super::embedded_failure;
+    use std::collections::HashMap;
+    use std::rc::Rc;
+
+    use super::super::lookup::Node;
+    use super::{TreeWalk, Walk, embedded_failure};
     use crate::tika::ExtractionError;
-    use crate::tika::pdf::cos::PdfError;
+    use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError};
     use crate::tika::sink::Halt;
 
     fn failed(reason: &str) -> Halt {
         Halt::Error(ExtractionError::Failed {
             reason: reason.to_owned(),
         })
+    }
+
+    fn key(number: u64) -> ObjectKey {
+        ObjectKey {
+            number,
+            generation: 0,
+        }
     }
 
     #[test]
@@ -359,5 +387,111 @@ mod tests {
                 "{reason}"
             );
         }
+    }
+
+    #[test]
+    fn deep_high_fanout_embedded_files_dag_hits_entry_budget() {
+        let mut objects = Objects::default();
+
+        // Leaf node with 500 distinct entries.
+        let leaf_key = key(100);
+        let mut names = Vec::with_capacity(1_000);
+        for index in 0..500 {
+            names.push(Object::String(Rc::from(format!("f{index}").into_bytes())));
+            names.push(Object::Dictionary(Rc::new(Dictionary::new())));
+        }
+        let mut leaf_dict = Dictionary::new();
+        leaf_dict.set("Names", Object::Array(Rc::new(names)));
+        objects
+            .table
+            .insert(leaf_key, Ok(Object::Dictionary(Rc::new(leaf_dict))));
+
+        // Chain of 15 levels (well below MAXIMUM_DEPTH = 100), each with 20 kids
+        // referencing the next level down: 15 * 20 * 500 > MAX_EMBEDDED_PUTS.
+        let mut child_key = leaf_key;
+        for level in (1..=15_u64).rev() {
+            let mut node_dict = Dictionary::new();
+            node_dict.set(
+                "Kids",
+                Object::Array(Rc::new(vec![Object::Reference(child_key); 20])),
+            );
+            let node_key = key(level);
+            objects
+                .table
+                .insert(node_key, Ok(Object::Dictionary(Rc::new(node_dict))));
+            child_key = node_key;
+        }
+
+        let root_obj = objects.table.get(&child_key).unwrap().as_ref().unwrap();
+        let root = Node::of(root_obj).unwrap();
+        let mut walk = TreeWalk {
+            objects: &objects,
+            visits: HashMap::new(),
+            puts: 0,
+        };
+        assert!(matches!(
+            walk.walk(Some(&root), 0),
+            Err(PdfError::Undecidable(crate::tika::Undecidable::Heap, _))
+        ));
+    }
+
+    #[test]
+    fn tree_walk_preserves_first_put_order_overwrite_and_height_depth_checks() {
+        let objects = Objects::default();
+        let mut first_val = Dictionary::new();
+        first_val.set("V", Object::Integer(1));
+        let mut second_val = Dictionary::new();
+        second_val.set("V", Object::Integer(2));
+
+        let mut kid1 = Dictionary::new();
+        kid1.set(
+            "Names",
+            Object::Array(Rc::new(vec![
+                Object::String(Rc::from(b"a".as_slice())),
+                Object::Dictionary(Rc::new(first_val)),
+                Object::String(Rc::from(b"b".as_slice())),
+                Object::Dictionary(Rc::new(Dictionary::new())),
+            ])),
+        );
+        let mut kid2 = Dictionary::new();
+        kid2.set(
+            "Names",
+            Object::Array(Rc::new(vec![
+                Object::String(Rc::from(b"a".as_slice())),
+                Object::Dictionary(Rc::new(second_val)),
+            ])),
+        );
+        let mut root_dict = Dictionary::new();
+        root_dict.set(
+            "Kids",
+            Object::Array(Rc::new(vec![
+                Object::Dictionary(Rc::new(kid1)),
+                Object::Dictionary(Rc::new(kid2)),
+            ])),
+        );
+        let root = Node::of(&Object::Dictionary(Rc::new(root_dict))).unwrap();
+
+        let mut walk = TreeWalk {
+            objects: &objects,
+            visits: HashMap::new(),
+            puts: 0,
+        };
+        let Walk::Done(entries, height) = walk.walk(Some(&root), 0).unwrap() else {
+            panic!("expected Walk::Done");
+        };
+        assert_eq!(height, 1);
+        assert_eq!(entries.list.len(), 2);
+        assert_eq!(entries.list[0].0, "a");
+        assert_eq!(
+            entries.list[0].1.as_ref().unwrap().dictionary().get("V"),
+            Some(&Object::Integer(2))
+        );
+        assert_eq!(entries.list[1].0, "b");
+
+        // Re-walking cached subtree at depth == MAXIMUM_DEPTH must yield TooDeep.
+        assert!(matches!(
+            walk.walk(Some(&root), super::MAXIMUM_DEPTH),
+            Ok(Walk::TooDeep)
+        ));
     }
 }
