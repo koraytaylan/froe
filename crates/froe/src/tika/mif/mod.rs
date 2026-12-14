@@ -155,16 +155,6 @@ pub(crate) fn parse_from(
     reader
         .reset()
         .map_err(|_| Halt::failed("IOException: Mark invalid"))?;
-    // Each unit with where the entry's reads stood once it was read.
-    let mut text = Vec::new();
-    let mut read_at = Vec::new();
-    while let Some(unit) = reader.read() {
-        text.push(unit);
-        if entry {
-            read_at.push((reader.input().position() as u64, reader.input().past_end()));
-        }
-    }
-    let complete = !threw(&reader);
     // The metadata, before the head.
     document
         .metadata
@@ -173,19 +163,12 @@ pub(crate) fn parse_from(
         .metadata
         .set_name("Content-Type", FIRST_SUPPORTED_TYPE);
     document.bytes_read = content.len() as u64;
-    let end_of_data = (content.len() as u64, true);
-    extractor::extract(&text, complete, document, &mut |end, document| {
-        if entry {
-            let (position, past_end) = read_at.get(end).copied().unwrap_or(end_of_data);
-            document.bytes_read = position;
-            document.input.past_end.set(past_end);
-        }
-    })?;
-    if !complete {
+    extractor::extract(&mut reader, content.len() as u64, entry, document)?;
+    if threw(&reader) {
         return Err(Halt::failed(ENTRY_THREW));
     }
     if entry {
-        document.bytes_read = end_of_data.0;
+        document.bytes_read = content.len() as u64;
         document.input.past_end.set(true);
     }
     document.end_document()
@@ -238,5 +221,36 @@ fn check_version(line: &[u16]) -> Step {
         Ok(())
     } else {
         unsupported()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::java_charset::JdkCharsets;
+
+    #[test]
+    fn large_stream_of_blank_lines_completes_streaming() {
+        let header = b"<MIFFile 9>\n";
+        let footer = b"<Para\n <ParaLine\n  <String `ok'>\n > # end of ParaLine\n> # end of Para\n";
+        let blank_lines = 2_000_000_usize;
+        let mut content = Vec::with_capacity(header.len() + blank_lines + footer.len());
+        content.extend_from_slice(header);
+        content.resize(header.len() + blank_lines, b'\n');
+        content.extend_from_slice(footer);
+
+        let mut metadata = Metadata::new();
+        metadata.set_name("Content-Type", "application/vnd.mif; charset=UTF-8");
+        let mut document = Document::new(&mut metadata, None);
+        document.input.end = InputEnd::EntryEnds;
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let outcome = parse_from(&content, &mut document, options, BlobStream::Remaining);
+        let text = document.finish(outcome).unwrap();
+        assert_eq!(text, "\n\n\n\n\n\nok\n");
+        assert_eq!(metadata.get("PageCount"), Some("0"));
+        assert_eq!(metadata.get("TotalPageCount"), Some("0"));
     }
 }

@@ -19,6 +19,7 @@
 //! head when nothing was written, so they then add head newlines.
 
 use super::super::sink::{Document, Step};
+use crate::java_charset::stream::TextReader;
 
 /// Java's `String.trim`: every char up to U+0020 off both ends.
 fn trim(line: &[u16]) -> &[u16] {
@@ -181,83 +182,101 @@ fn is(units: &[u16], text: &str) -> bool {
     units.iter().copied().eq(text.encode_utf16())
 }
 
-/// The lines `BufferedReader.readLine` returns.
-fn lines(text: &[u16]) -> Vec<(&[u16], usize)> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let mut index = 0;
-    while index < text.len() {
-        match text[index] {
-            0x0A => {
-                lines.push((&text[start..index], index));
-                index += 1;
-                start = index;
-            }
-            0x0D => {
-                lines.push((&text[start..index], index));
-                index += 1;
-                if text.get(index) == Some(&0x0A) {
-                    index += 1;
-                }
-                start = index;
-            }
-            _ => index += 1,
-        }
-    }
-    if start < text.len() {
-        lines.push((&text[start..], text.len()));
-    }
-    lines
+/// Streams lines from a [`TextReader`] with `BufferedReader.readLine`
+/// boundaries (`\n`, `\r`, `\r\n`), capturing `(position, past_end)` at
+/// each line terminator.
+#[derive(Default)]
+struct LineReader {
+    after_cr: bool,
+    line: Vec<u16>,
 }
 
-/// `MIFExtractor.parse` into `MIFContentHandler` over `document`, for
-/// the lines `readLine` returns from `text`; `at_line` learns, before each
-/// line is handled, the index of the unit that ended it (`text.len()` for
-/// a last line the end of the data ended). Where the reader threw,
-/// `complete` is false: the text after the last terminator is lost with
-/// the throw, and the handler never ends the document.
-pub(super) fn extract(
-    text: &[u16],
-    complete: bool,
+impl LineReader {
+    /// Reads the next line into `self.line`, returning `(position, past_end)`
+    /// at its terminator (or `(content_len, true)` for a final unterminated
+    /// non-empty line when the stream did not throw).
+    fn next_line(&mut self, reader: &mut TextReader<'_>, content_len: u64) -> Option<(u64, bool)> {
+        self.line.clear();
+        while let Some(unit) = reader.read() {
+            if self.after_cr && unit == 0x0A {
+                self.after_cr = false;
+                continue;
+            }
+            self.after_cr = false;
+            if unit == 0x0A || unit == 0x0D {
+                self.after_cr = unit == 0x0D;
+                return Some((reader.input().position() as u64, reader.input().past_end()));
+            }
+            self.line.push(unit);
+        }
+        (!reader.input().threw() && !self.line.is_empty()).then_some((content_len, true))
+    }
+}
+
+/// Processes one decoded line through `MIFExtractor`'s open-tag stack and
+/// `handler`.
+fn handle_line(
+    line: &[u16],
+    open: &mut Vec<Vec<u16>>,
+    handler: &mut Handler,
     document: &mut Document<'_>,
-    at_line: &mut dyn FnMut(usize, &mut Document<'_>),
+) -> Step {
+    let trimmed = trim(line);
+    if line.contains(&LT) && !line.contains(&GT) {
+        if let Some(name) = open_tag(trimmed) {
+            open.push(name.to_vec());
+            handler.start(name, document)?;
+        }
+    } else if trimmed.first() == Some(&GT) {
+        // `EmptyStackException` is swallowed: nothing happens.
+        let Some(parent) = open.last() else {
+            return Ok(());
+        };
+        let word = trimmed
+            .iter()
+            .rposition(|&unit| unit == u16::from(b' '))
+            .map_or(trimmed, |space| &trimmed[space + 1..]);
+        if word == parent.as_slice() {
+            let popped = open.pop().expect("checked non-empty");
+            handler.end(&popped, document)?;
+        } else {
+            handler.end(parent, document)?;
+        }
+    } else if let Some((name, value)) = whole_tag(trimmed) {
+        // `processTag`.
+        handler.start(name, document)?;
+        let value = value.strip_prefix(&[u16::from(b'`')]).unwrap_or(value);
+        let value = value.strip_suffix(&[u16::from(b'\'')]).unwrap_or(value);
+        handler.characters(&escape_xml(value), document)?;
+        handler.end(name, document)?;
+    }
+    Ok(())
+}
+
+/// `MIFExtractor.parse` into `MIFContentHandler` over `document`, streaming
+/// lines directly from `reader`. For a zip entry (`entry`),
+/// `document.bytes_read` and `document.input.past_end` are updated before
+/// each line is handled with the stream state at that line's terminator
+/// (`(content_len, true)` for a final unterminated line). Where the reader
+/// threw, any trailing unterminated text is lost with the throw, and the
+/// handler never ends the document.
+pub(super) fn extract(
+    reader: &mut TextReader<'_>,
+    content_len: u64,
+    entry: bool,
+    document: &mut Document<'_>,
 ) -> Step {
     let mut handler = Handler::default();
-    let mut open: Vec<&[u16]> = Vec::new();
-    for (line, end) in lines(text) {
-        if !complete && end == text.len() {
-            break;
+    let mut open: Vec<Vec<u16>> = Vec::new();
+    let mut lines = LineReader::default();
+    while let Some((position, past_end)) = lines.next_line(reader, content_len) {
+        if entry {
+            document.bytes_read = position;
+            document.input.past_end.set(past_end);
         }
-        at_line(end, document);
-        let trimmed = trim(line);
-        if line.contains(&LT) && !line.contains(&GT) {
-            if let Some(name) = open_tag(trimmed) {
-                open.push(name);
-                handler.start(name, document)?;
-            }
-        } else if trimmed.first() == Some(&GT) {
-            // `EmptyStackException` is swallowed: nothing happens.
-            let Some(&parent) = open.last() else {
-                continue;
-            };
-            let word = trimmed
-                .iter()
-                .rposition(|&unit| unit == u16::from(b' '))
-                .map_or(trimmed, |space| &trimmed[space + 1..]);
-            if word == parent {
-                open.pop();
-            }
-            handler.end(parent, document)?;
-        } else if let Some((name, value)) = whole_tag(trimmed) {
-            // `processTag`.
-            handler.start(name, document)?;
-            let value = value.strip_prefix(&[u16::from(b'`')]).unwrap_or(value);
-            let value = value.strip_suffix(&[u16::from(b'\'')]).unwrap_or(value);
-            handler.characters(&escape_xml(value), document)?;
-            handler.end(name, document)?;
-        }
+        handle_line(&lines.line, &mut open, &mut handler, document)?;
     }
-    if complete {
+    if !reader.input().threw() {
         handler.end_document(document);
     }
     Ok(())
@@ -288,20 +307,19 @@ mod tests {
 
     #[test]
     fn lines_end_as_read_line_ends_them() {
-        let text = units("a\r\nb\rc\n\nd");
-        let found: Vec<(Vec<u16>, usize)> = lines(&text)
-            .into_iter()
-            .map(|(line, end)| (line.to_vec(), end))
-            .collect();
+        use crate::java_charset::{Charset, stream::Availability, stream::ByteStream};
+
+        let bytes = b"a\r\nb\rc\n\nd";
+        let decoder = Charset::fixed("UTF-8").new_decoder();
+        let mut reader = TextReader::new(ByteStream::new(bytes, Availability::Remaining), decoder);
+        let mut lines = LineReader::default();
+        let mut found = Vec::new();
+        while lines.next_line(&mut reader, bytes.len() as u64).is_some() {
+            found.push(lines.line.clone());
+        }
         assert_eq!(
             found,
-            vec![
-                (units("a"), 1),
-                (units("b"), 4),
-                (units("c"), 6),
-                (units(""), 7),
-                (units("d"), 9)
-            ]
+            vec![units("a"), units("b"), units("c"), units(""), units("d"),]
         );
         assert_eq!(trim(&units("\u{1} x \u{0}")), units("x").as_slice());
     }
