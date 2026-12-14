@@ -61,6 +61,7 @@ fn stage_manifest_upgrade(
     let guard = UncommittedFile::new(temporary_path.clone());
     temporary.write_all(&output)?;
     preserve_file_metadata(&temporary, &metadata)?;
+    temporary.sync_all()?;
     let temporary_identity = temporary.metadata()?;
     drop(temporary);
     let temporary_certificate = certify_manifest_file(
@@ -282,7 +283,9 @@ pub(super) fn open_verified_manifest_file(
         });
     }
     let mut actual = Vec::new();
-    file.read_to_end(&mut actual)?;
+    (&mut file)
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut actual)?;
     if actual != expected {
         return Err(Error::InvalidFormat {
             details: format!("{label} {} changed before publication", path.display()),
@@ -638,5 +641,72 @@ mod tests {
                     .starts_with("manifest.cleaning."))
         );
         Repository::open(&directory.path).expect("healthy v2 repository");
+    }
+
+    #[test]
+    fn upgrade_manifest_atomically_upgrades_cleanly_and_leaves_no_staging_file() {
+        let directory = TestDirectory::repository("manifest-atomic-upgrade-clean");
+        let manifest_path = directory.path.join("manifest");
+        std::fs::write(&manifest_path, b"custom.property=kept\nstore.version=1\n")
+            .expect("write v1 manifest");
+
+        upgrade_manifest_atomically(&directory.path).expect("upgrade manifest atomically");
+
+        assert_eq!(
+            crate::store::read_manifest_store_version(&manifest_path).expect("read version"),
+            2
+        );
+        let upgraded = std::fs::read_to_string(&manifest_path).expect("read manifest");
+        assert!(upgraded.contains("custom.property=kept"));
+        assert!(upgraded.ends_with("store.version=2\n"));
+        assert!(
+            !std::fs::read_dir(&directory.path)
+                .expect("read directory")
+                .any(|entry| entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("manifest.cleaning."))
+        );
+    }
+
+    #[test]
+    fn certification_rejects_oversized_manifest_with_bounded_read() {
+        let directory = TestDirectory::new("manifest-oversized-certification");
+        let staged = directory.path.join("manifest.cleaning.000");
+        let expected = b"custom.property=kept\nstore.version=2\n";
+        std::fs::write(&staged, expected).expect("write staged manifest");
+        let expected_identity = std::fs::symlink_metadata(&staged).expect("staged metadata");
+        let certificate = certify_manifest_file(
+            &staged,
+            &expected_identity,
+            expected,
+            ManifestFileAccess::ReadWrite,
+            "staged manifest replacement",
+        )
+        .expect("certify staged manifest");
+
+        // Extend the same inode well past `expected.len()` so inode identity
+        // still matches and bounded reading must reject the oversized file.
+        let file = OpenOptions::new()
+            .write(true)
+            .open(&staged)
+            .expect("reopen staged manifest");
+        file.set_len(expected.len() as u64 + 1024 * 1024)
+            .expect("extend staged manifest");
+        drop(file);
+
+        let err = certificate
+            .recertify(
+                &staged,
+                expected,
+                ManifestFileAccess::ReadWrite,
+                "staged manifest replacement",
+            )
+            .expect_err("oversized manifest must fail certification");
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {err:?}"
+        );
     }
 }
