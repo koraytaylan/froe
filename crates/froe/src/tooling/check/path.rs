@@ -27,11 +27,11 @@ pub(crate) fn check_one_path(
     for corrupt_path in &path_to_check.corrupt_paths {
         match resolve_relative(&node, corrupt_path) {
             Ok(Some(corrupt_node)) => {
-                if let Err(reason) =
-                    check_node_shallow(provider, corrupt_node.record_identifier(), binary_check)
+                if let Err(error) =
+                    corrupt_node.verify_properties_shallow(binary_check == BinaryCheck::EveryBlock)
                 {
                     return Err(format!(
-                        "previously corrupt path {}: {reason}",
+                        "previously corrupt path {}: {error}",
                         display_relative(corrupt_path)
                     ));
                 }

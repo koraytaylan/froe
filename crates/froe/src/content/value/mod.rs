@@ -21,8 +21,7 @@
 use std::io;
 
 use crate::content::list::{
-    MAXIMUM_LIST_SIZE, uncounted_list_entries, uncounted_list_entry,
-    uncounted_list_entry_with_provider,
+    MAXIMUM_LIST_SIZE, uncounted_list_entry, uncounted_list_entry_with_provider,
 };
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
@@ -71,32 +70,6 @@ pub fn read_value_length(
             ),
         })
     }
-}
-
-/// Concatenates the blocks of a long value: `length.div_ceil(4096)` block
-/// records of 4096 bytes each, the last one possibly shorter.
-pub(crate) fn read_block_list(
-    provider: &dyn SegmentProvider,
-    list_identifier: RecordIdentifier,
-    length: u64,
-) -> Result<Vec<u8>> {
-    let block_count = length.div_ceil(BLOCK_SIZE);
-    let block_identifiers = uncounted_list_entries(provider, list_identifier, block_count)?;
-    // Start with a bounded capacity: a corrupt length must not force a
-    // huge allocation before the block reads fail.
-    let mut content = Vec::with_capacity((length as usize).min(1 << 20));
-    let mut remaining = length;
-    for block_identifier in block_identifiers {
-        let block_length = remaining.min(BLOCK_SIZE) as usize;
-        let view = provider.segment(block_identifier.segment)?;
-        content.extend_from_slice(view.read_bytes(
-            block_identifier.record_number,
-            0,
-            block_length,
-        )?);
-        remaining -= block_length as u64;
-    }
-    Ok(content)
 }
 
 #[cfg(test)]

@@ -3,8 +3,12 @@
 
 use super::{
     BLOCK_SIZE, Error, MEDIUM_VALUE_LIMIT, RecordIdentifier, Result, SMALL_VALUE_LIMIT,
-    SegmentProvider, read_block_list, uncounted_list_entry,
+    SegmentProvider, uncounted_list_entry,
 };
+
+/// Maximum number of stored UTF-8 bytes [`read_string`] will materialize
+/// in memory (64 MiB).
+pub const MAX_STRING_MATERIALIZED_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Returns the stored UTF-8 byte length of a string record without reading
 /// or materializing its content.
@@ -97,11 +101,84 @@ pub fn read_string(provider: &dyn SegmentProvider, identifier: RecordIdentifier)
             details: format!("string of {length} bytes in record {identifier} is too long"),
         });
     }
+    if length > MAX_STRING_MATERIALIZED_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "string of {length} bytes in record {identifier} exceeds maximum materialized \
+                 size of {MAX_STRING_MATERIALIZED_BYTES} bytes"
+            ),
+        });
+    }
     let list_identifier = view.read_record_identifier(identifier.record_number, 8, 0)?;
-    let bytes = read_block_list(provider, list_identifier, length)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let block_count = length.div_ceil(BLOCK_SIZE);
+    let mut text = String::with_capacity((length as usize).min(1 << 20));
+    let mut carry = [0u8; 4];
+    let mut carry_len = 0usize;
+    let mut remaining = length;
+    for block_index in 0..block_count {
+        let block_identifier =
+            uncounted_list_entry(provider, list_identifier, block_count, block_index)?;
+        let block_length = remaining.min(BLOCK_SIZE) as usize;
+        let block_view = provider.segment(block_identifier.segment)?;
+        let block = block_view.read_bytes(block_identifier.record_number, 0, block_length)?;
+        remaining -= block_length as u64;
+        push_lossy_utf8_chunk(&mut text, &mut carry, &mut carry_len, block, remaining == 0);
+    }
+    Ok(text)
 }
 
+fn push_lossy_utf8_chunk(
+    output: &mut String,
+    carry: &mut [u8; 4],
+    carry_len: &mut usize,
+    mut block: &[u8],
+    is_last: bool,
+) {
+    if *carry_len > 0 {
+        let take = block.len().min(4 - *carry_len);
+        carry[*carry_len..*carry_len + take].copy_from_slice(&block[..take]);
+        let window_len = *carry_len + take;
+        let chunk = carry[..window_len]
+            .utf8_chunks()
+            .next()
+            .expect("carry is non-empty");
+        if chunk.valid().is_empty() {
+            if !is_last
+                && block.len() == take
+                && window_len < 4
+                && chunk.invalid().len() == window_len
+            {
+                *carry_len = window_len;
+                return;
+            }
+            output.push('\u{FFFD}');
+            let consumed = chunk.invalid().len();
+            block = &block[consumed - *carry_len..];
+        } else {
+            output.push_str(chunk.valid());
+            let consumed = chunk.valid().len();
+            block = &block[consumed - *carry_len..];
+        }
+        *carry_len = 0;
+    }
+
+    let mut chunks = block.utf8_chunks().peekable();
+    while let Some(chunk) = chunks.next() {
+        output.push_str(chunk.valid());
+        let invalid = chunk.invalid();
+        if !invalid.is_empty() {
+            if !is_last && chunks.peek().is_none() {
+                carry[..invalid.len()].copy_from_slice(invalid);
+                *carry_len = invalid.len();
+            } else {
+                output.push('\u{FFFD}');
+            }
+        }
+    }
+}
+
+/// Validates a string value record's length and readable blocks without
+/// materializing its content in memory.
 pub(crate) fn verify_string_content(
     provider: &dyn SegmentProvider,
     identifier: RecordIdentifier,
@@ -242,6 +319,99 @@ mod tests {
         assert_eq!(
             read_binary_content(&provider, identifier).expect("content"),
             text.as_bytes()
+        );
+    }
+
+    fn long_string_provider_from_bytes(bytes: &[u8]) -> (MemorySegmentProvider, RecordIdentifier) {
+        let segment = data_segment_identifier(2);
+        let mut records: Vec<(u32, u8, Vec<u8>)> = Vec::new();
+        let mut bucket = Vec::new();
+        for (block_index, chunk) in bytes.chunks(4096).enumerate() {
+            let block_record = 1 + block_index as u32;
+            records.push((block_record, 5, chunk.to_vec()));
+            bucket.extend_from_slice(&[0, 0]);
+            bucket.extend_from_slice(&block_record.to_be_bytes());
+        }
+        records.push((100, 2, bucket));
+        let mut value = ((bytes.len() as u64 - super::MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        value.extend_from_slice(&[0, 0]);
+        value.extend_from_slice(&100u32.to_be_bytes());
+        records.push((101, 4, value));
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+        (provider, RecordIdentifier::new(segment, 101))
+    }
+
+    #[test]
+    fn stream_decodes_utf8_split_across_block_boundaries() {
+        let mut bytes = Vec::new();
+        // Block 0 (4096 bytes): ends with first byte of 'é' (0xC3 0xA9).
+        bytes.resize(4095, b'a');
+        bytes.push(0xC3);
+        // Block 1 (4096 bytes): starts with 0xA9, ends with 2 bytes of '€' (0xE2 0x82 0xAC).
+        bytes.push(0xA9);
+        bytes.resize(4096 + 4094, b'b');
+        bytes.extend_from_slice(&[0xE2, 0x82]);
+        // Block 2 (4096 bytes): starts with 0xAC, ends with 1 byte of '😀' (0xF0 0x9F 0x98 0x80).
+        bytes.push(0xAC);
+        bytes.resize(2 * 4096 + 4095, b'c');
+        bytes.push(0xF0);
+        // Block 3 (4096 bytes): starts with [0x9F, 0x98, 0x80], ends with 3 bytes of '😀'.
+        bytes.extend_from_slice(&[0x9F, 0x98, 0x80]);
+        bytes.resize(3 * 4096 + 4093, b'd');
+        bytes.extend_from_slice(&[0xF0, 0x9F, 0x98]);
+        // Block 4 (4096 bytes): starts with 0x80, ends with incomplete invalid [0xE2, 0x82].
+        bytes.push(0x80);
+        bytes.resize(4 * 4096 + 4094, b'e');
+        bytes.extend_from_slice(&[0xE2, 0x82]);
+        // Block 5: starts with ASCII 'z' so [0xE2, 0x82] turns into one replacement char.
+        bytes.extend_from_slice(b"z-end");
+
+        let expected = String::from_utf8_lossy(&bytes).into_owned();
+        let (provider, identifier) = long_string_provider_from_bytes(&bytes);
+        assert_eq!(
+            read_string(&provider, identifier).expect("decoded"),
+            expected
+        );
+    }
+
+    #[test]
+    fn rejects_oversized_long_string_materialization_while_streaming_verification_succeeds() {
+        use super::{
+            BLOCK_SIZE, MAX_STRING_MATERIALIZED_BYTES, read_string_stored_length,
+            verify_string_content,
+        };
+        use crate::content::value::test_support::{long_binary_record, repeated_local_identifiers};
+        use crate::error::Error;
+
+        let segment = data_segment_identifier(3);
+        let oversized_length = MAX_STRING_MATERIALIZED_BYTES + BLOCK_SIZE;
+        let block_count = oversized_length.div_ceil(BLOCK_SIZE);
+        let top_entries = block_count.div_ceil(255) as usize;
+        // `long_binary_record` encodes a `0xC0..` (`0x3 << 62`) long-value header,
+        // identical to a long string record head.
+        let records = [
+            (1, 5, vec![b'x'; BLOCK_SIZE as usize]),
+            (10, 2, repeated_local_identifiers(1, 255)),
+            (11, 2, repeated_local_identifiers(10, top_entries)),
+            (12, 4, long_binary_record(oversized_length, 11)),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+        let identifier = RecordIdentifier::new(segment, 12);
+
+        assert_eq!(
+            read_string_stored_length(&provider, identifier).expect("stored length"),
+            oversized_length
+        );
+        let error =
+            read_string(&provider, identifier).expect_err("oversized read_string must fail");
+        assert!(matches!(error, Error::InvalidFormat { .. }));
+        verify_string_content(&provider, identifier).expect(
+            "verify_string_content stream-validates strings larger than materialization cap",
         );
     }
 }
