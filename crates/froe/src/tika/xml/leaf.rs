@@ -79,6 +79,7 @@ pub(crate) struct ElementMetadata {
     bagged: Vec<u16>,
     bagless: Vec<u16>,
     is_bagless: bool,
+    bagless_tainted_by_bag: bool,
     match_level: i32,
     parent_match_level: i32,
 }
@@ -97,6 +98,7 @@ impl ElementMetadata {
             bagged: Vec::new(),
             bagless: Vec::new(),
             is_bagless: true,
+            bagless_tainted_by_bag: false,
             match_level: 0,
             parent_match_level: 0,
         }
@@ -142,12 +144,16 @@ impl ElementMetadata {
                 self.is_bagless = false;
             }
             if self.match_level == 0 && self.is_bagless {
-                let value = java_string(&self.bagless);
-                if !value.is_empty() && !value.contains("Bag") {
-                    let value = java_string(trim(&self.bagless));
-                    self.add_metadata(metadata, &value)?;
-                    self.bagless.clear();
+                if !self.bagless_tainted_by_bag && !self.bagless.is_empty() {
+                    let value = java_string(&self.bagless);
+                    if value.contains("Bag") {
+                        self.bagless_tainted_by_bag = true;
+                    } else {
+                        let value = java_string(trim(&self.bagless));
+                        self.add_metadata(metadata, &value)?;
+                    }
                 }
+                self.bagless.clear();
                 self.is_bagless = true;
             }
         }
@@ -159,7 +165,7 @@ impl ElementMetadata {
         if self.parent_match_level > 0 && self.match_level > 2 {
             self.bagged.extend_from_slice(units);
         }
-        if self.parent_match_level > 0 && self.match_level > 0 {
+        if self.parent_match_level > 0 && self.match_level > 0 && !self.bagless_tainted_by_bag {
             self.bagless.extend_from_slice(units);
         }
     }
@@ -332,5 +338,64 @@ mod tests {
         let units: Vec<u16> = " \t a b \u{1}".encode_utf16().collect();
         assert_eq!(trim(&units), &units[3..6]);
         assert_eq!(trim(&[0x20, 0x09]), []);
+    }
+
+    #[test]
+    fn bag_taint_clears_bagless_and_suppresses_subsequent_bagless_elements() {
+        const DC: &str = "http://purl.org/dc/elements/1.1/";
+        let mut handler = ElementMetadata::new(DC, "title", &crate::tika::metadata::TITLE);
+        let mut metadata = Metadata::new();
+
+        // <dc:title>Bag...</dc:title>
+        let big_bag: Vec<u16> = format!("Bag{}", "x".repeat(100_000))
+            .encode_utf16()
+            .collect();
+        handler.start_element(DC, "title");
+        handler.characters(&big_bag);
+        handler
+            .end_element(DC, "title", &mut metadata)
+            .expect("Bag title");
+        assert!(handler.bagless_tainted_by_bag);
+        assert!(
+            handler.bagless.is_empty(),
+            "bagless buffer must be cleared after Bag taint"
+        );
+        assert_eq!(metadata.get("dc:title"), None);
+
+        // Followed by 10,000 empty <dc:title/> elements: O(M + B) and stays suppressed.
+        for _ in 0..10_000 {
+            handler.start_element(DC, "title");
+            handler
+                .end_element(DC, "title", &mut metadata)
+                .expect("empty dc:title");
+        }
+        assert_eq!(metadata.get("dc:title"), None);
+
+        // Subsequent non-empty bagless <dc:title> is still suppressed (Java parity) and skipped.
+        let follow: Vec<u16> = "suppressed".encode_utf16().collect();
+        handler.start_element(DC, "title");
+        handler.characters(&follow);
+        assert_eq!(handler.bagless, [] as [u16; 0]);
+        handler
+            .end_element(DC, "title", &mut metadata)
+            .expect("suppressed title");
+        assert_eq!(metadata.get("dc:title"), None);
+
+        // An actual <rdf:Bag><rdf:li> still emits bagged metadata.
+        let item: Vec<u16> = "bagged item".encode_utf16().collect();
+        handler.start_element(DC, "title");
+        handler.start_element(URI_RDF, "Bag");
+        handler.start_element(URI_RDF, "li");
+        handler.characters(&item);
+        handler
+            .end_element(URI_RDF, "li", &mut metadata)
+            .expect("rdf:li");
+        handler
+            .end_element(URI_RDF, "Bag", &mut metadata)
+            .expect("rdf:Bag");
+        handler
+            .end_element(DC, "title", &mut metadata)
+            .expect("dc:title");
+        assert_eq!(metadata.get("dc:title"), Some("bagged item"));
     }
 }

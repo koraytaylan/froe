@@ -284,6 +284,7 @@ struct ElementHandler {
     bagged: Vec<u16>,
     bagless: Vec<u16>,
     is_bagless: bool,
+    bagless_tainted_by_bag: bool,
     match_level: i32,
     parent_match_level: i32,
 }
@@ -296,6 +297,7 @@ impl ElementHandler {
             bagged: Vec::new(),
             bagless: Vec::new(),
             is_bagless: true,
+            bagless_tainted_by_bag: false,
             match_level: 0,
             parent_match_level: 0,
         }
@@ -341,12 +343,16 @@ impl ElementHandler {
                 self.is_bagless = false;
             }
             if self.match_level == 0 && self.is_bagless {
-                let value = string(&self.bagless);
-                if !value.is_empty() && !value.contains("Bag") {
-                    self.add(metadata, java_trim(&value), budget)?;
-                    budget.release_buffered(self.bagless.len());
-                    self.bagless.clear();
+                if !self.bagless_tainted_by_bag && !self.bagless.is_empty() {
+                    let value = string(&self.bagless);
+                    if value.contains("Bag") {
+                        self.bagless_tainted_by_bag = true;
+                    } else {
+                        self.add(metadata, java_trim(&value), budget)?;
+                    }
                 }
+                budget.release_buffered(self.bagless.len());
+                self.bagless.clear();
                 self.is_bagless = true;
             }
         }
@@ -359,7 +365,7 @@ impl ElementHandler {
             self.bagged.extend_from_slice(units);
             added += units.len();
         }
-        if self.parent_match_level > 0 && self.match_level > 0 {
+        if self.parent_match_level > 0 && self.match_level > 0 && !self.bagless_tainted_by_bag {
             self.bagless.extend_from_slice(units);
             added += units.len();
         }
@@ -708,203 +714,5 @@ impl ContentHandler for MetaHandler<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fmt::Write as _;
-
-    use crate::java_charset::JdkCharsets;
-    use crate::tika::test_fixtures::stored_zip;
-    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
-
-    #[test]
-    fn deeply_nested_elements_in_meta_xml_halt_with_heap_undecidable() {
-        let mut meta = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
-<office:meta>"#,
-        );
-        for i in 0..120 {
-            let _ = write!(meta, "<meta:keyword k=\"{i}\">");
-        }
-        meta.push_str("deep");
-        for _ in 0..120 {
-            meta.push_str("</meta:keyword>");
-        }
-        meta.push_str("</office:meta></office:document-meta>");
-
-        let content = stored_zip(&[
-            ("mimetype", b"application/vnd.oasis.opendocument.text"),
-            ("meta.xml", meta.as_bytes()),
-        ]);
-        let mut metadata = Metadata::new();
-        let options = Options {
-            write_limit: None,
-            charsets: &JdkCharsets,
-        };
-        let err = crate::tika::odf::parse_odf(
-            &content,
-            "application/vnd.oasis.opendocument.text",
-            &mut metadata,
-            options,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(
-                err,
-                ExtractionError::Undecidable {
-                    cause: Undecidable::Heap,
-                    ..
-                }
-            ),
-            "unexpected error: {err:?}"
-        );
-    }
-
-    #[test]
-    fn many_keywords_and_user_defined_append_in_linear_time() {
-        let mut meta = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
-<office:meta>"#,
-        );
-        for i in 0..10_000 {
-            let _ = write!(meta, "<meta:keyword>kw{i}</meta:keyword>");
-        }
-        for i in 0..10_000 {
-            let _ = write!(
-                meta,
-                "<meta:user-defined meta:name=\"tag\">u{i}</meta:user-defined>"
-            );
-        }
-        meta.push_str("</office:meta></office:document-meta>");
-
-        let content = stored_zip(&[
-            ("mimetype", b"application/vnd.oasis.opendocument.text"),
-            ("meta.xml", meta.as_bytes()),
-        ]);
-        let mut metadata = Metadata::new();
-        let options = Options {
-            write_limit: None,
-            charsets: &JdkCharsets,
-        };
-        crate::tika::odf::parse_odf(
-            &content,
-            "application/vnd.oasis.opendocument.text",
-            &mut metadata,
-            options,
-        )
-        .expect("10k keywords and 10k user-defined should succeed in linear time");
-
-        let dc_subject = metadata.get("dc:subject").expect("dc:subject");
-        let keywords = metadata.get("Keywords").expect("Keywords");
-        assert_eq!(dc_subject, keywords);
-        assert!(dc_subject.starts_with("kw0, kw1, "));
-        assert!(dc_subject.ends_with(", kw9998, kw9999"));
-
-        let custom = metadata.get("custom:tag").expect("custom:tag");
-        assert!(custom.starts_with("u0, u1, "));
-        assert!(custom.ends_with(", u9998, u9999"));
-    }
-
-    #[test]
-    fn metadata_over_max_meta_bytes_halts_with_heap_undecidable() {
-        let mut meta = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0">
-<office:meta>"#,
-        );
-        let chunk = "a".repeat(1_024);
-        for _ in 0..9_000 {
-            let _ = write!(meta, "<meta:keyword>{chunk}</meta:keyword>");
-        }
-        meta.push_str("</office:meta></office:document-meta>");
-
-        let content = stored_zip(&[
-            ("mimetype", b"application/vnd.oasis.opendocument.text"),
-            ("meta.xml", meta.as_bytes()),
-        ]);
-        let mut metadata = Metadata::new();
-        let options = Options {
-            write_limit: None,
-            charsets: &JdkCharsets,
-        };
-        let err = crate::tika::odf::parse_odf(
-            &content,
-            "application/vnd.oasis.opendocument.text",
-            &mut metadata,
-            options,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(
-                err,
-                ExtractionError::Undecidable {
-                    cause: Undecidable::Heap,
-                    ..
-                }
-            ),
-            "unexpected error: {err:?}"
-        );
-    }
-
-    #[test]
-    fn many_dc_creators_and_abstract_values_deduplicate_in_linear_time() {
-        let mut meta = String::from(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
-<office:meta>"#,
-        );
-        let count = 50_000_usize;
-        for i in 0..count {
-            let _ = write!(meta, "<dc:creator>a{i}</dc:creator>");
-        }
-        for i in 0..count {
-            let _ = write!(meta, "<dc:creator>a{i}</dc:creator>");
-        }
-        meta.push_str("</office:meta></office:document-meta>");
-
-        let content = stored_zip(&[
-            ("mimetype", b"application/vnd.oasis.opendocument.text"),
-            ("meta.xml", meta.as_bytes()),
-        ]);
-        let mut metadata = Metadata::new();
-        let options = Options {
-            write_limit: None,
-            charsets: &JdkCharsets,
-        };
-        crate::tika::odf::parse_odf(
-            &content,
-            "application/vnd.oasis.opendocument.text",
-            &mut metadata,
-            options,
-        )
-        .expect("100k dc:creator values should deduplicate in linear time");
-
-        let primary = metadata.values("dc:creator");
-        assert_eq!(primary.len(), count);
-        for secondary in ["meta:author", "creator", "Author"] {
-            assert_eq!(metadata.values(secondary), primary, "{secondary}");
-        }
-
-        let mut abstract_meta = Metadata::new();
-        let mut budget = super::MetaBudget::default();
-        for i in 0..count {
-            super::add_abstract(
-                &mut abstract_meta,
-                super::Target::Name("nbPage"),
-                &format!("p{i}"),
-                &mut budget,
-            )
-            .expect("unique add_abstract");
-        }
-        for i in 0..count {
-            super::add_abstract(
-                &mut abstract_meta,
-                super::Target::Name("nbPage"),
-                &format!("p{i}"),
-                &mut budget,
-            )
-            .expect("duplicate add_abstract");
-        }
-        assert_eq!(abstract_meta.values("nbPage").len(), count);
-    }
-}
+#[path = "meta_tests.rs"]
+mod tests;
