@@ -618,3 +618,153 @@ fn read_member(reader: &mut Reader<'_>, offset: i32, field: bool) -> Step<Member
         end,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_class;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::class::types::Type;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
+
+    fn push_utf8(out: &mut Vec<u8>, s: &str) {
+        out.push(1);
+        out.extend_from_slice(&(s.len() as u16).to_be_bytes());
+        out.extend_from_slice(s.as_bytes());
+    }
+
+    fn build_dynamic_dag_class(levels: u16) -> Vec<u8> {
+        let mut class = Vec::new();
+        class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        class.extend_from_slice(&55_u16.to_be_bytes());
+        let cp_count = 14 + levels;
+        class.extend_from_slice(&cp_count.to_be_bytes());
+        push_utf8(&mut class, "Test"); // #1
+        class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+        push_utf8(&mut class, "java/lang/Object"); // #3
+        class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+        push_utf8(&mut class, "BootstrapMethods"); // #5
+        push_utf8(&mut class, "ConstantValue"); // #6
+        push_utf8(&mut class, "f"); // #7
+        push_utf8(&mut class, "Ljava/lang/Object;"); // #8
+        class.extend_from_slice(&[12, 0, 7, 0, 8]); // #9 NameAndType
+        class.extend_from_slice(&[15, 6, 0, 11]); // #10 MethodHandle(6, #11)
+        class.extend_from_slice(&[10, 0, 4, 0, 9]); // #11 Methodref(#4, #9)
+        push_utf8(&mut class, "x"); // #12
+        class.extend_from_slice(&[8, 0, 12]); // #13 String(#12)
+        for level in 0..levels {
+            class.push(17); // CONSTANT_Dynamic
+            class.extend_from_slice(&level.to_be_bytes());
+            class.extend_from_slice(&9_u16.to_be_bytes());
+        }
+        // access_flags, this_class, super_class, interfaces_count
+        class.extend_from_slice(&0x0021_u16.to_be_bytes());
+        class.extend_from_slice(&2_u16.to_be_bytes());
+        class.extend_from_slice(&4_u16.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        // fields_count = 1
+        class.extend_from_slice(&1_u16.to_be_bytes());
+        class.extend_from_slice(&0x0018_u16.to_be_bytes()); // ACC_STATIC | ACC_FINAL
+        class.extend_from_slice(&7_u16.to_be_bytes());
+        class.extend_from_slice(&8_u16.to_be_bytes());
+        class.extend_from_slice(&1_u16.to_be_bytes()); // attributes_count
+        class.extend_from_slice(&6_u16.to_be_bytes()); // ConstantValue
+        class.extend_from_slice(&2_u32.to_be_bytes());
+        class.extend_from_slice(&14_u16.to_be_bytes()); // level 0 dynamic
+        // methods_count = 0
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        // class attributes_count = 1 (BootstrapMethods)
+        class.extend_from_slice(&1_u16.to_be_bytes());
+        class.extend_from_slice(&5_u16.to_be_bytes());
+        class.extend_from_slice(&(2 + u32::from(levels) * 8).to_be_bytes());
+        class.extend_from_slice(&levels.to_be_bytes());
+        for level in 0..levels {
+            let arg = if level + 1 == levels {
+                13
+            } else {
+                14 + level + 1
+            };
+            class.extend_from_slice(&10_u16.to_be_bytes()); // MethodHandle #10
+            class.extend_from_slice(&2_u16.to_be_bytes()); // 2 arguments
+            class.extend_from_slice(&arg.to_be_bytes());
+            class.extend_from_slice(&arg.to_be_bytes());
+        }
+        class
+    }
+
+    fn build_wide_method_descriptor_class(arg_count: usize) -> Vec<u8> {
+        let mut desc = String::with_capacity(arg_count * 2 + 3);
+        desc.push('(');
+        for _ in 0..arg_count {
+            desc.push_str("L;");
+        }
+        desc.push_str(")V");
+        let mut class = Vec::new();
+        class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        class.extend_from_slice(&55_u16.to_be_bytes());
+        class.extend_from_slice(&7_u16.to_be_bytes());
+        push_utf8(&mut class, "WideMethod"); // #1
+        class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+        push_utf8(&mut class, "java/lang/Object"); // #3
+        class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+        push_utf8(&mut class, "m"); // #5
+        push_utf8(&mut class, &desc); // #6
+        class.extend_from_slice(&0x0021_u16.to_be_bytes());
+        class.extend_from_slice(&2_u16.to_be_bytes());
+        class.extend_from_slice(&4_u16.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes()); // interfaces
+        class.extend_from_slice(&0_u16.to_be_bytes()); // fields
+        class.extend_from_slice(&1_u16.to_be_bytes()); // methods
+        class.extend_from_slice(&0x0001_u16.to_be_bytes()); // ACC_PUBLIC
+        class.extend_from_slice(&5_u16.to_be_bytes());
+        class.extend_from_slice(&6_u16.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes()); // method attrs
+        class.extend_from_slice(&0_u16.to_be_bytes()); // class attrs
+        class
+    }
+
+    #[test]
+    fn thirty_level_constant_dynamic_dag_returns_undecidable_heap() {
+        let class = build_dynamic_dag_class(30);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse_class(&class, "application/java-vm", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn wide_method_descriptor_shares_buffer_without_quadratic_allocation() {
+        let mut desc: Vec<u16> = vec![u16::from(b'(')];
+        for _ in 0..32_766 {
+            desc.push(u16::from(b'L'));
+            desc.push(u16::from(b';'));
+        }
+        desc.push(u16::from(b')'));
+        desc.push(u16::from(b'V'));
+        let args = Type::argument_types(&desc).expect("argument_types succeeds");
+        assert_eq!(args.len(), 32_766);
+
+        let class = build_wide_method_descriptor_class(32_766);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let out = parse_class(&class, "application/java-vm", &mut metadata, options)
+            .expect("65 KB method descriptor parses cleanly");
+        assert!(out.to_string_lossy().contains("public void m("));
+    }
+}

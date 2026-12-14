@@ -5,6 +5,7 @@
 
 use super::reader::{JString, fail};
 use crate::tika::sink::Step;
+use std::rc::Rc;
 
 /// A `Type`: its sort and its slice of the descriptor.
 #[derive(Clone)]
@@ -14,7 +15,7 @@ pub(super) enum Type {
     /// `ARRAY`, `OBJECT`, `INTERNAL` or `METHOD` over `buffer[begin..end]`.
     Slice {
         sort: Sort,
-        buffer: JString,
+        buffer: Rc<[u16]>,
         begin: i64,
         end: i64,
     },
@@ -54,7 +55,7 @@ impl Type {
         let end = name.len() as i64;
         Ok(Self::Slice {
             sort,
-            buffer: name,
+            buffer: Rc::from(name),
             begin: 0,
             end,
         })
@@ -66,21 +67,24 @@ impl Type {
             return fail("NullPointerException");
         };
         let end = descriptor.len() as i64;
-        internal(&descriptor, 0, end)
+        let buffer: Rc<[u16]> = Rc::from(descriptor);
+        internal(&buffer, 0, end)
     }
 
     /// `getReturnType(methodDescriptor)`.
     pub(super) fn return_type(descriptor: &[u16]) -> Step<Self> {
         let (offset, _) = scan_arguments(descriptor)?;
-        internal(descriptor, offset + 1, descriptor.len() as i64)
+        let buffer: Rc<[u16]> = Rc::from(descriptor);
+        internal(&buffer, offset + 1, descriptor.len() as i64)
     }
 
     /// `getArgumentTypes(methodDescriptor)`.
     pub(super) fn argument_types(descriptor: &[u16]) -> Step<Vec<Self>> {
         let (_, spans) = scan_arguments(descriptor)?;
+        let buffer: Rc<[u16]> = Rc::from(descriptor);
         spans
             .into_iter()
-            .map(|(begin, end)| internal(descriptor, begin, end))
+            .map(|(begin, end)| internal(&buffer, begin, end))
             .collect()
     }
 
@@ -133,11 +137,11 @@ impl Type {
 }
 
 /// `getTypeInternal(descriptorBuffer, descriptorBegin, descriptorEnd)`.
-fn internal(buffer: &[u16], begin: i64, end: i64) -> Step<Type> {
+fn internal(buffer: &Rc<[u16]>, begin: i64, end: i64) -> Step<Type> {
     let slice = |sort, begin, end| {
         Ok(Type::Slice {
             sort,
-            buffer: buffer.to_vec(),
+            buffer: Rc::clone(buffer),
             begin,
             end,
         })

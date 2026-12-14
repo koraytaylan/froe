@@ -5,7 +5,7 @@
 //! read outside the class file is the `ArrayIndexOutOfBoundsException`
 //! that fails the parse.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use super::super::sink::{Halt, Step};
@@ -30,6 +30,8 @@ pub(super) struct Reader<'a> {
     /// `constantDynamicValues`, `toString`-ed: each dynamic constant is
     /// built once.
     dynamics: RefCell<HashMap<i32, JString>>,
+    /// Total UTF-16 units stored across `dynamics`.
+    dynamic_units: Cell<usize>,
     /// `getFirstAttributeOffset()`, once computed.
     first_attribute: Option<i32>,
 }
@@ -56,6 +58,10 @@ pub(super) fn retained(length: i32) -> u64 {
 /// How deep `readConstantDynamic` is taken to recurse before the image's
 /// stack may overflow.
 const DYNAMIC_DEPTH: usize = 1000;
+
+/// Maximum UTF-16 units permitted for a single `CONSTANT_Dynamic` string
+/// or in aggregate across `Reader::dynamics`.
+const MAX_DYNAMIC_UNITS: usize = 1 << 20;
 
 /// Runs `count` iterations of an attribute loop from `start`: `step` reads
 /// the attribute at an offset and gives the next offset and what it
@@ -120,6 +126,7 @@ impl<'a> Reader<'a> {
             has_constant_dynamic: false,
             bootstrap_offsets: Vec::new(),
             dynamics: RefCell::new(HashMap::new()),
+            dynamic_units: Cell::new(0),
             first_attribute: None,
         };
         let version = reader.u16(6)? as u16 as i16;
@@ -440,23 +447,44 @@ impl<'a> Reader<'a> {
             (_, None) => null(),
             _ => return fail("ClassCastException"),
         };
+        let check_units = |units: usize| -> Step {
+            if units > MAX_DYNAMIC_UNITS {
+                Err(Halt::undecidable(
+                    Undecidable::Heap,
+                    "CONSTANT_Dynamic expansion exceeds heap limit",
+                ))
+            } else {
+                Ok(())
+            }
+        };
         let mut out = name.unwrap_or_else(null);
         out.extend(" : ".encode_utf16());
-        out.extend(descriptor.unwrap_or_else(null));
+        let desc = descriptor.unwrap_or_else(null);
+        check_units(out.len().saturating_add(desc.len()))?;
+        out.extend(desc);
+        check_units(out.len().saturating_add(3).saturating_add(handle.len()))?;
         out.push(u16::from(b' '));
         out.extend(handle);
         out.extend(" [".encode_utf16());
         let arguments = self.u16(method.wrapping_add(2))?;
         for argument in 0..arguments {
             if argument > 0 {
+                check_units(out.len().saturating_add(2))?;
                 out.extend(", ".encode_utf16());
             }
             let at = method.wrapping_add(4).wrapping_add(2 * argument);
-            let value = self.constant_in(self.u16(at)?, building)?;
-            out.extend(value.unwrap_or_else(null));
+            let value = self
+                .constant_in(self.u16(at)?, building)?
+                .unwrap_or_else(null);
+            check_units(out.len().saturating_add(value.len()))?;
+            out.extend(value);
         }
+        check_units(out.len().saturating_add(1))?;
         out.push(u16::from(b']'));
         building.pop();
+        let total = self.dynamic_units.get().saturating_add(out.len());
+        check_units(total)?;
+        self.dynamic_units.set(total);
         self.dynamics.borrow_mut().insert(index, out.clone());
         Ok(out)
     }
