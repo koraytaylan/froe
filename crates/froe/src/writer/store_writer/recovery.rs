@@ -419,7 +419,7 @@ pub(super) fn install_recovered_archive(
             // second link (or a copy) of the same content, never a
             // rename away.
             if std::fs::hard_link(&path, &backup).is_err()
-                && let Err(error) = std::fs::copy(&path, &backup)
+                && let Err(error) = copy_backup_synced(&path, &backup)
             {
                 roll_back(&renamed);
                 return Err(error.into());
@@ -458,17 +458,50 @@ pub(super) fn install_recovered_archive(
     }
 }
 
+/// Copies `source` into a newly created `backup` without following symlinks,
+/// then fsyncs the copy before the caller installs the replacement archive.
+fn copy_backup_synced(source: &Path, backup: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut destination = options.open(backup)?;
+    let mut copy_and_sync = || -> std::io::Result<()> {
+        let mut source_options = std::fs::OpenOptions::new();
+        source_options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            source_options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let mut source_file = source_options.open(source)?;
+        std::io::copy(&mut source_file, &mut destination)?;
+        destination.sync_all()?;
+        Ok(())
+    };
+    if let Err(error) = copy_and_sync() {
+        drop(destination);
+        let _ = std::fs::remove_file(backup);
+        return Err(error);
+    }
+    Ok(())
+}
+
 /// The first free `.bak` name for a damaged archive: `name.bak`, then
-/// `name.2.bak`, `name.3.bak`, …
+/// `name.2.bak`, `name.3.bak`, … Uses `symlink_metadata` so dangling
+/// symlinks are treated as occupied rather than free.
 pub(super) fn backup_path(directory: &Path, file_name: &str) -> PathBuf {
     let first = directory.join(format!("{file_name}.bak"));
-    if !first.exists() {
+    if std::fs::symlink_metadata(&first).is_err() {
         return first;
     }
     let mut counter = 2u32;
     loop {
         let candidate = directory.join(format!("{file_name}.{counter}.bak"));
-        if !candidate.exists() {
+        if std::fs::symlink_metadata(&candidate).is_err() {
             return candidate;
         }
         counter += 1;
@@ -668,6 +701,60 @@ mod tests {
         assert!(
             !entry_names.iter().any(|name| name.contains(".recovering")),
             "recovered archive must not embed .recovering trailer names: {entry_names:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recovery_never_follows_or_overwrites_dangling_backup_symlink() {
+        let directory = TestDirectory::new("recovery-dangling-bak-symlink");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        truncate_archive_trailers(&directory.path.join("data00000a.tar"));
+
+        let victim_target = directory.path.join("outside-target.txt");
+        let symlink_bak = directory.path.join("data00000a.tar.bak");
+        std::os::unix::fs::symlink(&victim_target, &symlink_bak).expect("create dangling symlink");
+
+        let store = WritableRepository::open(&directory.path).expect("recovering open");
+        store.close().expect("close");
+
+        assert!(
+            !victim_target.exists(),
+            "dangling backup symlink target must never be created or written"
+        );
+        assert!(
+            std::fs::symlink_metadata(&symlink_bak)
+                .expect("symlink metadata")
+                .file_type()
+                .is_symlink(),
+            "existing dangling symlink at data00000a.tar.bak must remain untouched"
+        );
+        assert!(
+            directory.path.join("data00000a.tar.2.bak").exists(),
+            "recovery must select the next free .bak name"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_backup_synced_refuses_dangling_symlink_destination() {
+        let directory = TestDirectory::new("copy-backup-dangling-symlink");
+        let source = directory.path.join("source.tar");
+        std::fs::write(&source, b"archive-bytes").expect("write source");
+
+        let victim_target = directory.path.join("victim.txt");
+        let dangling = directory.path.join("data00000a.tar.bak");
+        std::os::unix::fs::symlink(&victim_target, &dangling).expect("create dangling symlink");
+
+        let error = super::copy_backup_synced(&source, &dangling)
+            .expect_err("copy_backup_synced must reject a dangling symlink target");
+        assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        assert!(
+            !victim_target.exists(),
+            "dangling symlink target must not be created"
         );
     }
 }

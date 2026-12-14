@@ -106,16 +106,13 @@ pub fn recover_journal_with_progress(
     let previous_journal_backup = back_up_existing_journal(directory)?;
     // The backup is a copy and the new journal arrives by atomic rename,
     // so `journal.log` exists — old or new — at every moment. On failure,
-    // the copy is removed only when the recovered journal was *not*
-    // installed (the temporary file still exists); after a successful
-    // rename the copy is the sole pre-recovery journal and must survive.
-    if let Err(error) = write_recovered_journal(directory, survivors) {
-        let temporary_path = directory.join("journal.log.recovered");
-        if temporary_path.exists() {
-            let _ = std::fs::remove_file(&temporary_path);
-            if let Some(backup_path) = &previous_journal_backup {
-                let _ = std::fs::remove_file(backup_path);
-            }
+    // the backup copy is removed only when the recovered journal was *not*
+    // installed; after a successful rename the copy is the sole
+    // pre-recovery journal and must survive.
+    let mut installed = false;
+    if let Err(error) = write_recovered_journal(directory, survivors, &mut installed) {
+        if !installed && let Some(backup_path) = &previous_journal_backup {
+            let _ = std::fs::remove_file(backup_path);
         }
         return Err(error);
     }
@@ -127,25 +124,103 @@ pub fn recover_journal_with_progress(
     })
 }
 
+/// Opens a new file exclusively (`create_new(true)` + `O_NOFOLLOW` on Unix)
+/// so symlinks — including dangling ones — are never followed or overwritten.
+fn open_exclusive_new_file(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
+/// Opens an existing regular file read-only without following symlinks.
+fn open_regular_readonly(path: &Path) -> Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("{} is not a regular file", path.display()),
+        });
+    }
+    Ok(file)
+}
+
 /// Backs up an existing `journal.log` to the first free
 /// `journal.log.bak.NNN` (000–999). Deliberate deviation from Java's
 /// plain rename: the backup is a *copy*, so `journal.log` never
 /// disappears — the recovered journal later replaces it atomically.
 pub(crate) fn back_up_existing_journal(directory: &Path) -> Result<Option<std::path::PathBuf>> {
     let journal_path = directory.join("journal.log");
-    if !journal_path.exists() {
-        return Ok(None);
+    match std::fs::symlink_metadata(&journal_path) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        Ok(_) => {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a regular file", journal_path.display()),
+            });
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
     }
     for counter in 0..1000 {
         let backup = directory.join(format!("journal.log.bak.{counter:03}"));
-        if !backup.exists() {
-            std::fs::copy(&journal_path, &backup)?;
-            std::fs::File::open(&backup)?.sync_all()?;
-            return Ok(Some(backup));
+        if std::fs::symlink_metadata(&backup).is_ok() {
+            continue;
         }
+        let mut destination = match open_exclusive_new_file(&backup) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let mut copy_and_sync = || -> Result<()> {
+            let mut source = open_regular_readonly(&journal_path)?;
+            std::io::copy(&mut source, &mut destination)?;
+            destination.sync_all()?;
+            Ok(())
+        };
+        if let Err(error) = copy_and_sync() {
+            drop(destination);
+            let _ = std::fs::remove_file(&backup);
+            return Err(error);
+        }
+        return Ok(Some(backup));
     }
     Err(Error::InvalidFormat {
         details: "all journal backup names (000-999) are taken".to_owned(),
+    })
+}
+
+fn create_recovery_staging_file(directory: &Path) -> Result<(std::path::PathBuf, std::fs::File)> {
+    let primary = directory.join("journal.log.recovered");
+    if std::fs::symlink_metadata(&primary).is_err() {
+        match open_exclusive_new_file(&primary) {
+            Ok(file) => return Ok((primary, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    for counter in 0..1000 {
+        let candidate = directory.join(format!("journal.log.recovered.{counter:03}"));
+        if std::fs::symlink_metadata(&candidate).is_ok() {
+            continue;
+        }
+        match open_exclusive_new_file(&candidate) {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::InvalidFormat {
+        details: "all journal recovery staging names (000-999) are taken".to_owned(),
     })
 }
 
@@ -155,10 +230,13 @@ pub(crate) fn back_up_existing_journal(directory: &Path) -> Result<Option<std::p
 /// the journal, fsynced, renamed into place atomically, and the
 /// directory entry is fsynced — Java fsyncs nothing here; a crash can
 /// therefore never leave the store without a journal.
-pub(crate) fn write_recovered_journal(directory: &Path, survivors: &[Candidate]) -> Result<()> {
-    let temporary_path = directory.join("journal.log.recovered");
-    {
-        let mut file = std::fs::File::create(&temporary_path)?;
+pub(crate) fn write_recovered_journal(
+    directory: &Path,
+    survivors: &[Candidate],
+    installed: &mut bool,
+) -> Result<()> {
+    let (temporary_path, mut file) = create_recovery_staging_file(directory)?;
+    let write_and_rename = || -> Result<()> {
         for candidate in survivors.iter().rev() {
             let line = format!(
                 "{}:{} root {}\n",
@@ -169,8 +247,15 @@ pub(crate) fn write_recovered_journal(directory: &Path, survivors: &[Candidate])
             file.write_all(line.as_bytes())?;
         }
         file.sync_all()?;
+        drop(file);
+        std::fs::rename(&temporary_path, directory.join("journal.log"))?;
+        Ok(())
+    };
+    if let Err(error) = write_and_rename() {
+        let _ = std::fs::remove_file(&temporary_path);
+        return Err(error);
     }
-    std::fs::rename(&temporary_path, directory.join("journal.log"))?;
+    *installed = true;
     std::fs::File::open(directory)?.sync_all()?;
     Ok(())
 }
@@ -225,5 +310,83 @@ mod tests {
         );
         drop(held_lock);
         recover_journal(&directory.path).expect("recovery succeeds once the lock is free");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recover_journal_never_follows_or_overwrites_dangling_symlinks() {
+        let directory = TestDirectory::new("recover-dangling-symlinks");
+        populate(&directory.path);
+        std::fs::write(
+            directory.path.join("journal.log"),
+            "garbage-with-no-space\n",
+        )
+        .expect("corrupt journal");
+
+        let bak_target = directory.path.join("bak-victim.txt");
+        let bak_symlink = directory.path.join("journal.log.bak.000");
+        std::os::unix::fs::symlink(&bak_target, &bak_symlink).expect("dangling bak symlink");
+
+        let staging_target = directory.path.join("recovered-victim.txt");
+        let staging_symlink = directory.path.join("journal.log.recovered");
+        std::os::unix::fs::symlink(&staging_target, &staging_symlink)
+            .expect("dangling staging symlink");
+
+        let outcome = recover_journal(&directory.path).expect("recover");
+        assert_eq!(
+            outcome.previous_journal_backup.as_deref(),
+            Some(directory.path.join("journal.log.bak.001").as_path()),
+            "must skip dangling journal.log.bak.000 symlink and use .001"
+        );
+        assert!(
+            !bak_target.exists(),
+            "dangling journal.log.bak.000 symlink target must never be created"
+        );
+        assert!(
+            !staging_target.exists(),
+            "dangling journal.log.recovered symlink target must never be created"
+        );
+        assert!(
+            std::fs::symlink_metadata(&bak_symlink)
+                .expect("bak symlink metadata")
+                .file_type()
+                .is_symlink(),
+            "journal.log.bak.000 symlink must remain untouched"
+        );
+        assert!(
+            std::fs::symlink_metadata(&staging_symlink)
+                .expect("staging symlink metadata")
+                .file_type()
+                .is_symlink(),
+            "journal.log.recovered symlink must remain untouched"
+        );
+        assert_content(&directory.path, "Backup Source");
+    }
+
+    #[test]
+    fn write_recovered_journal_cleans_up_staging_file_on_rename_error() {
+        let directory = TestDirectory::new("recover-staging-cleanup");
+        populate(&directory.path);
+        // Replacing journal.log with a non-empty directory forces rename() to fail.
+        std::fs::remove_file(directory.path.join("journal.log")).expect("remove journal");
+        std::fs::create_dir_all(directory.path.join("journal.log/nonempty"))
+            .expect("create blocking directory at journal.log");
+
+        let candidate = crate::writer::backup::Candidate {
+            record: crate::segment::record::RecordIdentifier::new(
+                crate::segment::identifier::SegmentIdentifier::new(1, 2),
+                0,
+            ),
+            timestamp_milliseconds: 123,
+        };
+        let mut installed = false;
+        let error = super::write_recovered_journal(&directory.path, &[candidate], &mut installed)
+            .expect_err("rename over directory must fail");
+        let _ = error;
+        assert!(!installed);
+        assert!(
+            std::fs::symlink_metadata(directory.path.join("journal.log.recovered")).is_err(),
+            "staging file must be cleaned up when write_recovered_journal fails"
+        );
     }
 }
