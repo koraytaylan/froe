@@ -309,6 +309,27 @@ impl LuceneFileSource for crate::index::lucene::OakDirectory<'_> {
     }
 }
 
+/// Opens an existing regular file read-only without following symlinks.
+pub(crate) fn open_regular_file_no_follow(
+    path: &std::path::Path,
+) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+    Ok(file)
+}
+
 /// An index directory on the filesystem, as a dump writes one and an import
 /// reads one.
 pub struct LocalIndexDirectory {
@@ -330,7 +351,10 @@ impl LuceneFileSource for LocalIndexDirectory {
         };
         let mut names: Vec<String> = entries
             .filter_map(Result::ok)
-            .filter(|entry| entry.path().is_file())
+            .filter(|entry| {
+                std::fs::symlink_metadata(entry.path())
+                    .is_ok_and(|metadata| metadata.file_type().is_file())
+            })
             .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
             .collect();
         names.sort();
@@ -338,7 +362,13 @@ impl LuceneFileSource for LocalIndexDirectory {
     }
 
     fn read_file(&self, name: &str) -> std::result::Result<Vec<u8>, String> {
-        std::fs::read(self.path.join(name)).map_err(|error| error.to_string())
+        crate::index::lucene::layout::validate_directory_mapping_name(name)
+            .map_err(|error| error.to_string())?;
+        let mut file = open_regular_file_no_follow(&self.path.join(name))
+            .map_err(|error| error.to_string())?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|error| error.to_string())?;
+        Ok(bytes)
     }
 }
 
@@ -471,4 +501,36 @@ pub(crate) fn read_commit<Source: LuceneFileSource + ?Sized>(
         ))
     })
     .map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LocalIndexDirectory, LuceneFileSource as _};
+
+    #[cfg(unix)]
+    #[test]
+    fn local_index_directory_skips_and_refuses_symlinks() {
+        let root = std::env::temp_dir().join(format!(
+            "froe-local-index-dir-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("dump");
+        std::fs::create_dir_all(&dir).expect("create dir");
+        let outside = root.join("secret.txt");
+        std::fs::write(&outside, b"secret").expect("write outside");
+        std::fs::write(dir.join("segments_1"), b"ok").expect("write segments");
+        std::os::unix::fs::symlink(&outside, dir.join("_0.cfs")).expect("symlink");
+
+        let local = LocalIndexDirectory::new(&dir);
+        assert_eq!(local.file_names(), vec!["segments_1".to_owned()]);
+        local
+            .read_file("_0.cfs")
+            .expect_err("O_NOFOLLOW must reject symlinked file");
+        local
+            .read_file("../secret.txt")
+            .expect_err("traversal must be rejected");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

@@ -121,6 +121,7 @@ impl IndexDetails {
         let mut directory_mappings = BTreeMap::new();
         for (key, value) in &properties {
             if let Some(filesystem_name) = key.strip_prefix(DIRECTORY_MAPPING_PREFIX) {
+                validate_directory_mapping_name(filesystem_name)?;
                 directory_mappings.insert(filesystem_name.to_owned(), value.clone());
             }
         }
@@ -201,6 +202,31 @@ impl IndexerInfo {
         properties.insert("checkpoint".to_owned(), self.checkpoint.clone());
         render_properties(&properties)
     }
+}
+
+/// Validates that a `dir.<name>` filesystem mapping key is a single normal
+/// relative path component with no separators, traversal segments, or NUL bytes.
+pub(crate) fn validate_directory_mapping_name(filesystem_name: &str) -> Result<()> {
+    if filesystem_name.contains(['/', '\\', '\0']) {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "{INDEX_DETAILS_FILE_NAME} contains invalid directory mapping name \
+                 {filesystem_name:?}: must be a single path component"
+            ),
+        });
+    }
+    let mut components = std::path::Path::new(filesystem_name).components();
+    let is_single_normal = matches!(components.next(), Some(std::path::Component::Normal(_)))
+        && components.next().is_none();
+    if !is_single_normal {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "{INDEX_DETAILS_FILE_NAME} contains invalid directory mapping name \
+                 {filesystem_name:?}: must be a single normal path component"
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// Parses a metadata file, bounding its size first.
@@ -448,6 +474,26 @@ mod tests {
             let mut properties = std::collections::BTreeMap::new();
             properties.insert(key.to_owned(), value.to_owned());
             assert_eq!(super::render_properties(&properties), java, "{key}");
+        }
+    }
+
+    #[test]
+    fn directory_mappings_reject_path_traversal_absolute_and_invalid_names() {
+        for invalid in [
+            "dir.../escape=\\:data\n",
+            "dir...=\\:data\n",
+            "dir..=\\:data\n",
+            "dir./etc/passwd=\\:data\n",
+            "dir.a/b=\\:data\n",
+            "dir.a\\\\b=\\:data\n",
+            "dir.a\\u0000b=\\:data\n",
+            "dir.=\\:data\n",
+        ] {
+            let error = IndexDetails::parse(invalid).expect_err(invalid);
+            assert!(
+                error.to_string().contains("invalid directory mapping name"),
+                "unexpected error for {invalid:?}: {error}"
+            );
         }
     }
 }

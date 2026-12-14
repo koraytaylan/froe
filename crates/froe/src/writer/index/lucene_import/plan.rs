@@ -420,6 +420,7 @@ fn read_mappings(index_path: &str, local_directory: &Path) -> Result<Mappings> {
         byte_count: 0,
     };
     for (filesystem_name, jcr_name) in &details.directory_mappings {
+        crate::index::lucene::layout::validate_directory_mapping_name(filesystem_name)?;
         let source = local_directory.join(filesystem_name);
         if crate::index::lucene::is_suggest_directory_name(jcr_name) {
             resolved
@@ -435,11 +436,22 @@ fn read_mappings(index_path: &str, local_directory: &Path) -> Result<Mappings> {
                 ),
             });
         }
+        let source_metadata = std::fs::symlink_metadata(&source)?;
+        if !source_metadata.file_type().is_dir() {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "{index_path}'s {INDEX_DETAILS_FILE_NAME} maps {filesystem_name} to {}, \
+                     which is not a regular directory",
+                    source.display()
+                ),
+            });
+        }
         for entry in std::fs::read_dir(&source)? {
             let entry = entry?;
-            if entry.file_type()?.is_file() {
+            let metadata = std::fs::symlink_metadata(entry.path())?;
+            if metadata.file_type().is_file() {
                 resolved.file_count += 1;
-                resolved.byte_count += entry.metadata()?.len();
+                resolved.byte_count += metadata.len();
             }
         }
         resolved.written.push((jcr_name.clone(), source));
@@ -476,7 +488,9 @@ fn read_local_directories(input: &Path) -> Result<Vec<(String, PathBuf)>> {
             continue;
         }
         let path = entry.path();
-        if !path.join(INDEX_DETAILS_FILE_NAME).is_file() {
+        if !std::fs::symlink_metadata(path.join(INDEX_DETAILS_FILE_NAME))
+            .is_ok_and(|metadata| metadata.file_type().is_file())
+        {
             continue;
         }
         let details = read_index_details(&path)?;
@@ -536,5 +550,73 @@ fn index_error(error: crate::index::IndexError) -> Error {
         other => Error::InvalidFormat {
             details: other.to_string(),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{INDEX_DETAILS_FILE_NAME, read_mappings};
+
+    #[test]
+    fn read_mappings_rejects_traversal_and_absolute_directory_names() {
+        let root =
+            std::env::temp_dir().join(format!("froe-import-plan-traversal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("idx");
+        std::fs::create_dir_all(&local).expect("create local dir");
+
+        for entry in [
+            "dir.../escape=\\:data\n",
+            "dir./etc/passwd=\\:data\n",
+            "dir...=\\:data\n",
+        ] {
+            std::fs::write(local.join(INDEX_DETAILS_FILE_NAME), entry).expect("write details");
+            let error = read_mappings("/oak:index/lucene", &local)
+                .err()
+                .expect(entry);
+            assert!(
+                error.to_string().contains("invalid directory mapping name"),
+                "unexpected error for {entry:?}: {error}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_mappings_ignores_symlinked_files_and_refuses_symlinked_directory() {
+        let root =
+            std::env::temp_dir().join(format!("froe-import-plan-symlink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let local = root.join("idx");
+        let data = local.join("data");
+        std::fs::create_dir_all(&data).expect("create data dir");
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, b"outside-secret").expect("write outside");
+        std::os::unix::fs::symlink(&outside, data.join("_0.cfs")).expect("symlink file");
+        std::fs::write(
+            local.join(INDEX_DETAILS_FILE_NAME),
+            "metaFormatVersion=1\nindexPath=/oak\\:index/lucene\ndir.data=\\:data\n",
+        )
+        .expect("write details");
+
+        let mappings = read_mappings("/oak:index/lucene", &local).expect("read_mappings");
+        assert_eq!(mappings.file_count, 0);
+        assert_eq!(mappings.byte_count, 0);
+
+        let outside_dir = root.join("outside_dir");
+        std::fs::create_dir_all(&outside_dir).expect("create outside dir");
+        std::fs::remove_dir_all(&data).expect("remove data dir");
+        std::os::unix::fs::symlink(&outside_dir, &data).expect("symlink dir");
+        let error = read_mappings("/oak:index/lucene", &local)
+            .err()
+            .expect("symlinked mapped dir must be refused");
+        assert!(
+            error.to_string().contains("not a regular directory"),
+            "{error}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

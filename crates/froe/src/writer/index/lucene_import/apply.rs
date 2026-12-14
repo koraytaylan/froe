@@ -380,7 +380,9 @@ fn write_directory<Sink: SegmentSink>(
 ) -> Result<WrittenDirectory> {
     let mut names: Vec<PathBuf> = std::fs::read_dir(source)?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.is_file())
+        .filter(|path| {
+            std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+        })
         .collect();
     // `LuceneIndexImporter.copyDirectory` copies `FSDirectory.listAll()` —
     // `File.list`, the directory's own order — into a fresh `OakDirectory`,
@@ -415,7 +417,7 @@ fn write_directory<Sink: SegmentSink>(
     #[cfg(test)]
     let largest = names
         .iter()
-        .max_by_key(|path| std::fs::metadata(path).map_or(0, |data| data.len()))
+        .max_by_key(|path| std::fs::symlink_metadata(path).map_or(0, |data| data.len()))
         .cloned();
 
     let mut written = Vec::new();
@@ -427,10 +429,10 @@ fn write_directory<Sink: SegmentSink>(
                 details: format!("{} has a name that is not UTF-8", path.display()),
             })?
             .to_owned();
-        let length = std::fs::metadata(&path)?.len();
         // One file at a time, streamed: the largest file bounds memory, not
         // the index.
-        let handle = std::fs::File::open(&path)?;
+        let handle = crate::index::lucene::check::open_regular_file_no_follow(&path)?;
+        let length = handle.metadata()?.len();
         #[cfg(test)]
         {
             if Some(&path) == largest.as_ref() {
@@ -606,7 +608,11 @@ fn verify_before_publication(
                 let file = directory.file(file_name).map_err(index_error)?;
                 let mut stored = Vec::new();
                 file.reader().read_to_end(&mut stored)?;
-                let original = std::fs::read(source.join(file_name))?;
+                let mut original_file = crate::index::lucene::check::open_regular_file_no_follow(
+                    &source.join(file_name),
+                )?;
+                let mut original = Vec::new();
+                original_file.read_to_end(&mut original)?;
                 if stored != original {
                     return Err(Error::InvalidFormat {
                         details: format!(
@@ -696,4 +702,56 @@ fn epoch_milliseconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_directory;
+    use crate::index::IndexDefinition;
+    use crate::index::definitions_json_reader::ParsedNode;
+    use crate::writer::index::lucene_import::materialize::materialize;
+    use crate::writer::memory_segments::MemorySegments;
+    use crate::writer::record_writer::RecordWriter;
+    use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+    #[cfg(unix)]
+    #[test]
+    fn write_directory_skips_symlinks_and_no_follow_rejects_symlink_reads() {
+        let root = std::env::temp_dir().join(format!(
+            "froe-write-directory-symlink-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let source = root.join("data");
+        std::fs::create_dir_all(&source).expect("create source dir");
+        let outside = root.join("secret.txt");
+        std::fs::write(&outside, b"secret-data").expect("write outside");
+        std::fs::write(source.join("regular.txt"), b"ok").expect("write regular");
+        std::os::unix::fs::symlink(&outside, source.join("linked.txt")).expect("symlink");
+
+        let parsed = ParsedNode {
+            properties: std::collections::BTreeMap::new(),
+            children: std::collections::BTreeMap::new(),
+        };
+        let mat = materialize(&parsed).expect("materialize");
+        let definition = IndexDefinition::read(&mat.node(), "/oak:index/lucene").expect("def");
+        let mut writer = RecordWriter::new(
+            MemorySegments::default(),
+            GarbageCollectionGeneration {
+                generation: 1,
+                full_generation: 1,
+                is_compacted: false,
+            },
+        );
+
+        let (_record, written, _uploads) =
+            write_directory(&mut writer, &definition, &source, None, &mut |_| {})
+                .expect("write_directory");
+        assert_eq!(written, vec![("regular.txt".to_owned(), 2)]);
+
+        crate::index::lucene::check::open_regular_file_no_follow(&source.join("linked.txt"))
+            .expect_err("O_NOFOLLOW must reject symlinked file");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
