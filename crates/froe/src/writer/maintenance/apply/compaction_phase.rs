@@ -253,10 +253,17 @@ pub(crate) fn verify_gc_log_delta(
             let before = gc_log_before.unwrap_or_default();
             let after = gc_log_after.as_deref().unwrap_or_default();
             let expected = compaction.garbage_collection_entry.as_bytes();
-            if after.len() != before.len() + expected.len()
-                || !after.starts_with(before)
-                || &after[before.len()..] != expected
-            {
+            let needs_separator = !before.is_empty() && !before.ends_with(b"\n");
+            let expected_len = before.len() + usize::from(needs_separator) + expected.len();
+            let tail = after.get(before.len()..);
+            let valid = after.len() == expected_len
+                && after.starts_with(before)
+                && if needs_separator {
+                    tail.is_some_and(|rest| rest.starts_with(b"\n") && &rest[1..] == expected)
+                } else {
+                    tail == Some(expected)
+                };
+            if !valid {
                 return Err(Error::InvalidFormat {
                     details: "the completed compaction did not append exactly its own gc.log entry"
                         .to_owned(),
@@ -427,4 +434,94 @@ pub(crate) fn run_compaction_phase(
     };
 
     Ok((removed_checkpoints, compaction_outcome, expected_head_after))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CompactionPhaseOutcome, verify_gc_log_delta};
+    use crate::segment::generation::GarbageCollectionGeneration;
+    use crate::segment::identifier::SegmentIdentifier;
+    use crate::segment::record::RecordIdentifier;
+    use crate::writer::store_writer::SegmentSweepOutcome;
+    use std::path::PathBuf;
+
+    struct TestDirectory {
+        path: PathBuf,
+    }
+
+    impl TestDirectory {
+        fn new(name: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "froe-compaction-phase-{name}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create test directory");
+            Self { path }
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn outcome(entry: &str) -> CompactionPhaseOutcome {
+        CompactionPhaseOutcome {
+            head_after: RecordIdentifier::new(SegmentIdentifier::new(0, 0), 0),
+            target_generation: GarbageCollectionGeneration {
+                generation: 2,
+                full_generation: 2,
+                is_compacted: true,
+            },
+            copied_nodes: 1,
+            sweep: SegmentSweepOutcome::default(),
+            garbage_collection_entry: entry.to_owned(),
+        }
+    }
+
+    #[test]
+    fn verify_gc_log_delta_accepts_missing_and_present_trailing_newlines_and_rejects_malformed() {
+        let directory = TestDirectory::new("gc-log-delta");
+        let gc_log = directory.path.join("gc.log");
+        let entry = "200,30,2,2,2,6,def:1\n";
+        let outcome = outcome(entry);
+
+        // Pre-existing gc.log without trailing newline gets a separating newline.
+        let before_no_nl = b"100,20,1,1,1,5,abc:0";
+        std::fs::write(&gc_log, format!("100,20,1,1,1,5,abc:0\n{entry}")).expect("write gc.log");
+        verify_gc_log_delta(&directory.path, Some(before_no_nl), Some(&outcome))
+            .expect("missing trailing newline before must accept separating newline");
+
+        // Pre-existing gc.log with trailing newline appends directly.
+        let before_with_nl = b"100,20,1,1,1,5,abc:0\n";
+        std::fs::write(&gc_log, format!("100,20,1,1,1,5,abc:0\n{entry}")).expect("write gc.log");
+        verify_gc_log_delta(&directory.path, Some(before_with_nl), Some(&outcome))
+            .expect("trailing newline before must accept direct append");
+
+        // Missing gc.log before accepts direct creation with entry.
+        std::fs::write(&gc_log, entry).expect("write gc.log");
+        verify_gc_log_delta(&directory.path, None, Some(&outcome))
+            .expect("empty/missing gc.log before must accept entry");
+
+        // Malformed deltas fail:
+        // 1) Missing separating newline when before lacked one (even if concatenated without \n).
+        std::fs::write(&gc_log, format!("100,20,1,1,1,5,abc:0{entry}")).expect("write gc.log");
+        assert!(verify_gc_log_delta(&directory.path, Some(before_no_nl), Some(&outcome)).is_err());
+
+        // 2) Double newline when before already ended with newline.
+        std::fs::write(&gc_log, format!("100,20,1,1,1,5,abc:0\n\n{entry}")).expect("write gc.log");
+        assert!(
+            verify_gc_log_delta(&directory.path, Some(before_with_nl), Some(&outcome)).is_err()
+        );
+
+        // 3) Wrong entry content.
+        std::fs::write(&gc_log, "100,20,1,1,1,5,abc:0\nwrong\n").expect("write gc.log");
+        assert!(verify_gc_log_delta(&directory.path, Some(before_no_nl), Some(&outcome)).is_err());
+
+        // 4) Mutated prefix.
+        std::fs::write(&gc_log, format!("999,20,1,1,1,5,abc:0\n{entry}")).expect("write gc.log");
+        assert!(verify_gc_log_delta(&directory.path, Some(before_no_nl), Some(&outcome)).is_err());
+    }
 }
