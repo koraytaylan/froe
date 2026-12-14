@@ -92,8 +92,8 @@ fn parse_parameters(mut text: &str) -> Vec<(String, String)> {
         }
         let key = java_trim(key);
         if !key.is_empty() {
-            // A `HashMap`: a repeated key keeps its last value.
-            parameters.retain(|(known, _): &(String, String)| known != key);
+            // `MediaType::new` collects into a `BTreeMap`, so a repeated key
+            // keeps its last value in O(P log P).
             parameters.push((key.to_owned(), unquote(java_trim(value)).to_owned()));
         }
     }
@@ -298,5 +298,23 @@ mod tests {
             .expect("parses")
             .with_parameter("x", "a b;c");
         assert_eq!(quoted.to_string(), "text/plain; x=\"a b\\;c\"");
+    }
+
+    #[test]
+    fn many_parameters_parse_quickly_with_last_wins_duplicates() {
+        use std::fmt::Write as _;
+
+        let count = 10_000_usize;
+        let mut raw = String::from("text/plain");
+        for i in 0..count {
+            let _ = write!(raw, "; k{i}=v{i}");
+        }
+        raw.push_str("; k0=override; K1=\"override1\"");
+
+        let parsed = MediaType::parse(&raw).expect("parses");
+        assert_eq!(parsed.parameters.len(), count);
+        assert_eq!(parsed.parameter("k0"), Some("override"));
+        assert_eq!(parsed.parameter("k1"), Some("override1"));
+        assert_eq!(parsed.parameter("k9999"), Some("v9999"));
     }
 }
