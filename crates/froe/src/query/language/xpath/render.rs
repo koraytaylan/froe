@@ -388,8 +388,10 @@ impl Expression {
                 right: Some(right),
                 ..
             } => {
-                let l = left.common_left_part(selectors)?;
-                or_common_left_part(l, right, selectors)
+                let Some(l) = left.common_left_part(selectors)? else {
+                    return Ok(None);
+                };
+                or_common_left_part(&l, right, selectors)
             }
             _ => Ok(None),
         }
@@ -527,15 +529,12 @@ impl Expression {
 /// `OrCondition.getCommonLeftPart()` once the left side's is known.
 #[inline(never)]
 fn or_common_left_part(
-    l: Option<Vec<u16>>,
+    l: &[u16],
     right: &Expr,
     selectors: &Selectors,
 ) -> Result<Option<Vec<u16>>, QueryError> {
     let r = right.common_left_part(selectors)?;
-    Ok(match (l, r) {
-        (Some(l), Some(r)) if l == r => Some(l),
-        _ => None,
-    })
+    Ok(r.filter(|r| r.as_slice() == l))
 }
 
 /// `Property.toString()`: `[name]`, or `*`, prefixed by `sel.` unless the

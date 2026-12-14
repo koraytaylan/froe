@@ -407,6 +407,25 @@ fn recount(statement: Statement, arena: &Selectors) -> Statement {
     result
 }
 
+/// Cached `common_left_part` propagated bottom-up through [`optimize_expr`].
+/// `Uncomputed` is returned only by non-`or`, non-`and` leaves so
+/// `left.text(selectors)` is never evaluated unless an `or` parent asks.
+enum CommonLeft {
+    Uncomputed,
+    None,
+    Some(Vec<u16>),
+}
+
+impl CommonLeft {
+    fn resolve(self, expr: &Expr, selectors: &Selectors) -> Result<Option<Vec<u16>>, QueryError> {
+        match self {
+            Self::Uncomputed => expr.common_left_part(selectors),
+            Self::None => Ok(None),
+            Self::Some(text) => Ok(Some(text)),
+        }
+    }
+}
+
 /// `Expression.optimize()` (QL §7.5, §7.8 step 2): `and` and `or` optimise
 /// their sides; `x = 1 or x = 2` becomes `x in(1, 2)` unless the common
 /// left part ends with `[jcr:primaryType]` (`NODETYPE_UNION`).
@@ -415,6 +434,14 @@ pub(super) fn optimize_expression(
     settings: &Settings,
     selectors: &Selectors,
 ) -> Result<Expr, QueryError> {
+    optimize_expr(expr, settings, selectors).map(|(optimized, _)| optimized)
+}
+
+fn optimize_expr(
+    expr: &Expr,
+    settings: &Settings,
+    selectors: &Selectors,
+) -> Result<(Expr, CommonLeft), QueryError> {
     // `and`/`or` chains recurse one level per term: this frame stays small.
     let Kind::Condition {
         left: Some(left),
@@ -423,476 +450,184 @@ pub(super) fn optimize_expression(
         ..
     } = &expr.kind
     else {
-        return Ok(Rc::clone(expr));
+        return Ok((Rc::clone(expr), CommonLeft::Uncomputed));
     };
-    let l = optimize_expression(left, settings, selectors)?;
-    optimize_after_left(expr, (left, l), operator, right, settings, selectors)
+    let (l, l_cl) = optimize_expr(left, settings, selectors)?;
+    optimize_after_left(expr, (left, l, l_cl), operator, right, settings, selectors)
 }
 
-/// [`optimize_expression`] of an `and` or `or` once its left side is
-/// optimised (`l`).
+/// [`optimize_expr`] of an `and` or `or` once its left side is optimised (`l`).
 #[inline(never)]
 fn optimize_after_left(
     expr: &Expr,
-    (left, l): (&Expr, Expr),
+    (left, l, l_cl): (&Expr, Expr, CommonLeft),
     operator: &str,
     right: &Expr,
     settings: &Settings,
     selectors: &Selectors,
-) -> Result<Expr, QueryError> {
-    let r = optimize_expression(right, settings, selectors)?;
+) -> Result<(Expr, CommonLeft), QueryError> {
+    let (r, r_cl) = optimize_expr(right, settings, selectors)?;
     let changed = !Rc::ptr_eq(&l, left) || !Rc::ptr_eq(&r, right);
     if operator == "and" {
-        return Ok(if changed {
-            Expression::and(l, r)
+        return Ok((
+            if changed {
+                Expression::and(l, r)
+            } else {
+                Rc::clone(expr)
+            },
+            CommonLeft::None,
+        ));
+    }
+    // `l` and `r` are already optimised: apply one `or` factoring step
+    // directly without re-traversing `l` and `r`.
+    optimize_or(expr, changed, l, l_cl, r, r_cl, settings, selectors)
+}
+
+/// Single-step optimisation of `l or r` when `l` and `r` are already optimised,
+/// returning the resulting expression and its `common_left_part`.
+#[inline(never)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "unpacks already-optimised sides and their cached common left parts"
+)]
+fn optimize_or(
+    expr: &Expr,
+    changed: bool,
+    l: Expr,
+    l_cl: CommonLeft,
+    r: Expr,
+    r_cl: CommonLeft,
+    settings: &Settings,
+    selectors: &Selectors,
+) -> Result<(Expr, CommonLeft), QueryError> {
+    let l_part = l_cl.resolve(&l, selectors)?;
+    let (common_left, r_cl) = if let Some(lc) = l_part {
+        let r_part = r_cl.resolve(&r, selectors)?;
+        if r_part.as_ref() == Some(&lc) {
+            (Some(lc), CommonLeft::None)
         } else {
-            Rc::clone(expr)
-        });
-    }
-    if changed {
-        return optimize_expression(&Expression::or(l, r), settings, selectors);
-    }
-    let Some(common_left) = expr.common_left_part(selectors)? else {
+            let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
+            (None, r_cl)
+        }
+    } else {
+        (None, r_cl)
+    };
+    let Some(common_left) = common_left else {
         // (other > 0 or x = 1) or x = 2 → other > 0 or (x = 1 or x = 2)
         if let Kind::Condition {
             left: Some(l1),
             operator: "or",
             right: Some(l2),
             ..
-        } = &left.kind
+        } = &l.kind
+            && let Some(o2) =
+                simplify_or_pair(l2, CommonLeft::Uncomputed, &r, r_cl, settings, selectors)?
         {
-            let or_right = Expression::or(Rc::clone(l2), Rc::clone(right));
-            let o2 = optimize_expression(&or_right, settings, selectors)?;
-            if !Rc::ptr_eq(&o2, &or_right) {
-                return Ok(Expression::or(Rc::clone(l1), o2));
-            }
+            return Ok((Expression::or(Rc::clone(l1), o2), CommonLeft::None));
         }
-        return Ok(Rc::clone(expr));
+        return Ok((
+            if changed {
+                Expression::or(l, r)
+            } else {
+                Rc::clone(expr)
+            },
+            CommonLeft::None,
+        ));
     };
+    if let Some(merged) = merge_or_common_left(&l, &r, &common_left, settings) {
+        return Ok((merged, CommonLeft::Some(common_left)));
+    }
+    Ok((
+        if changed {
+            Expression::or(l, r)
+        } else {
+            Rc::clone(expr)
+        },
+        CommonLeft::Some(common_left),
+    ))
+}
+
+/// Factors an already-optimised `l or r` pair when it simplifies, returning
+/// `None` if no transformation applies (avoiding allocating `Expression::or`).
+fn simplify_or_pair(
+    l: &Expr,
+    l_cl: CommonLeft,
+    r: &Expr,
+    r_cl: CommonLeft,
+    settings: &Settings,
+    selectors: &Selectors,
+) -> Result<Option<Expr>, QueryError> {
+    let l_part = l_cl.resolve(l, selectors)?;
+    let (common_left, r_cl) = if let Some(lc) = l_part {
+        let r_part = r_cl.resolve(r, selectors)?;
+        if r_part.as_ref() == Some(&lc) {
+            (Some(lc), CommonLeft::None)
+        } else {
+            let r_cl = r_part.map_or(CommonLeft::None, CommonLeft::Some);
+            (None, r_cl)
+        }
+    } else {
+        (None, r_cl)
+    };
+    if let Some(common_left) = common_left {
+        return Ok(merge_or_common_left(l, r, &common_left, settings));
+    }
+    if let Kind::Condition {
+        left: Some(l1),
+        operator: "or",
+        right: Some(l2),
+        ..
+    } = &l.kind
+        && let Some(o2) =
+            simplify_or_pair(l2, CommonLeft::Uncomputed, r, r_cl, settings, selectors)?
+    {
+        return Ok(Some(Expression::or(Rc::clone(l1), o2)));
+    }
+    Ok(None)
+}
+
+/// Merges `l` and `r` into `Kind::In` when they share `common_left` and node-type
+/// union splitting allows it; returns `None` if no merge applies.
+fn merge_or_common_left(
+    l: &Expr,
+    r: &Expr,
+    common_left: &[u16],
+    settings: &Settings,
+) -> Option<Expr> {
     if let Kind::In {
         left: in_left,
         list,
-    } = &left.kind
+    } = &l.kind
     {
-        let added: Vec<Expr> = right
+        let added: Vec<Expr> = r
             .right_list()
             .unwrap_or_default()
             .into_iter()
             .flatten()
             .collect();
         list.borrow_mut().extend(added);
-        return Ok(Expression::new(Kind::In {
+        return Some(Expression::new(Kind::In {
             left: Rc::clone(in_left),
             list: Rc::clone(list),
         }));
     }
     if settings.xpath_node_type_union && common_left.ends_with(&units("[jcr:primaryType]")) {
-        return Ok(Rc::clone(expr));
+        return None;
     }
-    let mut list: Vec<Expr> = left
+    let mut list: Vec<Expr> = l
         .right_list()
         .unwrap_or_default()
         .into_iter()
         .flatten()
         .collect();
-    list.extend(right.right_list().unwrap_or_default().into_iter().flatten());
-    let Some(le) = left.left() else {
-        return Ok(Rc::clone(expr));
-    };
-    Ok(Expression::new(Kind::In {
+    list.extend(r.right_list().unwrap_or_default().into_iter().flatten());
+    let le = l.left()?;
+    Some(Expression::new(Kind::In {
         left: Rc::clone(le),
         list: Rc::new(std::cell::RefCell::new(list)),
     }))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::HashSet;
-
-    use super::super::parser::Converter;
-    use super::super::render::Selectors;
-    use super::super::tokenizer::PARSE_EXCEPTION;
-    use super::super::{Limits, convert, convert_with};
-    use crate::query::QueryError;
-    use crate::query::language::nesting::Spent;
-    use crate::query::model::settings::Settings;
-
-    /// Java's `String.trim()`.
-    fn java_trim(text: &str) -> &str {
-        text.trim_matches(|c: char| c <= ' ')
-    }
-
-    /// `AbstractQueryTest.ContinueLineReader`: a line followed by lines
-    /// starting with a space is one line, joined by `\n` and trimmed.
-    fn logical_lines(text: &str) -> Vec<String> {
-        let mut lines = text.lines().peekable();
-        let mut out = Vec::new();
-        while let Some(line) = lines.next() {
-            let mut line = line.to_owned();
-            if !java_trim(&line).is_empty() {
-                while let Some(next) = lines.next_if(|next| next.starts_with(' ')) {
-                    line = java_trim(&format!("{}\n{next}", java_trim(&line))).to_owned();
-                }
-            }
-            out.push(line);
-        }
-        out
-    }
-
-    /// `AbstractQueryTest.formatSQL`.
-    fn format_sql(sql: &str) -> String {
-        let mut sql = sql.to_owned();
-        let mut start = 0;
-        while let Some(index) = sql
-            .get(start..)
-            .and_then(|rest| rest.find("/* "))
-            .map(|at| at + start)
-        {
-            let end = sql[index..]
-                .find(" */")
-                .map(|at| at + index)
-                .expect("a closed comment");
-            sql = format!(
-                "{}\n  /* xpath ... {}",
-                java_trim(&sql[..index]),
-                java_trim(&sql[end..])
-            );
-            sql = java_trim(&sql).to_owned();
-            start = index + 7;
-        }
-        for word in [
-            "union select ",
-            "from ",
-            "where ",
-            "inner join ",
-            "on ",
-            "and ",
-            "or ",
-            "order by ",
-        ] {
-            sql = sql.replace(&format!(" {word}"), &format!("\n  {word}"));
-        }
-        sql
-    }
-
-    /// Converts `xpath` step by step and checks the optimised statement's
-    /// [`Statement::units`](super::super::render::Statement::units)
-    /// against its rendered text.
-    fn check_units(xpath: &str) {
-        let settings = Settings::IMAGE;
-        let mut arena = Selectors::default();
-        let query: Vec<u16> = xpath.encode_utf16().collect();
-        let limits = Limits::IMAGE;
-        let Ok(statement) = Converter::new(&settings, limits, &mut arena, Spent::default())
-            .convert_to_statement(&query)
-        else {
-            return;
-        };
-        let Ok(optimised) = super::optimise(statement, &settings, limits, &mut arena) else {
-            return;
-        };
-        if let Ok(text) = optimised.text(&arena) {
-            assert_eq!(optimised.units, text.len(), "{xpath}");
-        }
-    }
-
-    /// What `AbstractQueryTest` prints for a conversion: the SQL-2, or
-    /// `invalid: ` and a `ParseException`'s message, or `error: ` and
-    /// another exception.
-    fn got(xpath: &str) -> String {
-        match convert(xpath, &Settings::IMAGE) {
-            Ok(converted) => String::from_utf16(&converted).expect("vectors are text"),
-            Err(error) if error.refusal.is_none() && error.java_class == PARSE_EXCEPTION => {
-                format!("invalid: {}", error.message.lossy().replace('\n', " "))
-            }
-            Err(error) => format!("error: {}: {}", error.java_class, error.message.lossy()),
-        }
-    }
-
-    /// Oak's `xpath.txt` (oak-core test resources at jackrabbit-oak-1.90.0,
-    /// Apache-2.0), every `xpath2sql` line run as `AbstractQueryTest.test`
-    /// runs it: the expected line matches the conversion as printed or
-    /// after `formatSQL`.
-    #[test]
-    fn every_oak_xpath2sql_vector_holds() {
-        let fixture = include_str!("../../../../tests/fixtures/query/xpath.txt");
-        let lines = logical_lines(fixture);
-        let mut lines = lines.iter().map(|line| java_trim(line));
-        let mut known = HashSet::new();
-        let (mut vectors, mut invalid) = (0, 0);
-        let mut failures = Vec::new();
-        while let Some(line) = lines.next() {
-            let Some(xpath) = line.strip_prefix("xpath2sql") else {
-                continue;
-            };
-            let xpath = java_trim(xpath);
-            check_units(xpath);
-            let mut got = got(xpath);
-            let formatted = format_sql(&got);
-            if !known.insert(xpath.to_owned()) {
-                "duplicate xpath2sql query".clone_into(&mut got);
-            }
-            let expected = lines.next().expect("an expected line");
-            vectors += 1;
-            if expected.starts_with("invalid: ") {
-                invalid += 1;
-            }
-            if expected != got && expected != formatted {
-                failures.push(format!(
-                    "{xpath}\n  expected: {expected}\n  got:      {formatted}"
-                ));
-            }
-        }
-        assert!(failures.is_empty(), "{}", failures.join("\n"));
-        assert_eq!((vectors, invalid), (203, 17));
-    }
-
-    /// The SQL-2 text of `xpath`.
-    fn sql(xpath: &str) -> String {
-        let converted =
-            convert(xpath, &Settings::IMAGE).unwrap_or_else(|error| panic!("{xpath}: {error}"));
-        String::from_utf16(&converted).expect("text")
-    }
-
-    #[test]
-    fn order_by_score_descending_alone_is_dropped() {
-        assert_eq!(
-            sql("//*[@a = 1] order by @jcr:score descending"),
-            "select [jcr:path], [jcr:score], * from [nt:base] as a where [a] = 1 \
-             /* xpath: //*[@a = 1] order by @jcr:score descending */"
-        );
-        assert!(sql("//*[@a = 1] order by @jcr:score").contains(" order by [jcr:score] /*"));
-        assert!(
-            sql("//*[@a = 1] order by @jcr:score descending, @b")
-                .contains(" order by [jcr:score] desc, [b] /*")
-        );
-        // without a where clause too
-        assert_eq!(
-            sql("//* order by @jcr:score descending"),
-            "select [jcr:path], [jcr:score], * from [nt:base] as a \
-             /* xpath: //* order by @jcr:score descending */"
-        );
-    }
-
-    #[test]
-    fn the_node_type_comes_from_the_first_primary_type_equality() {
-        assert_eq!(
-            sql("//*[@x = 1 and @jcr:primaryType = 'a' and @jcr:primaryType = 'b']"),
-            "select [jcr:path], [jcr:score], * from [a] as a where [x] = 1 \
-             and [jcr:primaryType] = 'a' and [jcr:primaryType] = 'b' \
-             /* xpath: //*[@x = 1 and @jcr:primaryType = 'a' and @jcr:primaryType = 'b'] */"
-        );
-        // an explicit type other than nt:base is kept
-        assert!(
-            sql("//element(*, nt:file)[@jcr:primaryType = 'a']").contains(" from [nt:file] as a ")
-        );
-        assert!(sql("//element(*, nt:base)[@jcr:primaryType = 'a']").contains(" from [a] as a "));
-        // the raw text, whatever the literal
-        assert!(sql("//*[@jcr:primaryType = $t]").contains(" from [t] as a "));
-        assert!(sql("//*[@jcr:primaryType = 'it''s']").contains(" from [it's] as a "));
-        // not under an or, nor for another operator
-        assert!(sql("//*[@jcr:primaryType > 'a']").contains(" from [nt:base] as a "));
-    }
-
-    #[test]
-    fn several_selectors_take_their_own_node_types() {
-        let converted = sql("//x[@jcr:primaryType = 'p']/y[@jcr:primaryType = 'q']");
-        assert!(
-            converted.contains(" from [p] as a inner join [q] as b "),
-            "{converted}"
-        );
-    }
-
-    #[test]
-    fn ors_split_into_unions() {
-        assert_eq!(
-            sql("//*[@x = 1 or @x = 2 or @y = 3]"),
-            "select [jcr:path], [jcr:score], * from [nt:base] as a where [x] in(1, 2) \
-             union select [jcr:path], [jcr:score], * from [nt:base] as a where [y] = 3 \
-             /* xpath: //*[@x = 1 or @x = 2 or @y = 3] */"
-        );
-        // the first or moves right; the other terms stay in order
-        assert_eq!(
-            sql("//*[(@a = 1 or @b = 1) and @c = 1 and (@d = 1 or @e = 1)]"),
-            "select [jcr:path], [jcr:score], * from [nt:base] as a where [c] = 1 and [a] = 1 \
-             and [d] = 1 union select [jcr:path], [jcr:score], * from [nt:base] as a \
-             where [c] = 1 and [a] = 1 and [e] = 1 \
-             union select [jcr:path], [jcr:score], * from [nt:base] as a \
-             where [c] = 1 and [b] = 1 and [d] = 1 \
-             union select [jcr:path], [jcr:score], * from [nt:base] as a \
-             where [c] = 1 and [b] = 1 and [e] = 1 \
-             /* xpath: //*[(@a = 1 or @b = 1) and @c = 1 and (@d = 1 or @e = 1)] */"
-        );
-    }
-
-    #[test]
-    fn a_union_carries_the_order_options_flags_and_comment() {
-        assert_eq!(
-            sql("explain measure //*[@a = 1 or @b = 2] order by @c option(traversal ok)"),
-            "explain measure select [jcr:path], [jcr:score], * from [nt:base] as a \
-             where [a] = 1 union select [jcr:path], [jcr:score], * from [nt:base] as a \
-             where [b] = 2 order by [c] option(traversal OK) \
-             /* xpath: //*[@a = 1 or @b = 2] order by @c option(traversal ok) */"
-        );
-        // a path union drops its own order by score descending
-        assert!(
-            sql("/jcr:root/(a | b)//*[@x = 1] order by @jcr:score descending")
-                .ends_with(" order by @jcr:score descending */")
-        );
-        assert!(
-            sql("/jcr:root/(a | b)//*[@x = 1] order by @jcr:score")
-                .ends_with(" order by @jcr:score */ order by [jcr:score]")
-        );
-    }
-
-    #[test]
-    fn primary_type_ors_split_per_node_type() {
-        assert_eq!(
-            sql("//*[@jcr:primaryType = 'a' or @jcr:primaryType = 'b']"),
-            "select [jcr:path], [jcr:score], * from [a] as a where [jcr:primaryType] = 'a' \
-             union select [jcr:path], [jcr:score], * from [b] as a \
-             where [jcr:primaryType] = 'b' \
-             /* xpath: //*[@jcr:primaryType = 'a' or @jcr:primaryType = 'b'] */"
-        );
-    }
-
-    /// `//*[@p0 = 1 or @p1 = 1 or …]` with `n` terms.
-    fn or_chain(n: usize) -> String {
-        let terms: Vec<String> = (0..n).map(|i| format!("@p{i} = 1")).collect();
-        format!("//*[{}]", terms.join(" or "))
-    }
-
-    #[test]
-    fn past_max_union_members_the_statement_stays_whole() {
-        // `MAX_UNION` lies past the image's tree bound (`TREE_DEPTH_LIMIT`):
-        // these trees are checked under a wider one.
-        let wide = Limits {
-            condition_depth: 2000,
-            union_statements: 2000,
-            ..Limits::IMAGE
-        };
-        let selects = |xpath: &str| {
-            let converted = convert_with(xpath, &Settings::IMAGE, wide).expect("converts");
-            String::from_utf16(&converted)
-                .expect("text")
-                .matches("select ")
-                .count()
-        };
-        assert_eq!(selects(&or_chain(1001)), 1001);
-        assert_eq!(selects(&or_chain(1002)), 1);
-        // 2^10 members pass the bound
-        let ors: Vec<String> = (0..10)
-            .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
-            .collect();
-        assert_eq!(selects(&format!("//*[{}]", ors.join(" and "))), 1);
-        let ors: Vec<String> = (0..9)
-            .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
-            .collect();
-        assert_eq!(selects(&format!("//*[{}]", ors.join(" and "))), 512);
-        // Under `Limits::IMAGE` (`UNION_STATEMENTS_LIMIT = 1024`),
-        // `or_chain(1001)` and `pairs(9)` (512) convert cleanly, while
-        // `or_chain(1002)` and `pairs(10)` stay whole past `max_union`.
-        let pairs = |count: usize| {
-            let ors: Vec<String> = (0..count)
-                .map(|i| format!("(@a{i} = 1 or @b{i} = 1)"))
-                .collect();
-            format!("//*[{}]", ors.join(" and "))
-        };
-        assert_eq!(
-            String::from_utf16(&convert(&or_chain(1001), &Settings::IMAGE).expect("converts"))
-                .expect("text")
-                .matches("select ")
-                .count(),
-            1001
-        );
-        assert_eq!(
-            String::from_utf16(&convert(&pairs(9), &Settings::IMAGE).expect("converts"))
-                .expect("text")
-                .matches("select ")
-                .count(),
-            512
-        );
-        // Combining a path union with an OR split past
-        // `UNION_STATEMENTS_LIMIT` (2 * 513 = 1026 statements) is refused.
-        let half_split: Vec<String> = (0..513).map(|i| format!("@p{i} = 1")).collect();
-        let combined = format!("/jcr:root/(a|b)/*[{}]", half_split.join(" or "));
-        let refused = convert(&combined, &Settings::IMAGE).expect_err("refused");
-        assert_eq!(refused.refusal, Some("R-query-stack-depth"));
-    }
-
-    /// The refusal `convert_with` raises.
-    fn refusal(xpath: &str, limits: Limits) -> QueryError {
-        convert_with(xpath, &Settings::IMAGE, limits).expect_err("refused")
-    }
-
-    #[test]
-    fn trees_the_split_builds_are_depth_bounded() {
-        let limits = Limits {
-            condition_depth: 40,
-            union_statements: 40,
-            ..Limits::IMAGE
-        };
-        // two chains of 30 within the bound, flattened into one of 60
-        let a: Vec<String> = (0..30).map(|i| format!("@a{i} = 1")).collect();
-        let b: Vec<String> = (0..30).map(|i| format!("@b{i} = 1")).collect();
-        let xpath = format!(
-            "//*[({}) and ({}) and (@x = 1 or @y = 1)]",
-            a.join(" and "),
-            b.join(" and ")
-        );
-        let error = refusal(&xpath, limits);
-        assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
-        // without an or the flattened chain is never used
-        let xpath = format!("//*[({}) and ({})]", a.join(" and "), b.join(" and "));
-        assert!(convert_with(&xpath, &Settings::IMAGE, limits).is_ok());
-        // a union of more members than the bound
-        let error = refusal(&or_chain(50), limits);
-        assert_eq!(error.refusal, Some("R-query-stack-depth"), "{error}");
-    }
-
-    #[test]
-    fn the_split_text_is_size_bounded() {
-        let plain = convert(&or_chain(3), &Settings::IMAGE).expect("converts");
-        let limits = Limits {
-            converted_units: plain.len() - 1,
-            ..Limits::IMAGE
-        };
-        assert_eq!(refusal(&or_chain(3), limits).refusal, Some("R-query-heap"));
-    }
-
-    #[test]
-    fn multi_branch_unions_exceeding_limit_fail_promptly() {
-        let small = Limits {
-            union_statements: 16,
-            ..Limits::IMAGE
-        };
-        assert_eq!(
-            refusal(&or_chain(1001), small).refusal,
-            Some("R-query-stack-depth")
-        );
-
-        let branches: Vec<String> = (0..64).map(|i| format!("b{i}")).collect();
-        let ors: Vec<String> = (0..200).map(|i| format!("@p{i} = 1")).collect();
-        let multi_branch = format!("/jcr:root/({})/*[{}]", branches.join("|"), ors.join(" or "));
-        assert_eq!(
-            refusal(&multi_branch, Limits::IMAGE).refusal,
-            Some("R-query-stack-depth")
-        );
-    }
-
-    #[test]
-    fn or_branches_anded_with_deep_and_chain_optimize_linearly() {
-        let ors: Vec<String> = (0..505).map(|i| format!("@o{i} = 1")).collect();
-        let ands: Vec<String> = (0..150).map(|i| format!("@a{i} = 1")).collect();
-        let xpath = format!("//*[({}) and ({})]", ors.join(" or "), ands.join(" and "));
-        let started = std::time::Instant::now();
-        let converted = convert(&xpath, &Settings::IMAGE).expect("converts");
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed.as_secs_f64() < 5.0,
-            "505-OR x 150-AND conversion took {elapsed:?}"
-        );
-        let sql = String::from_utf16(&converted).expect("utf16");
-        assert_eq!(sql.matches("select ").count(), 505);
-    }
-}
+#[path = "optimise_tests.rs"]
+mod tests;
