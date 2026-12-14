@@ -5,8 +5,11 @@
 //! (added before the value is scanned, and with fewer namespace checks:
 //! XML 1.1 may undeclare a prefix).
 
+use std::collections::HashSet;
+
 use super::chars;
 use super::chars11;
+use super::element::check_unique_raw_attribute;
 use super::state::{Attr, ELEMENT_ATTRIBUTE_LIMIT, NameType, Parser, XML_URI, XMLNS_URI};
 use super::{Error, Result};
 
@@ -155,6 +158,7 @@ impl Parser<'_, '_> {
         }
         let mut empty = false;
         self.attributes.clear();
+        let mut seen_raw = None;
         loop {
             let saw_space = self.skip_spaces()?;
             let c = self.peek_char()?;
@@ -173,7 +177,7 @@ impl Parser<'_, '_> {
             if !saw_space || (!chars11::is_name_start(c) && !chars11::is_name_high_surrogate(c)) {
                 return fatal("ElementUnterminated");
             }
-            self.scan_attribute11()?;
+            self.scan_attribute11(&mut seen_raw)?;
             if self.attributes.len() > ELEMENT_ATTRIBUTE_LIMIT {
                 return fatal("ElementAttributeLimit");
             }
@@ -201,7 +205,7 @@ impl Parser<'_, '_> {
     }
 
     /// `XML11NSDocumentScannerImpl.scanAttribute(attributes)`.
-    fn scan_attribute11(&mut self) -> Result<()> {
+    fn scan_attribute11(&mut self, seen_raw: &mut Option<HashSet<String>>) -> Result<()> {
         let Some(mut name) = self.scan_qname(NameType::AttributeName)? else {
             return fatal("EqRequiredInAttribute");
         };
@@ -210,8 +214,8 @@ impl Parser<'_, '_> {
             return fatal("EqRequiredInAttribute");
         }
         self.skip_spaces()?;
-        if !self.bind_namespaces && self.attributes.iter().any(|attr| attr.name.raw == name.raw) {
-            return fatal("AttributeNotUnique");
+        if !self.bind_namespaces {
+            check_unique_raw_attribute(&self.attributes, seen_raw, &name.raw)?;
         }
         let check_entities = self.has_external_dtd && !self.standalone;
         let prefix = name.prefix.clone().unwrap_or_default();
@@ -257,5 +261,90 @@ impl Parser<'_, '_> {
             specified: true,
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, Attribute, ContentHandler, SaxError};
+
+    struct AttrCounter {
+        count: usize,
+    }
+
+    impl ContentHandler for AttrCounter {
+        fn start_element(
+            &mut self,
+            _uri: &str,
+            _local_name: &str,
+            _qname: &str,
+            attributes: &[Attribute],
+        ) -> Step {
+            self.count += attributes.len();
+            Ok(())
+        }
+
+        fn end_element(&mut self, _uri: &str, _local_name: &str, _qname: &str) -> Step {
+            Ok(())
+        }
+
+        fn characters(&mut self, _units: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    fn parse_attrs(xml: &str) -> Result<usize, SaxError> {
+        let mut handler = AttrCounter { count: 0 };
+        sax::parse(xml.as_bytes(), &mut handler, &JdkCharsets)?;
+        Ok(handler.count)
+    }
+
+    #[test]
+    fn xml11_ten_thousand_bound_attributes_parse_and_reject_duplicate_ns_pair() {
+        let mut ok_doc =
+            String::from(r#"<?xml version="1.1" encoding="UTF-8"?><r xmlns:p="urn:t"><c"#);
+        for i in 0..10_000 {
+            let _ = write!(ok_doc, r#" p:a{i}="0""#);
+        }
+        ok_doc.push_str("/></r>");
+        assert_eq!(parse_attrs(&ok_doc), Ok(10_000));
+
+        let mut dup_doc = String::from(
+            r#"<?xml version="1.1" encoding="UTF-8"?><r xmlns:p="urn:t" xmlns:q="urn:t"><c"#,
+        );
+        for i in 0..9_999 {
+            let _ = write!(dup_doc, r#" p:a{i}="0""#);
+        }
+        dup_doc.push_str(r#" q:a0="dup"/></r>"#);
+        let err = parse_attrs(&dup_doc).expect_err("duplicate (local, uri) must fail");
+        assert!(
+            matches!(err, SaxError::Parse(ref msg) if msg == "AttributeNotUnique"),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn xml11_ten_thousand_unbound_attributes_parse_and_reject_duplicate_raw() {
+        let mut ok_doc = String::from(r#"<?xml version="1.1" encoding="UTF-8"?><!DOCTYPE r><r"#);
+        for i in 0..10_000 {
+            let _ = write!(ok_doc, r#" a{i}="0""#);
+        }
+        ok_doc.push_str("/>");
+        assert_eq!(parse_attrs(&ok_doc), Ok(10_000));
+
+        let mut dup_doc = String::from(r#"<?xml version="1.1" encoding="UTF-8"?><!DOCTYPE r><r"#);
+        for i in 0..9_999 {
+            let _ = write!(dup_doc, r#" a{i}="0""#);
+        }
+        dup_doc.push_str(r#" a0="dup"/>"#);
+        let err = parse_attrs(&dup_doc).expect_err("duplicate raw attribute must fail");
+        assert!(
+            matches!(err, SaxError::Parse(ref msg) if msg == "AttributeNotUnique"),
+            "unexpected error: {err:?}"
+        );
     }
 }
