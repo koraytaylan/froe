@@ -123,27 +123,14 @@ pub(crate) fn remember_corrupt(corrupt_memory: &mut Vec<String>, corrupt_path: S
     }
 }
 
-/// Checks one node without recursing: every property is decoded and
-/// every inline binary read — the recovery gate always verifies
-/// binaries.
+/// Checks one node without recursing: every stored property is verified
+/// and every inline binary read without materializing large strings or
+/// property vectors — the recovery gate always verifies binaries.
 pub(crate) fn check_node_shallow(
     provider: &dyn SegmentProvider,
     record: RecordIdentifier,
 ) -> Result<()> {
-    let node = NodeState::new(provider, record);
-    for property in node.properties()? {
-        match &property.values {
-            crate::content::node::PropertyValues::Single(value) => {
-                verify_inline_binary(provider, value)?;
-            }
-            crate::content::node::PropertyValues::Multiple(values) => {
-                for value in values {
-                    verify_inline_binary(provider, value)?;
-                }
-            }
-        }
-    }
-    Ok(())
+    NodeState::new(provider, record).verify_properties_shallow(true)
 }
 
 /// Fully traverses one tree, sharing the visited set across trees so
@@ -247,28 +234,129 @@ pub(crate) fn verify_tree(
     }
 }
 
-/// Resolves and reads every block of an inline binary without holding the
-/// content in memory; external binaries have no local content.
-pub(crate) fn verify_inline_binary(
-    provider: &dyn SegmentProvider,
-    value: &crate::content::property::PropertyValue,
-) -> Result<()> {
-    use crate::content::property::PropertyValue;
-    use crate::content::value::BinaryValue;
-    if let PropertyValue::Binary(BinaryValue::Inline {
-        record_identifier, ..
-    }) = value
-    {
-        crate::content::value::verify_binary_content(provider, *record_identifier)?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use super::check_node_shallow;
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::content::template::tests::{TemplateArity, template_record};
+    use crate::content::value::{BLOCK_SIZE, MEDIUM_VALUE_LIMIT};
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
     use crate::store::Repository;
     use crate::writer::backup::recover::recover_journal;
     use crate::writer::backup::test_support::{TestDirectory, write_revision_with_children};
+
+    fn small_string_record(text: &str) -> Vec<u8> {
+        let mut bytes = vec![text.len() as u8];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn node_record(
+        own_record_number: u32,
+        template_record_number: u32,
+        extra_slots: &[u32],
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&identifier_bytes(own_record_number));
+        bytes.extend_from_slice(&identifier_bytes(template_record_number));
+        for slot in extra_slots {
+            bytes.extend_from_slice(&identifier_bytes(*slot));
+        }
+        bytes
+    }
+
+    #[test]
+    fn check_node_shallow_accepts_over_64mib_string_and_rejects_corrupt_binary_or_scalar() {
+        let segment = data_segment_identifier(1);
+        let huge_len = 64 * 1024 * 1024u64 + BLOCK_SIZE;
+        let top_entries = huge_len.div_ceil(BLOCK_SIZE).div_ceil(255) as usize;
+        let repeated_ids = |record_number: u32, count: usize| -> Vec<u8> {
+            let id = identifier_bytes(record_number);
+            let mut bytes = Vec::with_capacity(count * id.len());
+            for _ in 0..count {
+                bytes.extend_from_slice(&id);
+            }
+            bytes
+        };
+        let mut huge_string_record = ((huge_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        huge_string_record.extend_from_slice(&identifier_bytes(11));
+
+        // Long inline binary whose block list points at a nonexistent record (999).
+        let binary_len = BLOCK_SIZE * 5;
+        let mut corrupt_binary_record = ((binary_len - MEDIUM_VALUE_LIMIT) | (0x3 << 62))
+            .to_be_bytes()
+            .to_vec();
+        corrupt_binary_record.extend_from_slice(&identifier_bytes(15));
+        let mut bad_block_list = repeated_ids(3, 4);
+        bad_block_list.extend_from_slice(&identifier_bytes(999));
+
+        let mut name_bucket = Vec::new();
+        name_bucket.extend_from_slice(&identifier_bytes(1));
+        name_bucket.extend_from_slice(&identifier_bytes(2));
+
+        let mut bad_long_values = Vec::new();
+        bad_long_values.extend_from_slice(&identifier_bytes(12));
+        bad_long_values.extend_from_slice(&identifier_bytes(4));
+
+        let mut bad_binary_values = Vec::new();
+        bad_binary_values.extend_from_slice(&identifier_bytes(12));
+        bad_binary_values.extend_from_slice(&identifier_bytes(16));
+
+        let records = vec![
+            (1, 4, small_string_record("huge")),
+            (2, 4, small_string_record("checked")),
+            (3, 5, vec![b'a'; BLOCK_SIZE as usize]),
+            (4, 4, small_string_record("not-a-long")),
+            (10, 2, repeated_ids(3, 255)),
+            (11, 2, repeated_ids(10, top_entries)),
+            (12, 4, huge_string_record),
+            (13, 2, name_bucket),
+            (14, 2, bad_long_values),
+            (15, 2, bad_block_list),
+            (16, 4, corrupt_binary_record),
+            (17, 2, bad_binary_values),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(1), &[1]),
+            ),
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(13), &[1, 3]),
+            ),
+            (
+                22,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(13), &[1, 2]),
+            ),
+            (30, 7, node_record(30, 20, &[12])),
+            (31, 7, node_record(31, 21, &[14])),
+            (32, 7, node_record(32, 22, &[17])),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        check_node_shallow(&provider, RecordIdentifier::new(segment, 30))
+            .expect("valid >64 MiB string property must pass shallow consistency check");
+        assert!(
+            check_node_shallow(&provider, RecordIdentifier::new(segment, 31)).is_err(),
+            "corrupt Long scalar must still be rejected"
+        );
+        assert!(
+            check_node_shallow(&provider, RecordIdentifier::new(segment, 32)).is_err(),
+            "corrupt inline binary must still be rejected"
+        );
+    }
 
     #[test]
     fn recovery_picks_the_newest_revision_even_when_it_has_fewer_nodes() {
