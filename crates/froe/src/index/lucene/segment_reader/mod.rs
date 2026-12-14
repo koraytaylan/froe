@@ -246,10 +246,23 @@ fn doc_values_type(input: &ByteInput<'_>, code: u8) -> Result<Option<DocValuesTy
     })
 }
 
+/// Maximum size of an in-memory live-documents bit vector (16 MiB = 128M documents).
+pub(crate) const MAX_LIVE_BITS_BYTES: usize = 16 << 20;
+
 /// `Lucene40LiveDocsFormat`'s `BitVector`: dense, or cleared d-gaps.
 fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<Vec<bool>> {
     let raw = read_live_bits(name, bytes, document_count)?;
-    let count = usize::try_from(document_count).unwrap_or(0);
+    let count = usize::try_from(document_count).map_err(|_| Error::InvalidFormat {
+        details: format!("{name}: negative document count {document_count}"),
+    })?;
+    if count > raw.len().saturating_mul(8) {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "{name} has {} live-bit bytes, too few for {count} documents",
+                raw.len()
+            ),
+        });
+    }
     Ok((0..count)
         .map(|document| {
             raw.get(document / 8)
@@ -258,10 +271,30 @@ fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<
         .collect())
 }
 
+fn validate_live_bits_size(
+    input: &ByteInput<'_>,
+    raw_size: i32,
+    max_docs: usize,
+    document_count: i32,
+) -> Result<(usize, usize)> {
+    let size = usize::try_from(raw_size).map_err(|_| input.malformed("a negative size"))?;
+    if size > max_docs {
+        return Err(input.malformed(format!("{size} bits for {document_count} documents")));
+    }
+    let byte_len = size.div_ceil(8);
+    if byte_len > MAX_LIVE_BITS_BYTES {
+        return Err(input.malformed(format!(
+            "{size} bits ({byte_len} bytes) exceeds limit of {MAX_LIVE_BITS_BYTES} bytes"
+        )));
+    }
+    Ok((size, byte_len))
+}
+
 /// The `BitVector`'s bytes, document `n` at bit `n % 8` of byte `n / 8`.
 ///
-/// A sparse vector's size is refused above `document_count` before its
-/// bits are allocated: Lucene asserts the two are equal.
+/// A bit vector's size is refused above `document_count` or
+/// [`MAX_LIVE_BITS_BYTES`] before its bits are allocated: Lucene asserts
+/// `size == document_count`.
 ///
 /// Lucene 4.7.2's `BitVector(Directory, String, IOContext)` reads every
 /// version `CodecUtil.checkHeader` admits (`VERSION_START` 0 to
@@ -279,6 +312,8 @@ pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> R
     /// `BitVector.VERSION_DGAPS_CLEARED`, also `VERSION_CURRENT`.
     const VERSION_DGAPS_CLEARED: i32 = 1;
     let mut input = ByteInput::new(name, bytes);
+    let max_docs = usize::try_from(document_count)
+        .map_err(|_| input.malformed(format!("a negative document count {document_count}")))?;
     let first = input.int()?;
     let (version, size) = if first == -2 {
         let version = input.header("BitVector", 0, VERSION_DGAPS_CLEARED)?;
@@ -287,16 +322,17 @@ pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> R
         (VERSION_PRE, first)
     };
     let (mut raw, size) = if size == -1 {
-        let size = usize::try_from(input.int()?).map_err(|_| input.malformed("a negative size"))?;
-        if size > usize::try_from(document_count).unwrap_or(0) {
-            return Err(input.malformed(format!("{size} bits for {document_count} documents")));
-        }
+        let raw_size = input.int()?;
+        let (size, byte_len) = validate_live_bits_size(&input, raw_size, max_docs, document_count)?;
         let count =
             usize::try_from(input.int()?).map_err(|_| input.malformed("a negative count"))?;
+        if count > size {
+            return Err(input.malformed(format!("count {count} exceeds bit-vector size {size}")));
+        }
         let cleared_dgaps = version >= VERSION_DGAPS_CLEARED;
         // `readClearedDgaps` starts from every bit set and counts the
         // cleared ones down; `readSetDgaps` from none, counting the set.
-        let mut bits = vec![if cleared_dgaps { 0xffu8 } else { 0 }; size.div_ceil(8)];
+        let mut bits = vec![if cleared_dgaps { 0xffu8 } else { 0 }; byte_len];
         let mut left = if cleared_dgaps {
             size.saturating_sub(count)
         } else {
@@ -318,9 +354,9 @@ pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> R
         }
         (bits, size)
     } else {
-        let size = usize::try_from(size).map_err(|_| input.malformed("a negative size"))?;
+        let (size, byte_len) = validate_live_bits_size(&input, size, max_docs, document_count)?;
         let _count = input.int()?;
-        (input.take(size.div_ceil(8))?.to_vec(), size)
+        (input.take(byte_len)?.to_vec(), size)
     };
     if version < VERSION_DGAPS_CLEARED {
         // `invertAll`, then `clearUnusedBits`.
@@ -338,7 +374,7 @@ pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::read_live_bits;
+    use super::{read_live_bits, read_live_documents};
     use crate::index::lucene::CODEC_MAGIC;
 
     /// A `.del` file: `-2`, `CodecUtil.writeHeader("BitVector", version)`
@@ -394,5 +430,27 @@ mod tests {
         }
         // Past `VERSION_CURRENT`: `checkHeader` refuses it.
         assert!(read_live_bits("_0_1.del", &file(Some(2), &[10, 8], &live), 10).is_err());
+    }
+
+    #[test]
+    fn dense_del_smaller_than_document_count_is_rejected_without_oom() {
+        // 16-byte dense `.del` (`VERSION_PRE`, `size = 0`, `count = 0`, 8 trailing bytes)
+        // with `document_count = i32::MAX` must be rejected rather than allocating ~2.15 GB.
+        let dense_16 = file(None, &[0, 0], &[0; 8]);
+        assert_eq!(dense_16.len(), 16);
+        assert!(read_live_documents("_0_1.del", &dense_16, i32::MAX).is_err());
+        // Dense `.del` claiming more bits than `document_count` is also rejected.
+        assert!(read_live_bits("_0_1.del", &file(Some(1), &[11, 8], &[0xff, 0x07]), 10).is_err());
+    }
+
+    #[test]
+    fn sparse_del_with_huge_size_or_excess_count_is_rejected_without_alloc() {
+        // 20-byte sparse `.del` (`VERSION_PRE`, `-1`, `size = i32::MAX`, `count = i32::MAX`,
+        // 8 trailing bytes) must be rejected before allocating 256 MiB.
+        let sparse_20 = file(None, &[-1, i32::MAX, i32::MAX], &[0; 8]);
+        assert_eq!(sparse_20.len(), 20);
+        assert!(read_live_bits("_0_1.del", &sparse_20, i32::MAX).is_err());
+        // Sparse `count > size` is also rejected.
+        assert!(read_live_bits("_0_1.del", &file(Some(1), &[-1, 10, 11], &[]), 10).is_err());
     }
 }

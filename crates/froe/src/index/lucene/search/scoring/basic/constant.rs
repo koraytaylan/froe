@@ -325,6 +325,9 @@ impl Scorer for MatchAllScorer<'_> {
     }
 }
 
+/// Maximum number of `u64` words in a `FixedBitSetIterator` (2M words = 16 MiB = 128M documents).
+const MAX_BITSET_WORDS: usize = 2 << 20;
+
 /// `FixedBitSet.FixedBitSetIterator`: the set bits of a `numBits`-bit set,
 /// ascending; its cost is `numBits`.
 pub(crate) struct FixedBitSetIterator {
@@ -334,11 +337,11 @@ pub(crate) struct FixedBitSetIterator {
 }
 
 impl FixedBitSetIterator {
-    /// An empty set of `num_bits` bits (`new FixedBitSet(numBits)`).
-    pub(crate) fn new(num_bits: i32) -> Self {
-        let words = usize::try_from(num_bits).map_or(0, |bits| bits.div_ceil(64));
+    /// An empty set of `num_bits` bits (`new FixedBitSet(numBits)`),
+    /// allocating backing words lazily in [`Self::set`].
+    pub(crate) const fn new(num_bits: i32) -> Self {
         Self {
-            words: vec![0; words],
+            words: Vec::new(),
             num_bits,
             doc: -1,
         }
@@ -349,7 +352,7 @@ impl FixedBitSetIterator {
     /// # Errors
     ///
     /// An index outside the set: an index file naming a document past the
-    /// segment.
+    /// segment or exceeding [`MAX_BITSET_WORDS`].
     pub(crate) fn set(&mut self, index: i32) -> Result<(), SearchError> {
         if !(0..self.num_bits).contains(&index) {
             return Err(SearchError::Corrupt(format!(
@@ -358,7 +361,17 @@ impl FixedBitSetIterator {
             )));
         }
         let index = index as usize;
-        self.words[index >> 6] |= 1 << (index & 63);
+        let word_index = index >> 6;
+        if word_index >= MAX_BITSET_WORDS {
+            return Err(SearchError::Corrupt(format!(
+                "document {index} exceeds bitset capacity of {} documents",
+                MAX_BITSET_WORDS * 64
+            )));
+        }
+        if word_index >= self.words.len() {
+            self.words.resize(word_index + 1, 0);
+        }
+        self.words[word_index] |= 1 << (index & 63);
         Ok(())
     }
 
@@ -366,7 +379,10 @@ impl FixedBitSetIterator {
     fn next_set(&self, from: i32) -> i32 {
         let from = from as usize;
         let mut word_index = from >> 6;
-        let mut word = self.words[word_index] >> (from & 63);
+        let Some(&first_word) = self.words.get(word_index) else {
+            return NO_MORE_DOCS;
+        };
+        let word = first_word >> (from & 63);
         if word != 0 {
             return (from + word.trailing_zeros() as usize) as i32;
         }
@@ -375,9 +391,8 @@ impl FixedBitSetIterator {
             let Some(&next) = self.words.get(word_index) else {
                 return NO_MORE_DOCS;
             };
-            word = next;
-            if word != 0 {
-                return ((word_index << 6) + word.trailing_zeros() as usize) as i32;
+            if next != 0 {
+                return ((word_index << 6) + next.trailing_zeros() as usize) as i32;
             }
         }
     }
@@ -463,5 +478,22 @@ mod tests {
         let mut iter = FixedBitSetIterator::new(0);
         assert_eq!(iter.advance(-1).expect("advance"), NO_MORE_DOCS);
         assert_eq!(iter.doc_id(), NO_MORE_DOCS);
+    }
+
+    #[test]
+    fn fixed_bit_set_with_huge_num_bits_allocates_lazily() {
+        let mut iter = FixedBitSetIterator::new(i32::MAX);
+        assert_eq!(iter.words.len(), 0);
+        iter.set(5).expect("set doc 5");
+        assert_eq!(iter.words.len(), 1);
+        assert_eq!(iter.next_doc().expect("next_doc"), 5);
+        assert_eq!(iter.next_doc().expect("next_doc"), NO_MORE_DOCS);
+        assert_eq!(
+            iter.advance(100).expect("advance past allocated words"),
+            NO_MORE_DOCS
+        );
+
+        let mut capped = FixedBitSetIterator::new(i32::MAX);
+        assert!(capped.set(i32::MAX - 1).is_err());
     }
 }

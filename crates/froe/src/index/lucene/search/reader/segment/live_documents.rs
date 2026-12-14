@@ -9,7 +9,7 @@
 use super::{SearchDirectory, from_lucene, from_record};
 use crate::index::lucene::read::Reader;
 use crate::index::lucene::search::api::SearchError;
-use crate::index::lucene::segment_reader::read_live_bits;
+use crate::index::lucene::segment_reader::{MAX_LIVE_BITS_BYTES, read_live_bits};
 use crate::index::lucene::segments::SegmentEntry;
 
 /// The live bits of one segment: `BitVector`'s bytes, document `n` at bit
@@ -53,8 +53,21 @@ impl LiveDocuments {
         // The header, the size, the count and a byte per eight documents —
         // or, sparse, at most a gap and a byte per eight — so anything
         // longer is not this segment's.
-        let document_count = u64::try_from(entry.info.document_count).unwrap_or(0);
-        let bound = 64 + 6 * document_count.div_ceil(8);
+        let document_count = usize::try_from(entry.info.document_count).map_err(|_| {
+            SearchError::Corrupt(format!(
+                "segment {} has negative document count {}",
+                entry.name, entry.info.document_count
+            ))
+        })?;
+        let bit_bytes = document_count.div_ceil(8);
+        if bit_bytes > MAX_LIVE_BITS_BYTES {
+            return Err(SearchError::Corrupt(format!(
+                "segment {} has {document_count} documents ({bit_bytes} live-bit bytes), \
+                 exceeding limit of {MAX_LIVE_BITS_BYTES}",
+                entry.name
+            )));
+        }
+        let bound = 64 + 6 * (bit_bytes as u64);
         if file.length() > bound {
             return Err(SearchError::Corrupt(format!(
                 "{name} is {} bytes for {document_count} documents",
@@ -66,6 +79,12 @@ impl LiveDocuments {
         let bytes = reader.read_exact(length).map_err(from_lucene)?;
         let bits = read_live_bits(&name, &bytes, entry.info.document_count)
             .map_err(|error| from_record(&error))?;
+        if document_count > bits.len().saturating_mul(8) {
+            return Err(SearchError::Corrupt(format!(
+                "{name} has {} live-bit bytes, too few for {document_count} documents",
+                bits.len()
+            )));
+        }
         Ok(Self::from_bits(bits))
     }
 
@@ -89,7 +108,59 @@ impl LiveDocuments {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
+    use crate::index::lucene::search::reader::segment::{IndexFile, ReadSeek};
+    use crate::index::lucene::segments::SegmentInfo;
+
+    struct MemoryFile(Vec<u8>);
+
+    impl IndexFile for MemoryFile {
+        fn length(&self) -> u64 {
+            self.0.len() as u64
+        }
+
+        fn reader(&self) -> Box<dyn ReadSeek + '_> {
+            Box::new(Cursor::new(self.0.as_slice()))
+        }
+    }
+
+    struct SingleDelDirectory {
+        name: String,
+        bytes: Vec<u8>,
+    }
+
+    impl SearchDirectory for SingleDelDirectory {
+        fn file_names(&self) -> Vec<String> {
+            vec![self.name.clone()]
+        }
+
+        fn open_file(&self, name: &str) -> Result<Box<dyn IndexFile + '_>, SearchError> {
+            if name == self.name {
+                Ok(Box::new(MemoryFile(self.bytes.clone())))
+            } else {
+                Err(SearchError::Corrupt(format!("missing {name}")))
+            }
+        }
+    }
+
+    fn entry_with_docs(document_count: i32) -> SegmentEntry {
+        SegmentEntry {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            deletion_generation: 1,
+            deletion_count: 1,
+            field_infos_generation: -1,
+            info: SegmentInfo {
+                lucene_version: "4.7.2".to_owned(),
+                document_count,
+                compound: false,
+                diagnostics: Vec::new(),
+                files: Vec::new(),
+            },
+        }
+    }
 
     #[test]
     fn no_deletions_means_every_document_is_live() {
@@ -109,5 +180,23 @@ mod tests {
             ]
         );
         assert!(!live.is_live(-1));
+    }
+
+    #[test]
+    fn rejects_undersized_dense_and_oversized_document_count_dels() {
+        // 16-byte dense `.del` (`size = 0`) with `document_count = i32::MAX`.
+        let dense_dir = SingleDelDirectory {
+            name: "_0_1.del".to_owned(),
+            bytes: vec![0; 16],
+        };
+        assert!(matches!(
+            LiveDocuments::read(&dense_dir, &entry_with_docs(i32::MAX)),
+            Err(SearchError::Corrupt(_))
+        ));
+        // 16-byte dense `.del` (`size = 0`) with small `document_count = 16`.
+        assert!(matches!(
+            LiveDocuments::read(&dense_dir, &entry_with_docs(16)),
+            Err(SearchError::Corrupt(_))
+        ));
     }
 }
