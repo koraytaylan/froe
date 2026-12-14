@@ -2,8 +2,13 @@
 //! properties file: its line continuations, escapes, and duplicate-key
 //! rule are Java's, reproduced rather than approximated.
 
+use std::io::Read as _;
+
 use super::{ArchivePresence, Error, Path, Result};
 use crate::java::{java_property_ascii, parse_java_i32, parse_java_properties};
+
+/// Maximum size in bytes accepted for a repository `manifest` file (1 MiB).
+pub(crate) const MAX_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// The highest store version this reader understands
 /// (`store.version` in the manifest; 2 since Oak 1.8).
@@ -49,7 +54,39 @@ pub(crate) fn check_manifest(directory: &Path, archives: ArchivePresence) -> Res
 /// version is parsed as a Java `int`; an absent or unparseable value defaults
 /// to the maximum supported version, like the Java reader.
 pub(crate) fn read_manifest_store_version(manifest_path: &Path) -> Result<i64> {
-    let content = std::fs::read_to_string(manifest_path)?;
+    let link_metadata = std::fs::symlink_metadata(manifest_path)?;
+    if !link_metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("manifest {} is not a regular file", manifest_path.display()),
+        });
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = options.open(manifest_path)?;
+    let metadata = file.metadata()?;
+    if !metadata.file_type().is_file() {
+        return Err(Error::InvalidFormat {
+            details: format!("manifest {} is not a regular file", manifest_path.display()),
+        });
+    }
+    let initial_capacity = usize::try_from(metadata.len().min(MAX_MANIFEST_BYTES)).unwrap_or(0);
+    let mut bytes = Vec::with_capacity(initial_capacity);
+    file.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "manifest {} exceeds maximum size of {MAX_MANIFEST_BYTES} bytes",
+                manifest_path.display()
+            ),
+        });
+    }
+    let content = String::from_utf8(bytes)
+        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
     parse_manifest_store_version(&content)
 }
 
@@ -200,5 +237,45 @@ mod tests {
             parse_manifest_store_version(r"store.version=\u0661").unwrap(),
             1,
         );
+    }
+
+    #[test]
+    fn oversized_or_non_regular_manifest_is_rejected() {
+        let directory =
+            std::env::temp_dir().join(format!("froe-manifest-bounds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("create temp dir");
+
+        let exact_limit_path = directory.join("exact");
+        let mut exact = vec![b'#'; MAX_MANIFEST_BYTES as usize];
+        let suffix = b"\nstore.version=2\n";
+        let prefix_len = MAX_MANIFEST_BYTES as usize - suffix.len();
+        exact[prefix_len..].copy_from_slice(suffix);
+        std::fs::write(&exact_limit_path, exact).expect("write exact limit manifest");
+        assert_eq!(
+            read_manifest_store_version(&exact_limit_path).expect("exact limit succeeds"),
+            2
+        );
+
+        let oversized_path = directory.join("oversized");
+        std::fs::write(&oversized_path, vec![b'#'; MAX_MANIFEST_BYTES as usize + 1])
+            .expect("write oversized manifest");
+        let error = read_manifest_store_version(&oversized_path).expect_err("oversized fails");
+        assert!(matches!(error, Error::InvalidFormat { .. }));
+
+        let subdir = directory.join("subdir");
+        std::fs::create_dir_all(&subdir).expect("create subdir");
+        let error = read_manifest_store_version(&subdir).expect_err("directory rejected");
+        assert!(matches!(error, Error::InvalidFormat { .. }));
+
+        #[cfg(unix)]
+        {
+            let link_path = directory.join("symlink-manifest");
+            std::os::unix::fs::symlink(&exact_limit_path, &link_path).expect("symlink");
+            let error = read_manifest_store_version(&link_path).expect_err("symlink rejected");
+            assert!(matches!(error, Error::InvalidFormat { .. }));
+        }
+
+        let _ = std::fs::remove_dir_all(&directory);
     }
 }
