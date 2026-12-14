@@ -20,6 +20,9 @@
 
 use std::collections::HashSet;
 
+use crate::tika::Undecidable;
+use crate::tika::sink::Halt;
+
 /// `TikaException`'s class name.
 const TIKA: &str = "org.apache.tika.exception.TikaException";
 /// `ChmParsingException`'s class name.
@@ -36,6 +39,8 @@ pub(super) enum Thrown {
     ChmParsing(&'static str),
     /// A `RuntimeException`, which `CompositeParser` wraps.
     Runtime,
+    /// A parse whose outcome depends on the JVM's heap rather than the bytes.
+    Undecidable(Undecidable, &'static str),
 }
 
 impl Thrown {
@@ -48,6 +53,15 @@ impl Thrown {
                 "{TIKA}: Unexpected RuntimeException from {}@<identity hash>",
                 super::CLASS
             ),
+            Self::Undecidable(_, reason) => (*reason).to_owned(),
+        }
+    }
+
+    /// Converts the extractor's outcome into a [`Halt`].
+    pub(super) fn into_halt(self) -> Halt {
+        match self {
+            Self::Undecidable(cause, reason) => Halt::undecidable(cause, reason),
+            other => Halt::failed(other.describe()),
         }
     }
 }
@@ -166,6 +180,11 @@ struct Listing<'a> {
     reset_table: Option<usize>,
 }
 
+/// Maximum cumulative directory entries held across PMGL chunks in [`Listing::walk`].
+const MAX_LISTING_ENTRIES: usize = 500_000;
+/// Maximum cumulative PMGL chunk bytes walked in [`Listing::walk`].
+const MAX_LISTING_BYTES: usize = 64 << 20;
+
 impl<'a> Listing<'a> {
     /// `enumerateChmDirectoryListingList`: the PMGL chain from the ITSP's
     /// `index_head`, ending at a negative block number, at a block seen
@@ -177,11 +196,20 @@ impl<'a> Listing<'a> {
             .wrapping_add(i64::from(directory.header_len)) as i32;
         let mut processed = HashSet::new();
         let mut block = directory.index_head;
+        let mut walked_bytes: usize = 0;
         while block >= 0 {
             let start = block
                 .wrapping_mul(directory.block_len)
                 .wrapping_add(dir_offset);
             let chunk = copy_of_range(data, start, start.wrapping_add(directory.block_len))?;
+            walked_bytes = walked_bytes.saturating_add(chunk.len());
+            if walked_bytes > MAX_LISTING_BYTES {
+                return Err(Thrown::Undecidable(
+                    Undecidable::Heap,
+                    "ChmExtractor: PMGL directory bytes exceed what froe walks; whether the \
+                     image's heap holds them is not part of the input",
+                ));
+            }
             let walked = pmgl(chunk).and_then(|(free_space, next)| {
                 listing.segment(chunk, free_space)?;
                 Ok(next)
@@ -205,6 +233,13 @@ impl<'a> Listing<'a> {
         let length = chunk.len() as i64;
         let mut place: i32 = 0x14;
         while place > 0 && i64::from(place) < length - free_space {
+            if self.entries.len() >= MAX_LISTING_ENTRIES {
+                return Err(Thrown::Undecidable(
+                    Undecidable::Heap,
+                    "ChmExtractor: PMGL directory entries exceed what froe holds; whether the \
+                     image's heap does is not part of the input",
+                ));
+            }
             // The name length's loop never runs (a `byte` is never
             // `>= 0x80`): one byte's low seven bits.
             let name_length = i32::from(chunk[place as usize]) & 0x7f;
@@ -389,4 +424,135 @@ pub(super) fn construct(data: &[u8]) -> Built<()> {
         return Err(Thrown::Runtime);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::parse_chm;
+    use super::{MAX_LISTING_BYTES, MAX_LISTING_ENTRIES};
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
+
+    /// Multiplicative inverse of an odd `u32` modulo `2^32`.
+    fn inv_mod_2_32(x: u32) -> u32 {
+        let mut inv = 1_u32;
+        for _ in 0..5 {
+            inv = inv.wrapping_mul(2_u32.wrapping_sub(x.wrapping_mul(inv)));
+        }
+        inv
+    }
+
+    fn build_coprime_pmgl_chm(block_len: i32, free_space: i32, chunk_count: usize) -> Vec<u8> {
+        const ITSF_OFFSET: usize = 0;
+        const ITSF_LEN: usize = 0x60;
+        const ITSP_OFFSET: usize = ITSF_LEN;
+        const ITSP_LEN: usize = 0x54;
+        const PMGL_BASE: usize = ITSP_OFFSET + ITSP_LEN;
+        const PMGL_HEADER_LEN: usize = 0x14;
+
+        let inv = inv_mod_2_32(block_len as u32);
+        let dir_offset = PMGL_BASE as i32;
+
+        // Pick `chunk_count` 20-byte-spaced offsets whose modular block IDs are non-negative.
+        let mut slots = Vec::with_capacity(chunk_count);
+        let mut slot = 0_usize;
+        while slots.len() < chunk_count {
+            let offset = (PMGL_BASE + slot * PMGL_HEADER_LEN) as i32;
+            let block = offset.wrapping_sub(dir_offset).wrapping_mul(inv as i32);
+            if block >= 0 {
+                slots.push((offset as usize, block));
+            }
+            slot += 1;
+        }
+
+        let header_area_end = PMGL_BASE + slot * PMGL_HEADER_LEN;
+        let total_len = header_area_end + block_len as usize;
+        let mut data = vec![0_u8; total_len];
+
+        // ITSF header (v3, header_len = 0x60, dir_offset = ITSP_OFFSET).
+        data[ITSF_OFFSET..ITSF_OFFSET + 4].copy_from_slice(b"ITSF");
+        data[ITSF_OFFSET + 4..ITSF_OFFSET + 8].copy_from_slice(&3_i32.to_le_bytes());
+        data[ITSF_OFFSET + 8..ITSF_OFFSET + 12].copy_from_slice(&(ITSF_LEN as i32).to_le_bytes());
+        data[ITSF_OFFSET + 72..ITSF_OFFSET + 80]
+            .copy_from_slice(&(ITSP_OFFSET as i64).to_le_bytes());
+
+        // ITSP header (v1, header_len = 0x54, block_len, index_head = first block).
+        data[ITSP_OFFSET..ITSP_OFFSET + 4].copy_from_slice(b"ITSP");
+        data[ITSP_OFFSET + 4..ITSP_OFFSET + 8].copy_from_slice(&1_i32.to_le_bytes());
+        data[ITSP_OFFSET + 8..ITSP_OFFSET + 12].copy_from_slice(&(ITSP_LEN as i32).to_le_bytes());
+        data[ITSP_OFFSET + 16..ITSP_OFFSET + 20].copy_from_slice(&block_len.to_le_bytes());
+        data[ITSP_OFFSET + 32..ITSP_OFFSET + 36].copy_from_slice(&slots[0].1.to_le_bytes());
+
+        // Populate every 20-byte slot with "PMGL" so any `encint` scanning across headers stops
+        // at `'P'` (`0x50 < 0x80`); chain the selected non-negative `slots` via `next`.
+        for idx in 0..slot {
+            let at = PMGL_BASE + idx * PMGL_HEADER_LEN;
+            data[at..at + 4].copy_from_slice(b"PMGL");
+            data[at + 4..at + 8].copy_from_slice(&free_space.to_le_bytes());
+            data[at + 16..at + 20].copy_from_slice(&(-1_i32).to_le_bytes());
+        }
+        for pair in slots.windows(2) {
+            let at = pair[0].0;
+            let next_block = pair[1].1;
+            data[at + 16..at + 20].copy_from_slice(&next_block.to_le_bytes());
+        }
+        data
+    }
+
+    #[test]
+    fn coprime_overlapping_pmgl_blocks_stop_at_entry_cap_without_oom() {
+        // Odd block_len (coprime to 2^32) with 300 overlapping chunks in a ~26 KB buffer, each
+        // producing thousands of entries from the shared zero tail (> MAX_LISTING_ENTRIES).
+        const {
+            assert!(300 * 2_000 > MAX_LISTING_ENTRIES);
+        }
+        let data = build_coprime_pmgl_chm(16_385, 500, 300);
+        assert!(data.len() < 40_000);
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err =
+            parse_chm(&data, "application/vnd.ms-htmlhelp", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn coprime_overlapping_pmgl_blocks_stop_at_walked_bytes_cap() {
+        // Empty chunks (`free_space = block_len - 20`) still hit MAX_LISTING_BYTES (64 MiB)
+        // in a ~110 KB buffer.
+        let block_len = 65_537_i32;
+        let needed_chunks = MAX_LISTING_BYTES / (block_len as usize) + 2;
+        let data = build_coprime_pmgl_chm(block_len, block_len - 20, needed_chunks);
+        assert!(data.len() < 200_000);
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err =
+            parse_chm(&data, "application/vnd.ms-htmlhelp", &mut metadata, options).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
 }

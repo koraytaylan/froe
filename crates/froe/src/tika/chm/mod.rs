@@ -52,9 +52,9 @@ const NO_TAGSOUP: &str = "java.lang.NoClassDefFoundError: org/ccil/cowan/tagsoup
 ///
 /// # Errors
 ///
-/// [`ExtractionError::Failed`] for every input: the extractor's own
-/// exception for a malformed file, `NoClassDefFoundError` (`TagSoup`) for
-/// every file it reads.
+/// [`ExtractionError::Failed`] for every input read by Tika's extractor or
+/// failing in `HtmlParser`; [`ExtractionError::Undecidable`] if the
+/// PMGL directory walk exceeds froe's heap cap.
 pub fn parse_chm(
     content: &[u8],
     media_type: &str,
@@ -70,7 +70,7 @@ pub(crate) fn parse(content: &[u8], document: &mut Document<'_>, _options: Optio
     // throws leaves the extractor half-built, its `IOException` caught.
     document.bytes_read = content.len() as u64;
     if document.input.end != InputEnd::Throws {
-        extractor::construct(content).map_err(|thrown| Halt::failed(thrown.describe()))?;
+        extractor::construct(content).map_err(extractor::Thrown::into_halt)?;
     }
     document
         .metadata
