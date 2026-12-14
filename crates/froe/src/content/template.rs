@@ -200,13 +200,14 @@ fn read_template_internal(
         }
     };
 
-    let mut properties = Vec::with_capacity(property_count);
+    let mut properties = Vec::with_capacity(property_count.min(1024));
     if property_count > 0 {
         let name_list_identifier = read_identifier(&mut cursor)?;
+        let type_bytes = view.read_bytes(record_number, cursor, property_count)?;
         let name_identifiers =
             uncounted_list_entries(provider, name_list_identifier, property_count as u64)?;
-        for (property_index, name_identifier) in name_identifiers.into_iter().enumerate() {
-            let type_byte = view.read_u8(record_number, cursor + property_index)? as i8;
+        for (&raw_type_byte, name_identifier) in type_bytes.iter().zip(name_identifiers) {
+            let type_byte = raw_type_byte as i8;
             let tag = type_byte.unsigned_abs();
             let property_type =
                 PropertyType::from_tag(tag).ok_or_else(|| Error::InvalidFormat {
@@ -555,5 +556,32 @@ pub(crate) mod tests {
             | 2; // two properties; neither child-arity bit means one child
         assert_eq!(template_name_lookup_work(head), 9);
         assert_eq!(template_name_lookup_work(1 << 29), 0);
+    }
+
+    #[test]
+    fn corrupt_four_byte_template_with_max_property_count_fails_cleanly() {
+        let segment = data_segment_identifier(5);
+        let mut provider = MemorySegmentProvider::default();
+        // 4-byte corrupt template: zero-child flag + property_count = 262_143 (0x3ffff).
+        let head = ((1u32 << 29) | 262_143u32).to_be_bytes().to_vec();
+        provider.insert(segment, synthetic_data_segment(&[], &[(20, 6, head)]));
+        let error = read_template(&provider, RecordIdentifier::new(segment, 20))
+            .expect_err("truncated template declaring 262143 properties must fail");
+        assert!(matches!(error, crate::Error::InvalidFormat { .. }));
+    }
+
+    #[test]
+    fn truncated_template_missing_property_type_bytes_fails_before_reading_list() {
+        let segment = data_segment_identifier(6);
+        let mut provider = MemorySegmentProvider::default();
+        // Header + 6-byte name_list_identifier (pointing to nonexistent record 99)
+        // declaring 262_143 properties, with 0 trailing property type bytes.
+        let head = (1u32 << 29) | 262_143u32;
+        let mut bytes = head.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&identifier_bytes(99));
+        provider.insert(segment, synthetic_data_segment(&[], &[(20, 6, bytes)]));
+        let error = read_template(&provider, RecordIdentifier::new(segment, 20))
+            .expect_err("template missing trailing property type bytes must fail");
+        assert!(matches!(error, crate::Error::InvalidFormat { .. }));
     }
 }

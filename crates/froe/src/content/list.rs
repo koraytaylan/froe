@@ -12,6 +12,8 @@
 //!   integer, and omits the pointer entirely for an empty list.
 //!   Multi-valued properties use this shape.
 
+use std::collections::HashSet;
+
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
 use crate::segment::record::RecordIdentifier;
@@ -92,7 +94,14 @@ pub fn uncounted_list_entries(
 ) -> Result<Vec<RecordIdentifier>> {
     validate_size(size)?;
     let mut entries = Vec::with_capacity((size as usize).min(1 << 16));
-    collect_entries(provider, list_identifier, size, &mut entries)?;
+    let mut visited_buckets = HashSet::new();
+    collect_entries(
+        provider,
+        list_identifier,
+        size,
+        &mut visited_buckets,
+        &mut entries,
+    )?;
     Ok(entries)
 }
 
@@ -100,6 +109,7 @@ fn collect_entries(
     provider: &dyn SegmentProvider,
     list_identifier: RecordIdentifier,
     size: u64,
+    visited_buckets: &mut HashSet<RecordIdentifier>,
     entries: &mut Vec<RecordIdentifier>,
 ) -> Result<()> {
     if size == 0 {
@@ -109,6 +119,11 @@ fn collect_entries(
         entries.push(list_identifier);
         return Ok(());
     }
+    if !visited_buckets.insert(list_identifier) {
+        return Err(Error::InvalidFormat {
+            details: format!("list bucket {list_identifier} appears more than once"),
+        });
+    }
     let bucket_capacity = top_bucket_capacity(size);
     let bucket_count = size.div_ceil(bucket_capacity);
     let view = provider.segment(list_identifier.segment)?;
@@ -116,7 +131,7 @@ fn collect_entries(
         let child =
             view.read_record_identifier(list_identifier.record_number, 0, bucket_index as usize)?;
         let child_size = (size - bucket_index * bucket_capacity).min(bucket_capacity);
-        collect_entries(provider, child, child_size, entries)?;
+        collect_entries(provider, child, child_size, visited_buckets, entries)?;
     }
     Ok(())
 }
@@ -293,5 +308,66 @@ mod tests {
             .expect("empty counted list");
         assert_eq!(empty.size, 0);
         assert_eq!(empty.body, None);
+    }
+
+    #[test]
+    fn self_referential_bucket_is_rejected() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        // Record 10 is a bucket whose first slot points back to itself.
+        provider.insert(
+            segment,
+            synthetic_data_segment(&[], &[(1, 4, vec![0]), (10, 2, identifier_array(&[10, 1]))]),
+        );
+        let error = uncounted_list_entries(&provider, RecordIdentifier::new(segment, 10), 256)
+            .expect_err("self-referential bucket must fail");
+        assert!(matches!(error, crate::Error::InvalidFormat { .. }));
+    }
+
+    #[test]
+    fn three_level_bucket_dag_is_rejected() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        // Leaf bucket (record 10): 255 identical leaf elements (allowed when size == 1).
+        // Middle bucket (record 11): 255 references to record 10.
+        // Root bucket (record 12): 255 references to record 11 (size = 255^3).
+        let leaf_bucket = identifier_array(&[1; 255]);
+        let middle_bucket = identifier_array(&[10; 255]);
+        let root_bucket = identifier_array(&[11; 255]);
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, vec![0]),
+                    (10, 2, leaf_bucket),
+                    (11, 2, middle_bucket),
+                    (12, 2, root_bucket),
+                ],
+            ),
+        );
+        let error = uncounted_list_entries(
+            &provider,
+            RecordIdentifier::new(segment, 12),
+            super::MAXIMUM_LIST_SIZE,
+        )
+        .expect_err("3-level DAG bomb must fail immediately");
+        assert!(matches!(error, crate::Error::InvalidFormat { .. }));
+    }
+
+    #[test]
+    fn identical_leaf_elements_in_single_bucket_are_allowed() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[(1, 4, vec![0]), (10, 2, identifier_array(&[1, 1, 1]))],
+            ),
+        );
+        let entries = uncounted_list_entries(&provider, RecordIdentifier::new(segment, 10), 3)
+            .expect("identical leaf elements are valid");
+        assert_eq!(entries, vec![RecordIdentifier::new(segment, 1); 3]);
     }
 }
