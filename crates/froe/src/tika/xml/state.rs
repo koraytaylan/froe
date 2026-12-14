@@ -301,10 +301,12 @@ pub(super) struct Attr {
     pub(super) specified: bool,
 }
 
-/// `NamespaceSupport`: prefix and URI pairs, with the context marks.
+/// `NamespaceSupport`: prefix and URI pairs, with the context marks and an
+/// O(1) index of active `(scope_depth, uri)` stacks per prefix.
 pub(super) struct Namespaces {
     pub(super) pairs: Vec<(String, Option<String>)>,
     pub(super) contexts: Vec<usize>,
+    bindings: HashMap<String, Vec<(usize, Option<String>)>>,
 }
 
 /// `NamespaceContext.XML_URI`.
@@ -315,13 +317,21 @@ pub(super) const XMLNS_URI: &str = "http://www.w3.org/2000/xmlns/";
 impl Namespaces {
     /// `reset()`.
     pub(super) fn new() -> Self {
+        let mut bindings = HashMap::new();
+        bindings.insert("xml".into(), vec![(0, Some(XML_URI.into()))]);
+        bindings.insert("xmlns".into(), vec![(0, Some(XMLNS_URI.into()))]);
         Self {
             pairs: vec![
                 ("xml".into(), Some(XML_URI.into())),
                 ("xmlns".into(), Some(XMLNS_URI.into())),
             ],
             contexts: vec![2],
+            bindings,
         }
+    }
+
+    fn depth(&self) -> usize {
+        self.contexts.len() - 1
     }
 
     /// `pushContext()`.
@@ -332,8 +342,18 @@ impl Namespaces {
     /// `popContext()`.
     pub(super) fn pop(&mut self) {
         if self.contexts.len() > 1 {
+            let depth = self.depth();
             let size = self.contexts.pop().unwrap_or(2);
-            self.pairs.truncate(size);
+            for (prefix, _) in self.pairs.drain(size..) {
+                if let Some(stack) = self.bindings.get_mut(&prefix) {
+                    if stack.last().is_some_and(|(d, _)| *d == depth) {
+                        stack.pop();
+                    }
+                    if stack.is_empty() {
+                        self.bindings.remove(&prefix);
+                    }
+                }
+            }
         }
     }
 
@@ -346,12 +366,25 @@ impl Namespaces {
         if prefix == "xml" || prefix == "xmlns" {
             return false;
         }
-        let start = self.start();
-        for pair in self.pairs[start..].iter_mut().rev() {
-            if pair.0 == prefix {
-                pair.1 = uri;
+        let depth = self.depth();
+        if let Some(stack) = self.bindings.get_mut(prefix) {
+            if let Some((last_depth, last_uri)) = stack.last_mut()
+                && *last_depth == depth
+            {
+                last_uri.clone_from(&uri);
+                let start = self.start();
+                for pair in self.pairs[start..].iter_mut().rev() {
+                    if pair.0 == prefix {
+                        pair.1 = uri;
+                        break;
+                    }
+                }
                 return true;
             }
+            stack.push((depth, uri.clone()));
+        } else {
+            self.bindings
+                .insert(prefix.to_owned(), vec![(depth, uri.clone())]);
         }
         self.pairs.push((prefix.to_owned(), uri));
         true
@@ -359,18 +392,21 @@ impl Namespaces {
 
     /// `getURI(prefix)`.
     pub(super) fn uri(&self, prefix: &str) -> Option<String> {
-        self.pairs
-            .iter()
-            .rev()
-            .find(|pair| pair.0 == prefix)
-            .and_then(|pair| pair.1.clone())
+        self.bindings
+            .get(prefix)
+            .and_then(|stack| stack.last())
+            .and_then(|(_, uri)| uri.clone())
     }
 
     /// `containsPrefixInCurrentContext(prefix)`.
     pub(super) fn in_current(&self, prefix: &str) -> bool {
-        self.pairs[self.start()..]
-            .iter()
-            .any(|pair| pair.0 == prefix)
+        if prefix == "xml" || prefix == "xmlns" {
+            return false;
+        }
+        let depth = self.depth();
+        self.bindings
+            .get(prefix)
+            .is_some_and(|stack| stack.last().is_some_and(|(d, _)| *d == depth))
     }
 
     /// The prefixes declared in the current context, in order.
@@ -514,5 +550,198 @@ impl<'p, 's> Parser<'p, 's> {
             in_element_content: false,
             in_cdata_section: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::*;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, Attribute, ContentHandler};
+
+    type RecordedElement = (String, String, Vec<(String, String)>);
+
+    #[derive(Default)]
+    struct ScopeRecorder {
+        prefix_mappings: Vec<(String, String)>,
+        elements: Vec<RecordedElement>,
+        end_mappings: Vec<String>,
+    }
+
+    impl ContentHandler for ScopeRecorder {
+        fn start_prefix_mapping(&mut self, prefix: &str, uri: &str) -> Step {
+            self.prefix_mappings
+                .push((prefix.to_owned(), uri.to_owned()));
+            Ok(())
+        }
+
+        fn end_prefix_mapping(&mut self, prefix: &str) -> Step {
+            self.end_mappings.push(prefix.to_owned());
+            Ok(())
+        }
+
+        fn start_element(
+            &mut self,
+            uri: &str,
+            local_name: &str,
+            _qname: &str,
+            attributes: &[Attribute],
+        ) -> Step {
+            let attrs = attributes
+                .iter()
+                .map(|attr| (attr.qname.clone(), attr.uri.clone()))
+                .collect();
+            self.elements
+                .push((local_name.to_owned(), uri.to_owned(), attrs));
+            Ok(())
+        }
+
+        fn end_element(&mut self, _uri: &str, _local_name: &str, _qname: &str) -> Step {
+            Ok(())
+        }
+
+        fn characters(&mut self, _units: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn ten_thousand_xmlns_declarations_and_deep_scopes_preserve_scoping() {
+        let mut many_xmlns = String::from(r#"<?xml version="1.0" encoding="UTF-8"?><r"#);
+        for i in 0..ELEMENT_ATTRIBUTE_LIMIT {
+            let _ = write!(many_xmlns, r#" xmlns:p{i}="urn:{i}""#);
+        }
+        many_xmlns.push_str("/>");
+        let mut rec = ScopeRecorder::default();
+        sax::parse(many_xmlns.as_bytes(), &mut rec, &JdkCharsets)
+            .expect("10k xmlns declarations on one start tag should complete in O(A)");
+        assert_eq!(rec.prefix_mappings.len(), ELEMENT_ATTRIBUTE_LIMIT);
+        assert_eq!(
+            rec.prefix_mappings[0],
+            ("p0".to_owned(), "urn:0".to_owned())
+        );
+        assert_eq!(
+            rec.prefix_mappings[ELEMENT_ATTRIBUTE_LIMIT - 1],
+            (
+                format!("p{}", ELEMENT_ATTRIBUTE_LIMIT - 1),
+                format!("urn:{}", ELEMENT_ATTRIBUTE_LIMIT - 1)
+            )
+        );
+        assert_eq!(rec.end_mappings.len(), ELEMENT_ATTRIBUTE_LIMIT);
+
+        // Deep namespace scopes with shadowing, default unbinding, and 10,000 prefixed attributes.
+        let mut deep = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?><root xmlns="urn:def0" xmlns:s="urn:outer">"#,
+        );
+        for d in 0..200 {
+            let _ = write!(
+                deep,
+                r#"<lvl{d} xmlns="urn:def{d}" xmlns:s="urn:s{d}" xmlns:d{d}="urn:d{d}">"#
+            );
+        }
+        deep.push_str(r#"<leaf_scope xmlns="" xmlns:s="urn:leaf"><leaf"#);
+        for i in 0..ELEMENT_ATTRIBUTE_LIMIT {
+            let _ = write!(deep, r#" s:a{i}="{i}""#);
+        }
+        deep.push_str("/></leaf_scope>");
+        for d in (0..200).rev() {
+            let _ = write!(deep, r#"<after{d} s:k="1"/></lvl{d}>"#);
+        }
+        deep.push_str(r#"<tail s:k="1"/></root>"#);
+
+        let mut deep_rec = ScopeRecorder::default();
+        sax::parse(deep.as_bytes(), &mut deep_rec, &JdkCharsets)
+            .expect("deep scopes with 10k prefixed attributes should complete in O(A)");
+
+        // Leaf element: default namespace unbound (""), 10,000 attributes bound to "urn:leaf".
+        let leaf = deep_rec
+            .elements
+            .iter()
+            .find(|(local, _, _)| local == "leaf")
+            .expect("leaf element");
+        assert_eq!(leaf.1, "");
+        assert_eq!(leaf.2.len(), ELEMENT_ATTRIBUTE_LIMIT);
+        assert_eq!(leaf.2[0], ("s:a0".to_owned(), "urn:leaf".to_owned()));
+        assert_eq!(
+            leaf.2[ELEMENT_ATTRIBUTE_LIMIT - 1],
+            (
+                format!("s:a{}", ELEMENT_ATTRIBUTE_LIMIT - 1),
+                "urn:leaf".to_owned()
+            )
+        );
+
+        // After popping leaf, `after199` sees `lvl199` default ns ("urn:def199") and s ("urn:s199").
+        let after199 = deep_rec
+            .elements
+            .iter()
+            .find(|(local, _, _)| local == "after199")
+            .expect("after199");
+        assert_eq!(after199.1, "urn:def199");
+        assert_eq!(after199.2, vec![("s:k".to_owned(), "urn:s199".to_owned())]);
+
+        // After popping all nested scopes, `tail` sees `root` default ns ("urn:def0") and s ("urn:outer").
+        let tail = deep_rec
+            .elements
+            .iter()
+            .find(|(local, _, _)| local == "tail")
+            .expect("tail");
+        assert_eq!(tail.1, "urn:def0");
+        assert_eq!(tail.2, vec![("s:k".to_owned(), "urn:outer".to_owned())]);
+    }
+
+    #[test]
+    fn namespaces_unit_scoping_and_immutability() {
+        let mut ns = Namespaces::new();
+        assert_eq!(ns.uri("xml").as_deref(), Some(XML_URI));
+        assert_eq!(ns.uri("xmlns").as_deref(), Some(XMLNS_URI));
+        assert!(!ns.in_current("xml"));
+        assert!(!ns.in_current("xmlns"));
+        assert!(!ns.declare("xml", Some("urn:bad".into())));
+        assert!(!ns.declare("xmlns", Some("urn:bad".into())));
+
+        ns.push();
+        assert!(ns.declare("b", Some("urn:b1".into())));
+        assert!(ns.declare("a", Some("urn:a1".into())));
+        ns.push();
+        assert!(!ns.in_current("b"));
+        assert!(ns.declare("b", None));
+        assert_eq!(ns.uri("b"), None);
+        assert_eq!(ns.uri("a").as_deref(), Some("urn:a1"));
+        ns.pop();
+
+        assert_eq!(ns.uri("b").as_deref(), Some("urn:b1"));
+        ns.pop();
+        assert_eq!(ns.uri("b"), None);
+        assert_eq!(ns.uri("a"), None);
+    }
+
+    #[test]
+    fn namespaces_unit_redeclare_and_order() {
+        let mut ns = Namespaces::new();
+        ns.push();
+        assert!(ns.declare("b", Some("urn:b1".into())));
+        assert!(ns.declare("a", Some("urn:a1".into())));
+        assert!(ns.in_current("b"));
+        assert!(ns.in_current("a"));
+        assert_eq!(
+            ns.declared(),
+            vec![
+                ("b".into(), Some("urn:b1".into())),
+                ("a".into(), Some("urn:a1".into())),
+            ]
+        );
+        // Redeclaring in same scope updates in place and keeps order.
+        assert!(ns.declare("b", Some("urn:b1-updated".into())));
+        assert_eq!(ns.uri("b").as_deref(), Some("urn:b1-updated"));
+        assert_eq!(
+            ns.declared(),
+            vec![
+                ("b".into(), Some("urn:b1-updated".into())),
+                ("a".into(), Some("urn:a1".into())),
+            ]
+        );
     }
 }
