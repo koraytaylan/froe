@@ -6,6 +6,8 @@
 //! and a floor block's followers are written right after it, which is how
 //! `SegmentTermsEnum.loadNextFloorBlock` finds them too.
 
+use std::collections::HashSet;
+
 use super::bytes::ByteInput;
 use super::{ReadFieldInfo, SegmentFiles};
 use crate::error::Result;
@@ -161,7 +163,16 @@ impl SegmentFiles {
         let shape = shape_of(info, entry.long_count);
         let mut input = ByteInput::new(name, bytes);
         let mut terms = Vec::new();
-        walk_block(&mut input, entry.root, &[], shape, &mut terms, 0)?;
+        let mut visited_blocks = HashSet::new();
+        walk_block(
+            &mut input,
+            entry.root,
+            &[],
+            shape,
+            &mut terms,
+            0,
+            &mut visited_blocks,
+        )?;
         Ok(terms)
     }
 }
@@ -226,12 +237,16 @@ fn walk_block(
     shape: Shape,
     terms: &mut Vec<TermEntry>,
     depth: usize,
+    visited_blocks: &mut HashSet<usize>,
 ) -> Result<()> {
     if depth > 1024 {
         return Err(input.malformed("the dictionary's blocks do not end"));
     }
     let mut at = usize::try_from(block).map_err(|_| input.malformed("a block past the file"))?;
     loop {
+        if !visited_blocks.insert(at) {
+            return Err(input.malformed("a block is visited more than once"));
+        }
         input.seek(at)?;
         let code = input.vint()?;
         let entry_count = usize::try_from(code >> 1).unwrap_or(0);
@@ -269,7 +284,7 @@ fn walk_block(
                 let child = (at as u64)
                     .checked_sub(delta)
                     .ok_or_else(|| input.malformed("a sub-block before the file"))?;
-                walk_block(input, child, &term, shape, terms, depth + 1)?;
+                walk_block(input, child, &term, shape, terms, depth + 1, visited_blocks)?;
             } else {
                 let state = decode_term(
                     &mut statistics_input,
@@ -579,8 +594,89 @@ fn read_positions(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, HashSet};
+
     use super::{ByteInput, Shape, TermState, decode_term, walk_block};
     use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::codec::field_infos::FieldInfo;
+    use crate::index::lucene::codec::postings::IndexOptions;
+    use crate::index::lucene::segment_reader::{ReadFieldInfo, SegmentFiles};
+
+    /// Crafts a valid-looking Lucene 4.7 `.tim` file whose block tree is a
+    /// depth-64 binary DAG (each internal block has two sub-block entries
+    /// pointing to the same child block), which causes `2^64` paths unless
+    /// revisited blocks are rejected.
+    fn crafted_depth_64_tim_dag() -> Vec<u8> {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("BLOCK_TREE_TERMS_DICT", 2)
+            .expect("tim header");
+        out.write_header("Lucene41PostingsWriterTerms", 1)
+            .expect("postings header");
+        out.write_vint(128).expect("block_size");
+
+        // Leaf block at level 0: 1 term "z", DOCS_ONLY, doc_freq = 1, singleton = 0.
+        let mut prev_pos = out.position();
+        out.write_vint((1 << 1) | 1).expect("leaf code");
+        let mut leaf_suffixes = CodecOutput::new(Vec::new());
+        leaf_suffixes.write_vint(1).expect("suffix len");
+        leaf_suffixes.write_bytes(b"z").expect("suffix");
+        let leaf_suffix_bytes = leaf_suffixes.into_inner();
+        out.write_vint(((leaf_suffix_bytes.len() as i32) << 1) | 1)
+            .expect("leaf suffix_code");
+        out.write_bytes(&leaf_suffix_bytes).expect("leaf suffixes");
+        let mut leaf_stats = CodecOutput::new(Vec::new());
+        leaf_stats.write_vint(1).expect("doc_freq");
+        let leaf_stats_bytes = leaf_stats.into_inner();
+        out.write_vint(leaf_stats_bytes.len() as i32)
+            .expect("stats len");
+        out.write_bytes(&leaf_stats_bytes).expect("stats");
+        let mut leaf_meta = CodecOutput::new(Vec::new());
+        leaf_meta.write_vlong(0).expect("doc_start");
+        leaf_meta.write_vint(0).expect("singleton");
+        let leaf_meta_bytes = leaf_meta.into_inner();
+        out.write_vint(leaf_meta_bytes.len() as i32)
+            .expect("meta len");
+        out.write_bytes(&leaf_meta_bytes).expect("meta");
+
+        // 64 internal blocks forming a depth-64 DAG.
+        for _ in 0..64 {
+            let at = out.position();
+            let delta = (at - prev_pos) as i64;
+            let mut suffixes = CodecOutput::new(Vec::new());
+            for prefix in [b"a", b"b"] {
+                suffixes.write_vint((1 << 1) | 1).expect("sub-block entry");
+                suffixes.write_bytes(prefix).expect("sub-block suffix");
+                suffixes.write_vlong(delta).expect("sub-block delta");
+            }
+            let suffix_bytes = suffixes.into_inner();
+            out.write_vint((2 << 1) | 1).expect("node code");
+            out.write_vint((suffix_bytes.len() as i32) << 1)
+                .expect("node suffix_code");
+            out.write_bytes(&suffix_bytes).expect("node suffixes");
+            out.write_vint(0).expect("node stats len");
+            out.write_vint(0).expect("node meta len");
+            prev_pos = at;
+        }
+
+        // Field directory (1 DOCS_ONLY field #0).
+        let dir_pos = out.position() as i64;
+        out.write_vint(1).expect("num_fields");
+        out.write_vint(0).expect("field_number");
+        out.write_vlong(1).expect("num_terms");
+        let mut root_code = CodecOutput::new(Vec::new());
+        root_code
+            .write_vlong((prev_pos as i64) << 2)
+            .expect("root_code");
+        let root_code_bytes = root_code.into_inner();
+        out.write_vint(root_code_bytes.len() as i32)
+            .expect("root_code_len");
+        out.write_bytes(&root_code_bytes).expect("root_code_bytes");
+        out.write_vlong(1).expect("sum_doc_freq");
+        out.write_vint(1).expect("doc_count");
+        out.write_vint(1).expect("long_count");
+        out.write_long(dir_pos).expect("trailer");
+        out.into_inner()
+    }
 
     #[test]
     fn walk_block_rejects_zero_sub_block_delta_without_stack_overflow() {
@@ -611,7 +707,43 @@ mod tests {
             payloads: false,
         };
         let mut terms = Vec::new();
-        assert!(walk_block(&mut input, 0, &[], shape, &mut terms, 0).is_err());
+        let mut visited = HashSet::new();
+        assert!(walk_block(&mut input, 0, &[], shape, &mut terms, 0, &mut visited).is_err());
+    }
+
+    #[test]
+    fn segment_files_terms_rejects_depth_64_tim_dag() {
+        let tim_bytes = crafted_depth_64_tim_dag();
+        let segment = SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count: 1,
+            files: BTreeMap::from([("_Lucene41_0.tim".to_owned(), tim_bytes)]),
+            live: None,
+        };
+        let fields = [ReadFieldInfo {
+            info: FieldInfo {
+                name: "f".to_owned(),
+                number: 0,
+                indexed: true,
+                options: IndexOptions::Documents,
+                omits_norms: true,
+                store_payloads: false,
+                doc_values: None,
+                norms: None,
+                doc_values_generation: -1,
+                attributes: Vec::new(),
+            },
+            payloads: false,
+            term_vectors: false,
+        }];
+        let err = segment
+            .terms(&fields, "f")
+            .expect_err("depth-64 .tim DAG must be rejected immediately");
+        assert!(
+            format!("{err}").contains("visited more than once"),
+            "unexpected error: {err}"
+        );
     }
 
     #[test]

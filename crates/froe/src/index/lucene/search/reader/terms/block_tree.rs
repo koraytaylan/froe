@@ -13,6 +13,7 @@
 //! first term or sub-block above it is where the ceiling lies.
 
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use super::postings::{BlockFormats, SegmentPostings};
@@ -532,6 +533,7 @@ pub(crate) struct BlockTreeTermsEnum<'a> {
     reader: FileReader<'a>,
     root: Option<Rc<Block>>,
     stack: Vec<Frame>,
+    visited_blocks: HashSet<u64>,
     term: Vec<u8>,
     state: TermState,
     status: Status,
@@ -557,6 +559,7 @@ impl<'a> BlockTreeTermsEnum<'a> {
             reader: PostingsFiles::open_file(segment, &files.terms)?,
             root: None,
             stack: Vec::new(),
+            visited_blocks: HashSet::new(),
             term: Vec::new(),
             state: TermState::default(),
             status: Status::Unpositioned,
@@ -611,6 +614,8 @@ impl<'a> BlockTreeTermsEnum<'a> {
         };
         self.stack.clear();
         self.term.clear();
+        self.visited_blocks.clear();
+        self.visited_blocks.insert(self.entry.root);
         self.stack.push(Frame {
             block: root,
             prefix_length: 0,
@@ -625,6 +630,12 @@ impl<'a> BlockTreeTermsEnum<'a> {
         if self.term.len() > MAXIMUM_TERM_LENGTH {
             return Err(corrupt(format!(
                 "{}: a sub-block prefix longer than any term",
+                self.files.terms
+            )));
+        }
+        if !self.visited_blocks.insert(start) {
+            return Err(corrupt(format!(
+                "{}: a sub-block at {start} is visited more than once",
                 self.files.terms
             )));
         }
@@ -758,5 +769,181 @@ impl TermsEnum for BlockTreeTermsEnum<'_> {
 
     fn postings(&self, flags: PostingsFlags) -> Result<Box<dyn Postings + '_>, SearchError> {
         Ok(Box::new(self.segment_postings(flags)?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::io::Write;
+
+    use crate::external_sort::{RunLocation, SortBudget};
+    use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::codec::postings::IndexOptions;
+    use crate::index::lucene::codec::segment_info::SegmentDirectory;
+    use crate::index::lucene::compound::read_table_of_contents;
+    use crate::index::lucene::read::Reader;
+    use crate::index::lucene::search::api::{SearchError, TermsEnum};
+    use crate::index::lucene::search::reader::segment::{
+        CompositeSegments, MemoryDirectory, SegmentReader,
+    };
+    use crate::index::lucene::search::reader::terms::SegmentTerms;
+    use crate::index::lucene::writer::{Document, Field, LuceneIndexWriter, SegmentCodec, Token};
+
+    #[derive(Default)]
+    struct Collected(BTreeMap<String, Vec<u8>>);
+
+    impl SegmentDirectory for Collected {
+        fn write_file(
+            &mut self,
+            name: &str,
+            write: &mut dyn FnMut(&mut dyn Write) -> crate::error::Result<()>,
+        ) -> crate::error::Result<()> {
+            let mut bytes = Vec::new();
+            write(&mut bytes)?;
+            self.0.insert(name.to_owned(), bytes);
+            Ok(())
+        }
+    }
+
+    fn crafted_depth_64_tim_dag() -> Vec<u8> {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("BLOCK_TREE_TERMS_DICT", 2)
+            .expect("tim header");
+        out.write_header("Lucene41PostingsWriterTerms", 1)
+            .expect("postings header");
+        out.write_vint(128).expect("block_size");
+
+        let mut prev_pos = out.position();
+        out.write_vint((1 << 1) | 1).expect("leaf code");
+        let mut leaf_suffixes = CodecOutput::new(Vec::new());
+        leaf_suffixes.write_vint(1).expect("suffix len");
+        leaf_suffixes.write_bytes(b"z").expect("suffix");
+        let leaf_suffix_bytes = leaf_suffixes.into_inner();
+        out.write_vint(((leaf_suffix_bytes.len() as i32) << 1) | 1)
+            .expect("leaf suffix_code");
+        out.write_bytes(&leaf_suffix_bytes).expect("leaf suffixes");
+        let mut leaf_stats = CodecOutput::new(Vec::new());
+        leaf_stats.write_vint(1).expect("doc_freq");
+        let leaf_stats_bytes = leaf_stats.into_inner();
+        out.write_vint(leaf_stats_bytes.len() as i32)
+            .expect("stats len");
+        out.write_bytes(&leaf_stats_bytes).expect("stats");
+        let mut leaf_meta = CodecOutput::new(Vec::new());
+        leaf_meta.write_vlong(0).expect("doc_start");
+        leaf_meta.write_vint(0).expect("singleton");
+        let leaf_meta_bytes = leaf_meta.into_inner();
+        out.write_vint(leaf_meta_bytes.len() as i32)
+            .expect("meta len");
+        out.write_bytes(&leaf_meta_bytes).expect("meta");
+
+        for _ in 0..64 {
+            let at = out.position();
+            let delta = (at - prev_pos) as i64;
+            let mut suffixes = CodecOutput::new(Vec::new());
+            for prefix in [b"a", b"b"] {
+                suffixes.write_vint((1 << 1) | 1).expect("sub-block entry");
+                suffixes.write_bytes(prefix).expect("sub-block suffix");
+                suffixes.write_vlong(delta).expect("sub-block delta");
+            }
+            let suffix_bytes = suffixes.into_inner();
+            out.write_vint((2 << 1) | 1).expect("node code");
+            out.write_vint((suffix_bytes.len() as i32) << 1)
+                .expect("node suffix_code");
+            out.write_bytes(&suffix_bytes).expect("node suffixes");
+            out.write_vint(0).expect("node stats len");
+            out.write_vint(0).expect("node meta len");
+            prev_pos = at;
+        }
+
+        let dir_pos = out.position() as i64;
+        out.write_vint(1).expect("num_fields");
+        out.write_vint(0).expect("field_number");
+        out.write_vlong(1).expect("num_terms");
+        let mut root_code = CodecOutput::new(Vec::new());
+        root_code
+            .write_vlong((prev_pos as i64) << 2)
+            .expect("root_code");
+        let root_code_bytes = root_code.into_inner();
+        out.write_vint(root_code_bytes.len() as i32)
+            .expect("root_code_len");
+        out.write_bytes(&root_code_bytes).expect("root_code_bytes");
+        out.write_vlong(1).expect("sum_doc_freq");
+        out.write_vint(1).expect("doc_count");
+        out.write_vint(1).expect("long_count");
+        out.write_long(dir_pos).expect("trailer");
+        out.into_inner()
+    }
+
+    #[test]
+    fn block_tree_terms_enum_next_rejects_depth_64_tim_dag() {
+        let runs = std::env::temp_dir().join(format!(
+            "froe-block-tree-dag-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&runs).expect("scratch dir");
+        let mut writer = LuceneIndexWriter::new(
+            Collected::default(),
+            RunLocation::new(&runs, "dag"),
+            SortBudget::of_bytes(1 << 20),
+        )
+        .with_codec(SegmentCodec::Oak);
+        let mut field = Field::indexed(
+            "f",
+            IndexOptions::Documents,
+            vec![Token::new(b"a".to_vec(), 1, 0, 1)],
+        );
+        field.omit_norms = true;
+        writer
+            .add_document(&Document::new().with(field))
+            .expect("add");
+        let (collected, _) = writer.finish().expect("finish");
+        let _ = std::fs::remove_dir_all(&runs);
+
+        let dir = MemoryDirectory { files: collected.0 };
+        let composite = CompositeSegments::open(&dir)
+            .expect("commit")
+            .expect("some commit");
+        let mut entry = composite.leaves()[0].entry().clone();
+        let cfe = dir.files.get("_0.cfe").expect(".cfe");
+        let cfs = dir.files.get("_0.cfs").expect(".cfs");
+        let toc = read_table_of_contents(
+            &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
+            cfs.len() as i64,
+        )
+        .expect("toc");
+
+        let mut loose_files = BTreeMap::new();
+        let mut si_files = Vec::new();
+        for toc_entry in &toc.entries {
+            let full_name = format!("_0{}", toc_entry.name);
+            let bytes = if toc_entry.name.strip_suffix(".tim").is_some() {
+                crafted_depth_64_tim_dag()
+            } else {
+                let start = usize::try_from(toc_entry.offset).expect("offset");
+                let len = usize::try_from(toc_entry.length).expect("len");
+                cfs[start..start + len].to_vec()
+            };
+            si_files.push(full_name.clone());
+            loose_files.insert(full_name, bytes);
+        }
+        entry.info.compound = false;
+        entry.info.files = si_files;
+
+        let loose_dir = MemoryDirectory { files: loose_files };
+        let reader = SegmentReader::open(&loose_dir, &entry, 0).expect("segment reader");
+        let terms = SegmentTerms::open(&reader).expect("terms");
+        let field_terms = terms.terms(&reader, "f").expect("f");
+        let mut enumerated = field_terms.iterator().expect("enum");
+        let first = enumerated.next().expect("first term succeeds");
+        assert!(first.is_some());
+        let err = enumerated
+            .next()
+            .expect_err("depth-64 .tim DAG must be rejected immediately on re-visit");
+        assert!(
+            matches!(err, SearchError::Corrupt(ref msg) if msg.contains("visited more than once")),
+            "unexpected error: {err:?}"
+        );
     }
 }
