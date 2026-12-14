@@ -8,9 +8,9 @@
 //!
 //! Oak's statements are mutable objects that `optimize` changes in place
 //! and returns, or replaces by a new `UnionStatement` carrying the same
-//! fields; froe's are values, rebuilt as Oak's would read. Every branch of
-//! a split is optimised again each time the growing union is (Oak's
-//! `union.optimize(…)` in its loop), as Oak does.
+//! fields; froe's are values, rebuilt as Oak's would read. Each union member
+//! created from a split is optimised once before folding into the left-deep
+//! union so accumulated leaves are not re-optimised quadratically.
 //!
 //! Depth: the expression optimisation recurses over the expression tree as
 //! Oak's does, one frame per level of an `and`/`or` chain, on the stack the
@@ -178,12 +178,11 @@ impl Optimiser<'_> {
                 },
                 ..Statement::default()
             };
+            let s = self.statement(s)?;
             union = Some(match union {
                 None => s,
-                Some(union) => {
-                    let s1 = self.statement(union)?;
-                    let s2 = self.statement(s)?;
-                    let union = Statement::union(s1, s2);
+                Some(acc) => {
+                    let union = Statement::union(acc, s);
                     if union.unions >= self.limits.union_statements {
                         return Err(too_many_statements(self.limits.union_statements));
                     }
@@ -879,5 +878,21 @@ mod tests {
             refusal(&multi_branch, Limits::IMAGE).refusal,
             Some("R-query-stack-depth")
         );
+    }
+
+    #[test]
+    fn or_branches_anded_with_deep_and_chain_optimize_linearly() {
+        let ors: Vec<String> = (0..505).map(|i| format!("@o{i} = 1")).collect();
+        let ands: Vec<String> = (0..150).map(|i| format!("@a{i} = 1")).collect();
+        let xpath = format!("//*[({}) and ({})]", ors.join(" or "), ands.join(" and "));
+        let started = std::time::Instant::now();
+        let converted = convert(&xpath, &Settings::IMAGE).expect("converts");
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed.as_secs_f64() < 5.0,
+            "505-OR x 150-AND conversion took {elapsed:?}"
+        );
+        let sql = String::from_utf16(&converted).expect("utf16");
+        assert_eq!(sql.matches("select ").count(), 505);
     }
 }
