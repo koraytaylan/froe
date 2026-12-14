@@ -2,12 +2,24 @@
 //! `LegacyPDFStreamEngine.showGlyph` and `computeFontHeight`, and
 //! `AbstractPDF2XHTML.showGlyph`'s character counters.
 
+use std::rc::Rc;
+
 use crate::tika::pdf::cos::{Object, PdfError, PdfResult};
-use crate::tika::pdf::page::{FontHandle, same_object};
+use crate::tika::pdf::page::FontHandle;
 
 use super::engine::Engine;
 use super::matrix::Matrix;
 use super::position::{Glyph, TextPosition};
+
+/// Identity key for a font dictionary or stream (`Rc::as_ptr` address),
+/// matching `same_object` in `O(1)` while the object stays pinned.
+fn font_dictionary_identity(object: &Object) -> Option<(u8, usize)> {
+    match object {
+        Object::Dictionary(dictionary) => Some((0, Rc::as_ptr(dictionary) as usize)),
+        Object::Stream(stream) => Some((1, Rc::as_ptr(stream) as usize)),
+        _ => None,
+    }
+}
 
 /// `Float.compare(value, 0) != 0`: true for `-0.0` and NaN too.
 fn differs_from_zero(value: f32) -> bool {
@@ -192,19 +204,17 @@ impl Engine<'_> {
 
     /// `fontHeightMap` over `computeFontHeight`, by font dictionary.
     fn font_height(&mut self, font: &FontHandle) -> PdfResult<f32> {
-        if let Some((_, height)) = self
-            .collector
-            .font_heights
-            .iter()
-            .find(|(dictionary, _)| same_object(dictionary, &font.dictionary))
-        {
-            return Ok(*height);
+        if let Some(identity) = font_dictionary_identity(&font.dictionary) {
+            if let Some((_, height)) = self.collector.font_heights.get(&identity) {
+                return Ok(*height);
+            }
+            let height = compute_font_height(font)?;
+            self.collector
+                .font_heights
+                .insert(identity, (font.dictionary.clone(), height));
+            return Ok(height);
         }
-        let height = compute_font_height(font)?;
-        self.collector
-            .font_heights
-            .push((font.dictionary.clone(), height));
-        Ok(height)
+        compute_font_height(font)
     }
 }
 
@@ -283,4 +293,61 @@ fn space_width(font: &FontHandle) -> PdfResult<f32> {
         width = 1.0;
     }
     Ok(width)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::{Engine, font_dictionary_identity};
+    use crate::tika::pdf::cos::{Dictionary, Object, Objects};
+    use crate::tika::pdf::page::FontHandle;
+
+    fn helvetica_handle(objects: &Objects) -> (Rc<Dictionary>, FontHandle) {
+        let mut dict = Dictionary::new();
+        dict.set("Subtype", Object::Name(Rc::from("Type1")));
+        dict.set("BaseFont", Object::Name(Rc::from("Helvetica")));
+        let rc = Rc::new(dict);
+        let obj = Object::Dictionary(Rc::clone(&rc));
+        let handle = FontHandle::load(&obj, objects).expect("load font");
+        (rc, handle)
+    }
+
+    #[test]
+    fn caches_ten_thousand_distinct_font_dictionaries_by_identity_in_o1() {
+        let objects = Objects::default();
+        let mut engine = Engine::new(&objects);
+        let mut handles = Vec::with_capacity(10_000);
+        for _ in 0..10_000 {
+            let (_rc, handle) = helvetica_handle(&objects);
+            let height = engine.font_height(&handle).expect("font height");
+            assert!(height > 0.0);
+            handles.push(handle);
+        }
+        assert_eq!(engine.collector.font_heights.len(), 10_000);
+
+        // Verify exact cached reuse by sentinel value for the same Rc identity,
+        // and distinct cache slot for an identical-content different Rc.
+        let target = &handles[5_000];
+        let target_id = font_dictionary_identity(&target.dictionary).expect("dict identity");
+        engine
+            .collector
+            .font_heights
+            .get_mut(&target_id)
+            .expect("cached entry")
+            .1 = 42.5;
+        assert!(
+            (engine.font_height(target).expect("cached hit") - 42.5).abs() < f32::EPSILON,
+            "expected cached sentinel value for identical font dictionary"
+        );
+
+        let (fresh_rc, fresh_handle) = helvetica_handle(&objects);
+        let fresh_height = engine.font_height(&fresh_handle).expect("fresh height");
+        assert!((fresh_height - 42.5).abs() > 1.0);
+        assert_eq!(engine.collector.font_heights.len(), 10_001);
+
+        // Collector retains the Object so dropping the handle keeps the Rc live.
+        drop(fresh_handle);
+        assert_eq!(Rc::strong_count(&fresh_rc), 2);
+    }
 }

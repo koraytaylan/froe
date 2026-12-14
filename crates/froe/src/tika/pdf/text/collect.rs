@@ -2,6 +2,8 @@
 //! text, article division by thread beads, diacritic merging), the marked
 //! content stack and `fillBeadRectangles`.
 
+use std::collections::HashMap;
+
 use crate::tika::pdf::cos::{Object, Objects, PdfError, PdfResult};
 use crate::tika::pdf::page::{Page, Rectangle};
 
@@ -34,8 +36,8 @@ pub(crate) struct Collector {
     pub(crate) total_characters: usize,
     /// `AbstractPDF2XHTML.unmappedUnicodeCharsPerPage`.
     pub(crate) unmapped_characters: usize,
-    /// `LegacyPDFStreamEngine.fontHeightMap`, by font dictionary.
-    pub(crate) font_heights: Vec<(Object, f32)>,
+    /// `LegacyPDFStreamEngine.fontHeightMap`, by font dictionary identity.
+    pub(crate) font_heights: HashMap<(u8, usize), (Object, f32)>,
 }
 
 impl Collector {
@@ -51,7 +53,7 @@ impl Collector {
             first_actual_text_position: false,
             total_characters: 0,
             unmapped_characters: 0,
-            font_heights: Vec::new(),
+            font_heights: HashMap::new(),
         }
     }
 
