@@ -7,12 +7,17 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use super::super::sink::{Halt, Step};
 use crate::tika::Undecidable;
 
 /// Java's `String`: UTF-16 units.
 pub(super) type JString = Vec<u16>;
+
+/// Maximum cumulative bytes of distinct decoded `CONSTANT_Utf8` entries
+/// cached on [`Reader`].
+const MAX_UTF8_BYTES: usize = 64 << 20;
 
 /// The class file and the constant pool's layout.
 pub(super) struct Reader<'a> {
@@ -32,6 +37,10 @@ pub(super) struct Reader<'a> {
     dynamics: RefCell<HashMap<i32, JString>>,
     /// Total UTF-16 units stored across `dynamics`.
     dynamic_units: Cell<usize>,
+    /// Interned decoded `CONSTANT_Utf8` entries by constant pool index.
+    utf8_cache: RefCell<HashMap<i32, Rc<[u16]>>>,
+    /// Cumulative decoded UTF-16 byte size across `utf8_cache`.
+    utf8_bytes: Cell<usize>,
     /// `getFirstAttributeOffset()`, once computed.
     first_attribute: Option<i32>,
 }
@@ -127,6 +136,8 @@ impl<'a> Reader<'a> {
             bootstrap_offsets: Vec::new(),
             dynamics: RefCell::new(HashMap::new()),
             dynamic_units: Cell::new(0),
+            utf8_cache: RefCell::new(HashMap::new()),
+            utf8_bytes: Cell::new(0),
             first_attribute: None,
         };
         let version = reader.u16(6)? as u16 as i16;
@@ -225,7 +236,7 @@ impl<'a> Reader<'a> {
     }
 
     /// `readUTF8(offset, charBuffer)`: null for index 0 (or offset 0).
-    pub(super) fn utf8(&self, offset: i32) -> Step<Option<JString>> {
+    pub(super) fn utf8(&self, offset: i32) -> Step<Option<Rc<[u16]>>> {
         let index = self.u16(offset)?;
         if offset == 0 || index == 0 {
             return Ok(None);
@@ -234,11 +245,28 @@ impl<'a> Reader<'a> {
     }
 
     /// `readUtf(constantPoolEntryIndex, charBuffer)`: the entry's bytes as
-    /// modified UTF-8, whatever its tag.
-    pub(super) fn utf_entry(&self, index: i32) -> Step<JString> {
+    /// modified UTF-8, whatever its tag, interned per constant pool index.
+    pub(super) fn utf_entry(&self, index: i32) -> Step<Rc<[u16]>> {
+        if let Some(cached) = self.utf8_cache.borrow().get(&index) {
+            return Ok(Rc::clone(cached));
+        }
         let offset = self.offset_of(index)?;
         let length = self.u16(offset)?;
-        self.utf(offset.wrapping_add(2), length, self.max_string_length)
+        let decoded = self.utf(offset.wrapping_add(2), length, self.max_string_length)?;
+        let bytes = decoded.len().saturating_mul(std::mem::size_of::<u16>());
+        let total = self.utf8_bytes.get().saturating_add(bytes);
+        if total > MAX_UTF8_BYTES {
+            return Err(Halt::undecidable(
+                Undecidable::Heap,
+                "decoded CONSTANT_Utf8 strings exceed 64 MiB heap limit",
+            ));
+        }
+        self.utf8_bytes.set(total);
+        let interned: Rc<[u16]> = Rc::from(decoded);
+        self.utf8_cache
+            .borrow_mut()
+            .insert(index, Rc::clone(&interned));
+        Ok(interned)
     }
 
     /// `readUtf(utfOffset, utfLength, charBuffer)`, the buffer
@@ -271,7 +299,7 @@ impl<'a> Reader<'a> {
     }
 
     /// `readClass` / `readModule` / `readStringish`.
-    pub(super) fn class(&self, offset: i32) -> Step<Option<JString>> {
+    pub(super) fn class(&self, offset: i32) -> Step<Option<Rc<[u16]>>> {
         let index = self.u16(offset)?;
         self.utf8(self.offset_of(index)?)
     }
@@ -386,17 +414,17 @@ impl<'a> Reader<'a> {
                     return fail("StringIndexOutOfBoundsException");
                 }
                 if name[0] == u16::from(b'[') {
-                    return Ok(Some(name));
+                    return Ok(Some(name.to_vec()));
                 }
                 let mut descriptor = vec![u16::from(b'L')];
-                descriptor.extend(name);
+                descriptor.extend_from_slice(&name);
                 descriptor.push(u16::from(b';'));
                 Ok(Some(descriptor))
             }
-            8 => self.utf8(offset),
+            8 => Ok(self.utf8(offset)?.map(|s| s.to_vec())),
             // `Type.getMethodType(descriptor).toString()`.
             16 => match self.utf8(offset)? {
-                Some(descriptor) => Ok(Some(descriptor)),
+                Some(descriptor) => Ok(Some(descriptor.to_vec())),
                 None => fail("NullPointerException"),
             },
             15 => self.handle(offset).map(Some),
@@ -457,9 +485,9 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
         };
-        let mut out = name.unwrap_or_else(null);
+        let mut out = name.as_deref().map_or_else(null, <[u16]>::to_vec);
         out.extend(" : ".encode_utf16());
-        let desc = descriptor.unwrap_or_else(null);
+        let desc = descriptor.as_deref().map_or_else(null, <[u16]>::to_vec);
         check_units(out.len().saturating_add(desc.len()))?;
         out.extend(desc);
         check_units(out.len().saturating_add(3).saturating_add(handle.len()))?;
@@ -499,10 +527,16 @@ impl<'a> Reader<'a> {
         let descriptor = self.utf8(name_and_type.wrapping_add(2))?;
         let interface = self.byte(reference.wrapping_sub(1))? == 11;
         let null = || "null".encode_utf16().collect::<JString>();
-        let mut out = owner.unwrap_or_else(null);
+        let mut out = owner.as_deref().map_or_else(null, <[u16]>::to_vec);
         out.push(u16::from(b'.'));
-        out.extend(name.unwrap_or_else(null));
-        out.extend(descriptor.unwrap_or_else(null));
+        match name.as_deref() {
+            Some(name) => out.extend_from_slice(name),
+            None => out.extend(null()),
+        }
+        match descriptor.as_deref() {
+            Some(descriptor) => out.extend_from_slice(descriptor),
+            None => out.extend(null()),
+        }
         out.extend(format!(" ({kind}{})", if interface { " itf" } else { "" }).encode_utf16());
         Ok(out)
     }

@@ -25,6 +25,7 @@ use super::sink::{Document, Step};
 use super::{ExtractionError, Options};
 use reader::{JString, Reader, attribute_loop, fail, is, retained};
 use std::collections::HashMap;
+use std::rc::Rc;
 use types::Type;
 
 /// The text the image's Tika writes for a Java class file: `content`
@@ -131,10 +132,10 @@ struct Visitor<'d, 'm> {
 #[derive(Clone)]
 struct Member {
     access: i32,
-    name: Option<JString>,
-    descriptor: Option<JString>,
+    name: Option<Rc<[u16]>>,
+    descriptor: Option<Rc<[u16]>>,
     value: Option<JString>,
-    exceptions: Option<Vec<Option<JString>>>,
+    exceptions: Option<Vec<Option<Rc<[u16]>>>>,
     /// The offset after the member.
     end: i32,
 }
@@ -157,10 +158,10 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
     let count = reader.u16(first.wrapping_sub(2))?;
     attribute_loop(count, first, |mut attribute| {
         let mut kept = 0;
-        let name = reader.utf8(attribute)?.unwrap_or_default();
+        let name = reader.utf8(attribute)?;
         let length = reader.int(attribute.wrapping_add(2))?;
         attribute = attribute.wrapping_add(6);
-        let name = name.as_slice();
+        let name = name.as_deref().unwrap_or(&[]);
         if is(name, "SourceFile") || is(name, "Signature") {
             reader.utf8(attribute)?;
         } else if is(name, "InnerClasses") {
@@ -210,7 +211,12 @@ fn accept(reader: &mut Reader<'_>, document: &mut Document<'_>) -> Step {
         package: None,
         members: HashMap::new(),
     };
-    visitor.visit(access, this_class, super_class, &interfaces)?;
+    visitor.visit(
+        access,
+        this_class.as_deref(),
+        super_class.as_deref(),
+        &interfaces,
+    )?;
     class_attributes(reader, &at)?;
     for fields in [true, false] {
         let members = reader.u16(offset)?;
@@ -375,11 +381,11 @@ impl Visitor<'_, '_> {
     fn visit(
         &mut self,
         access: i32,
-        name: Option<JString>,
-        super_name: Option<JString>,
-        interfaces: &[Option<JString>],
+        name: Option<&[u16]>,
+        super_name: Option<&[u16]>,
+        interfaces: &[Option<Rc<[u16]>>],
     ) -> Step {
-        let class = Type::object(name)?;
+        let class = Type::object(name.map(<[u16]>::to_vec))?;
         let mut class_name = class.class_name()?;
         if let Some(dot) = class_name.iter().rposition(|&unit| unit == u16::from(b'.')) {
             self.package = Some(class_name[..dot].to_vec());
@@ -416,7 +422,7 @@ impl Visitor<'_, '_> {
             self.write_type(&class)?;
             self.ascii(" ")?;
             if let Some(super_name) = super_name {
-                let super_type = Type::object(Some(super_name))?;
+                let super_type = Type::object(Some(super_name.to_vec()))?;
                 if !is(&super_type.class_name()?, "java.lang.Object") {
                     self.keyword("extends")?;
                     self.ascii(" ")?;
@@ -430,7 +436,7 @@ impl Visitor<'_, '_> {
     }
 
     /// `writeInterfaces`.
-    fn interfaces(&mut self, keyword: &str, interfaces: &[Option<JString>]) -> Step {
+    fn interfaces(&mut self, keyword: &str, interfaces: &[Option<Rc<[u16]>>]) -> Step {
         if interfaces.is_empty() {
             return Ok(());
         }
@@ -438,7 +444,7 @@ impl Visitor<'_, '_> {
         let mut separator = " ";
         for interface in interfaces {
             self.ascii(separator)?;
-            self.write_type(&Type::object(interface.clone())?)?;
+            self.write_type(&Type::object(interface.as_deref().map(<[u16]>::to_vec))?)?;
             separator = ", ";
         }
         self.ascii(" ")
@@ -456,10 +462,20 @@ impl Visitor<'_, '_> {
         };
         if member.access & ACC_SYNTHETIC == 0 {
             if field {
-                self.field(member.access, member.name, member.descriptor, member.value)?;
+                self.field(
+                    member.access,
+                    member.name.as_deref(),
+                    member.descriptor.as_deref(),
+                    member.value.as_deref(),
+                )?;
             } else {
-                let exceptions = member.exceptions.unwrap_or_default();
-                self.method(member.access, member.name, member.descriptor, exceptions)?;
+                let exceptions = member.exceptions.as_deref().unwrap_or(&[]);
+                self.method(
+                    member.access,
+                    member.name.as_deref(),
+                    member.descriptor.as_deref(),
+                    exceptions,
+                )?;
             }
         }
         Ok(member.end)
@@ -469,20 +485,20 @@ impl Visitor<'_, '_> {
     fn field(
         &mut self,
         access: i32,
-        name: Option<JString>,
-        descriptor: Option<JString>,
-        value: Option<JString>,
+        name: Option<&[u16]>,
+        descriptor: Option<&[u16]>,
+        value: Option<&[u16]>,
     ) -> Step {
         self.ascii("    ")?;
         self.access(access)?;
-        self.write_type(&Type::descriptor(descriptor)?)?;
+        self.write_type(&Type::descriptor(descriptor.map(<[u16]>::to_vec))?)?;
         self.ascii(" ")?;
-        self.span("java-identifier", &name.unwrap_or_default())?;
+        self.span("java-identifier", name.unwrap_or(&[]))?;
         if access & ACC_STATIC != 0
             && let Some(value) = value
         {
             self.ascii(" = ")?;
-            self.text(&value)?;
+            self.text(value)?;
         }
         self.ascii(";")?;
         self.ascii("\n")
@@ -492,9 +508,9 @@ impl Visitor<'_, '_> {
     fn method(
         &mut self,
         access: i32,
-        name: Option<JString>,
-        descriptor: Option<JString>,
-        exceptions: Vec<Option<JString>>,
+        name: Option<&[u16]>,
+        descriptor: Option<&[u16]>,
+        exceptions: &[Option<Rc<[u16]>>],
     ) -> Step {
         let Some(descriptor) = descriptor else {
             self.ascii("    ")?;
@@ -503,19 +519,19 @@ impl Visitor<'_, '_> {
         };
         self.ascii("    ")?;
         self.access(access)?;
-        self.write_type(&Type::return_type(&descriptor)?)?;
+        self.write_type(&Type::return_type(descriptor)?)?;
         self.ascii(" ")?;
         match name {
-            Some(name) if is(&name, "<init>") => {
+            Some(name) if is(name, "<init>") => {
                 if let Some(class) = self.class.clone() {
                     self.write_type(&class)?;
                 }
             }
-            name => self.span("java-identifier", &name.unwrap_or_default())?,
+            name => self.span("java-identifier", name.unwrap_or(&[]))?,
         }
         self.ascii("(")?;
         let mut separator = "";
-        for argument in Type::argument_types(&descriptor)? {
+        for argument in Type::argument_types(descriptor)? {
             self.ascii(separator)?;
             self.write_type(&argument)?;
             separator = ", ";
@@ -527,7 +543,7 @@ impl Visitor<'_, '_> {
             let mut separator = " ";
             for exception in exceptions {
                 self.ascii(separator)?;
-                self.write_type(&Type::object(exception)?)?;
+                self.write_type(&Type::object(exception.as_deref().map(<[u16]>::to_vec))?)?;
                 separator = ", ";
             }
         }
@@ -550,14 +566,14 @@ fn read_member(reader: &mut Reader<'_>, offset: i32, field: bool) -> Step<Member
     let descriptor = reader.utf8(offset.wrapping_add(4))?;
     let count = reader.u16(offset.wrapping_add(6))?;
     let mut value = None;
-    let mut exceptions: Option<Vec<Option<JString>>> = None;
+    let mut exceptions: Option<Vec<Option<Rc<[u16]>>>> = None;
     let mut signature = 0;
     let end = attribute_loop(count, offset.wrapping_add(8), |mut current| {
         let mut kept = 0;
-        let attribute = reader.utf8(current)?.unwrap_or_default();
+        let attribute = reader.utf8(current)?;
         let length = reader.int(current.wrapping_add(2))?;
         current = current.wrapping_add(6);
-        let attribute = attribute.as_slice();
+        let attribute = attribute.as_deref().unwrap_or(&[]);
         let known: &[&str] = if field {
             &[
                 "Deprecated",
@@ -766,5 +782,143 @@ mod tests {
         let out = parse_class(&class, "application/java-vm", &mut metadata, options)
             .expect("65 KB method descriptor parses cleanly");
         assert!(out.to_string_lossy().contains("public void m("));
+    }
+
+    fn build_repeated_interface_and_exceptions_class(
+        interface_count: u16,
+        exception_count: u16,
+    ) -> Vec<u8> {
+        let large_name = "I".repeat(60_000);
+        let mut class = Vec::new();
+        class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        class.extend_from_slice(&55_u16.to_be_bytes());
+        class.extend_from_slice(&10_u16.to_be_bytes()); // cp_count
+        push_utf8(&mut class, "RepeatedRefs"); // #1
+        class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+        push_utf8(&mut class, "java/lang/Object"); // #3
+        class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+        push_utf8(&mut class, &large_name); // #5
+        class.extend_from_slice(&[7, 0, 5]); // #6 Class(#5)
+        push_utf8(&mut class, "m"); // #7
+        push_utf8(&mut class, "()V"); // #8
+        push_utf8(&mut class, "Exceptions"); // #9
+        // access_flags, this_class, super_class, interfaces_count
+        class.extend_from_slice(&0x0021_u16.to_be_bytes());
+        class.extend_from_slice(&2_u16.to_be_bytes());
+        class.extend_from_slice(&4_u16.to_be_bytes());
+        class.extend_from_slice(&interface_count.to_be_bytes());
+        for _ in 0..interface_count {
+            class.extend_from_slice(&6_u16.to_be_bytes());
+        }
+        // fields_count = 0
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        // methods_count = 1
+        class.extend_from_slice(&1_u16.to_be_bytes());
+        class.extend_from_slice(&0x0001_u16.to_be_bytes()); // ACC_PUBLIC
+        class.extend_from_slice(&7_u16.to_be_bytes());
+        class.extend_from_slice(&8_u16.to_be_bytes());
+        if exception_count > 0 {
+            class.extend_from_slice(&1_u16.to_be_bytes()); // method attrs
+            class.extend_from_slice(&9_u16.to_be_bytes()); // Exceptions
+            let attr_len = 2 + u32::from(exception_count) * 2;
+            class.extend_from_slice(&attr_len.to_be_bytes());
+            class.extend_from_slice(&exception_count.to_be_bytes());
+            for _ in 0..exception_count {
+                class.extend_from_slice(&6_u16.to_be_bytes());
+            }
+        } else {
+            class.extend_from_slice(&0_u16.to_be_bytes());
+        }
+        // class attrs
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        class
+    }
+
+    #[test]
+    fn repeated_interface_and_exception_references_intern_constant_utf8() {
+        use std::rc::Rc;
+
+        // Verify Reader interns repeated CONSTANT_Utf8 lookups into one Rc<[u16]>.
+        let class = build_repeated_interface_and_exceptions_class(u16::MAX, 0);
+        let reader = super::Reader::new(&class).expect("valid class");
+        let first = reader
+            .class(reader.header.wrapping_add(8))
+            .expect("first interface")
+            .expect("non-null");
+        let second = reader
+            .class(reader.header.wrapping_add(10))
+            .expect("second interface")
+            .expect("non-null");
+        assert!(Rc::ptr_eq(&first, &second));
+
+        // 65,535 repeated interfaces referencing one 60 KB CONSTANT_Class.
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse_class(&class, "application/java-vm", &mut metadata, options).unwrap_err();
+        assert!(matches!(err, ExtractionError::Failed { .. }), "{err:?}");
+
+        // 65,535 repeated Exceptions referencing one 60 KB CONSTANT_Class.
+        let exc_class = build_repeated_interface_and_exceptions_class(0, u16::MAX);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err =
+            parse_class(&exc_class, "application/java-vm", &mut metadata, options).unwrap_err();
+        assert!(matches!(err, ExtractionError::Failed { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn distinct_utf8_entries_exceeding_budget_return_undecidable_heap() {
+        let entry_len = 65_000_usize;
+        let payload = "A".repeat(entry_len);
+        // 520 distinct entries * 65,000 * 2 bytes = 67.6 MB > 64 MiB (67,108,864 bytes).
+        let entries = 520_u16;
+        let mut class = Vec::new();
+        class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes());
+        class.extend_from_slice(&55_u16.to_be_bytes());
+        let cp_count = 5 + entries;
+        class.extend_from_slice(&cp_count.to_be_bytes());
+        push_utf8(&mut class, "ManyUtf8"); // #1
+        class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+        push_utf8(&mut class, "java/lang/Object"); // #3
+        class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+        for _ in 0..entries {
+            push_utf8(&mut class, &payload);
+        }
+        class.extend_from_slice(&0x0021_u16.to_be_bytes());
+        class.extend_from_slice(&2_u16.to_be_bytes());
+        class.extend_from_slice(&4_u16.to_be_bytes());
+        class.extend_from_slice(&0_u16.to_be_bytes()); // interfaces
+        class.extend_from_slice(&0_u16.to_be_bytes()); // fields
+        class.extend_from_slice(&0_u16.to_be_bytes()); // methods
+        class.extend_from_slice(&0_u16.to_be_bytes()); // class attrs
+
+        let reader = super::Reader::new(&class).expect("valid class");
+        let mut hit = None;
+        for idx in 5..i32::from(cp_count) {
+            if let Err(err) = reader.utf_entry(idx) {
+                hit = Some(err);
+                break;
+            }
+        }
+        assert!(
+            matches!(
+                hit,
+                Some(crate::tika::sink::Halt::Error(
+                    ExtractionError::Undecidable {
+                        cause: Undecidable::Heap,
+                        ..
+                    }
+                ))
+            ),
+            "expected Undecidable::Heap, got {hit:?}"
+        );
     }
 }
