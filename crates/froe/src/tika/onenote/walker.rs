@@ -19,7 +19,7 @@
 //! UTF-16 property is ever printed. Authors and timestamps are collected
 //! for the metadata Tika sets after the walk.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::store::{
     ChunkReference, Cursor, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, Outcome,
@@ -58,15 +58,36 @@ const MAX_STREAM_EXCEPTIONS: usize = 10_000;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
+/// Insertion-ordered set of distinct raw UTF-16LE author byte sequences.
+#[derive(Debug, Default)]
+pub(super) struct AuthorSet {
+    ordered: Vec<Vec<u8>>,
+    seen: HashSet<Vec<u8>>,
+}
+
+impl AuthorSet {
+    /// Inserts `bytes` if not already present, preserving first-seen order.
+    fn insert(&mut self, bytes: Vec<u8>) {
+        if self.seen.insert(bytes.clone()) {
+            self.ordered.push(bytes);
+        }
+    }
+
+    /// The distinct entries in first-seen order.
+    pub(super) fn as_slice(&self) -> &[Vec<u8>] {
+        &self.ordered
+    }
+}
+
 /// What the walk collects for the metadata set after it.
 #[derive(Debug, Default)]
 pub(super) struct Collected {
     /// `authors`, as their UTF-16LE bytes, in first-seen order.
-    pub(super) authors: Vec<Vec<u8>>,
+    pub(super) authors: AuthorSet,
     /// `mostRecentAuthors`.
-    pub(super) most_recent_authors: Vec<Vec<u8>>,
+    pub(super) most_recent_authors: AuthorSet,
     /// `originalAuthors`.
-    pub(super) original_authors: Vec<Vec<u8>>,
+    pub(super) original_authors: AuthorSet,
     /// `lastModifiedTimestamp` in epoch seconds; `None` for `Instant.MIN`.
     pub(super) last_modified_timestamp: Option<i64>,
     /// `creationTimestamp`.
@@ -370,9 +391,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         } else {
             &mut self.collected.authors
         };
-        if !set.contains(&bytes) {
-            set.push(bytes);
-        }
+        set.insert(bytes);
         self.most_recent_author_next = false;
         self.original_author_next = false;
         Ok(())
@@ -578,5 +597,61 @@ mod tests {
             matches!(err, Fault::Undecidable(Undecidable::Heap, _)),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn many_distinct_authors_preserve_insertion_order() {
+        use super::property;
+
+        const DISTINCT: usize = 10_000;
+        let mut backing = Vec::new();
+        let mut props = Vec::with_capacity(DISTINCT * 2);
+        let mut expected = Vec::with_capacity(DISTINCT);
+        for i in (0..DISTINCT).rev() {
+            let encoded: Vec<u8> = format!("Author-{i:05}")
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect();
+            let start = backing.len() as i64;
+            let count = encoded.len() as i64;
+            backing.extend_from_slice(&encoded);
+            expected.push(encoded);
+            props.push(PropertyValue {
+                property_id: property::AUTHOR,
+                raw_data: ChunkReference { start, count },
+                ..PropertyValue::default()
+            });
+        }
+        // Interleave duplicates of already-seen authors in reverse order.
+        for i in (0..DISTINCT).step_by(3) {
+            let entry = &expected[i];
+            let start = backing.len() as i64;
+            let count = entry.len() as i64;
+            backing.extend_from_slice(entry);
+            props.push(PropertyValue {
+                property_id: property::AUTHOR,
+                raw_data: ChunkReference { start, count },
+                ..PropertyValue::default()
+            });
+        }
+
+        let root = FileNodeList {
+            has_header: true,
+            children: vec![FileNode {
+                property_set: Some(props),
+                ..FileNode::default()
+            }],
+        };
+        let objects = HashMap::new();
+        let mut file = FileAccess::new(&backing);
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
+        walker.walk().unwrap();
+        assert_eq!(walker.collected.authors.as_slice(), expected.as_slice());
     }
 }

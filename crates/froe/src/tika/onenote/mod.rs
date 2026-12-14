@@ -25,6 +25,8 @@ mod properties;
 mod store;
 mod walker;
 
+use std::collections::HashSet;
+
 use super::metadata::Metadata;
 use super::sink::{Document, Halt, Step};
 use super::{ExtractionError, Options};
@@ -190,15 +192,21 @@ const MODIFIED: &[&str] = &[
 /// Java `HashSet`s of the decoded strings: their values are written in
 /// first-seen order rather than the set's, which changes no count.
 fn set_walk_metadata(collected: &Collected, metadata: &mut Metadata) {
-    let authors = distinct_authors(&collected.authors);
+    let authors = distinct_authors(collected.authors.as_slice());
     if !authors.is_empty() {
         for name in CREATOR {
             set_values(metadata, name, &authors);
         }
     }
     for (name, raw) in [
-        ("onenote:mostRecentAuthors", &collected.most_recent_authors),
-        ("onenote:originalAuthors", &collected.original_authors),
+        (
+            "onenote:mostRecentAuthors",
+            collected.most_recent_authors.as_slice(),
+        ),
+        (
+            "onenote:originalAuthors",
+            collected.original_authors.as_slice(),
+        ),
     ] {
         let authors = distinct_authors(raw);
         if !authors.is_empty() {
@@ -226,17 +234,15 @@ fn set_walk_metadata(collected: &Collected, metadata: &mut Metadata) {
 /// The distinct authors of one set, decoded as UTF-16LE (whose decoder
 /// replaces every unpaired surrogate, so the strings are exact).
 fn distinct_authors(raw: &[Vec<u8>]) -> Vec<String> {
-    let mut authors: Vec<Vec<u16>> = Vec::new();
+    let mut authors = Vec::with_capacity(raw.len());
+    let mut seen: HashSet<Vec<u16>> = HashSet::with_capacity(raw.len());
     for bytes in raw {
         let author = crate::tika::charsets::decode_fixed("UTF-16LE", bytes);
-        if !authors.contains(&author) {
-            authors.push(author);
+        if seen.insert(author.clone()) {
+            authors.push(String::from_utf16_lossy(&author));
         }
     }
     authors
-        .iter()
-        .map(|author| String::from_utf16_lossy(author))
-        .collect()
 }
 
 /// `Metadata.set(Property, String[])` for a simple property.
@@ -318,5 +324,28 @@ mod tests {
             ),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn distinct_authors_deduplicates_thousands_preserving_insertion_order() {
+        const DISTINCT: usize = 10_000;
+        let mut raw = Vec::with_capacity(DISTINCT + 500);
+        let mut expected = Vec::with_capacity(DISTINCT + 1);
+        for i in (0..DISTINCT).rev() {
+            let name = format!("Author-{i:05}");
+            let bytes: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            raw.push(bytes);
+            expected.push(name);
+        }
+        // Add duplicates and two distinct invalid surrogate sequences that both
+        // decode to U+FFFD so decoded deduplication is also verified.
+        raw.push(raw[0].clone());
+        raw.push(raw[DISTINCT / 2].clone());
+        raw.push(vec![0x00, 0xD8]);
+        raw.push(vec![0x01, 0xD8]);
+        expected.push("\u{FFFD}".to_owned());
+
+        let got = super::distinct_authors(&raw);
+        assert_eq!(got, expected);
     }
 }
