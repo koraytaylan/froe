@@ -304,6 +304,32 @@ fn sync_parent_directory(_path: &Path) -> froe::Result<()> {
     Ok(())
 }
 
+/// Whether `path` still names `file`: same device and inode on Unix. A
+/// vanished or unreadable path counts as "not ours".
+#[cfg(unix)]
+#[must_use]
+pub fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
+        return false;
+    };
+    created.dev() == named.dev() && created.ino() == named.ino()
+}
+
+/// Whether `path` still names `file`. On Windows the guard's missing
+/// delete-share makes this trivially true for as long as the caller holds
+/// the file; the metadata comparison is a sanity read. Other non-Unix
+/// platforms get a best-effort size comparison — the export's identity
+/// guarantee is Unix- and Windows-grade.
+#[cfg(not(unix))]
+#[must_use]
+pub fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
+    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
+        return false;
+    };
+    named.is_file() && named.len() == created.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

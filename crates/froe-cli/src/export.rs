@@ -139,6 +139,14 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
     Ok(ExitCode::SUCCESS)
 }
 
+/// Unlinks an unfinished JSON lines output file only if `output_path` still
+/// names the file handle created by this export.
+fn cleanup_uncompleted_output(output_path: &Path, guard: &std::fs::File) {
+    if froe_export::path_still_names(output_path, guard) {
+        let _ = std::fs::remove_file(output_path);
+    }
+}
+
 /// Streams a JSON lines export to `output`, or to standard output when
 /// `output` is `None`; a freshly created output file never lingers
 /// after either failure shape.
@@ -152,6 +160,7 @@ pub(crate) fn run_json_lines_export(
     let repository = open_repository(repository_path, reporter)?;
     if let Some(output_path) = output {
         let file = froe_export::create_export_output(repository_path, output_path)?;
+        let guard = file.try_clone()?;
         let _step = ReportedStep::exporting(reporter);
         let mut sink = progress::ProgressSink::new(
             froe_export::JsonLinesSink::new(std::io::BufWriter::with_capacity(1 << 20, file)),
@@ -164,7 +173,7 @@ pub(crate) fn run_json_lines_export(
                     // Nothing was exported: the freshly created, empty
                     // output file must not linger either.
                     drop(sink);
-                    let _ = std::fs::remove_file(output_path);
+                    cleanup_uncompleted_output(output_path, &guard);
                 }
                 Ok(match written {
                     Some(nodes) => ExportRun::Exported { nodes, elapsed },
@@ -175,7 +184,7 @@ pub(crate) fn run_json_lines_export(
                 // The file was freshly created above; a partial export
                 // must not linger as if complete.
                 drop(sink);
-                let _ = std::fs::remove_file(output_path);
+                cleanup_uncompleted_output(output_path, &guard);
                 Err(error)
             }
         }
@@ -585,4 +594,59 @@ pub(crate) fn run_sqlite_export(
         },
         None => ExportRun::Missing,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ExportRun, cleanup_uncompleted_output, run_json_lines_export};
+    use crate::progress::Reporter;
+    use froe::writer::store_writer::WritableRepository;
+
+    #[test]
+    fn json_lines_export_removes_its_own_missing_path_file_but_preserves_swapped_replacement() {
+        let directory =
+            std::env::temp_dir().join(format!("froe-cli-jsonl-identity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        let repo_dir = directory.join("repo");
+        std::fs::create_dir_all(&repo_dir).expect("create repo dir");
+        WritableRepository::open(&repo_dir)
+            .expect("open repo")
+            .close()
+            .expect("close repo");
+
+        let missing_output = directory.join("missing.jsonl");
+        let run = run_json_lines_export(
+            &repo_dir,
+            "/does-not-exist",
+            None,
+            Some(&missing_output),
+            &Reporter::silent(),
+        )
+        .expect("missing path returns ExportRun::Missing");
+        assert!(matches!(run, ExportRun::Missing));
+        assert!(
+            !missing_output.exists(),
+            "missing-path export must remove the empty output file it created"
+        );
+
+        let swapped_output = directory.join("swapped.jsonl");
+        let file =
+            froe_export::create_export_output(&repo_dir, &swapped_output).expect("create output");
+        let guard = file.try_clone().expect("clone guard");
+        drop(file);
+
+        // Simulate another process replacing the pathname before cleanup runs.
+        let aside = directory.join("aside.jsonl");
+        std::fs::rename(&swapped_output, &aside).expect("move aside");
+        std::fs::write(&swapped_output, b"victim content").expect("write victim");
+
+        cleanup_uncompleted_output(&swapped_output, &guard);
+        assert_eq!(
+            std::fs::read(&swapped_output).expect("victim survives"),
+            b"victim content",
+            "cleanup must not unlink a file replaced at the output path"
+        );
+
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

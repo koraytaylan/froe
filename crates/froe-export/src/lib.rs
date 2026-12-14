@@ -75,5 +75,5 @@ pub use export::{ExportSink, ExportedNode, export_node, export_subtree};
 pub use json_lines::JsonLinesSink;
 pub use output_file::{
     ExportDirectoryLock, create_export_directory, create_export_output, lock_export_directory,
-    replace_export_output, sweep_temporary_outputs, temporary_output_name,
+    path_still_names, replace_export_output, sweep_temporary_outputs, temporary_output_name,
 };

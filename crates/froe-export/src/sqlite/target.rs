@@ -3,6 +3,7 @@
 //! someone else's file.
 
 use super::{Path, PathBuf};
+pub(crate) use crate::output_file::path_still_names;
 
 /// Where `SQLite` should open the database. On Unix, the guard file's
 /// own descriptor: reopening `/proc/self/fd/N` (Linux) or `/dev/fd/N`
@@ -33,30 +34,6 @@ pub(crate) fn open_target(path: &Path, guard: &std::fs::File) -> PathBuf {
 pub(crate) fn open_target(path: &Path, guard: &std::fs::File) -> PathBuf {
     let _ = guard;
     path.to_path_buf()
-}
-
-/// Whether `path` still names `file`: same device and inode. A vanished
-/// or unreadable path counts as "not ours".
-#[cfg(unix)]
-pub(crate) fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
-        return false;
-    };
-    created.dev() == named.dev() && created.ino() == named.ino()
-}
-
-/// Whether `path` still names `file`. On Windows the guard's missing
-/// delete-share makes this trivially true for as long as the sink holds
-/// the file; the metadata comparison is a sanity read. Other non-Unix
-/// platforms get a best-effort size comparison — the export's identity
-/// guarantee is Unix- and Windows-grade.
-#[cfg(not(unix))]
-pub(crate) fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
-    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
-        return false;
-    };
-    named.is_file() && named.len() == created.len()
 }
 
 #[cfg(test)]
