@@ -102,6 +102,19 @@ impl<'a> Deserializer<'a> {
         }
     }
 
+    /// Charges `count` deserialized entries against [`MAXIMUM_ENTRIES`].
+    fn charge_entries(&mut self, count: i64) -> Outcome {
+        self.entries = self.entries.saturating_add(count);
+        if self.entries > MAXIMUM_ENTRIES {
+            return Err(Fault::undecidable(
+                Undecidable::Heap,
+                "OneNoteParser: deserialized entries past what froe holds; whether the image's \
+                 heap does is not part of the input",
+            ));
+        }
+        Ok(())
+    }
+
     /// `deserializeFileNodeList`: the fragments of one list, chained by
     /// their next-fragment references.
     pub(super) fn file_node_list(
@@ -126,6 +139,7 @@ impl<'a> Deserializer<'a> {
                  image's stack holds them is not part of the input",
             ));
         }
+        self.charge_entries(1)?;
         self.open_lists.push(key);
         path.push(0);
         let outcome = self.fragments(&mut cursor, list, path, key);
@@ -248,6 +262,7 @@ impl<'a> Deserializer<'a> {
         if node.id == 0 {
             return Ok(());
         }
+        self.charge_entries(1)?;
         node.size = (header >> 10) & 0x1fff;
         cursor.end = backup.offset.wrapping_add(node.size);
         let start_format = (header >> 23) & 0x3;

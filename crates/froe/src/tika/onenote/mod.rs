@@ -246,3 +246,77 @@ fn set_values(metadata: &mut Metadata, name: &str, values: &[String]) {
         metadata.add_name(name, value);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_onenote;
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::{ExtractionError, Metadata, Options, Undecidable};
+
+    const LIST_MAGIC: u64 = 0xA456_7AB1_F5F7_F4C4;
+    const FOOTER_MAGIC: u64 = 0x8BC2_15C3_8233_BA4B;
+
+    #[test]
+    fn fifty_level_file_node_list_dag_halts_with_undecidable_heap() {
+        const LEVELS: usize = 50;
+        const HEADER_SIZE: usize = 1024;
+        const INTERNAL_SIZE: usize = 100;
+        const LEAF_SIZE: usize = 36;
+
+        let mut bytes = vec![0_u8; HEADER_SIZE];
+        let offset_of = |level: usize| -> u32 { (HEADER_SIZE + level * INTERNAL_SIZE) as u32 };
+        let size_of = |level: usize| -> u32 {
+            if level + 1 == LEVELS {
+                LEAF_SIZE as u32
+            } else {
+                INTERNAL_SIZE as u32
+            }
+        };
+        bytes[172..180].copy_from_slice(&i64::from(offset_of(0)).to_le_bytes());
+        bytes[180..184].copy_from_slice(&size_of(0).to_le_bytes());
+
+        for level in 0..LEVELS {
+            bytes.extend_from_slice(&LIST_MAGIC.to_le_bytes());
+            bytes.extend_from_slice(&0x10_u32.to_le_bytes());
+            bytes.extend_from_slice(&0_u32.to_le_bytes());
+            if level + 1 < LEVELS {
+                let target_start = offset_of(level + 1);
+                let target_count = size_of(level + 1);
+                let node_header: u32 = 0x08 | (32 << 10) | (1 << 23) | (2 << 27) | (1 << 31);
+                for _ in 0..2 {
+                    bytes.extend_from_slice(&node_header.to_le_bytes());
+                    bytes.extend_from_slice(&target_start.to_le_bytes());
+                    bytes.extend_from_slice(&target_count.to_le_bytes());
+                    bytes.extend_from_slice(&[0_u8; 20]); // ExtendedGuid
+                }
+            }
+            // Footer: ChunkReference::NIL (64x32) + FOOTER_MAGIC
+            bytes.extend_from_slice(&(-1_i64).to_le_bytes());
+            bytes.extend_from_slice(&0_u32.to_le_bytes());
+            bytes.extend_from_slice(&FOOTER_MAGIC.to_le_bytes());
+        }
+
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let err = parse_onenote(
+            &bytes,
+            "application/onenote; format=one",
+            &mut metadata,
+            options,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ExtractionError::Undecidable {
+                    cause: Undecidable::Heap,
+                    ..
+                }
+            ),
+            "unexpected error: {err:?}"
+        );
+    }
+}

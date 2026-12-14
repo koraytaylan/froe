@@ -52,6 +52,9 @@ const DATETIME_EPOCH_DIFFERENCE: i64 = -11_644_473_600;
 /// Walk depth (`walkFileNode` frames) froe follows; past it the image's
 /// outcome depends on its thread's stack.
 const MAXIMUM_WALK_DEPTH: usize = 256;
+/// Maximum cumulative `IOException` stream exception records kept in
+/// metadata across the walk (including quiet-node replays).
+const MAX_STREAM_EXCEPTIONS: usize = 10_000;
 /// `TikaCoreProperties.TIKA_META_EXCEPTION_EMBEDDED_STREAM`.
 const EMBEDDED_STREAM_EXCEPTION: &str = "X-TIKA:EXCEPTION:embedded_stream_exception";
 
@@ -178,9 +181,20 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         {
             // The walk wrote nothing, so the objects it reached do not
             // lead back to the stack (that walk would have overflowed).
+            if self
+                .stream_exceptions
+                .saturating_add(quiet.stream_exceptions)
+                > MAX_STREAM_EXCEPTIONS
+            {
+                return Err(Fault::undecidable(
+                    Undecidable::Heap,
+                    "OneNoteParser: embedded stream exceptions past what froe holds; whether the \
+                     image's heap does is not part of the input",
+                ));
+            }
             (self.most_recent_author_next, self.original_author_next) = quiet.flags;
             for _ in 0..quiet.stream_exceptions {
-                self.stream_exception();
+                self.stream_exception()?;
             }
             self.file.seek(quiet.position)?;
             self.deepest = self.deepest.max(self.stack.len() + quiet.depth);
@@ -207,11 +221,19 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
 
     /// Records the `IOException` of file data that runs past the file on
     /// the parent's metadata.
-    fn stream_exception(&mut self) {
+    fn stream_exception(&mut self) -> Outcome {
+        if self.stream_exceptions >= MAX_STREAM_EXCEPTIONS {
+            return Err(Fault::undecidable(
+                Undecidable::Heap,
+                "OneNoteParser: embedded stream exceptions past what froe holds; whether the \
+                 image's heap does is not part of the input",
+            ));
+        }
         self.stream_exceptions += 1;
         self.document
             .metadata
             .add_name(EMBEDDED_STREAM_EXCEPTION, "java.io.IOException");
+        Ok(())
     }
 
     /// Past the depth froe follows. A cycle that writes text never ends:
@@ -264,7 +286,7 @@ impl<'w, 'm, 'a> Walker<'w, 'm, 'a> {
         }
         let Ok(bytes) = self.file.read_exact(length as usize) else {
             // The `IOException` is recorded on the parent's metadata.
-            self.stream_exception();
+            self.stream_exception()?;
             return Ok(());
         };
         let mut embedded_metadata = Metadata::new();
@@ -479,7 +501,15 @@ fn hyperlink_display(text: &[u16]) -> Option<&[u16]> {
 
 #[cfg(test)]
 mod tests {
-    use super::hyperlink_display;
+    use super::{Walker, hyperlink_display};
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::metadata::Metadata;
+    use crate::tika::onenote::store::{
+        ChunkReference, ExtendedGuid, Fault, FileAccess, FileNode, FileNodeList, PropertyValue,
+    };
+    use crate::tika::sink::Document;
+    use crate::tika::{Options, Undecidable};
+    use std::collections::HashMap;
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
@@ -505,5 +535,48 @@ mod tests {
         assert_eq!(hyperlink_display(&units("\u{FDDF}HYPERLINK \"x\"")), None);
         let tabbed = units("\u{FDDF}HYPERLINK\t\t\"x\"y");
         assert_eq!(hyperlink_display(&tabbed), Some(&units("y")[..]));
+    }
+
+    #[test]
+    fn quiet_stream_exception_dag_bomb_halts_with_undecidable_heap() {
+        const LEVELS: usize = 20;
+        let guid = |n: usize| ExtendedGuid {
+            guid: [0; 16],
+            number: n as i64,
+        };
+        let mut children = Vec::with_capacity(LEVELS);
+        let mut objects = HashMap::new();
+        for level in 0..LEVELS {
+            objects.insert(guid(level), vec![level]);
+            let mut node = FileNode::default();
+            if level + 1 < LEVELS {
+                node.property_set = Some(vec![PropertyValue {
+                    property_type: 1,
+                    compact_ids: vec![guid(level + 1), guid(level + 1)],
+                    ..PropertyValue::default()
+                }]);
+            } else {
+                node.file_data = Some(ChunkReference { start: 3, count: 4 });
+            }
+            children.push(node);
+        }
+        let root = FileNodeList {
+            has_header: true,
+            children,
+        };
+        let backing = [0_u8; 5];
+        let mut file = FileAccess::new(&backing);
+        let mut metadata = Metadata::new();
+        let mut document = Document::new(&mut metadata, None);
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        let mut walker = Walker::new(&mut document, &mut file, &root, &objects, options);
+        let err = walker.walk().unwrap_err();
+        assert!(
+            matches!(err, Fault::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }
