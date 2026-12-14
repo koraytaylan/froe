@@ -242,9 +242,8 @@ fn add_abstract(
         Target::Property(property) => property.name,
         Target::Name(name) => name,
     };
-    let values = metadata.values(name);
-    if values.len() > 1 {
-        if !values.iter().any(|previous| previous == value) {
+    if metadata.values(name).len() > 1 {
+        if !metadata.contains_value(name, value) {
             budget.add_written(value.len())?;
             match target {
                 Target::Property(property) => metadata
@@ -370,12 +369,7 @@ impl ElementHandler {
     /// `ElementMetadataHandler.addMetadata`.
     fn add(&self, metadata: &mut Metadata, value: &str, budget: &mut MetaBudget) -> Step {
         if self.property.multi_valued {
-            if !value.is_empty()
-                && !metadata
-                    .values(self.property.name)
-                    .iter()
-                    .any(|v| v == value)
-            {
+            if !value.is_empty() && !metadata.contains_value(self.property.name, value) {
                 budget.add_written(value.len())?;
                 metadata
                     .add(&self.property, value)
@@ -850,5 +844,67 @@ mod tests {
             ),
             "unexpected error: {err:?}"
         );
+    }
+
+    #[test]
+    fn many_dc_creators_and_abstract_values_deduplicate_in_linear_time() {
+        let mut meta = String::from(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<office:document-meta xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<office:meta>"#,
+        );
+        let count = 50_000_usize;
+        for i in 0..count {
+            let _ = write!(meta, "<dc:creator>a{i}</dc:creator>");
+        }
+        for i in 0..count {
+            let _ = write!(meta, "<dc:creator>a{i}</dc:creator>");
+        }
+        meta.push_str("</office:meta></office:document-meta>");
+
+        let content = stored_zip(&[
+            ("mimetype", b"application/vnd.oasis.opendocument.text"),
+            ("meta.xml", meta.as_bytes()),
+        ]);
+        let mut metadata = Metadata::new();
+        let options = Options {
+            write_limit: None,
+            charsets: &JdkCharsets,
+        };
+        crate::tika::odf::parse_odf(
+            &content,
+            "application/vnd.oasis.opendocument.text",
+            &mut metadata,
+            options,
+        )
+        .expect("100k dc:creator values should deduplicate in linear time");
+
+        let primary = metadata.values("dc:creator");
+        assert_eq!(primary.len(), count);
+        for secondary in ["meta:author", "creator", "Author"] {
+            assert_eq!(metadata.values(secondary), primary, "{secondary}");
+        }
+
+        let mut abstract_meta = Metadata::new();
+        let mut budget = super::MetaBudget::default();
+        for i in 0..count {
+            super::add_abstract(
+                &mut abstract_meta,
+                super::Target::Name("nbPage"),
+                &format!("p{i}"),
+                &mut budget,
+            )
+            .expect("unique add_abstract");
+        }
+        for i in 0..count {
+            super::add_abstract(
+                &mut abstract_meta,
+                super::Target::Name("nbPage"),
+                &format!("p{i}"),
+                &mut budget,
+            )
+            .expect("duplicate add_abstract");
+        }
+        assert_eq!(abstract_meta.values("nbPage").len(), count);
     }
 }

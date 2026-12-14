@@ -170,7 +170,7 @@ impl ElementMetadata {
         let property = self.property;
         let name = property.name;
         if property.multi_valued {
-            if !value.is_empty() && !metadata.values(name).iter().any(|found| found == value) {
+            if !value.is_empty() && !metadata.contains_value(name, value) {
                 add(metadata, property, value)?;
             }
             return Ok(());
@@ -179,7 +179,7 @@ impl ElementMetadata {
             return Ok(());
         }
         if metadata.values(name).len() > 1 {
-            if !metadata.values(name).iter().any(|found| found == value) {
+            if !metadata.contains_value(name, value) {
                 add(metadata, property, value)?;
             }
         } else if metadata.get(name).is_none_or(|previous| previous != value) {
