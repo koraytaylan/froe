@@ -501,19 +501,6 @@ impl Drop for UncommittedManifestUpgrade {
     }
 }
 
-pub(super) fn manifest_upgrade_bytes(source: &[u8]) -> Vec<u8> {
-    let mut output = source.to_vec();
-    if !output.is_empty() {
-        match output.last() {
-            Some(b'\n') => output.push(b'\n'),
-            Some(_) => output.extend_from_slice(b"\n\n"),
-            None => unreachable!("non-empty output has a final byte"),
-        }
-    }
-    output.extend_from_slice(b"# upgraded atomically by froe cleanup\nstore.version=2\n");
-    output
-}
-
 /// Opens `journal_path` for appending without following symlinks, verifying
 /// the opened descriptor is a regular file.
 pub(super) fn open_journal_append(journal_path: &Path, create: bool) -> std::io::Result<File> {

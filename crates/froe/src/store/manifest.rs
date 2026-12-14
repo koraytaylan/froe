@@ -19,17 +19,27 @@ pub(crate) const MAXIMUM_STORE_VERSION: i64 = 2;
 /// but no manifest (that is the legacy pre-tar format).
 pub(crate) fn check_manifest(directory: &Path, archives: ArchivePresence) -> Result<()> {
     let manifest_path = directory.join("manifest");
-    if !manifest_path.exists() {
-        if archives == ArchivePresence::Present {
-            return Err(Error::InvalidFormat {
-                details: format!(
-                    "{} has segment archives but no manifest; this is the legacy \
-                     oak-segment format, not segment-tar",
-                    directory.display()
-                ),
-            });
+    match std::fs::symlink_metadata(&manifest_path) {
+        Ok(metadata) => {
+            if !metadata.file_type().is_file() {
+                return Err(Error::InvalidFormat {
+                    details: format!("manifest {} is not a regular file", manifest_path.display()),
+                });
+            }
         }
-        return Ok(());
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if archives == ArchivePresence::Present {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "{} has segment archives but no manifest; this is the legacy \
+                         oak-segment format, not segment-tar",
+                        directory.display()
+                    ),
+                });
+            }
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
     }
     let store_version = read_manifest_store_version(&manifest_path)?;
     if store_version <= 0 {
@@ -282,6 +292,17 @@ mod tests {
             let link_path = directory.join("symlink-manifest");
             std::os::unix::fs::symlink(&exact_limit_path, &link_path).expect("symlink");
             let error = read_manifest_store_version(&link_path).expect_err("symlink rejected");
+            assert!(matches!(error, Error::InvalidFormat { .. }));
+
+            let dangling_dir = directory.join("dangling-check");
+            std::fs::create_dir_all(&dangling_dir).expect("create dangling-check dir");
+            std::os::unix::fs::symlink(
+                directory.join("missing-manifest-target"),
+                dangling_dir.join("manifest"),
+            )
+            .expect("dangling manifest symlink");
+            let error = check_manifest(&dangling_dir, ArchivePresence::Absent)
+                .expect_err("dangling manifest symlink must be rejected by check_manifest");
             assert!(matches!(error, Error::InvalidFormat { .. }));
         }
 

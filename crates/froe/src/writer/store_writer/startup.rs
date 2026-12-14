@@ -2,17 +2,13 @@
 //! generations, and the residue an interrupted session left.
 
 use super::archive_numbering::physical_archive_names;
-use super::file_identity::{
-    FileAccess, open_regular_file_no_follow, preserve_file_metadata, sync_directory_strict,
-};
+use super::file_identity::sync_directory_strict;
 use super::recovery::open_archive_numbers_for_writing;
-use super::repository::{
-    UncommittedManifestUpgrade, create_exclusive_manifest_staging, manifest_upgrade_bytes,
-};
-use crate::error::{Error, Result};
+use super::repository::{UncommittedManifestUpgrade, create_exclusive_manifest_staging};
+use crate::error::Result;
 use crate::tar_archive::archive::TarArchiveReader;
 use crate::tar_archive::file_name::{ArchiveFileName, select_newest_file_generations};
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::path::Path;
 
 /// Validates the store manifest with the same rules as the read path and
@@ -35,31 +31,15 @@ pub(super) fn check_and_update_manifest(directory: &Path) -> Result<()> {
     } else {
         crate::store::ArchivePresence::Absent
     };
+    crate::store::check_manifest(directory, archives)?;
     let manifest_path = directory.join("manifest");
     match std::fs::symlink_metadata(&manifest_path) {
-        Ok(metadata) => {
-            if !metadata.file_type().is_file() {
-                return Err(Error::InvalidFormat {
-                    details: format!("{} is not a regular file", manifest_path.display()),
-                });
-            }
-            crate::store::check_manifest(directory, archives)?;
-            let mut file = open_regular_file_no_follow(&manifest_path, FileAccess::ReadOnly)?;
-            let mut source = String::new();
-            file.read_to_string(&mut source)?;
-            if crate::store::parse_manifest_store_version(&source)? >= 2 {
-                return Ok(());
-            }
-            let output = manifest_upgrade_bytes(source.as_bytes());
-            write_manifest_bytes_atomically(directory, &manifest_path, &output, Some(&metadata))
-        }
+        Ok(_) => crate::writer::maintenance::manifest::upgrade_manifest_atomically(directory),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            crate::store::check_manifest(directory, archives)?;
             write_manifest_bytes_atomically(
                 directory,
                 &manifest_path,
                 b"#written by froe\nstore.version=2\n",
-                None,
             )
         }
         Err(error) => Err(error.into()),
@@ -70,7 +50,6 @@ fn write_manifest_bytes_atomically(
     directory: &Path,
     manifest_path: &Path,
     bytes: &[u8],
-    preserve_from: Option<&std::fs::Metadata>,
 ) -> Result<()> {
     let (temporary_path, mut temporary) = create_exclusive_manifest_staging(directory)?;
     let mut guard = UncommittedManifestUpgrade {
@@ -78,9 +57,6 @@ fn write_manifest_bytes_atomically(
         committed: false,
     };
     temporary.write_all(bytes)?;
-    if let Some(metadata) = preserve_from {
-        preserve_file_metadata(&temporary, metadata)?;
-    }
     temporary.sync_all()?;
     drop(temporary);
     std::fs::rename(&temporary_path, manifest_path)?;
@@ -401,5 +377,42 @@ mod tests {
             !target.exists(),
             "dangling manifest symlink target must not be created"
         );
+    }
+
+    #[test]
+    fn check_and_update_manifest_rejects_oversized_and_symlinked_manifest() {
+        let directory = TestDirectory::new("startup-manifest-hardening");
+        let manifest_path = directory.path.join("manifest");
+        let mut oversized = vec![b'#'; 1024 * 1024 + 1];
+        let prefix = b"store.version=1\n";
+        oversized[..prefix.len()].copy_from_slice(prefix);
+        std::fs::write(&manifest_path, oversized).expect("write oversized manifest");
+
+        let error = super::check_and_update_manifest(&directory.path)
+            .expect_err("oversized manifest must be rejected");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(&manifest_path).expect("remove oversized manifest");
+            let outside = directory.path.join("outside-manifest.txt");
+            std::fs::write(&outside, b"store.version=1\n").expect("write outside manifest");
+            std::os::unix::fs::symlink(&outside, &manifest_path).expect("symlink manifest");
+
+            let error = super::check_and_update_manifest(&directory.path)
+                .expect_err("symlinked manifest must be rejected");
+            assert!(
+                matches!(error, crate::error::Error::InvalidFormat { .. }),
+                "expected InvalidFormat, got {error:?}"
+            );
+            assert_eq!(
+                std::fs::read(&outside).expect("read outside manifest"),
+                b"store.version=1\n",
+                "symlink target must not be modified"
+            );
+        }
     }
 }
