@@ -510,7 +510,7 @@ pub(crate) fn concat(parent: &JavaText, sub: &JavaText) -> Result<JavaText, Quer
 /// conversion keeps the tree recursion-light along the left-deep chains
 /// the parser builds: a level takes over the set of the level below.
 pub(crate) fn simplify(constraint: Constraint) -> Constraint {
-    simplify_inner(constraint).into_hashed().constraint
+    simplify_inner(constraint, false).into_hashed().constraint
 }
 
 /// A constraint and its `hashCode()`, computed once.
@@ -674,119 +674,164 @@ impl OrState {
     }
 }
 
-/// `simplify()` of `constraint`, open for the level above.
-fn simplify_inner(constraint: Constraint) -> Simple {
-    match constraint {
-        Constraint::And(children) => {
-            let mut set = JavaLinkedHashSet::new();
-            for child in children {
-                match simplify_inner(child) {
-                    // The first level below hands over its set.
-                    Simple::And(nested) if set.is_empty() => set = nested,
-                    Simple::And(nested) => {
-                        for item in nested.into_keys() {
-                            set.insert(item);
-                        }
-                    }
-                    // A child that collapsed into an `AND` (an `OR` of
-                    // equal `AND`s) is unwound too: Oak tests the
-                    // simplified constraint, `simple instanceof AndImpl`.
-                    other => match other.into_hashed() {
-                        Hashed {
-                            constraint: Constraint::And(items),
-                            ..
-                        } => {
-                            for item in items {
-                                set.insert(Hashed::new(item));
-                            }
-                        }
-                        simple => {
-                            set.insert(simple);
-                        }
-                    },
+fn absorb_into_and(set: &mut JavaLinkedHashSet<Hashed>, child: Simple) {
+    match child {
+        // The first level below hands over its set.
+        Simple::And(nested) if set.is_empty() => *set = nested,
+        Simple::And(nested) => {
+            for item in nested.into_keys() {
+                set.insert(item);
+            }
+        }
+        // A child that collapsed into an `AND` (an `OR` of equal `AND`s)
+        // is unwound too: Oak tests the simplified constraint,
+        // `simple instanceof AndImpl`.
+        other => match other.into_hashed() {
+            Hashed {
+                constraint: Constraint::And(items),
+                ..
+            } => {
+                for item in items {
+                    set.insert(Hashed::new(item));
                 }
             }
+            simple => {
+                set.insert(simple);
+            }
+        },
+    }
+}
+
+fn absorb_into_or(state: &mut OrState, child: Simple) {
+    match child {
+        Simple::Or(nested) if state.is_empty() => *state = nested,
+        Simple::Or(nested) => state.absorb(nested),
+        // A child that collapsed into an `OR` (an `AND` of equal `OR`s)
+        // is unwound too (`simple instanceof OrImpl`); its members are
+        // merged again.
+        other => match other.into_hashed() {
+            Hashed {
+                constraint: Constraint::Or(items),
+                ..
+            } => {
+                for item in items {
+                    state.add(Hashed::new(item));
+                }
+            }
+            simple => state.add(simple),
+        },
+    }
+}
+
+/// `simplify()` of `constraint` under polarity `negated`, open for the level
+/// above.
+fn simplify_inner(constraint: Constraint, negated: bool) -> Simple {
+    match constraint {
+        Constraint::And(children) if !negated => {
+            let mut set = JavaLinkedHashSet::new();
+            for child in children {
+                absorb_into_and(&mut set, simplify_inner(child, false));
+            }
             Simple::And(set)
+        }
+        Constraint::And(children) => {
+            let mut state = OrState::default();
+            for child in children {
+                absorb_into_or(&mut state, simplify_inner(child, true));
+            }
+            Simple::Or(state)
         }
         Constraint::Or(children) => {
             let mut state = OrState::default();
             for child in children {
-                match simplify_inner(child) {
-                    Simple::Or(nested) if state.is_empty() => state = nested,
-                    Simple::Or(nested) => state.absorb(nested),
-                    // A child that collapsed into an `OR` (an `AND` of
-                    // equal `OR`s) is unwound too (`simple instanceof
-                    // OrImpl`); its members are merged again.
-                    other => match other.into_hashed() {
-                        Hashed {
-                            constraint: Constraint::Or(items),
-                            ..
-                        } => {
-                            for item in items {
-                                state.add(Hashed::new(item));
-                            }
-                        }
-                        simple => state.add(simple),
-                    },
-                }
+                absorb_into_or(&mut state, simplify_inner(child, false));
             }
-            Simple::Or(state)
-        }
-        Constraint::Not(child) => {
-            let simple = simplify_inner(*child).into_hashed().constraint;
-            match negation(simple) {
-                // `not.simplify()`: an `AND`/`OR`'s `not()` is simplified
-                // already, and is simplified again.
-                Negation::Simplified(not) => simplify_inner(not),
-                Negation::Unchanged(simple) => {
-                    Simple::One(Hashed::new(Constraint::Not(Box::new(simple))))
-                }
+            if negated {
+                negate_or_state(state)
+            } else {
+                Simple::Or(state)
             }
         }
+        Constraint::Not(child) => simplify_inner(*child, !negated),
         Constraint::In { operand1, operand2 } => {
-            Simple::One(Hashed::new(simplify_in(operand1, operand2)))
+            let simplified = simplify_in(operand1, operand2);
+            let constraint = if negated {
+                Constraint::Not(Box::new(simplified))
+            } else {
+                simplified
+            };
+            Simple::One(Hashed::new(constraint))
         }
-        other => Simple::One(Hashed::new(other)),
+        Constraint::FullTextSearch {
+            selector_name,
+            relative_path,
+            property_name,
+            expression,
+            negated: fts_negated,
+        } => Simple::One(Hashed::new(Constraint::FullTextSearch {
+            selector_name,
+            relative_path,
+            property_name,
+            expression,
+            negated: fts_negated ^ negated,
+        })),
+        other => {
+            let constraint = if negated {
+                Constraint::Not(Box::new(other))
+            } else {
+                other
+            };
+            Simple::One(Hashed::new(constraint))
+        }
     }
 }
 
-enum Negation {
-    Simplified(Constraint),
-    Unchanged(Constraint),
+fn negate_or_state(state: OrState) -> Simple {
+    let items = state.into_constraints();
+    if items.len() == 1 {
+        let only = items.into_iter().next().expect("one element");
+        return negate_simplified(only.constraint);
+    }
+    let mut set = JavaLinkedHashSet::new();
+    for item in items {
+        absorb_into_and(&mut set, negate_simplified(item.constraint));
+    }
+    Simple::And(set)
 }
 
-/// `ConstraintImpl.not()`: the simpler negation, or the constraint back
-/// when there is none.
-fn negation(constraint: Constraint) -> Negation {
-    let negated = |children: Vec<Constraint>| -> Vec<Constraint> {
-        children
-            .into_iter()
-            .map(|child| Constraint::Not(Box::new(child)))
-            .collect()
-    };
+/// Negates an already-simplified constraint (`ConstraintImpl.not()` followed by
+/// `simplify()` on the outer connective), without re-traversing subtrees.
+fn negate_simplified(constraint: Constraint) -> Simple {
     match constraint {
-        // `new OrImpl(list).simplify()`, `new AndImpl(list).simplify()`.
         Constraint::And(children) => {
-            Negation::Simplified(simplify(Constraint::Or(negated(children))))
+            let mut state = OrState::default();
+            for child in children {
+                absorb_into_or(&mut state, negate_simplified(child));
+            }
+            Simple::Or(state)
         }
         Constraint::Or(children) => {
-            Negation::Simplified(simplify(Constraint::And(negated(children))))
+            let mut set = JavaLinkedHashSet::new();
+            for child in children {
+                absorb_into_and(&mut set, negate_simplified(child));
+            }
+            Simple::And(set)
         }
-        Constraint::Not(child) => Negation::Simplified(*child),
+        Constraint::Not(child) => Simple::One(Hashed::new(*child)),
         Constraint::FullTextSearch {
             selector_name,
             relative_path,
             property_name,
             expression,
             negated,
-        } => Negation::Simplified(Constraint::FullTextSearch {
+        } => Simple::One(Hashed::new(Constraint::FullTextSearch {
             selector_name,
             relative_path,
             property_name,
             expression,
             negated: !negated,
-        }),
-        other => Negation::Unchanged(other),
+        })),
+        other => Simple::One(Hashed::new(Constraint::Not(Box::new(other)))),
     }
 }
 
@@ -811,6 +856,79 @@ fn simplify_in(operand1: DynamicOperand, mut operand2: Vec<StaticOperand>) -> Co
         operand2 = set.into_keys().collect();
     }
     Constraint::In { operand1, operand2 }
+}
+
+#[cfg(test)]
+mod regression_tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::query::model::ast::work;
+    use crate::query::model::values::{PropertyType, PropertyValue, Value};
+
+    fn eq_one(index: usize) -> Constraint {
+        Constraint::Comparison {
+            operand1: DynamicOperand::PropertyValue {
+                selector_name: "s".to_owned(),
+                property_name: JavaText::from(format!("a_{index}")),
+                property_type: None,
+            },
+            operator: Operator::Equal,
+            operand2: StaticOperand::Literal(PropertyValue::single(
+                PropertyType::Long,
+                Value::Long(1),
+            )),
+        }
+    }
+
+    #[test]
+    fn deep_alternating_not_and_simplifies_linearly_with_de_morgan_parity() {
+        // Depth 1,999: NOT([a_0]=1 AND NOT([a_1]=1 AND ... AND [a_1999]=1))
+        let depth = 1_999;
+        let mut expr = eq_one(depth);
+        for k in (0..depth).rev() {
+            expr = Constraint::Not(Box::new(Constraint::And(vec![eq_one(k), expr])));
+        }
+
+        work::take();
+        let started = Instant::now();
+        let simplified = on_sized_thread(move || Ok(simplify(expr))).expect("simplifies");
+        let elapsed = started.elapsed();
+        let ops = work::take();
+
+        assert!(
+            elapsed.as_secs_f64() < 1.0,
+            "1,999-deep alternating NOT/AND took {elapsed:?}"
+        );
+        assert!(ops < 50_000, "expected linear work, got {ops} ops");
+
+        // Verify exact De Morgan equivalence across all 1,999 levels:
+        // outer NOT(AND) -> OR(NOT([a_0]=1), AND([a_1]=1, OR(NOT([a_2]=1), ...)))
+        let mut cursor = &simplified;
+        for k in 0..depth {
+            let negated = k % 2 == 0;
+            let children = match (negated, cursor) {
+                (true, Constraint::Or(children)) | (false, Constraint::And(children)) => children,
+                other => panic!("unexpected node at depth {k}: {other:?}"),
+            };
+            assert_eq!(children.len(), 2, "depth {k}");
+            let expected_head = if negated {
+                Constraint::Not(Box::new(eq_one(k)))
+            } else {
+                eq_one(k)
+            };
+            assert!(
+                children[0].java_equals(&expected_head),
+                "head mismatch at depth {k}"
+            );
+            cursor = &children[1];
+        }
+        // Innermost leaf [a_1999]=1 sits under an odd number (1999) of NOTs.
+        assert!(
+            cursor.java_equals(&Constraint::Not(Box::new(eq_one(depth)))),
+            "innermost leaf mismatch"
+        );
+    }
 }
 
 #[cfg(test)]
