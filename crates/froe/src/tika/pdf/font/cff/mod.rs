@@ -15,6 +15,8 @@ mod parser;
 mod tables;
 mod type2;
 
+use std::rc::Rc;
+
 use charset::{CffEncoding, Charset, FdSelect};
 
 use super::charstring::{self, Glyphs, Number, Reader};
@@ -48,7 +50,7 @@ enum FontKind {
         /// `fdSelect`.
         fd_select: FdSelect,
         /// `privateDictionaries` (`None`: an FD without `Private`).
-        privates: Vec<Option<Private>>,
+        privates: Vec<Option<Rc<Private>>>,
     },
 }
 
@@ -219,14 +221,14 @@ impl CffFont {
     /// or an FD without one).
     fn private_of<'a>(
         fd_select: &FdSelect,
-        privates: &'a [Option<Private>],
+        privates: &'a [Option<Rc<Private>>],
         gid: i32,
     ) -> PdfResult<Option<&'a Private>> {
         let index = fd_select.fd_index(gid)?;
         Ok(usize::try_from(index)
             .ok()
             .and_then(|index| privates.get(index))
-            .and_then(Option::as_ref))
+            .and_then(Option::as_deref))
     }
 }
 

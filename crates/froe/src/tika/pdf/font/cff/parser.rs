@@ -3,11 +3,15 @@
 //! selector (CID-keyed fonts). Every font of the program is parsed (for its
 //! exceptions); the caller keeps the first.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use super::charset::{CffEncoding, Charset, FdSelect, RangeMapping};
 use super::dict::{Dict, latin1, read_dict, read_dict_sized, read_index, read_string_index};
 use super::input::Input;
 use super::tables::STANDARD_STRINGS;
 use super::{CffFont, FontKind, Private};
+use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{PdfError, PdfResult};
 use crate::tika::pdf::font::charstring::Number;
 
@@ -15,10 +19,16 @@ use crate::tika::pdf::font::charstring::Number;
 /// JVM's allocation would depend on its heap.
 const PADDED_COPY_LIMIT: usize = 1 << 26;
 
+/// Aggregate bytes allowed across distinct `Private` DICTs and their
+/// local `Subrs` `INDEX`es: beyond this the JVM heap decides.
+const PRIVATE_MEMORY_LIMIT: usize = 64 << 20;
+
 /// `CFFParser`'s state while parsing one program.
 struct Parser {
     /// `stringIndex`.
     strings: Option<Vec<String>>,
+    /// Cumulative bytes allocated across distinct `Private`/`Subrs` reads.
+    private_bytes: usize,
 }
 
 /// `new CFFParser().parse(bytes, source).get(0)`.
@@ -49,6 +59,7 @@ pub(super) fn parse(bytes: &[u8]) -> PdfResult<CffFont> {
     let top_dicts = read_index(&mut input)?;
     let mut parser = Parser {
         strings: read_string_index(&mut input)?,
+        private_bytes: 0,
     };
     let global_subrs = read_index(&mut input)?;
     let mut first = None;
@@ -308,7 +319,7 @@ impl Parser {
 
     /// `parseType1Dicts`: the encoding and the Private DICT.
     fn parse_type1_dicts(
-        &self,
+        &mut self,
         input: &mut Input<'_>,
         top: &Dict,
         charset: &Charset,
@@ -325,7 +336,7 @@ impl Parser {
             .entry("Private")
             .filter(|operands| operands.len() >= 2)
             .ok_or_else(|| PdfError::Io("Private dictionary entry missing for font".to_owned()))?;
-        let private = read_private(input, private)?;
+        let private = read_private(input, private, &mut self.private_bytes)?;
         Ok(FontKind::Type1 { encoding, private })
     }
 
@@ -375,7 +386,7 @@ impl Parser {
     /// selector; with the first FD's `FontMatrix` (`null` when it has
     /// none, absent when there is no FD).
     fn parse_cid_dicts(
-        &self,
+        &mut self,
         input: &mut Input<'_>,
         top: &Dict,
         count: i32,
@@ -385,7 +396,8 @@ impl Parser {
         let fd_index = read_index(input)?.ok_or_else(|| {
             PdfError::Io("Font dict index is missing for a CIDKeyed Font".to_owned())
         })?;
-        let mut privates = Vec::new();
+        let mut privates = Vec::with_capacity(fd_index.len());
+        let mut cache: HashMap<(i32, i32), Rc<Private>> = HashMap::new();
         let mut first_matrix = None;
         for (index, bytes) in fd_index.iter().enumerate() {
             let font_dict = read_dict(&mut Input::new(bytes))?;
@@ -397,7 +409,9 @@ impl Parser {
                 .entry("Private")
                 .filter(|operands| operands.len() >= 2)
             {
-                Some(entry) => privates.push(Some(read_private(input, entry)?)),
+                Some(entry) => {
+                    privates.push(Some(self.read_cached_private(input, entry, &mut cache)?));
+                }
                 None => privates.push(None),
             }
         }
@@ -417,11 +431,32 @@ impl Parser {
             first_matrix,
         ))
     }
+
+    /// Returns a cached [`Private`] DICT for `(size, offset)`, parsing and
+    /// accounting for its retained allocation only on first sight.
+    fn read_cached_private(
+        &mut self,
+        input: &mut Input<'_>,
+        entry: &[Number],
+        cache: &mut HashMap<(i32, i32), Rc<Private>>,
+    ) -> PdfResult<Rc<Private>> {
+        let key = (entry[0].int_value(), entry[1].int_value());
+        if let Some(cached) = cache.get(&key) {
+            return Ok(Rc::clone(cached));
+        }
+        let parsed = Rc::new(read_private(input, entry, &mut self.private_bytes)?);
+        cache.insert(key, Rc::clone(&parsed));
+        Ok(parsed)
+    }
 }
 
 /// `readPrivateDict` over the `Private` entry's (size, offset), with the
 /// local `Subrs` when its offset is a positive `Integer`.
-fn read_private(input: &mut Input<'_>, entry: &[Number]) -> PdfResult<Private> {
+fn read_private(
+    input: &mut Input<'_>,
+    entry: &[Number],
+    allocated_bytes: &mut usize,
+) -> PdfResult<Private> {
     let offset = entry[1].int_value();
     input.set_position(offset);
     let size = entry[0].int_value();
@@ -433,11 +468,31 @@ fn read_private(input: &mut Input<'_>, entry: &[Number]) -> PdfResult<Private> {
         input.set_position(offset.wrapping_add(subrs_offset));
         subrs = read_index(input)?;
     }
-    Ok(Private {
+    let private = Private {
         default_width: dict.number("defaultWidthX").unwrap_or(Number::Integer(0)),
         nominal_width: dict.number("nominalWidthX").unwrap_or(Number::Integer(0)),
         subrs,
-    })
+    };
+    *allocated_bytes = allocated_bytes.saturating_add(private_allocated_bytes(&private));
+    if *allocated_bytes > PRIVATE_MEMORY_LIMIT {
+        return Err(PdfError::Undecidable(
+            Undecidable::Heap,
+            "CFF Private/Subrs allocation exceeds heap limit".to_owned(),
+        ));
+    }
+    Ok(private)
+}
+
+/// Bytes retained by one parsed [`Private`] DICT and its local `Subrs` `INDEX`.
+fn private_allocated_bytes(private: &Private) -> usize {
+    let mut bytes = std::mem::size_of::<Private>();
+    if let Some(subrs) = &private.subrs {
+        bytes = bytes.saturating_add(subrs.len().saturating_mul(std::mem::size_of::<Vec<u8>>()));
+        for subr in subrs {
+            bytes = bytes.saturating_add(subr.len());
+        }
+    }
+    bytes
 }
 
 /// `readFDSelect`: formats 0 and 3 (another is an
@@ -504,5 +559,122 @@ fn double_value(number: Number) -> f64 {
         Number::Integer(value) => f64::from(value),
         Number::Float(value) => f64::from(value),
         Number::Double(value) => value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::parse;
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::cos::PdfError;
+    use crate::tika::pdf::font::cff::FontKind;
+
+    /// Appends a 5-byte CFF integer operand (`b0 = 29`).
+    fn push_int(out: &mut Vec<u8>, value: i32) {
+        out.push(29);
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    /// Builds a minimal CID-keyed CFF font with `fd_count` `FDArray`
+    /// entries, either all aliasing one `Private` DICT (`distinct = false`)
+    /// or each pointing to its own `Private` DICT (`distinct = true`),
+    /// sharing one `Subrs` `INDEX` containing a single `subr_len`-byte
+    /// subroutine.
+    fn build_cid_cff(fd_count: usize, subr_len: usize, distinct: bool) -> Vec<u8> {
+        let mut out = Vec::new();
+        // Header: major 1, minor 0, hdrSize 4, offSize 4.
+        out.extend_from_slice(&[1, 0, 4, 4]);
+        // Name INDEX: ["A"].
+        out.extend_from_slice(&[0, 1, 1, 1, 2, b'A']);
+        // Top DICT INDEX (25-byte Top DICT): offsets fixed below.
+        let charstrings_offset: i32 = 44;
+        let fd_select_offset: i32 = 50;
+        let fd_array_offset: i32 = 58;
+        let mut top_dict = Vec::with_capacity(25);
+        top_dict.extend_from_slice(&[139, 139, 139, 12, 30]); // ROS (0, 0, 0)
+        push_int(&mut top_dict, charstrings_offset);
+        top_dict.push(17); // CharStrings
+        push_int(&mut top_dict, fd_array_offset);
+        top_dict.extend_from_slice(&[12, 36]); // FDArray
+        push_int(&mut top_dict, fd_select_offset);
+        top_dict.extend_from_slice(&[12, 37]); // FDSelect
+        debug_assert_eq!(top_dict.len(), 25);
+        out.extend_from_slice(&[0, 1, 1, 1, 26]);
+        out.extend_from_slice(&top_dict);
+        // Empty String INDEX and Global Subrs INDEX.
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        debug_assert_eq!(out.len(), charstrings_offset as usize);
+        // CharStrings INDEX: 1 glyph (endchar = 14).
+        out.extend_from_slice(&[0, 1, 1, 1, 2, 14]);
+        debug_assert_eq!(out.len(), fd_select_offset as usize);
+        // FDSelect format 3: 1 range [0..1) -> FD 0.
+        out.extend_from_slice(&[3, 0, 1, 0, 0, 0, 0, 1]);
+        debug_assert_eq!(out.len(), fd_array_offset as usize);
+
+        // FDArray INDEX: 11 bytes per Font DICT (`Private` (6, offset)).
+        let fd_array_size = 2 + 1 + 4 * (fd_count + 1) + 11 * fd_count;
+        let privates_base = fd_array_offset + i32::try_from(fd_array_size).unwrap();
+        let private_count = if distinct { fd_count } else { 1 };
+        let subrs_offset = privates_base + i32::try_from(private_count * 6).unwrap();
+
+        let fd_count_u16 = u16::try_from(fd_count).unwrap();
+        out.extend_from_slice(&fd_count_u16.to_be_bytes());
+        out.push(4);
+        for index in 0..=fd_count {
+            let offset = 1 + u32::try_from(index * 11).unwrap();
+            out.extend_from_slice(&offset.to_be_bytes());
+        }
+        for index in 0..fd_count {
+            let private_slot = if distinct { index } else { 0 };
+            let private_offset = privates_base + i32::try_from(private_slot * 6).unwrap();
+            push_int(&mut out, 6);
+            push_int(&mut out, private_offset);
+            out.push(18); // Private
+        }
+        debug_assert_eq!(out.len(), privates_base as usize);
+
+        for index in 0..private_count {
+            let private_offset = privates_base + i32::try_from(index * 6).unwrap();
+            push_int(&mut out, subrs_offset - private_offset);
+            out.push(19); // Subrs
+        }
+        debug_assert_eq!(out.len(), subrs_offset as usize);
+
+        // Local Subrs INDEX: 1 subroutine of `subr_len` bytes (`return` = 11).
+        out.extend_from_slice(&[0, 1, 4]);
+        out.extend_from_slice(&1_u32.to_be_bytes());
+        let end = 1 + u32::try_from(subr_len).unwrap();
+        out.extend_from_slice(&end.to_be_bytes());
+        out.resize(out.len() + subr_len, 11);
+        out
+    }
+
+    #[test]
+    fn aliased_fd_array_shares_private_allocation() {
+        let bytes = build_cid_cff(10_000, 32 * 1024, false);
+        let font = parse(&bytes).expect("aliased FDArray should stay under heap cap");
+        assert_eq!(font.width_of_glyph(0).unwrap().to_bits(), 0.0_f32.to_bits());
+        let FontKind::Cid { privates, .. } = &font.kind else {
+            panic!("expected CID font");
+        };
+        assert_eq!(privates.len(), 10_000);
+        let first = privates[0].as_ref().expect("FD 0 should have Private");
+        assert!(
+            privates
+                .iter()
+                .all(|entry| Rc::ptr_eq(entry.as_ref().unwrap(), first))
+        );
+    }
+
+    #[test]
+    fn distinct_fd_array_privates_exceeding_heap_cap_fail() {
+        let bytes = build_cid_cff(65, 1024 * 1024, true);
+        let err = parse(&bytes).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }
