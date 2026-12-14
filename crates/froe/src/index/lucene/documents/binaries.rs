@@ -430,22 +430,80 @@ impl BinaryTextPolicy {
         // The identity is the part before the first `#`, which Oak appends
         // the length to.
         let identity = blob_identifier.split('#').next()?;
-        if identity.len() <= STRIP_LENGTH {
+        if !is_valid_blob_identity(identity) {
             return None;
         }
         let mut path = directory.clone();
         for level in 0..STRIP_LENGTH / 2 {
-            path.push(&identity[level * 2..level * 2 + 2]);
+            let segment = &identity[level * 2..level * 2 + 2];
+            if segment == ".." {
+                return None;
+            }
+            path.push(segment);
+            let metadata = std::fs::symlink_metadata(&path).ok()?;
+            if !metadata.file_type().is_dir() {
+                return None;
+            }
         }
         path.push(identity);
-        std::fs::read_to_string(path).ok()
+        let metadata = std::fs::symlink_metadata(&path).ok()?;
+        if !metadata.file_type().is_file() {
+            return None;
+        }
+        let mut file = open_nofollow(&path).ok()?;
+        if !file.metadata().ok()?.file_type().is_file() {
+            return None;
+        }
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut file, &mut text).ok()?;
+        Some(text)
     }
+}
+
+fn is_valid_blob_identity(identity: &str) -> bool {
+    identity.len() > STRIP_LENGTH
+        && identity != "."
+        && identity != ".."
+        && identity
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::{BinaryTextFallback, BinaryTextPolicy, TEXT_EXTRACTION_ERROR};
     use crate::content::BinaryValue;
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new(tag: &str) -> Self {
+            let path = std::env::temp_dir()
+                .join(format!("froe_binaries_test_{}_{tag}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn a_known_text_answers_ahead_of_the_fallback() {
@@ -463,5 +521,88 @@ mod tests {
             Some(TEXT_EXTRACTION_ERROR.to_owned())
         );
         assert_eq!(policy.text_of(&known, false), None);
+    }
+
+    #[test]
+    fn pre_extracted_text_reads_valid_ascii_identifier() {
+        let root = TestDir::new("valid");
+        let dir = root.0.join("ab/cd/ef");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("abcdef123"), "extracted text").unwrap();
+
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
+            .with_pre_extracted_text_directory(root.0.clone());
+        let value = BinaryValue::External {
+            blob_identifier: "abcdef123#14".to_owned(),
+        };
+        assert_eq!(
+            policy.text_of(&value, true),
+            Some("extracted text".to_owned())
+        );
+    }
+
+    #[test]
+    fn pre_extracted_text_rejects_multibyte_utf8_ids_without_panicking() {
+        let root = TestDir::new("utf8");
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
+            .with_pre_extracted_text_directory(root.0.clone());
+        for bad in ["éabcde#1", "aébcde#1", "éééé#1"] {
+            assert_eq!(policy.pre_extracted_text(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn pre_extracted_text_rejects_absolute_paths_and_dot_dot_traversal() {
+        let root = TestDir::new("traversal");
+        let store = root.0.join("store");
+        let escaped_dir = root.0.join("ab/cd");
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::create_dir_all(&escaped_dir).unwrap();
+        std::fs::write(escaped_dir.join("..abcdef"), "secret").unwrap();
+        std::fs::write(root.0.join("secret"), "secret").unwrap();
+
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
+            .with_pre_extracted_text_directory(store);
+        for bad in [
+            "/etc/passwd#1",
+            "../../secret#1",
+            "..#1",
+            ".#1",
+            "..abcdef#1",
+            "ab..cdef#1",
+            "abcd..ef#1",
+            "abc\\defg#1",
+        ] {
+            assert_eq!(policy.pre_extracted_text(bad), None, "{bad}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pre_extracted_text_refuses_symlinks_on_dirs_and_files() {
+        let root = TestDir::new("symlinks");
+        let store = root.0.join("store");
+        let outside = root.0.join("outside");
+        std::fs::create_dir_all(store.join("ab/cd/ef")).unwrap();
+        std::fs::create_dir_all(outside.join("ij/kl")).unwrap();
+        let outside_file = outside.join("secret.txt");
+        std::fs::write(&outside_file, "secret").unwrap();
+        std::fs::write(outside.join("ij/kl/ghijklm1"), "secret").unwrap();
+
+        // Target file is a symlink.
+        std::os::unix::fs::symlink(&outside_file, store.join("ab/cd/ef/abcdefg1")).unwrap();
+        // Intermediate level-0 directory is a symlink.
+        std::os::unix::fs::symlink(&outside, store.join("gh")).unwrap();
+        // Intermediate level-2 directory is a symlink.
+        std::fs::create_dir_all(store.join("kl/mn")).unwrap();
+        std::fs::create_dir_all(outside.join("op")).unwrap();
+        std::fs::write(outside.join("op/klmnopq1"), "secret").unwrap();
+        std::os::unix::fs::symlink(outside.join("op"), store.join("kl/mn/op")).unwrap();
+
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
+            .with_pre_extracted_text_directory(store);
+        assert_eq!(policy.pre_extracted_text("abcdefg1#6"), None);
+        assert_eq!(policy.pre_extracted_text("ghijklm1#6"), None);
+        assert_eq!(policy.pre_extracted_text("klmnopq1#6"), None);
     }
 }
