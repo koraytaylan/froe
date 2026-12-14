@@ -10,7 +10,6 @@
 use super::super::TermSet;
 use super::super::words::push_code_point;
 use super::categories::{Category, category};
-use super::delete;
 use crate::index::lucene::analysis::code_point_at;
 use crate::index::lucene::analysis::unicode::to_lower_case;
 
@@ -28,12 +27,16 @@ enum German {
 /// `GermanNormalizationFilter`: umlauts folded, `ß` to `ss`, and the `e`
 /// of `ae`, `oe`, `ue` deleted.
 pub(crate) fn normalize_german(term: &mut Vec<u16>) {
+    let mut out = Vec::with_capacity(term.len());
     let mut state = German::Ordinary;
-    let mut at = 0;
-    while at < term.len() {
-        match char::from_u32(u32::from(term[at])) {
-            Some('a' | 'o') => state = German::Umlaut,
+    for &unit in term.iter() {
+        match char::from_u32(u32::from(unit)) {
+            Some('a' | 'o') => {
+                out.push(unit);
+                state = German::Umlaut;
+            }
             Some('u') => {
+                out.push(unit);
                 state = if state == German::Ordinary {
                     German::Umlaut
                 } else {
@@ -41,27 +44,39 @@ pub(crate) fn normalize_german(term: &mut Vec<u16>) {
                 };
             }
             Some('e') => {
-                if state == German::Umlaut {
-                    delete(term, at);
-                    state = German::Vowel;
-                    continue;
+                if state != German::Umlaut {
+                    out.push(unit);
                 }
                 state = German::Vowel;
             }
-            Some('i' | 'q' | 'y') => state = German::Vowel,
-            Some('ä') => (term[at], state) = (u16::from(b'a'), German::Vowel),
-            Some('ö') => (term[at], state) = (u16::from(b'o'), German::Vowel),
-            Some('ü') => (term[at], state) = (u16::from(b'u'), German::Vowel),
+            Some('i' | 'q' | 'y') => {
+                out.push(unit);
+                state = German::Vowel;
+            }
+            Some('ä') => {
+                out.push(u16::from(b'a'));
+                state = German::Vowel;
+            }
+            Some('ö') => {
+                out.push(u16::from(b'o'));
+                state = German::Vowel;
+            }
+            Some('ü') => {
+                out.push(u16::from(b'u'));
+                state = German::Vowel;
+            }
             Some('ß') => {
-                term[at] = u16::from(b's');
-                term.insert(at + 1, u16::from(b's'));
-                at += 1;
+                out.push(u16::from(b's'));
+                out.push(u16::from(b's'));
                 state = German::Ordinary;
             }
-            _ => state = German::Ordinary,
+            _ => {
+                out.push(unit);
+                state = German::Ordinary;
+            }
         }
-        at += 1;
     }
+    *term = out;
 }
 
 /// Whether a unit is `a` or `A`.
@@ -82,49 +97,60 @@ fn is_o(unit: u16) -> bool {
 /// `ScandinavianFoldingFilter`: `åäæ`/`ÅÄÆ` to `a`/`A`, `øö`/`ØÖ` to
 /// `o`/`O`, and the second vowel of `aa`, `ae`, `ao`, `oe`, `oo` deleted.
 pub(crate) fn fold_scandinavian(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        let unit = term[at];
+    let mut read = 0;
+    let mut write = 0;
+    while read < term.len() {
+        let unit = term[read];
         match unit {
-            0xe4..=0xe6 => term[at] = u16::from(b'a'),
-            0xc4..=0xc6 => term[at] = u16::from(b'A'),
-            0xf8 | 0xf6 => term[at] = u16::from(b'o'),
-            0xd8 | 0xd6 => term[at] = u16::from(b'O'),
-            _ if at + 1 < term.len() => {
-                let next = term[at + 1];
-                let folds = (is_a(unit) && (is_a(next) || is_e(next) || is_o(next)))
-                    || (is_o(unit) && (is_e(next) || is_o(next)));
-                if folds {
-                    delete(term, at + 1);
+            0xe4..=0xe6 => term[write] = u16::from(b'a'),
+            0xc4..=0xc6 => term[write] = u16::from(b'A'),
+            0xf8 | 0xf6 => term[write] = u16::from(b'o'),
+            0xd8 | 0xd6 => term[write] = u16::from(b'O'),
+            _ => {
+                term[write] = unit;
+                if read + 1 < term.len() {
+                    let next = term[read + 1];
+                    let folds = (is_a(unit) && (is_a(next) || is_e(next) || is_o(next)))
+                        || (is_o(unit) && (is_e(next) || is_o(next)));
+                    if folds {
+                        read += 1;
+                    }
                 }
             }
-            _ => {}
         }
-        at += 1;
+        write += 1;
+        read += 1;
     }
+    term.truncate(write);
 }
 
 /// `ScandinavianNormalizationFilter`: `ä`/`Ä` to `æ`/`Æ`, `ö`/`Ö` to
 /// `ø`/`Ø`, and `aa`/`ao`, `ae`, `oe`/`oo` contracted to `å`, `æ`, `ø`.
 pub(crate) fn normalize_scandinavian(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        let unit = term[at];
+    let mut read = 0;
+    let mut write = 0;
+    while read < term.len() {
+        let unit = term[read];
         match unit {
-            0xe4 => term[at] = 0xe6,
-            0xc4 => term[at] = 0xc6,
-            0xf6 => term[at] = 0xf8,
-            0xd6 => term[at] = 0xd8,
-            _ if at + 1 < term.len() => {
-                if let Some(contracted) = scandinavian_contraction(unit, term[at + 1]) {
-                    delete(term, at + 1);
-                    term[at] = contracted;
+            0xe4 => term[write] = 0xe6,
+            0xc4 => term[write] = 0xc6,
+            0xf6 => term[write] = 0xf8,
+            0xd6 => term[write] = 0xd8,
+            _ => {
+                if read + 1 < term.len()
+                    && let Some(contracted) = scandinavian_contraction(unit, term[read + 1])
+                {
+                    term[write] = contracted;
+                    read += 1;
+                } else {
+                    term[write] = unit;
                 }
             }
-            _ => {}
         }
-        at += 1;
+        write += 1;
+        read += 1;
     }
+    term.truncate(write);
 }
 
 /// The letter a pair contracts to, in the filter's order of tests.
@@ -225,30 +251,30 @@ fn is_non_spacing_mark(point: u32) -> bool {
 /// dot above follows among the non-spacing marks after it, in which case
 /// it becomes `i` and the dot goes; the rest is the JVM's lower case.
 pub(crate) fn lower_case_turkish(term: &mut Vec<u16>) {
+    let mut out = Vec::with_capacity(term.len());
     let mut after_capital_i = false;
     let mut at = 0;
     while at < term.len() {
         let (point, width) = code_point_at(term, at);
         after_capital_i = point == CAPITAL_I || (after_capital_i && is_non_spacing_mark(point));
         if after_capital_i && point == COMBINING_DOT_ABOVE {
-            delete(term, at);
+            at += width;
             continue;
         }
         if after_capital_i && point == CAPITAL_I {
             if is_before_dot(&term[at + 1..]) {
-                term[at] = u16::from(b'i');
+                out.push(u16::from(b'i'));
             } else {
-                term[at] = 0x0131;
+                out.push(0x0131);
                 after_capital_i = false;
             }
             at += 1;
             continue;
         }
-        let mut lowered = Vec::with_capacity(2);
-        push_code_point(&mut lowered, to_lower_case(point));
-        term.splice(at..at + width, lowered.iter().copied());
-        at += lowered.len();
+        push_code_point(&mut out, to_lower_case(point));
+        at += width;
     }
+    *term = out;
 }
 
 /// `TurkishLowerCaseFilter.isBeforeDot`: whether a combining dot above
@@ -321,5 +347,25 @@ mod tests {
     fn turkish_capital_i_is_dotless_unless_dotted() {
         assert_eq!(apply(lower_case_turkish, "ISTANBUL"), "ıstanbul");
         assert_eq!(apply(lower_case_turkish, "I\u{0307}stanbul"), "istanbul");
+    }
+
+    #[test]
+    fn normalizes_100k_char_european_tokens_in_linear_time() {
+        assert_eq!(
+            apply(normalize_german, &"ß".repeat(100_000)),
+            "ss".repeat(100_000)
+        );
+        assert_eq!(
+            apply(fold_scandinavian, &"aa".repeat(50_000)),
+            "a".repeat(50_000)
+        );
+        assert_eq!(
+            apply(normalize_scandinavian, &"aa".repeat(50_000)),
+            "å".repeat(50_000)
+        );
+        assert_eq!(
+            apply(lower_case_turkish, &"I\u{0307}".repeat(50_000)),
+            "i".repeat(50_000)
+        );
     }
 }

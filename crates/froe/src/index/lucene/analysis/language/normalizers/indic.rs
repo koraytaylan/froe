@@ -6,28 +6,31 @@
 //! which is all it can mean to the normalizer: a unit outside the nine is
 //! skipped, and two units compose only when both lie in the same one.
 
-use super::delete;
-
 /// `HindiNormalizer.normalize`.
 pub(crate) fn normalize_hindi(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        let unit = term[at];
+    let mut read = 0;
+    let mut write = 0;
+    while read < term.len() {
+        let unit = term[read];
         if unit == 0x0928 {
             // Dead n becomes bindu, and the virama goes.
-            if at + 1 < term.len() && term[at + 1] == 0x094d {
-                term[at] = 0x0902;
-                delete(term, at + 1);
+            if read + 1 < term.len() && term[read + 1] == 0x094d {
+                term[write] = 0x0902;
+                write += 1;
+                read += 2;
+                continue;
             }
+            term[write] = unit;
+            write += 1;
         } else if matches!(unit, 0x093c | 0x200d | 0x200c | 0x094d) {
             // Nukta, ZWJ, ZWNJ and virama are deleted.
-            delete(term, at);
-            continue;
-        } else if let Some(replacement) = hindi_replacement(unit) {
-            term[at] = replacement;
+        } else {
+            term[write] = hindi_replacement(unit).unwrap_or(unit);
+            write += 1;
         }
-        at += 1;
+        read += 1;
     }
+    term.truncate(write);
 }
 
 /// The plain one-unit replacements of the Hindi normalizer.
@@ -197,55 +200,58 @@ fn block_of(unit: u16) -> Option<u16> {
 
 /// `IndicNormalizer.normalize`.
 pub(crate) fn normalize_indic(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        if let Some(block) = block_of(term[at]) {
+    let mut read = 0;
+    let mut write = 0;
+    while read < term.len() {
+        let mut unit = term[read];
+        let mut consumed = 1;
+        if let Some(block) = block_of(unit) {
             let flag = 1 << block;
-            let relative = term[at] - base(block);
+            let relative = unit - base(block);
             if DECOMPOSITIONS
                 .iter()
                 .any(|entry| entry.first == relative && entry.scripts & flag != 0)
+                && let Some((composed, count)) = compose(&term[read..], block)
             {
-                compose(term, at, block);
+                unit = composed;
+                consumed = count;
             }
         }
-        at += 1;
+        term[write] = unit;
+        write += 1;
+        read += consumed;
     }
+    term.truncate(write);
 }
 
 /// The first unit of a block.
-fn base(block: u16) -> u16 {
+const fn base(block: u16) -> u16 {
     0x0900 + (block << 7)
 }
 
 /// `IndicNormalizer.compose`: the first decomposition of this script that
-/// starts with the unit at `at` and matches what follows.
-fn compose(term: &mut Vec<u16>, at: usize, block: u16) {
-    if at + 1 >= term.len() || block_of(term[at + 1]) != Some(block) {
-        return;
+/// starts with `slice[0]` and matches what follows, returning `(composed, consumed)`.
+fn compose(slice: &[u16], block: u16) -> Option<(u16, usize)> {
+    if slice.len() < 2 || block_of(slice[1]) != Some(block) {
+        return None;
     }
     let base = base(block);
     let flag = 1 << block;
-    let first = term[at] - base;
-    let second = term[at + 1] - base;
-    let third: i32 = match term.get(at + 2) {
+    let first = slice[0] - base;
+    let second = slice[1] - base;
+    let third: i32 = match slice.get(2) {
         Some(0x200d) => 0xff,
         Some(&unit) if block_of(unit) == Some(block) => i32::from(unit) - i32::from(base),
         _ => -1,
     };
-    let found = DECOMPOSITIONS.iter().find(|entry| {
+    let entry = DECOMPOSITIONS.iter().find(|entry| {
         entry.first == first
             && entry.scripts & flag != 0
             && entry.second == second
             && (entry.third < 0 || i32::from(entry.third) == third)
-    });
-    if let Some(entry) = found {
-        term[at] = base + entry.composed;
-        delete(term, at + 1);
-        if entry.third >= 0 {
-            delete(term, at + 1);
-        }
-    }
+    })?;
+    let consumed = if entry.third >= 0 { 3 } else { 2 };
+    Some((base + entry.composed, consumed))
 }
 
 #[cfg(test)]
@@ -271,5 +277,16 @@ mod tests {
         let mut mixed = units("\u{0905}\u{09be}");
         normalize_indic(&mut mixed);
         assert_eq!(mixed, units("\u{0905}\u{09be}"));
+    }
+
+    #[test]
+    fn normalizes_100k_char_indic_tokens_in_linear_time() {
+        let mut hindi = units(&"\u{094d}".repeat(100_000));
+        normalize_hindi(&mut hindi);
+        assert_eq!(hindi, [] as [u16; 0]);
+
+        let mut indic = units(&"\u{0905}\u{093e}".repeat(50_000));
+        normalize_indic(&mut indic);
+        assert_eq!(indic, units(&"\u{0906}".repeat(50_000)));
     }
 }

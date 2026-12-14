@@ -7,7 +7,6 @@
 //! slides into its place.
 
 use super::categories::{Category, category};
-use super::delete;
 
 /// `ALEF`.
 const ALEF: u16 = 0x0627;
@@ -24,39 +23,37 @@ const DIACRITICS: [u16; 9] = [
 /// `ArabicNormalizer.normalize`: alef variants to bare alef, dotless yeh to
 /// yeh, teh marbuta to heh, tatweel and harakat deleted.
 pub(crate) fn normalize_arabic(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        match term[at] {
-            0x0622..=0x0623 | 0x0625 => term[at] = ALEF,
-            0x0649 => term[at] = YEH,
-            0x0629 => term[at] = HEH,
-            unit if DIACRITICS.contains(&unit) => {
-                delete(term, at);
-                continue;
-            }
-            _ => {}
-        }
-        at += 1;
+    let mut write = 0;
+    for read in 0..term.len() {
+        let mapped = match term[read] {
+            0x0622..=0x0623 | 0x0625 => ALEF,
+            0x0649 => YEH,
+            0x0629 => HEH,
+            unit if DIACRITICS.contains(&unit) => continue,
+            unit => unit,
+        };
+        term[write] = mapped;
+        write += 1;
     }
+    term.truncate(write);
 }
 
 /// `PersianNormalizer.normalize`: Farsi yeh and yeh barree to yeh, keheh
 /// to kaf, heh yeh and heh goal to heh, hamza above deleted.
 pub(crate) fn normalize_persian(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        match term[at] {
-            0x06cc | 0x06d2 => term[at] = YEH,
-            0x06a9 => term[at] = 0x0643,
-            0x06c0 | 0x06c1 => term[at] = HEH,
-            0x0654 => {
-                delete(term, at);
-                continue;
-            }
-            _ => {}
-        }
-        at += 1;
+    let mut write = 0;
+    for read in 0..term.len() {
+        let mapped = match term[read] {
+            0x06cc | 0x06d2 => YEH,
+            0x06a9 => 0x0643,
+            0x06c0 | 0x06c1 => HEH,
+            0x0654 => continue,
+            unit => unit,
+        };
+        term[write] = mapped;
+        write += 1;
     }
+    term.truncate(write);
 }
 
 /// `SoraniNormalizer` constants.
@@ -75,36 +72,35 @@ const RREH: u16 = 0x0695;
 /// The default branch deletes any unit `Character.getType(char)` calls
 /// `FORMAT` — a `char`, so a surrogate is never one.
 pub(crate) fn normalize_sorani(term: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < term.len() {
-        let length = term.len();
-        match term[at] {
-            0x064a | 0x0649 => term[at] = FARSI_YEH,
-            0x0643 => term[at] = KEHEH,
+    let length = term.len();
+    let mut write = 0;
+    for read in 0..length {
+        let mapped = match term[read] {
+            0x064a | 0x0649 => FARSI_YEH,
+            0x0643 => KEHEH,
             ZWNJ => {
-                if at > 0 && term[at - 1] == HEH {
-                    term[at - 1] = AE;
+                if write > 0 && term[write - 1] == HEH {
+                    term[write - 1] = AE;
                 }
-                delete(term, at);
                 continue;
             }
-            HEH if at == length - 1 => term[at] = AE,
-            HEH => {}
-            0x0629 => term[at] = AE,
-            0x06be => term[at] = HEH,
-            0x0631 if at == 0 => term[at] = RREH,
-            0x0631 => {}
-            0x0692 => term[at] = RREH,
+            HEH if read == length - 1 => AE,
+            0x0629 => AE,
+            HEH | 0x06be => HEH,
+            0x0631 if write == 0 => RREH,
+            0x0631 => 0x0631,
+            0x0692 => RREH,
             unit if DIACRITICS.contains(&unit)
                 || category(u32::from(unit)) == Some(Category::Cf) =>
             {
-                delete(term, at);
                 continue;
             }
-            _ => {}
-        }
-        at += 1;
+            unit => unit,
+        };
+        term[write] = mapped;
+        write += 1;
     }
+    term.truncate(write);
 }
 
 /// `PersianCharFilter`: every ZWNJ (U+200C) becomes a space. The length
@@ -118,7 +114,7 @@ pub(crate) fn persian_char_filter(text: &[u16]) -> Vec<u16> {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_arabic, normalize_sorani, persian_char_filter};
+    use super::{normalize_arabic, normalize_persian, normalize_sorani, persian_char_filter};
 
     fn units(text: &str) -> Vec<u16> {
         text.encode_utf16().collect()
@@ -203,5 +199,20 @@ mod tests {
     #[test]
     fn persian_char_filter_keeps_the_length() {
         assert_eq!(persian_char_filter(&units("a\u{200c}b")), units("a b"));
+    }
+
+    #[test]
+    fn normalizes_100k_char_arabic_tokens_in_linear_time() {
+        let mut arabic = units(&"\u{0640}".repeat(100_000));
+        normalize_arabic(&mut arabic);
+        assert_eq!(arabic, [] as [u16; 0]);
+
+        let mut persian = units(&"\u{0654}".repeat(100_000));
+        normalize_persian(&mut persian);
+        assert_eq!(persian, [] as [u16; 0]);
+
+        let mut sorani = units(&"\u{200c}".repeat(100_000));
+        normalize_sorani(&mut sorani);
+        assert_eq!(sorani, [] as [u16; 0]);
     }
 }

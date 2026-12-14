@@ -39,41 +39,48 @@ fn last_is(buffer: &[u16], character: char) -> bool {
 
 /// Masks pairs and clusters; answers how many substitutions it counted.
 fn substitute(buffer: &mut Vec<u16>) -> usize {
+    let mut out = Vec::with_capacity(buffer.len());
     let mut count = 0;
-    let mut at = 0;
-    while at < buffer.len() {
-        if at > 0 && buffer[at] == buffer[at - 1] {
-            buffer[at] = unit('*');
+    let mut read = 0;
+    while read < buffer.len() {
+        let mut current = buffer[read];
+        if out.last() == Some(&current) {
+            current = unit('*');
         } else {
-            match unit_char(buffer[at]) {
-                'ä' => buffer[at] = unit('a'),
-                'ö' => buffer[at] = unit('o'),
-                'ü' => buffer[at] = unit('u'),
+            match unit_char(current) {
+                'ä' => current = unit('a'),
+                'ö' => current = unit('o'),
+                'ü' => current = unit('u'),
                 'ß' => {
-                    buffer[at] = unit('s');
-                    buffer.insert(at + 1, unit('s'));
+                    out.push(unit('s'));
+                    out.push(unit('*'));
                     count += 1;
+                    read += 1;
+                    continue;
                 }
                 _ => {}
             }
         }
-        if at + 1 < buffer.len() {
-            count = mask_cluster(buffer, at, count);
-        }
-        at += 1;
+        let (masked, step, new_count) = mask_cluster(current, &buffer[read + 1..], count);
+        out.push(masked);
+        count = new_count;
+        read += step;
     }
+    *buffer = out;
     count
 }
 
-/// The cluster masks at one position, one at most.
-fn mask_cluster(buffer: &mut Vec<u16>, at: usize, count: usize) -> usize {
-    let here = unit_char(buffer[at]);
-    let next = unit_char(buffer[at + 1]);
-    if at + 2 < buffer.len() && here == 's' && next == 'c' && buffer[at + 2] == unit('h') {
-        buffer[at] = unit('$');
-        buffer.drain(at + 1..at + 3);
+/// The cluster masks at one position, one at most: returns the output unit,
+/// how many input units were consumed, and the updated substitution count.
+fn mask_cluster(here_unit: u16, rest: &[u16], count: usize) -> (u16, usize, usize) {
+    if rest.is_empty() {
+        return (here_unit, 1, count);
+    }
+    let here = unit_char(here_unit);
+    let next = unit_char(rest[0]);
+    if rest.len() >= 2 && here == 's' && next == 'c' && rest[1] == unit('h') {
         // `substCount =+ 2`.
-        return 2;
+        return (unit('$'), 3, 2);
     }
     let mask = match (here, next) {
         ('c', 'h') => '§',
@@ -81,11 +88,9 @@ fn mask_cluster(buffer: &mut Vec<u16>, at: usize, count: usize) -> usize {
         ('i', 'e') => '&',
         ('i', 'g') => '#',
         ('s', 't') => '!',
-        _ => return count,
+        _ => return (here_unit, 1, count),
     };
-    buffer[at] = unit(mask);
-    buffer.remove(at + 1);
-    count + 1
+    (unit(mask), 2, count + 1)
 }
 
 /// Removes suffixes while the word, counted with its substitutions, is
@@ -122,29 +127,24 @@ fn optimize(buffer: &mut Vec<u16>, substitutions: usize) {
 
 /// Undoes the masks.
 fn resubstitute(buffer: &mut Vec<u16>) {
-    let mut at = 0;
-    while at < buffer.len() {
-        let expansion = match unit_char(buffer[at]) {
+    let mut out = Vec::with_capacity(buffer.len());
+    for &current in buffer.iter() {
+        match unit_char(current) {
             '*' => {
-                buffer[at] = buffer[at - 1];
-                None
+                if let Some(&prev) = out.last() {
+                    out.push(prev);
+                }
             }
-            '$' => Some(('s', "ch")),
-            '§' => Some(('c', "h")),
-            '%' => Some(('e', "i")),
-            '&' => Some(('i', "e")),
-            '#' => Some(('i', "g")),
-            '!' => Some(('s', "t")),
-            _ => None,
-        };
-        if let Some((first, rest)) = expansion {
-            buffer[at] = unit(first);
-            for (offset, unit) in rest.encode_utf16().enumerate() {
-                buffer.insert(at + 1 + offset, unit);
-            }
+            '$' => out.extend_from_slice(&[unit('s'), unit('c'), unit('h')]),
+            '§' => out.extend_from_slice(&[unit('c'), unit('h')]),
+            '%' => out.extend_from_slice(&[unit('e'), unit('i')]),
+            '&' => out.extend_from_slice(&[unit('i'), unit('e')]),
+            '#' => out.extend_from_slice(&[unit('i'), unit('g')]),
+            '!' => out.extend_from_slice(&[unit('s'), unit('t')]),
+            _ => out.push(current),
         }
-        at += 1;
     }
+    *buffer = out;
 }
 
 /// `ge-` … `ge-` particles: the first `gege` loses its first `ge`.
@@ -174,5 +174,11 @@ mod tests {
     #[test]
     fn non_letters_are_only_lower_cased() {
         assert_eq!(stemmed("Häuser1"), "häuser1");
+    }
+
+    #[test]
+    fn stems_100k_char_tokens_in_linear_time() {
+        assert_eq!(stemmed(&"ß".repeat(100_000)), "ss".repeat(100_000));
+        assert_eq!(stemmed(&"sch".repeat(50_000)), "sch".repeat(50_000));
     }
 }
