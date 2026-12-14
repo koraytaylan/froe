@@ -33,8 +33,8 @@ pub(super) struct Reader<'a> {
     /// `bootstrapMethodOffsets`.
     bootstrap_offsets: Vec<i32>,
     /// `constantDynamicValues`, `toString`-ed: each dynamic constant is
-    /// built once.
-    dynamics: RefCell<HashMap<i32, JString>>,
+    /// built once and shared via [`Rc`].
+    dynamics: RefCell<HashMap<i32, Rc<[u16]>>>,
     /// Total UTF-16 units stored across `dynamics`.
     dynamic_units: Cell<usize>,
     /// Interned decoded `CONSTANT_Utf8` entries by constant pool index.
@@ -388,14 +388,16 @@ impl<'a> Reader<'a> {
 
     /// `readConst(index, charBuffer)` as the field's `ConstantValue`,
     /// already `toString`-ed; `None` for a null value.
-    pub(super) fn constant(&self, index: i32) -> Step<Option<JString>> {
+    pub(super) fn constant(&self, index: i32) -> Step<Option<Rc<[u16]>>> {
         self.constant_in(index, &mut Vec::new())
     }
 
     /// [`Reader::constant`] inside the dynamic constants `building`.
-    fn constant_in(&self, index: i32, building: &mut Vec<i32>) -> Step<Option<JString>> {
+    fn constant_in(&self, index: i32, building: &mut Vec<i32>) -> Step<Option<Rc<[u16]>>> {
         let offset = self.offset_of(index)?;
-        let text = |text: String| Ok(Some(text.encode_utf16().collect()));
+        let text = |text: String| -> Step<Option<Rc<[u16]>>> {
+            Ok(Some(Rc::from(text.encode_utf16().collect::<Vec<u16>>())))
+        };
         match self.byte(offset.wrapping_sub(1))? {
             3 => text(self.int(offset)?.to_string()),
             4 => text(super::super::javanum::float_to_string(f32::from_bits(
@@ -414,20 +416,21 @@ impl<'a> Reader<'a> {
                     return fail("StringIndexOutOfBoundsException");
                 }
                 if name[0] == u16::from(b'[') {
-                    return Ok(Some(name.to_vec()));
+                    return Ok(Some(name));
                 }
-                let mut descriptor = vec![u16::from(b'L')];
+                let mut descriptor = Vec::with_capacity(name.len() + 2);
+                descriptor.push(u16::from(b'L'));
                 descriptor.extend_from_slice(&name);
                 descriptor.push(u16::from(b';'));
-                Ok(Some(descriptor))
+                Ok(Some(Rc::from(descriptor)))
             }
-            8 => Ok(self.utf8(offset)?.map(|s| s.to_vec())),
+            8 => self.utf8(offset),
             // `Type.getMethodType(descriptor).toString()`.
             16 => match self.utf8(offset)? {
-                Some(descriptor) => Ok(Some(descriptor.to_vec())),
+                Some(descriptor) => Ok(Some(descriptor)),
                 None => fail("NullPointerException"),
             },
-            15 => self.handle(offset).map(Some),
+            15 => self.handle(offset).map(|handle| Some(Rc::from(handle))),
             17 => self.dynamic(index, building).map(Some),
             _ => fail("IllegalArgumentException: constant tag"),
         }
@@ -437,9 +440,9 @@ impl<'a> Reader<'a> {
     /// `name : descriptor handle [arguments]`. ASM caches a constant only
     /// once built, so one among its own arguments recurses until the stack
     /// overflows.
-    fn dynamic(&self, index: i32, building: &mut Vec<i32>) -> Step<JString> {
+    fn dynamic(&self, index: i32, building: &mut Vec<i32>) -> Step<Rc<[u16]>> {
         if let Some(built) = self.dynamics.borrow().get(&index) {
-            return Ok(built.clone());
+            return Ok(Rc::clone(built));
         }
         if building.contains(&index) {
             // A dynamic constant among its own arguments: the recursion
@@ -467,12 +470,12 @@ impl<'a> Reader<'a> {
         let handle_index = self.u16(method)?;
         let handle = self.constant_in(handle_index, building)?;
         // `(Handle)`: the cast of whatever `readConst` built.
-        let null = || "null".encode_utf16().collect::<JString>();
+        let null_units: JString = "null".encode_utf16().collect();
         let tag = self.byte(self.offset_of(handle_index)?.wrapping_sub(1))?;
-        let handle = match (tag, handle) {
+        let handle_slice = match (tag, handle.as_deref()) {
             (15, Some(handle)) => handle,
             // A null string casts.
-            (_, None) => null(),
+            (_, None) => &null_units,
             _ => return fail("ClassCastException"),
         };
         let check_units = |units: usize| -> Step {
@@ -485,14 +488,18 @@ impl<'a> Reader<'a> {
                 Ok(())
             }
         };
-        let mut out = name.as_deref().map_or_else(null, <[u16]>::to_vec);
+        let mut out = name.as_deref().unwrap_or(&null_units).to_vec();
         out.extend(" : ".encode_utf16());
-        let desc = descriptor.as_deref().map_or_else(null, <[u16]>::to_vec);
+        let desc = descriptor.as_deref().unwrap_or(&null_units);
         check_units(out.len().saturating_add(desc.len()))?;
-        out.extend(desc);
-        check_units(out.len().saturating_add(3).saturating_add(handle.len()))?;
+        out.extend_from_slice(desc);
+        check_units(
+            out.len()
+                .saturating_add(3)
+                .saturating_add(handle_slice.len()),
+        )?;
         out.push(u16::from(b' '));
-        out.extend(handle);
+        out.extend_from_slice(handle_slice);
         out.extend(" [".encode_utf16());
         let arguments = self.u16(method.wrapping_add(2))?;
         for argument in 0..arguments {
@@ -501,11 +508,10 @@ impl<'a> Reader<'a> {
                 out.extend(", ".encode_utf16());
             }
             let at = method.wrapping_add(4).wrapping_add(2 * argument);
-            let value = self
-                .constant_in(self.u16(at)?, building)?
-                .unwrap_or_else(null);
-            check_units(out.len().saturating_add(value.len()))?;
-            out.extend(value);
+            let value = self.constant_in(self.u16(at)?, building)?;
+            let value_slice = value.as_deref().unwrap_or(&null_units);
+            check_units(out.len().saturating_add(value_slice.len()))?;
+            out.extend_from_slice(value_slice);
         }
         check_units(out.len().saturating_add(1))?;
         out.push(u16::from(b']'));
@@ -513,8 +519,9 @@ impl<'a> Reader<'a> {
         let total = self.dynamic_units.get().saturating_add(out.len());
         check_units(total)?;
         self.dynamic_units.set(total);
-        self.dynamics.borrow_mut().insert(index, out.clone());
-        Ok(out)
+        let shared: Rc<[u16]> = Rc::from(out);
+        self.dynamics.borrow_mut().insert(index, Rc::clone(&shared));
+        Ok(shared)
     }
 
     /// A `CONSTANT_MethodHandle` as `Handle.toString`.

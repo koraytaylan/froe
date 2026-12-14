@@ -417,3 +417,98 @@ fn synthetic_methods_with_overlapping_exceptions_complete_or_halt_without_oom() 
         "expected Undecidable::Heap, got {err:?}"
     );
 }
+
+fn build_many_constant_value_fields_class(
+    field_count: u16,
+    field_access: u16,
+    bootstrap_args: u16,
+) -> Vec<u8> {
+    let payload = "S".repeat(60_000);
+    let mut class = Vec::new();
+    class.extend_from_slice(&0xCAFE_BABE_u32.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes());
+    class.extend_from_slice(&55_u16.to_be_bytes());
+    class.extend_from_slice(&15_u16.to_be_bytes()); // cp_count
+    push_utf8(&mut class, "ManyConst"); // #1
+    class.extend_from_slice(&[7, 0, 1]); // #2 Class(#1)
+    push_utf8(&mut class, "java/lang/Object"); // #3
+    class.extend_from_slice(&[7, 0, 3]); // #4 Class(#3)
+    push_utf8(&mut class, "BootstrapMethods"); // #5
+    push_utf8(&mut class, "ConstantValue"); // #6
+    push_utf8(&mut class, "f"); // #7
+    push_utf8(&mut class, "Ljava/lang/Object;"); // #8
+    class.extend_from_slice(&[12, 0, 7, 0, 8]); // #9 NameAndType
+    class.extend_from_slice(&[15, 6, 0, 11]); // #10 MethodHandle(6, #11)
+    class.extend_from_slice(&[10, 0, 4, 0, 9]); // #11 Methodref(#4, #9)
+    push_utf8(&mut class, &payload); // #12
+    class.extend_from_slice(&[8, 0, 12]); // #13 String(#12)
+    class.push(17); // #14 CONSTANT_Dynamic
+    class.extend_from_slice(&0_u16.to_be_bytes()); // bootstrap_method_attr_index
+    class.extend_from_slice(&9_u16.to_be_bytes()); // NameAndType
+    // access_flags, this_class, super_class, interfaces_count
+    class.extend_from_slice(&0x0021_u16.to_be_bytes());
+    class.extend_from_slice(&2_u16.to_be_bytes());
+    class.extend_from_slice(&4_u16.to_be_bytes());
+    class.extend_from_slice(&0_u16.to_be_bytes());
+    // fields_count
+    class.extend_from_slice(&field_count.to_be_bytes());
+    for _ in 0..field_count {
+        class.extend_from_slice(&field_access.to_be_bytes());
+        class.extend_from_slice(&7_u16.to_be_bytes()); // name
+        class.extend_from_slice(&8_u16.to_be_bytes()); // descriptor
+        class.extend_from_slice(&1_u16.to_be_bytes()); // attributes_count
+        class.extend_from_slice(&6_u16.to_be_bytes()); // ConstantValue
+        class.extend_from_slice(&2_u32.to_be_bytes());
+        class.extend_from_slice(&14_u16.to_be_bytes()); // #14 CONSTANT_Dynamic
+    }
+    // methods_count = 0
+    class.extend_from_slice(&0_u16.to_be_bytes());
+    // class attributes_count = 1 (BootstrapMethods)
+    class.extend_from_slice(&1_u16.to_be_bytes());
+    class.extend_from_slice(&5_u16.to_be_bytes());
+    let bsm_len = 2 + 4 + u32::from(bootstrap_args) * 2;
+    class.extend_from_slice(&bsm_len.to_be_bytes());
+    class.extend_from_slice(&1_u16.to_be_bytes()); // num_bootstrap_methods
+    class.extend_from_slice(&10_u16.to_be_bytes()); // MethodHandle #10
+    class.extend_from_slice(&bootstrap_args.to_be_bytes());
+    for _ in 0..bootstrap_args {
+        class.extend_from_slice(&13_u16.to_be_bytes());
+    }
+    class
+}
+
+#[test]
+fn constant_value_fields_intern_large_dynamic_constant_via_rc() {
+    // Verify Reader::constant interns the decoded CONSTANT_Dynamic into one Rc<[u16]>.
+    // 10 * 60,000 = ~600,000 UTF-16 units (~1.2 MB).
+    let class = build_many_constant_value_fields_class(u16::MAX, 0x0001, 10);
+    let reader = Reader::new(&class).expect("valid class");
+    let first = reader.constant(14).expect("dynamic").expect("non-null");
+    let second = reader.constant(14).expect("dynamic").expect("non-null");
+    assert!(Rc::ptr_eq(&first, &second));
+    assert!(first.len() > 600_000);
+
+    // 65,535 distinct ConstantValue fields referencing the single ~1.2 MB CONSTANT_Dynamic
+    // share that Rc<[u16]> instead of cloning ~78 GB.
+    let mut metadata = Metadata::new();
+    let options = Options {
+        write_limit: None,
+        charsets: &JdkCharsets,
+    };
+    let out = parse_class(&class, "application/java-vm", &mut metadata, options)
+        .expect("65,535 ConstantValue fields complete with bounded memory");
+    assert!(out.to_string_lossy().contains("public Object f;"));
+
+    // Verify exact formatted ConstantValue output for a static final field.
+    let single_static = build_many_constant_value_fields_class(1, 0x0018, 1);
+    let mut metadata = Metadata::new();
+    let out = parse_class(
+        &single_static,
+        "application/java-vm",
+        &mut metadata,
+        options,
+    )
+    .expect("static final ConstantValue formats cleanly");
+    let text = out.to_string_lossy();
+    assert!(text.contains("static final Object f = f : Ljava/lang/Object;"));
+}

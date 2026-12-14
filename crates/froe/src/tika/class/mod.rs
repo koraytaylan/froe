@@ -149,7 +149,7 @@ struct Member {
     access: i32,
     name: Option<Rc<[u16]>>,
     descriptor: Option<Rc<[u16]>>,
-    value: Option<JString>,
+    value: Option<Rc<[u16]>>,
     exceptions: Option<ExceptionList>,
     /// The offset after the member.
     end: i32,
