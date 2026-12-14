@@ -4,7 +4,7 @@
 //! returns early here: `operatorException` swallows both at once.
 
 use crate::tika::pdf::cos::{Object, PdfError, PdfResult, Real};
-use crate::tika::pdf::page::{FontHandle, XObject, array_element};
+use crate::tika::pdf::page::XObject;
 
 use super::engine::Engine;
 use super::matrix::Matrix;
@@ -232,12 +232,7 @@ impl Engine<'_> {
         if setting.is_empty() {
             return Err(index_out_of_bounds(0, 0));
         }
-        let font = match array_element(&setting, 0, self.objects)? {
-            Some(font) if font.as_dictionary().is_some() => {
-                Some(FontHandle::load(&font, self.objects)?)
-            }
-            _ => None,
-        };
+        let font = self.cache.font_for_entry(&setting[0], self.objects)?;
         self.state_mut().text_state.font = font;
         let size = match setting.get(1) {
             None => return Err(index_out_of_bounds(1, setting.len())),
@@ -299,4 +294,81 @@ fn index_out_of_bounds(index: usize, length: usize) -> PdfError {
     PdfError::Runtime(format!(
         "java.lang.IndexOutOfBoundsException: Index {index} out of bounds for length {length}"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, Stream};
+    use crate::tika::pdf::page::Page;
+    use crate::tika::pdf::text::engine::Engine;
+
+    fn helvetica_dict() -> Dictionary {
+        let mut dict = Dictionary::new();
+        dict.set("Type", Object::Name(Rc::from("Font")));
+        dict.set("Subtype", Object::Name(Rc::from("Type1")));
+        dict.set("BaseFont", Object::Name(Rc::from("Helvetica")));
+        dict
+    }
+
+    #[test]
+    fn repeated_ext_g_state_font_settings_reuse_cached_font_handle() {
+        let mut objects = Objects::default();
+        let indirect_font_key = ObjectKey {
+            number: 10,
+            generation: 0,
+        };
+        objects.table.insert(
+            indirect_font_key,
+            Ok(Object::Dictionary(Rc::new(helvetica_dict()))),
+        );
+
+        let mut gs1 = Dictionary::new();
+        gs1.set(
+            "Font",
+            Object::Array(Rc::new(vec![
+                Object::Dictionary(Rc::new(helvetica_dict())),
+                Object::Integer(12),
+            ])),
+        );
+        let mut gs2 = Dictionary::new();
+        gs2.set(
+            "Font",
+            Object::Array(Rc::new(vec![
+                Object::Reference(indirect_font_key),
+                Object::Integer(14),
+            ])),
+        );
+
+        let mut ext_g_states = Dictionary::new();
+        ext_g_states.set("GS1", Object::Dictionary(Rc::new(gs1)));
+        ext_g_states.set("GS2", Object::Dictionary(Rc::new(gs2)));
+
+        let mut resources = Dictionary::new();
+        resources.set("ExtGState", Object::Dictionary(Rc::new(ext_g_states)));
+
+        let content = b"BT /GS1 gs (A) Tj /GS2 gs (B) Tj /GS1 gs (C) Tj /GS2 gs (D) Tj ET";
+        let mut stream_dict = Dictionary::new();
+        stream_dict.set("Length", Object::Integer(content.len() as i64));
+        let contents = Stream {
+            dictionary: stream_dict,
+            data: Rc::from(&content[..]),
+        };
+
+        let mut page_dict = Dictionary::new();
+        page_dict.set("Resources", Object::Dictionary(Rc::new(resources)));
+        page_dict.set("Contents", Object::Stream(Rc::new(contents)));
+        let page = Page::new(Object::Dictionary(Rc::new(page_dict)));
+
+        let mut engine = Engine::new(&objects);
+        engine.collector.start_page(&page, &objects).unwrap();
+        engine.process_page(&page).unwrap();
+
+        let positions = &engine.collector.characters_by_article[0];
+        assert_eq!(positions.len(), 4);
+        assert!(positions[0].font.same_instance(&positions[2].font));
+        assert!(positions[1].font.same_instance(&positions[3].font));
+        assert!(!positions[0].font.same_instance(&positions[1].font));
+    }
 }

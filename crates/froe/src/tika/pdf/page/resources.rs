@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError, PdfResult, Stream};
 use crate::tika::pdf::font::{Font, load_font};
 
-use super::tree::{dictionary_entry, name_entry};
+use super::tree::{dictionary_entry, name_entry, object_identity};
 
 /// A `PDFont` instance and its `COSDictionary`: `PDFStreamEngine` and
 /// `PDFTextStripper` compare fonts by instance (`==`) and by dictionary
@@ -50,19 +50,59 @@ impl FontHandle {
     }
 }
 
-/// `DefaultResourceCache`: fonts by the indirect object they came from.
-/// Only fonts are cached here; the other resources `PDFBox` caches are
-/// stateless for text extraction, so re-reading them is equivalent.
+/// `DefaultResourceCache`: fonts by the indirect object or direct dictionary
+/// identity they came from. Only fonts are cached here; the other resources
+/// `PDFBox` caches are stateless for text extraction, so re-reading them is
+/// equivalent.
 #[derive(Debug, Default)]
 pub(crate) struct ResourceCache {
-    /// Fonts by object key.
+    /// Fonts by indirect object key.
     fonts: RefCell<HashMap<ObjectKey, FontHandle>>,
+    /// Direct font dictionaries cached by [`object_identity`] and pinned so
+    /// their `Rc` allocations stay live for the cache's lifetime.
+    direct_fonts: RefCell<HashMap<(u8, usize), (Object, FontHandle)>>,
 }
 
 impl ResourceCache {
     /// An empty cache (`PDDocument`'s, one per document).
     pub(crate) fn new() -> Self {
         Self::default()
+    }
+
+    /// Resolves `entry` (such as an `ExtGState` `/Font` setting element) and
+    /// caches the loaded [`FontHandle`] by [`ObjectKey`] for indirect
+    /// references or by dictionary `Rc::as_ptr` identity (pinning the `Object`)
+    /// for direct dictionaries.
+    pub(crate) fn font_for_entry(
+        &self,
+        entry: &Object,
+        objects: &Objects,
+    ) -> PdfResult<Option<FontHandle>> {
+        if let Object::Reference(key) = entry {
+            if let Some(cached) = self.fonts.borrow().get(key) {
+                return Ok(Some(cached.clone()));
+            }
+            let resolved = objects.resolve(entry)?;
+            if resolved.as_dictionary().is_none() {
+                return Ok(None);
+            }
+            let handle = FontHandle::load(&resolved, objects)?;
+            self.fonts.borrow_mut().insert(*key, handle.clone());
+            return Ok(Some(handle));
+        }
+        if entry.as_dictionary().is_some()
+            && let Some(identity) = object_identity(entry)
+        {
+            if let Some((_, cached)) = self.direct_fonts.borrow().get(&identity) {
+                return Ok(Some(cached.clone()));
+            }
+            let handle = FontHandle::load(entry, objects)?;
+            self.direct_fonts
+                .borrow_mut()
+                .insert(identity, (entry.clone(), handle.clone()));
+            return Ok(Some(handle));
+        }
+        Ok(None)
     }
 }
 
@@ -272,5 +312,64 @@ fn java_class_name(object: &Object) -> &'static str {
         Object::Dictionary(_) => "org.apache.pdfbox.cos.COSDictionary",
         Object::Stream(_) => "org.apache.pdfbox.cos.COSStream",
         Object::Reference(_) => "org.apache.pdfbox.cos.COSObject",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::ResourceCache;
+    use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects};
+
+    fn helvetica_dict() -> Dictionary {
+        let mut dict = Dictionary::new();
+        dict.set("Type", Object::Name(Rc::from("Font")));
+        dict.set("Subtype", Object::Name(Rc::from("Type1")));
+        dict.set("BaseFont", Object::Name(Rc::from("Helvetica")));
+        dict
+    }
+
+    #[test]
+    fn font_for_entry_caches_indirect_and_direct_dictionaries() {
+        let font_key = ObjectKey {
+            number: 42,
+            generation: 0,
+        };
+        let mut objects = Objects::default();
+        objects
+            .table
+            .insert(font_key, Ok(Object::Dictionary(Rc::new(helvetica_dict()))));
+
+        let cache = ResourceCache::new();
+        let indirect_ref = Object::Reference(font_key);
+        let first_indirect = cache
+            .font_for_entry(&indirect_ref, &objects)
+            .unwrap()
+            .expect("indirect font");
+        let second_indirect = cache
+            .font_for_entry(&indirect_ref, &objects)
+            .unwrap()
+            .expect("cached indirect font");
+        assert!(first_indirect.same_instance(&second_indirect));
+
+        let direct_dict = Object::Dictionary(Rc::new(helvetica_dict()));
+        let first_direct = cache
+            .font_for_entry(&direct_dict, &objects)
+            .unwrap()
+            .expect("direct font");
+        let second_direct = cache
+            .font_for_entry(&direct_dict, &objects)
+            .unwrap()
+            .expect("cached direct font");
+        assert!(first_direct.same_instance(&second_direct));
+        assert!(!first_indirect.same_instance(&first_direct));
+
+        assert!(
+            cache
+                .font_for_entry(&Object::Null, &objects)
+                .unwrap()
+                .is_none()
+        );
     }
 }
