@@ -142,14 +142,17 @@ pub(super) fn parse(data: &[u8]) -> PdfResult<CMap> {
             position: 0,
             pushed: None,
         },
+        mappings: 0,
     };
     parser.parse()
 }
 
-/// The parser's state: its input stream.
+/// The parser's state: its input stream and cumulative mapping count.
 struct Parser<'a> {
     /// The `PushbackInputStream`.
     input: Input<'a>,
+    /// Cumulative number of mappings added across all sections.
+    mappings: i64,
 }
 
 impl Parser<'_> {
@@ -256,6 +259,22 @@ impl Parser<'_> {
         Ok(())
     }
 
+    /// Adds `count` to the cumulative mapping budget, failing with
+    /// `Undecidable::Heap` once [`MAX_RANGE_MAPPINGS`] is exceeded.
+    fn account_mappings(&mut self, count: i64, context: &str) -> PdfResult<()> {
+        if count <= 0 {
+            return Ok(());
+        }
+        self.mappings = self.mappings.saturating_add(count);
+        if self.mappings > MAX_RANGE_MAPPINGS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                format!("CMap {context} exceeds mapping limit"),
+            ));
+        }
+        Ok(())
+    }
+
     /// `parseBeginbfchar`.
     fn base_font_chars(&mut self, count: i32, result: &mut CMap) -> PdfResult<()> {
         for _ in 0..count.max(0) {
@@ -269,9 +288,13 @@ impl Parser<'_> {
             };
             match self.next_token(0)? {
                 Some(Token::Bytes(bytes)) => {
+                    self.account_mappings(1, "bfchar")?;
                     result.add_char_mapping(&code, string_from_bytes(&bytes))?;
                 }
-                Some(Token::Name(name)) => result.add_char_mapping(&code, name)?,
+                Some(Token::Name(name)) => {
+                    self.account_mappings(1, "bfchar")?;
+                    result.add_char_mapping(&code, name)?;
+                }
                 other => {
                     return Err(PdfError::Io(format!(
                         "Error parsing CMap beginbfchar, expected{{COSString or COSName}} and not {}",
@@ -303,13 +326,14 @@ impl Parser<'_> {
             let end = int_from_bytes(&end_code)?;
             let mapped = self.integer_token()?;
             if start_code.len() <= 2 && end_code.len() <= 2 {
+                self.account_mappings(1, "cidrange")?;
                 if end == start {
                     result.add_cid_mapping(mapped, start);
                 } else {
                     result.add_cid_range(start as u16, end as u16, mapped);
                 }
             } else {
-                long_cid_range(&mut start_code, start, end, mapped, result)?;
+                self.long_cid_range(&mut start_code, start, end, mapped, result)?;
             }
         }
         Ok(())
@@ -328,6 +352,7 @@ impl Parser<'_> {
             };
             let mapped = self.integer_token()?;
             let cid = int_from_bytes(&code)?;
+            self.account_mappings(1, "cidchar")?;
             result.add_cid_mapping(mapped, cid);
         }
         Ok(())
@@ -371,11 +396,11 @@ impl Parser<'_> {
                 Some(Token::List(items)) => {
                     let size = i32::try_from(items.len()).unwrap_or(i32::MAX);
                     if !items.is_empty() && size >= end.wrapping_sub(start) {
-                        range_from_list(result, &mut start_code, &items)?;
+                        self.range_from_list(result, &mut start_code, &items)?;
                     }
                 }
                 Some(Token::Bytes(mut value)) if !value.is_empty() => {
-                    range_from_value(result, &mut start_code, start, end, &mut value)?;
+                    self.range_from_value(result, &mut start_code, start, end, &mut value)?;
                 }
                 _ => {}
             }
@@ -622,91 +647,129 @@ fn last(data: &[u8]) -> usize {
     data.len().saturating_sub(1)
 }
 
-/// `parseBegincidrange` for codes longer than two bytes: one mapping per
-/// CID, keyed by `createIntFromBytes` of the advancing start code.
-fn long_cid_range(
-    start_code: &mut [u8],
-    start: i32,
-    end: i32,
-    mut mapped: i32,
-    result: &mut CMap,
-) -> PdfResult<()> {
-    let end_of_mappings = mapped.wrapping_add(end).wrapping_sub(start);
-    let count = i64::from(end_of_mappings) - i64::from(mapped) + 1;
-    if end_of_mappings == i32::MAX || count > MAX_RANGE_MAPPINGS {
-        return Err(PdfError::Undecidable(
-            crate::tika::Undecidable::Heap,
-            "CMap cidrange too large".to_owned(),
-        ));
-    }
-    while mapped <= end_of_mappings {
-        let cid = int_from_bytes(start_code)?;
-        result.add_cid_mapping(mapped, cid);
-        mapped += 1;
-        increment(start_code, last(start_code))?;
-    }
-    Ok(())
-}
-
-/// `addMappingFrombfrange(cmap, startCode, List<byte[]>)`.
-fn range_from_list(result: &mut CMap, start_code: &mut [u8], items: &[Token]) -> PdfResult<()> {
-    for item in items {
-        let Token::Bytes(bytes) = item else {
-            return Err(class_cast());
-        };
-        result.add_char_mapping(start_code, string_from_bytes(bytes))?;
-        increment(start_code, last(start_code))?;
-    }
-    Ok(())
-}
-
-/// The single-value form of a `bfrange` line, with PDFBOX-4720's special
-/// case: `<0000> <FFFF> <0000>` maps the whole two-byte range to itself.
-fn range_from_value(
-    result: &mut CMap,
-    start_code: &mut [u8],
-    start: i32,
-    end: i32,
-    value: &mut [u8],
-) -> PdfResult<()> {
-    if value.len() == 2 && start == 0 && end == 0xFFFF && value[0] == 0 && value[1] == 0 {
-        if start_code.len() < 2 {
-            // `startCode[0] = …; startCode[1] = 0;` on a shorter code.
-            return Err(super::index_out_of_bounds(
-                start_code.len() as i64,
-                start_code.len(),
+impl Parser<'_> {
+    /// `parseBegincidrange` for codes longer than two bytes: one mapping per
+    /// CID, keyed by `createIntFromBytes` of the advancing start code.
+    fn long_cid_range(
+        &mut self,
+        start_code: &mut [u8],
+        start: i32,
+        end: i32,
+        mut mapped: i32,
+        result: &mut CMap,
+    ) -> PdfResult<()> {
+        let end_of_mappings = mapped.wrapping_add(end).wrapping_sub(start);
+        let count = i64::from(end_of_mappings) - i64::from(mapped) + 1;
+        if end_of_mappings == i32::MAX || count > MAX_RANGE_MAPPINGS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "CMap cidrange too large".to_owned(),
             ));
         }
-        for high in 0..=255u8 {
-            start_code[0] = high;
-            start_code[1] = 0;
-            value[0] = high;
-            value[1] = 0;
-            range_from_count(result, start_code, 256, value)?;
+        self.account_mappings(count, "cidrange")?;
+        while mapped <= end_of_mappings {
+            let cid = int_from_bytes(start_code)?;
+            result.add_cid_mapping(mapped, cid);
+            mapped += 1;
+            increment(start_code, last(start_code))?;
         }
-        return Ok(());
+        Ok(())
     }
-    let values = end.wrapping_sub(start).wrapping_add(1);
-    if i64::from(values) > MAX_RANGE_MAPPINGS {
-        return Err(PdfError::Undecidable(
-            crate::tika::Undecidable::Heap,
-            "CMap bfrange too large".to_owned(),
-        ));
+
+    /// `addMappingFrombfrange(cmap, startCode, List<byte[]>)`.
+    fn range_from_list(
+        &mut self,
+        result: &mut CMap,
+        start_code: &mut [u8],
+        items: &[Token],
+    ) -> PdfResult<()> {
+        self.account_mappings(i64::try_from(items.len()).unwrap_or(i64::MAX), "bfrange")?;
+        for item in items {
+            let Token::Bytes(bytes) = item else {
+                return Err(class_cast());
+            };
+            result.add_char_mapping(start_code, string_from_bytes(bytes))?;
+            increment(start_code, last(start_code))?;
+        }
+        Ok(())
     }
-    range_from_count(result, start_code, values, value)
+
+    /// The single-value form of a `bfrange` line, with PDFBOX-4720's special
+    /// case: `<0000> <FFFF> <0000>` maps the whole two-byte range to itself.
+    fn range_from_value(
+        &mut self,
+        result: &mut CMap,
+        start_code: &mut [u8],
+        start: i32,
+        end: i32,
+        value: &mut [u8],
+    ) -> PdfResult<()> {
+        if value.len() == 2 && start == 0 && end == 0xFFFF && value[0] == 0 && value[1] == 0 {
+            if start_code.len() < 2 {
+                // `startCode[0] = …; startCode[1] = 0;` on a shorter code.
+                return Err(super::index_out_of_bounds(
+                    start_code.len() as i64,
+                    start_code.len(),
+                ));
+            }
+            for high in 0..=255u8 {
+                start_code[0] = high;
+                start_code[1] = 0;
+                value[0] = high;
+                value[1] = 0;
+                self.range_from_count(result, start_code, 256, value)?;
+            }
+            return Ok(());
+        }
+        let values = end.wrapping_sub(start).wrapping_add(1);
+        if i64::from(values) > MAX_RANGE_MAPPINGS {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                "CMap bfrange too large".to_owned(),
+            ));
+        }
+        self.range_from_count(result, start_code, values, value)
+    }
+
+    /// `addMappingFrombfrange(cmap, startCode, values, tokenBytes)`.
+    fn range_from_count(
+        &mut self,
+        result: &mut CMap,
+        start_code: &mut [u8],
+        values: i32,
+        value: &mut [u8],
+    ) -> PdfResult<()> {
+        self.account_mappings(i64::from(values.max(0)), "bfrange")?;
+        for _ in 0..values.max(0) {
+            result.add_char_mapping(start_code, string_from_bytes(value))?;
+            increment(value, last(value))?;
+            increment(start_code, last(start_code))?;
+        }
+        Ok(())
+    }
 }
 
-/// `addMappingFrombfrange(cmap, startCode, values, tokenBytes)`.
-fn range_from_count(
-    result: &mut CMap,
-    start_code: &mut [u8],
-    values: i32,
-    value: &mut [u8],
-) -> PdfResult<()> {
-    for _ in 0..values.max(0) {
-        result.add_char_mapping(start_code, string_from_bytes(value))?;
-        increment(value, last(value))?;
-        increment(start_code, last(start_code))?;
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use crate::tika::Undecidable;
+    use crate::tika::pdf::cos::PdfError;
+
+    #[test]
+    fn repeated_bfrange_lines_hit_cumulative_mapping_limit() {
+        let mut cmap = b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n".to_vec();
+        // Each line maps 65,536 codes (1 << 16), well below the per-line limit
+        // of MAX_RANGE_MAPPINGS (1 << 21), so 33 lines exceed 1 << 21 cumulatively.
+        cmap.extend_from_slice(b"33 beginbfrange\n");
+        for _ in 0..33 {
+            cmap.extend_from_slice(b"<0000> <FFFF> <0001>\n");
+        }
+        cmap.extend_from_slice(b"endbfrange\nendcmap\n");
+
+        let err = parse(&cmap).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::Heap, _)),
+            "unexpected error: {err:?}"
+        );
     }
-    Ok(())
 }
