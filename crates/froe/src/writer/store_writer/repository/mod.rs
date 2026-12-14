@@ -201,14 +201,19 @@ impl WritableRepository {
         // holds. The ordering has no on-disk consequence in the success
         // path.
         let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
-        let mut journal_options = std::fs::OpenOptions::new();
-        journal_options.create(true).append(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            journal_options.custom_flags(libc::O_NOFOLLOW);
-        }
-        let journal_file = journal_options.open(directory.join("journal.log"))?;
+        let journal_path = directory.join("journal.log");
+        let journal_entries = match std::fs::symlink_metadata(&journal_path) {
+            Ok(metadata) => {
+                if !metadata.file_type().is_file() {
+                    return Err(Error::InvalidFormat {
+                        details: format!("{} is not a regular file", journal_path.display()),
+                    });
+                }
+                read_journal(&journal_path)?
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
 
         // Writing needs collision-safe segment identifiers; without the
         // operating system entropy source there is no safe way to write.
@@ -218,6 +223,46 @@ impl WritableRepository {
 
         let base_archives = initialize_archives_for_writing(directory, observer)?;
         let next_archive_number = next_physical_archive_number(directory, &base_archives)?;
+
+        // Bind before creating/opening `journal.log` for writing: a populated
+        // store whose journal is missing or unresolvable must be refused
+        // without creating a 0-byte `journal.log` on disk.
+        let persisted = journal_entries
+            .iter()
+            .filter_map(JournalEntry::record_identifier)
+            .find(|identifier| {
+                base_archives
+                    .iter()
+                    .any(|archive| archive.contains_segment(identifier.segment))
+            });
+        if persisted.is_none()
+            && base_archives
+                .iter()
+                .any(|archive| archive.segment_count() > 0)
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "{} has segment archives but no journal revision resolves; refusing to \
+                     bootstrap an empty head over existing content — run recover-journal \
+                     first",
+                    directory.display()
+                ),
+            });
+        }
+
+        let mut journal_options = std::fs::OpenOptions::new();
+        journal_options.create(true).append(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            journal_options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let journal_file = journal_options.open(&journal_path)?;
+        if !journal_file.metadata()?.file_type().is_file() {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a regular file", journal_path.display()),
+            });
+        }
 
         let store = Self {
             directory: directory.to_owned(),
@@ -248,41 +293,11 @@ impl WritableRepository {
             directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
         };
 
-        // Bind: newest journal revision whose segment exists, or the
-        // initial-node bootstrap for a fresh store. A journal that cannot
-        // be *read* is a loud failure — silently bootstrapping would
-        // append a head line pointing at a fresh empty root on top of a
-        // populated store.
-        let journal_entries = read_journal(&directory.join("journal.log"))?;
-        let persisted = journal_entries
-            .iter()
-            .filter_map(JournalEntry::record_identifier)
-            .find(|identifier| store.contains_segment(identifier.segment));
         if let Some(head) = persisted {
             let mut state = store.lock_write_state();
             state.head = head;
             state.persisted_head = Some(head);
         } else {
-            // Deliberate deviation from Java's TarRevisions.bind, which
-            // bootstraps a fresh initial node even when the archives hold
-            // segments — silently replacing all reachable content with an
-            // empty tree at the next flush. A populated store whose
-            // journal has no resolvable line needs journal recovery, not
-            // a new empty head; refusing loses nothing.
-            if store
-                .base_archives
-                .iter()
-                .any(|archive| archive.segment_count() > 0)
-            {
-                return Err(Error::InvalidFormat {
-                    details: format!(
-                        "{} has segment archives but no journal revision resolves; refusing to \
-                         bootstrap an empty head over existing content — run recover-journal \
-                         first",
-                        directory.display()
-                    ),
-                });
-            }
             let head = store.write_initial_node()?;
             let mut state = store.lock_write_state();
             state.head = head;
@@ -698,6 +713,29 @@ mod tests {
             std::fs::read(&outside).expect("read outside target"),
             b"untouched\n",
             "symlinked journal.log target must not be modified"
+        );
+    }
+
+    #[test]
+    fn populated_store_missing_journal_refuses_without_creating_empty_journal() {
+        let directory = TestDirectory::new("missing-journal-populated");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let journal_path = directory.path.join("journal.log");
+        std::fs::remove_file(&journal_path).expect("remove journal.log");
+
+        let error = WritableRepository::open(&directory.path)
+            .err()
+            .expect("populated store missing journal.log must be refused");
+        assert!(
+            error.to_string().contains("recover-journal"),
+            "unexpected error: {error}"
+        );
+        assert!(
+            !journal_path.exists() && std::fs::symlink_metadata(&journal_path).is_err(),
+            "refusal must not create an empty journal.log on disk"
         );
     }
 }
