@@ -161,16 +161,19 @@ pub(crate) fn vector_query_str(text: &str, _settings: &Settings) -> Result<Strin
             "Index 0 out of bounds for length 0",
         )),
         Some(b'{') => {
-            // `possibleEndIndex`: each `?` after the first unit in turn,
-            // until the configuration before one is valid JSON.
+            let Some(last_offset) = rest[1..].rfind(INFERENCE_PREFIX) else {
+                return Ok(rest.to_owned());
+            };
+            let last_q = 1 + last_offset;
             let mut json_end = 0;
-            let mut candidate = 0;
-            while let Some(found) = rest[candidate + 1..].find(INFERENCE_PREFIX) {
-                candidate += 1 + found;
-                if is_valid_json_object(&rest[..candidate], INFERENCE_NESTING_LIMIT)? {
-                    json_end = candidate;
-                    break;
-                }
+            if let Some(close_end) =
+                validate_json_object_prefix(&rest[..last_q], INFERENCE_NESTING_LIMIT)?
+                && let Some(ws_len) = rest.as_bytes()[close_end..]
+                    .iter()
+                    .position(|&byte| byte > b' ')
+                && rest.as_bytes()[close_end + ws_len] == b'?'
+            {
+                json_end = close_end + ws_len;
             }
             let query = &rest[json_end..];
             Ok(query
@@ -358,23 +361,40 @@ impl<'a> Tokenizer<'a> {
 ///
 /// Oak recurses once per nested object or array; froe refuses past
 /// `depth_limit` levels with `R-query-stack-depth`.
+#[cfg(test)]
 fn is_valid_json_object(text: &str, depth_limit: usize) -> Result<bool, QueryError> {
+    Ok(
+        validate_json_object_prefix(text, depth_limit)?.is_some_and(|close_end| {
+            text.as_bytes()[close_end..]
+                .iter()
+                .all(|&byte| byte <= b' ')
+        }),
+    )
+}
+
+/// Validates a leading JSON object in `text` in a single linear pass,
+/// returning the byte index immediately past the closing top-level `}`.
+fn validate_json_object_prefix(
+    text: &str,
+    depth_limit: usize,
+) -> Result<Option<usize>, QueryError> {
     let mut reader = Tokenizer::new(text);
     if reader.matches(Token::Punctuation(b'{')) {
-        Ok(validate_container(&mut reader, b'}', 1, depth_limit)? && reader.read() == Token::End)
+        validate_container(&mut reader, b'}', 1, depth_limit)
     } else {
-        Ok(false)
+        Ok(None)
     }
 }
 
 /// `validateObject` (`close` = `}`) and `validateArray` (`]`), the opening
-/// bracket consumed, `depth` levels deep.
+/// bracket consumed, `depth` levels deep. Returns the byte index right
+/// past the closing top-level `close` token when valid.
 fn validate_container(
     reader: &mut Tokenizer<'_>,
     close: u8,
     depth: usize,
     depth_limit: usize,
-) -> Result<bool, QueryError> {
+) -> Result<Option<usize>, QueryError> {
     let check_depth = |depth: usize| -> Result<(), QueryError> {
         if depth > depth_limit {
             return Err(QueryError::refused(
@@ -388,19 +408,22 @@ fn validate_container(
     };
     check_depth(depth)?;
     let mut stack = vec![(close, true)];
-    while let Some(&mut (close, ref mut first)) = stack.last_mut() {
+    while let Some(&(close, first)) = stack.last() {
+        if stack.len() == 1 && reader.current == Token::Punctuation(close) {
+            return Ok(Some(reader.position));
+        }
         if reader.matches(Token::Punctuation(close)) {
             stack.pop();
             continue;
         }
-        if !*first && !reader.matches(Token::Punctuation(b',')) {
-            return Ok(false);
+        if !first && !reader.matches(Token::Punctuation(b',')) {
+            return Ok(None);
         }
-        *first = false;
+        stack.last_mut().expect("non-empty stack").1 = false;
         if close == b'}'
             && !(reader.matches(Token::String) && reader.matches(Token::Punctuation(b':')))
         {
-            return Ok(false);
+            return Ok(None);
         }
         match reader.read() {
             Token::String | Token::Scalar => {}
@@ -412,10 +435,10 @@ fn validate_container(
                 check_depth(depth + stack.len())?;
                 stack.push((b']', true));
             }
-            _ => return Ok(false),
+            _ => return Ok(None),
         }
     }
-    Ok(true)
+    unreachable!("top-level container close returns early")
 }
 
 #[cfg(test)]
@@ -530,6 +553,33 @@ mod tests {
             stripped(&format!("?{{x{}?q", "[".repeat(10_000))),
             format!("{{x{}?q", "[".repeat(10_000))
         );
+    }
+
+    #[test]
+    fn inference_prefix_scan_is_linear_over_many_question_marks() {
+        let many_questions = format!(r#"?{{"a":"{}"#, "?".repeat(200_000));
+        let started = std::time::Instant::now();
+        assert_eq!(stripped(&many_questions), &many_questions[1..]);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "200k-question scan took {:?}",
+            started.elapsed()
+        );
+
+        assert_eq!(stripped(r#"?{"k":"a?b"}?hello"#), "hello");
+
+        let limit = INFERENCE_NESTING_LIMIT;
+        let deep_without_q = format!(
+            "?{{\"a\":{}{}}}",
+            "[".repeat(limit + 50),
+            "]".repeat(limit + 50)
+        );
+        assert_eq!(stripped(&deep_without_q), &deep_without_q[1..]);
+
+        let deep_with_q = format!("{deep_without_q}?hello");
+        let err = vector_query_text(&JavaText::from(&deep_with_q), &Settings::IMAGE)
+            .expect_err("deep nesting with trailing ? is refused");
+        assert_eq!(err.refusal, Some("R-query-stack-depth"));
     }
 
     #[test]
