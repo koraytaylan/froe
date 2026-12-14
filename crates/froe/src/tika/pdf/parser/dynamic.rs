@@ -15,7 +15,7 @@ use crate::tika::pdf::cos::{Object, ObjectKey, PdfError, PdfResult, Stream};
 use crate::tika::pdf::filter::decode_stream;
 
 /// More xref stream rows than this are refused rather than iterated.
-const LARGEST_XREF_STREAM_ROWS: u64 = 50_000_000;
+const LARGEST_XREF_STREAM_ROWS: u64 = 2_000_000;
 /// The image's `MaxHeapSize` (JDK 21 ergonomics: a quarter of its 8 GiB
 /// container, measured): no larger array can be allocated. A smaller one
 /// is assumed to fit (a fresh JVM allocated 2,071,986,160 bytes); only a
@@ -30,6 +30,39 @@ pub(crate) fn object_key(number: i64, generation: i32) -> ObjectKey {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn wrong_object_error(key: ObjectKey, number: i64, generation: i32, offset: i64) -> PdfError {
+    PdfError::Io(format!(
+        "XREF for {}:{} points to wrong object: {number}:{generation} at offset {offset}",
+        key.number as i64, key.generation as i32
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn stream_without_dictionary_error(offset: i64) -> PdfError {
+    PdfError::Io(format!(
+        "Stream not preceded by dictionary (offset: {offset})."
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn compressed_or_missing_error(number: i64, generation: i32) -> PdfError {
+    PdfError::Io(format!(
+        "Object must be defined and must not be compressed object: {number}:{generation}"
+    ))
+}
+
+#[cold]
+#[inline(never)]
+fn recursion_error(number: i64, generation: i32) -> PdfError {
+    PdfError::Io(format!(
+        "Possible recursion detected when dereferencing object {number} {generation}"
+    ))
+}
+
 impl CosParser<'_> {
     /// `parseObjectDynamically(number, generation, requireExisting...)`:
     /// the pool object afterwards (`None` for Java's `null`).
@@ -39,44 +72,67 @@ impl CosParser<'_> {
         generation: i32,
         require_existing_not_compressed: bool,
     ) -> PdfResult<Option<Object>> {
+        if self.object_depth >= super::document::MAX_OBJECT_DEPTH {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
+                "COS object dereferencing exceeds recursion limit".into(),
+            ));
+        }
+        self.object_depth += 1;
         let key = object_key(number, generation);
         if !self.pool.table.contains_key(&key) {
             let mut offset = self.document_xref.get(&key).copied();
             if offset.is_none() {
-                self.bf_search_for_objects()?;
-                offset = self
-                    .bf_objects
-                    .as_ref()
-                    .and_then(|found| found.get(&key).copied());
-                if let Some(found) = offset {
-                    self.document_xref.insert(key, found);
+                match self.bf_lookup_and_cache(key) {
+                    Ok(found) => offset = found,
+                    Err(error) => {
+                        self.object_depth -= 1;
+                        return Err(error);
+                    }
                 }
             }
             if require_existing_not_compressed && offset.is_none_or(|offset| offset <= 0) {
-                return Err(PdfError::Io(format!(
-                    "Object must be defined and must not be compressed object: {number}:{generation}"
-                )));
+                self.object_depth -= 1;
+                return Err(compressed_or_missing_error(number, generation));
             }
             if self.in_progress.contains(&key) {
-                return Err(PdfError::Io(format!(
-                    "Possible recursion detected when dereferencing object {number} {generation}"
-                )));
+                self.object_depth -= 1;
+                return Err(recursion_error(number, generation));
             }
             self.in_progress.insert(key);
-            match offset {
+            let outcome = match offset {
                 None => {
                     self.pool.table.insert(key, Ok(Object::Null));
+                    Ok(())
                 }
-                Some(offset) if offset > 0 => self.parse_file_object(offset, key)?,
-                Some(offset) => self.parse_object_stream((-offset) as i32)?,
-            }
+                Some(offset) if offset > 0 => self.parse_file_object(offset, key),
+                Some(offset) => self.parse_object_stream(offset.wrapping_neg() as i32),
+            };
             self.in_progress.remove(&key);
+            if let Err(error) = outcome {
+                self.object_depth -= 1;
+                return Err(error);
+            }
         }
+        self.object_depth -= 1;
         Ok(self
             .pool
             .table
             .get(&key)
             .and_then(|object| object.clone().ok()))
+    }
+
+    #[inline(never)]
+    fn bf_lookup_and_cache(&mut self, key: ObjectKey) -> PdfResult<Option<i64>> {
+        self.bf_search_for_objects()?;
+        let offset = self
+            .bf_objects
+            .as_ref()
+            .and_then(|found| found.get(&key).copied());
+        if let Some(found) = offset {
+            self.document_xref.insert(key, found);
+        }
+        Ok(offset)
     }
 
     /// `parseFileObject(offset, key, pdfObject)`.
@@ -86,10 +142,7 @@ impl CosParser<'_> {
         let generation = self.lexer.read_generation_number()?;
         self.lexer.read_expected_string(b"obj")?;
         if number != key.number as i64 || generation != key.generation as i32 {
-            return Err(PdfError::Io(format!(
-                "XREF for {}:{} points to wrong object: {number}:{generation} at offset {offset}",
-                key.number as i64, key.generation as i32
-            )));
+            return Err(wrong_object_error(key, number, generation, offset));
         }
         self.lexer.skip_spaces()?;
         let parsed = self.lexer.parse_dir_object()?;
@@ -97,39 +150,51 @@ impl CosParser<'_> {
         let object = if end == b"stream" {
             self.lexer.source.rewind(end.len())?;
             let Some(Parsed::Object(Object::Dictionary(dictionary))) = parsed else {
-                return Err(PdfError::Io(format!(
-                    "Stream not preceded by dictionary (offset: {offset})."
-                )));
+                return Err(stream_without_dictionary_error(offset));
             };
-            let mut stream = self.parse_cos_stream(&dictionary)?;
-            if let Some(security) = &self.security {
-                stream = security.decrypt_stream_object(key, &stream, &self.pool)?;
-            }
-            self.lexer.skip_spaces()?;
-            let end = self.lexer.read_line()?;
-            if !end.starts_with(b"endobj")
-                && end.starts_with(b"endstream")
-                && super::xref::java_trim(&end[9..]).is_empty()
-            {
-                self.lexer.read_line()?;
-            }
-            Some(Object::Stream(Rc::new(stream)))
+            let stream = self.parse_cos_stream(&dictionary)?;
+            Some(self.finish_file_stream(key, stream)?)
         } else {
-            match parsed {
-                None => None,
-                Some(parsed) => {
-                    let object = into_object(parsed);
-                    Some(match &self.security {
-                        Some(security) => security.decrypt_object(key, &object, &self.pool)?,
-                        None => object,
-                    })
-                }
-            }
+            self.finish_file_non_stream(key, parsed)?
         };
         if let Some(object) = object {
             self.pool.table.insert(key, Ok(object));
         }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn finish_file_stream(&mut self, key: ObjectKey, mut stream: Stream) -> PdfResult<Object> {
+        if let Some(security) = &self.security {
+            stream = security.decrypt_stream_object(key, &stream, &self.pool)?;
+        }
+        self.lexer.skip_spaces()?;
+        let end = self.lexer.read_line()?;
+        if !end.starts_with(b"endobj")
+            && end.starts_with(b"endstream")
+            && super::xref::java_trim(&end[9..]).is_empty()
+        {
+            self.lexer.read_line()?;
+        }
+        Ok(Object::Stream(Rc::new(stream)))
+    }
+
+    #[inline(never)]
+    fn finish_file_non_stream(
+        &mut self,
+        key: ObjectKey,
+        parsed: Option<Parsed>,
+    ) -> PdfResult<Option<Object>> {
+        match parsed {
+            None => Ok(None),
+            Some(parsed) => {
+                let object = into_object(parsed);
+                Ok(Some(match &self.security {
+                    Some(security) => security.decrypt_object(key, &object, &self.pool)?,
+                    None => object,
+                }))
+            }
+        }
     }
 
     /// `parseObjectStream(objstmObjNr)`: the objects of the stream that
@@ -226,6 +291,9 @@ impl CosParser<'_> {
         let widths = self.xref_stream_widths(stream)?;
         let mut numbers = self.xref_stream_index(stream)?;
         let row_length: usize = widths.iter().sum();
+        if row_length == 0 && numbers.has_next() {
+            return Err(PdfError::Io("Incorrect /W array in XRef: [0, 0, 0]".into()));
+        }
         let mut source = InputStreamSource::new(vec![&decoded]);
         let mut row = vec![0_u8; row_length];
         let mut rows = 0_u64;
@@ -399,6 +467,68 @@ mod tests {
         let err = parser.xref_stream_widths(&stream).unwrap_err();
         assert!(
             matches!(err, PdfError::Io(ref msg) if msg.contains("Incorrect /W array in XRef")),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn xref_zero_width_with_large_size_rejected() {
+        let mut parser = CosParser::new(b"%PDF-1.4\n");
+        let mut dict = Dictionary::default();
+        dict.set(
+            "W",
+            Object::Array(Rc::new(vec![
+                Object::Integer(0),
+                Object::Integer(0),
+                Object::Integer(0),
+            ])),
+        );
+        dict.set("Size", Object::Integer(50_000_000));
+        let stream = Stream {
+            dictionary: dict,
+            data: Rc::from(vec![0_u8; 4]),
+        };
+        let err = parser.parse_xref_stream_entries(&stream).unwrap_err();
+        assert!(matches!(err, PdfError::Io(_)), "unexpected error: {err:?}");
+    }
+
+    #[test]
+    fn i64_min_xref_offset_does_not_overflow() {
+        let mut parser = CosParser::new(b"%PDF-1.4\n");
+        parser.document_xref.insert(object_key(1, 0), i64::MIN);
+        let result = parser.parse_object_dynamically(1, 0, false);
+        assert!(
+            matches!(result, Ok(_) | Err(PdfError::Io(_))),
+            "unexpected error: {result:?}"
+        );
+    }
+
+    #[test]
+    fn chained_indirect_stream_length_hits_stack_depth() {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        let chain_len = 270_i64;
+        for id in 1..chain_len {
+            offsets.push((id, pdf.len() as i64));
+            let body = format!(
+                "{id} 0 obj\n<< /Length {} 0 R >>\nstream\n\nendstream\nendobj\n",
+                id + 1
+            );
+            pdf.extend_from_slice(body.as_bytes());
+        }
+        offsets.push((chain_len, pdf.len() as i64));
+        pdf.extend_from_slice(format!("{chain_len} 0 obj\n0\nendobj\n").as_bytes());
+
+        let mut parser = CosParser::new(&pdf);
+        for (id, off) in offsets {
+            parser.document_xref.insert(object_key(id, 0), off);
+        }
+        let err = parser.parse_object_dynamically(1, 0, false).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PdfError::Undecidable(crate::tika::Undecidable::StackDepth, _)
+            ),
             "unexpected error: {err:?}"
         );
     }

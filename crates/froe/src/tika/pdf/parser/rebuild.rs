@@ -193,7 +193,7 @@ impl CosParser<'_> {
     ) -> PdfResult<Option<Dictionary>> {
         if offset < 0 {
             if !self.pool.table.contains_key(&key) {
-                self.parse_object_stream((-offset) as i32)?;
+                self.parse_object_stream(offset.wrapping_neg() as i32)?;
             }
             return Ok(match self.pool.table.get(&key) {
                 Some(Ok(object)) => object.as_dictionary().cloned(),

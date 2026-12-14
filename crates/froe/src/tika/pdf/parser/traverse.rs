@@ -124,7 +124,7 @@ impl CosParser<'_> {
             return Ok(());
         }
         let stream_key = ObjectKey {
-            number: i64::from((-offset) as i32) as u64,
+            number: i64::from(offset.wrapping_neg() as i32) as u64,
             generation: 0,
         };
         let mut stream_offset = self.document_xref.get(&stream_key).copied();

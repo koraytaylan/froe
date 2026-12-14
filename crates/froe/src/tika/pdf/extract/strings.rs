@@ -8,6 +8,9 @@ use std::rc::Rc;
 use crate::tika::Undecidable;
 use crate::tika::pdf::cos::{Object, ObjectKey, Objects, PdfError, PdfResult};
 
+/// Maximum recursion depth for `dictionary_string`.
+const MAX_DICT_STRING_DEPTH: usize = 256;
+
 /// `PDFDocEncoding.CODE_TO_UNI` for the codes that differ from
 /// ISO-8859-1: 0x18–0x1F and 0x7F–0xA0.
 const DEVIATIONS: [(u8, char); 41] = [
@@ -127,7 +130,7 @@ pub(super) fn cos_to_string(objects: &Objects, object: &Object) -> PdfResult<Str
             format!("COSArray{{[{}]}}", parts.join(", "))
         }
         Object::Dictionary(_) | Object::Stream(_) => {
-            dictionary_string(objects, Some(object), &mut Vec::new())?
+            dictionary_string(objects, Some(object), &mut Vec::new(), 0)?
         }
     })
 }
@@ -148,7 +151,14 @@ fn dictionary_string(
     objects: &Objects,
     base: Option<&Object>,
     seen: &mut Vec<Seen>,
+    depth: usize,
 ) -> PdfResult<String> {
+    if depth >= MAX_DICT_STRING_DEPTH {
+        return Err(PdfError::Undecidable(
+            Undecidable::StackDepth,
+            "COSDictionary.toString nested deeper than limit".to_owned(),
+        ));
+    }
     let Some(base) = base else {
         return Ok("null".to_owned());
     };
@@ -179,13 +189,13 @@ fn dictionary_string(
             };
             format!(
                 "COSObject{{{}}}",
-                dictionary_string(objects, target.as_ref(), seen)?
+                dictionary_string(objects, target.as_ref(), seen, depth + 1)?
             )
         }
         Object::Array(elements) => {
             let mut text = "COSArray{".to_owned();
             for element in elements.iter() {
-                text.push_str(&dictionary_string(objects, Some(element), seen)?);
+                text.push_str(&dictionary_string(objects, Some(element), seen, depth + 1)?);
                 text.push(';');
             }
             text.push('}');
@@ -196,7 +206,7 @@ fn dictionary_string(
             let mut text = "COSDictionary{".to_owned();
             for (key, value) in dictionary.entries() {
                 let _ = write!(text, "COSName{{{key}}}:");
-                text.push_str(&dictionary_string(objects, Some(value), seen)?);
+                text.push_str(&dictionary_string(objects, Some(value), seen, depth + 1)?);
                 text.push(';');
             }
             text.push('}');
@@ -283,5 +293,23 @@ mod tests {
         );
         assert_eq!(text_string(&[0xFE, 0xFF, 0, 0x41]), "A");
         assert_eq!(text_string(&[0xFF, 0xFE, 0x41, 0]), "A");
+    }
+
+    #[test]
+    fn deep_dictionary_string_hits_stack_depth() {
+        use crate::tika::pdf::cos::Dictionary;
+
+        let objects = Objects::default();
+        let mut current = Object::Dictionary(Rc::new(Dictionary::new()));
+        for _ in 0..270 {
+            let mut outer = Dictionary::new();
+            outer.set("Child", current);
+            current = Object::Dictionary(Rc::new(outer));
+        }
+        let err = cos_to_string(&objects, &current).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::StackDepth, _)),
+            "unexpected error: {err:?}"
+        );
     }
 }

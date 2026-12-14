@@ -12,6 +12,9 @@ use super::source::{RandomAccessSource, SequentialSource};
 use crate::tika::pdf::cos::{Dictionary, Object, ObjectKey, Objects, PdfError, PdfResult};
 use crate::tika::pdf::crypt::SecurityHandler;
 
+/// Maximum recursion depth for dynamic object parsing and recursive dictionary traversal.
+pub(super) const MAX_OBJECT_DEPTH: usize = 256;
+
 /// `COSParser` with the `COSDocument` it fills.
 #[derive(Debug)]
 pub(crate) struct CosParser<'a> {
@@ -53,6 +56,10 @@ pub(crate) struct CosParser<'a> {
     /// Bare `R`s that took a pool object in `parseDictObjects`, with the
     /// key of the object they share (until it is replaced).
     pub(crate) bare_aliases: HashMap<ObjectKey, ObjectKey>,
+    /// Current recursion depth of `parse_object_dynamically`.
+    pub(crate) object_depth: usize,
+    /// Current recursion depth of `parse_dictionary_recursive`.
+    pub(crate) dictionary_depth: usize,
 }
 
 /// `String.split("-")`: trailing empty parts dropped.
@@ -101,6 +108,8 @@ impl<'a> CosParser<'a> {
             trailer_was_rebuilt: false,
             replaced: HashSet::new(),
             bare_aliases: HashMap::new(),
+            object_depth: 0,
+            dictionary_depth: 0,
         }
     }
 
@@ -311,6 +320,20 @@ impl<'a> CosParser<'a> {
     /// `parseDictionaryRecursive`: the encryption dictionary and the
     /// unparsed references in it, recursively.
     fn parse_dictionary_recursive(&mut self, key: ObjectKey) -> PdfResult<()> {
+        if self.dictionary_depth >= MAX_OBJECT_DEPTH {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
+                "COS dictionary traversal exceeds recursion limit".into(),
+            ));
+        }
+        self.dictionary_depth += 1;
+        let result = self.parse_dictionary_recursive_inner(key);
+        self.dictionary_depth -= 1;
+        result
+    }
+
+    /// Inner implementation of [`Self::parse_dictionary_recursive`].
+    fn parse_dictionary_recursive_inner(&mut self, key: ObjectKey) -> PdfResult<()> {
         let java = key.java_key();
         self.parse_object_dynamically(java.number as i64, java.generation as i32, true)?;
         let object = self.pooled(key);
@@ -328,5 +351,41 @@ impl<'a> CosParser<'a> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tika::pdf::parser::dynamic::object_key;
+
+    #[test]
+    fn chained_indirect_encrypt_dictionaries_hit_stack_depth() {
+        let mut pdf = b"%PDF-1.4\n".to_vec();
+        let mut offsets = Vec::new();
+        let chain_len = 270_i64;
+        for id in 1..chain_len {
+            offsets.push((id, pdf.len() as i64));
+            let body = format!("{id} 0 obj\n<< /Next {} 0 R >>\nendobj\n", id + 1);
+            pdf.extend_from_slice(body.as_bytes());
+        }
+        offsets.push((chain_len, pdf.len() as i64));
+        pdf.extend_from_slice(format!("{chain_len} 0 obj\n<< >>\nendobj\n").as_bytes());
+
+        let mut parser = CosParser::new(&pdf);
+        for (id, off) in offsets {
+            parser.document_xref.insert(object_key(id, 0), off);
+        }
+        let mut trailer = Dictionary::new();
+        trailer.set("Encrypt", Object::Reference(object_key(1, 0)));
+        parser.trailer = Some(trailer);
+        let err = parser.prepare_decryption().unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PdfError::Undecidable(crate::tika::Undecidable::StackDepth, _)
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

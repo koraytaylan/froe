@@ -21,6 +21,8 @@ const SUBRS_LIMIT: i32 = 1 << 24;
 /// The largest decrypted charstring (with a negative `lenIV`) the port
 /// allocates, for the same reason.
 const DECRYPTED_LIMIT: i64 = 1 << 26;
+/// Maximum nesting depth for `read_value` <-> `read_post_script_wrapper`.
+const MAX_WRAPPER_DEPTH: usize = 256;
 
 /// An `IOException`.
 fn io<T>(message: impl Into<String>) -> PdfResult<T> {
@@ -453,6 +455,17 @@ impl Parser {
 
     /// `readValue()`.
     fn read_value(&mut self) -> PdfResult<Vec<Token>> {
+        self.read_value_with_depth(0)
+    }
+
+    /// `readValue()` with wrapper recursion depth tracking.
+    fn read_value_with_depth(&mut self, depth: usize) -> PdfResult<Vec<Token>> {
+        if depth >= MAX_WRAPPER_DEPTH {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::StackDepth,
+                "Type 1 PostScript wrapper nested deeper than limit".to_owned(),
+            ));
+        }
         let mut value = Vec::new();
         let token = self.lexer.next_token()?;
         let Some(token) = token.filter(|_| self.lexer.peek_token().is_some()) else {
@@ -490,14 +503,14 @@ impl Parser {
             }
             _ => {}
         }
-        self.read_post_script_wrapper(&mut value)?;
+        self.read_post_script_wrapper(&mut value, depth)?;
         Ok(value)
     }
 
     /// `readPostScriptWrapper(value)`: the `systemdict /internaldict known
     /// {…} {…} ifelse {pop <value>} if` wrapper some fonts put around a
     /// value.
-    fn read_post_script_wrapper(&mut self, value: &mut Vec<Token>) -> PdfResult<()> {
+    fn read_post_script_wrapper(&mut self, value: &mut Vec<Token>, depth: usize) -> PdfResult<()> {
         let Some(token) = self.lexer.peek_token() else {
             return io("Missing start token for the system dictionary");
         };
@@ -513,7 +526,7 @@ impl Parser {
             self.read(Kind::StartProc)?;
             self.read_named(Kind::Name, "pop")?;
             value.clear();
-            let inner = self.read_value()?;
+            let inner = self.read_value_with_depth(depth + 1)?;
             value.extend(inner);
             self.read(Kind::EndProc)?;
             self.read_named(Kind::Name, "if")?;
@@ -687,5 +700,31 @@ impl Parser {
             return Ok(());
         }
         io(format!("Found {token:?} but expected NP"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+    use crate::tika::pdf::cos::PdfError;
+
+    #[test]
+    fn nested_systemdict_wrappers_hit_stack_depth() {
+        let mut ascii = b"%!FontType1-1.0\n1 dict dup begin\n/FontType 0 ".to_vec();
+        for _ in 0..270 {
+            ascii.extend_from_slice(b"systemdict /internaldict known {} {} ifelse {pop 0 ");
+        }
+        for _ in 0..270 {
+            ascii.extend_from_slice(b"} if ");
+        }
+        ascii.extend_from_slice(b"def\nend\ncurrentfile eexec\n");
+        let err = parse(ascii, &[]).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PdfError::Undecidable(crate::tika::Undecidable::StackDepth, _)
+            ),
+            "unexpected error: {err:?}"
+        );
     }
 }

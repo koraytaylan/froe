@@ -91,16 +91,15 @@ impl EndstreamOutput {
     }
 }
 
+#[cold]
+#[inline(never)]
+fn wrong_length_type_error(other: &Object) -> PdfError {
+    PdfError::Io(format!("Wrong type of length object: {}", type_name(other)))
+}
+
 impl CosParser<'_> {
     /// `parseCOSStream(dic)`: positioned at `stream`.
     pub(crate) fn parse_cos_stream(&mut self, dictionary: &Dictionary) -> PdfResult<Stream> {
-        // `createCOSStream`: a new `COSStream` sets `/Length 0` first, so
-        // `/Length` leads its keys, then the dictionary's entries follow.
-        let mut stream_dictionary = Dictionary::new();
-        stream_dictionary.set("Length", Object::Integer(0));
-        for (key, value) in dictionary.entries() {
-            stream_dictionary.set(key, value.clone());
-        }
         self.lexer.read_string()?;
         self.lexer.skip_white_spaces()?;
         let is_object_stream = matches!(
@@ -108,6 +107,22 @@ impl CosParser<'_> {
             Some(Object::Name(name)) if &*name == "ObjStm"
         );
         let length_object = self.get_length(dictionary.get("Length"), is_object_stream)?;
+        self.finish_cos_stream(dictionary, length_object)
+    }
+
+    #[inline(never)]
+    fn finish_cos_stream(
+        &mut self,
+        dictionary: &Dictionary,
+        length_object: Option<Object>,
+    ) -> PdfResult<Stream> {
+        // `createCOSStream`: a new `COSStream` sets `/Length 0` first, so
+        // `/Length` leads its keys, then the dictionary's entries follow.
+        let mut stream_dictionary = Dictionary::new();
+        stream_dictionary.set("Length", Object::Integer(0));
+        for (key, value) in dictionary.entries() {
+            stream_dictionary.set(key, value.clone());
+        }
         let length = length_object.as_ref().and_then(Object::as_i64);
         let data = match length {
             Some(length) if self.validate_stream_length(length)? => {
@@ -190,10 +205,7 @@ impl CosParser<'_> {
         };
         match value {
             number @ (Object::Integer(_) | Object::Real(_)) => Ok(Some(number)),
-            other => Err(PdfError::Io(format!(
-                "Wrong type of length object: {}",
-                type_name(&other)
-            ))),
+            other => Err(wrong_length_type_error(&other)),
         }
     }
 
