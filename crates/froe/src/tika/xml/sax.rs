@@ -295,4 +295,33 @@ mod tests {
         let (_, result) = events("<?xml version='1.1'?><r>&#x1;\u{1}</r>");
         assert!(matches!(result, Err(SaxError::Parse(_))));
     }
+
+    #[test]
+    fn four_byte_utf8_at_buffer_boundary_before_skip_string_finishes_promptly() {
+        // ~8.2 KB well-formed XML with a 4-byte UTF-8 character (`😀`) at offset 8191
+        // followed by comment (`--`) and CDATA (`[CDATA[`).
+        let mut xml = String::from("<r>");
+        xml.push_str(&"a".repeat(8191 - xml.len()));
+        assert_eq!(xml.len(), 8191);
+        xml.push('😀');
+        xml.push_str("<!--comment--><![CDATA[cdata]]></r>");
+        let (found, result) = events(&xml);
+        assert_eq!(result, Ok(()));
+        assert_eq!(found.last().map(String::as_str), Some("</r>"));
+
+        // Exact 8192-char chunk boundary (after initial 64-char prolog read) where
+        // `skip_string("--")` or `skip_string("[CDATA[")` hits `entity.count == 8191`
+        // with `😀` at index 8191: must return a parse error promptly instead of spinning.
+        let mut bad_comment = String::from("<r>");
+        bad_comment.push_str(&"a".repeat(64 + 8188 - bad_comment.len()));
+        bad_comment.push_str("<!-😀</r>");
+        let (_, result) = events(&bad_comment);
+        assert!(matches!(result, Err(SaxError::Parse(_))));
+
+        let mut bad_cdata = String::from("<r>");
+        bad_cdata.push_str(&"a".repeat(64 + 8183 - bad_cdata.len()));
+        bad_cdata.push_str("<![CDATA😀</r>");
+        let (_, result) = events(&bad_cdata);
+        assert!(matches!(result, Err(SaxError::Parse(_))));
+    }
 }

@@ -642,7 +642,9 @@ impl Parser<'_, '_> {
             if entity.count - entity.position >= length {
                 break;
             }
-            if entity.ch.len() - entity.position < length {
+            if entity.ch.len() - entity.position < length
+                || (entity.position > 0 && entity.ch.len() - entity.count < 2)
+            {
                 self.invoke_listeners();
                 let entity = self.cur_mut()?;
                 let (position, count) = (entity.position, entity.count);
@@ -655,8 +657,9 @@ impl Parser<'_, '_> {
                 let (position, count) = (entity.position, entity.count);
                 self.invoke_listeners();
                 let changed = self.load(count, false, false)?;
-                self.cur_mut()?.position = position;
-                if changed {
+                let entity = self.cur_mut()?;
+                entity.position = position;
+                if changed || entity.count <= count {
                     break;
                 }
             }
