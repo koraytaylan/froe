@@ -516,19 +516,26 @@ fn diff_properties(
 ) -> Result<()> {
     let before_properties = before.properties()?;
     let after_properties = after.properties()?;
-    let mut before_by_name: std::collections::HashMap<&str, &PropertyState> =
-        std::collections::HashMap::with_capacity(before_properties.len());
-    for property in &before_properties {
-        before_by_name
-            .entry(property.name.as_str())
-            .or_insert(property);
+    // Pair occurrences in storage order. Decoded names can repeat, so each
+    // old property must be consumed at most once. Link equal names by index
+    // to avoid allocating a separate vector for every unique property.
+    let mut first = std::collections::HashMap::with_capacity(before_properties.len());
+    let mut next = vec![None; before_properties.len()];
+    for (index, property) in before_properties.iter().enumerate().rev() {
+        next[index] = first.insert(property.name.as_str(), index);
     }
 
-    let mut after_names: std::collections::HashSet<&str> =
-        std::collections::HashSet::with_capacity(after_properties.len());
+    let mut matched = vec![false; before_properties.len()];
     for after_property in &after_properties {
-        after_names.insert(after_property.name.as_str());
-        match before_by_name.get(after_property.name.as_str()) {
+        let name = after_property.name.as_str();
+        let previous = first.remove(name).map(|index| {
+            matched[index] = true;
+            if let Some(following) = next[index] {
+                first.insert(name, following);
+            }
+            &before_properties[index]
+        });
+        match previous {
             None => emit(NodeDifference::PropertyChanged {
                 path: display_path(path),
                 change: PropertyChange::Added(after_property.clone()),
@@ -544,7 +551,7 @@ fn diff_properties(
                 emit(NodeDifference::PropertyChanged {
                     path: display_path(path),
                     change: PropertyChange::Changed {
-                        before: (*before_property).clone(),
+                        before: before_property.clone(),
                         after: after_property.clone(),
                     },
                 });
@@ -552,11 +559,11 @@ fn diff_properties(
             Some(_) => {}
         }
     }
-    for before_property in &before_properties {
-        if !after_names.contains(before_property.name.as_str()) {
+    for (before_property, paired) in before_properties.into_iter().zip(matched) {
+        if !paired {
             emit(NodeDifference::PropertyChanged {
                 path: display_path(path),
-                change: PropertyChange::Removed(before_property.clone()),
+                change: PropertyChange::Removed(before_property),
             });
         }
     }

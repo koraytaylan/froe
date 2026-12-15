@@ -605,6 +605,43 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_property_occurrences_refresh_independently() {
+        let directory = TestDirectory::new("duplicate-properties");
+        let store = directory.store();
+        let output = directory.export();
+        let reference = directory.path.join("reference");
+        let write = |values: &[&str]| {
+            revise(&store, |writer| {
+                let properties: Vec<_> = values
+                    .iter()
+                    .map(|value| writer.property("?abc", PropertyType::String, value))
+                    .collect();
+                writer.leaf(&properties)
+            });
+        };
+        write(&["same", "other"]);
+        full_export(&store, "/", None, &output, None);
+        for values in [&["same"][..], &["same", "same"], &["same", "new"]] {
+            write(values);
+            let revision = full_export(&store, "/", None, &reference, None);
+            assert_eq!(
+                refresh(&store, "/", None, &output),
+                ParquetRefresh::Refreshed {
+                    revision,
+                    ranges: 1,
+                    nodes: 1
+                }
+            );
+            assert_eq!(property_rows(&output), property_rows(&reference));
+        }
+        write(&["same", "new"]);
+        assert!(matches!(
+            refresh(&store, "/", None, &output),
+            ParquetRefresh::Current { .. }
+        ));
+    }
+
+    #[test]
     fn a_type_only_property_change_refreshes() {
         let directory = TestDirectory::new("type-only");
         let populate = |directory: &Path, property_type: PropertyType| {
