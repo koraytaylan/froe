@@ -59,6 +59,61 @@ fn write_empty_child_head(store: &WritableRepository, name: &str) -> RecordIdent
 }
 
 #[test]
+fn flush_respects_journal_size_limit_including_a_missing_separator() {
+    use crate::journal::MAX_JOURNAL_BYTES;
+    use std::io::{Seek, SeekFrom, Write};
+
+    for terminated in [true, false] {
+        let directory = TestDirectory::new("flush-size-limit");
+        let store = WritableRepository::open(&directory.path).expect("bootstrap");
+        store.flush().expect("persist original head");
+        let old_head = store.head();
+        let new_head = write_empty_child_head(&store, "new");
+        assert!(store.compare_and_set_head(old_head, new_head));
+
+        // Leave room for exactly the new line, using the bootstrap timestamp
+        // to measure its width. A sparse, space-free tail keeps parsing cheap.
+        let path = directory.path.join("journal.log");
+        let original = std::fs::read_to_string(&path).expect("read journal");
+        let (_, timestamp_with_lf) = original.rsplit_once(' ').expect("timestamp");
+        let line = format!(
+            "{}:{} root {timestamp_with_lf}",
+            new_head.segment, new_head.record_number as i32
+        );
+        let before = MAX_JOURNAL_BYTES - line.len() as u64;
+        let mut journal = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open journal");
+        journal.seek(SeekFrom::Start(before - 1)).expect("seek");
+        journal
+            .write_all(if terminated { b"\n" } else { b"x" })
+            .expect("pad");
+        drop(journal);
+
+        let (expected_head, expected_len) = if terminated {
+            store.flush().expect("exactly at the limit");
+            (new_head, MAX_JOURNAL_BYTES)
+        } else {
+            let error = store
+                .flush()
+                .expect_err("separator would put us one byte over");
+            assert!(matches!(error, crate::error::Error::InvalidFormat { .. }));
+            (old_head, before)
+        };
+        assert_eq!(store.head(), expected_head);
+        assert_eq!(store.lock_write_state().persisted_head, Some(expected_head));
+        store.close().expect("close without another append");
+        assert_eq!(
+            std::fs::metadata(&path).expect("journal size").len(),
+            expected_len
+        );
+        let reopened = Repository::open_regular(&directory.path).expect("reopen");
+        assert_eq!(reopened.head().record_identifier(), expected_head);
+    }
+}
+
+#[test]
 fn flush_rolls_back_journal_when_post_write_recertify_fails_on_substituted_archive() {
     let directory = TestDirectory::new("flush-recertify-rollback");
     {

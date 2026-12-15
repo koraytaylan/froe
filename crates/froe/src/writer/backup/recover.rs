@@ -6,6 +6,7 @@ use super::{
     RepositoryLock, Result, Step, WorkUnit, Write, collect_super_root_candidates,
     is_fully_consistent, signed_uuid_key,
 };
+use crate::journal::MAX_JOURNAL_BYTES;
 
 /// The outcome of a journal recovery.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,7 +112,9 @@ pub fn recover_journal_with_progress(
     // installed; after a successful rename the copy is the sole
     // pre-recovery journal and must survive.
     let mut installed = false;
-    if let Err(error) = write_recovered_journal(directory, survivors, &mut installed) {
+    if let Err(error) =
+        write_recovered_journal(directory, survivors, &mut installed, MAX_JOURNAL_BYTES)
+    {
         if !installed && let Some(backup_path) = &previous_journal_backup {
             let _ = std::fs::remove_file(backup_path);
         }
@@ -231,13 +234,15 @@ fn create_recovery_staging_file(directory: &Path) -> Result<(std::path::PathBuf,
 /// the journal, fsynced, renamed into place atomically, and the
 /// directory entry is fsynced — Java fsyncs nothing here; a crash can
 /// therefore never leave the store without a journal.
-pub(crate) fn write_recovered_journal(
+fn write_recovered_journal(
     directory: &Path,
     survivors: &[Candidate],
     installed: &mut bool,
+    max_bytes: u64,
 ) -> Result<()> {
     let (temporary_path, mut file) = create_recovery_staging_file(directory)?;
     let write_and_rename = || -> Result<()> {
+        let mut remaining = max_bytes;
         for candidate in survivors.iter().rev() {
             let line = format!(
                 "{}:{} root {}\n",
@@ -245,6 +250,14 @@ pub(crate) fn write_recovered_journal(
                 candidate.record.record_number as i32,
                 candidate.timestamp_milliseconds
             );
+            remaining =
+                remaining
+                    .checked_sub(line.len() as u64)
+                    .ok_or_else(|| Error::InvalidFormat {
+                        details: format!(
+                            "recovered journal.log would exceed maximum size of {max_bytes} bytes"
+                        ),
+                    })?;
             file.write_all(line.as_bytes())?;
         }
         file.sync_all()?;
@@ -365,6 +378,41 @@ mod tests {
     }
 
     #[test]
+    fn recovered_journal_size_limit_applies_to_the_whole_replacement() {
+        let directory = TestDirectory::new("recover-size-limit");
+        populate(&directory.path);
+        let path = directory.path.join("journal.log");
+        let original = std::fs::read(&path).expect("read journal");
+        let entry = &crate::journal::parse_journal_bytes(&original)[0];
+        let record = entry.record_identifier().expect("original head");
+        let candidates = [123, 42].map(|timestamp_milliseconds| super::Candidate {
+            record,
+            timestamp_milliseconds,
+        });
+        let revision = &entry.revision_text;
+        let expected = format!("{revision} root 42\n{revision} root 123\n");
+        let size = expected.len() as u64;
+        let mut installed = false;
+        let error =
+            super::write_recovered_journal(&directory.path, &candidates, &mut installed, size - 1)
+                .expect_err("second line would put us one byte over");
+        assert!(matches!(error, crate::error::Error::InvalidFormat { .. }));
+        assert!(!installed);
+        assert!(!directory.path.join("journal.log.recovered").exists());
+        assert_eq!(std::fs::read(&path).expect("unchanged journal"), original);
+        assert_content(&directory.path, "Backup Source");
+
+        super::write_recovered_journal(&directory.path, &candidates, &mut installed, size)
+            .expect("exact fit");
+        assert!(installed);
+        assert_eq!(
+            std::fs::read_to_string(&path).expect("replacement"),
+            expected
+        );
+        assert_content(&directory.path, "Backup Source");
+    }
+
+    #[test]
     fn write_recovered_journal_cleans_up_staging_file_on_rename_error() {
         let directory = TestDirectory::new("recover-staging-cleanup");
         populate(&directory.path);
@@ -381,8 +429,13 @@ mod tests {
             timestamp_milliseconds: 123,
         };
         let mut installed = false;
-        let error = super::write_recovered_journal(&directory.path, &[candidate], &mut installed)
-            .expect_err("rename over directory must fail");
+        let error = super::write_recovered_journal(
+            &directory.path,
+            &[candidate],
+            &mut installed,
+            super::MAX_JOURNAL_BYTES,
+        )
+        .expect_err("rename over directory must fail");
         let _ = error;
         assert!(!installed);
         assert!(

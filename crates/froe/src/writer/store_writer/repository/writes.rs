@@ -6,6 +6,7 @@
 //! of it.
 
 use super::*;
+use crate::journal::MAX_JOURNAL_BYTES;
 use crate::writer::store_writer::file_identity::{FileAccess, open_regular_file_no_follow};
 
 #[cfg(test)]
@@ -380,6 +381,8 @@ impl WritableRepository {
     /// journal line, fdatasynced. Pending segment bytes are forced to
     /// disk even when the head is unchanged, exactly like Java's
     /// `flush()`; only the journal line is conditional.
+    /// If the entry would exceed the journal size limit, the in-memory
+    /// head returns to the last durable head when one exists.
     pub fn flush(&self) -> Result<()> {
         let mut state = self.lock_write_state();
         let head_moved = state.persisted_head != Some(state.head);
@@ -438,6 +441,18 @@ impl WritableRepository {
             line
         };
         let journal_len_before = state.journal_file.metadata()?.len();
+        if journal_len_before.saturating_add(entry_bytes.len() as u64) > MAX_JOURNAL_BYTES {
+            // Restore under the same lock as the size check. Neither a later
+            // commit nor close() should publish the refused revision.
+            if let Some(persisted_head) = state.persisted_head {
+                state.head = persisted_head;
+            }
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "appending to journal.log would exceed maximum size of {MAX_JOURNAL_BYTES} bytes"
+                ),
+            });
+        }
         #[cfg(test)]
         invoke_flush_recertify_hook(FlushRecertifyHookPoint::BeforeJournalWrite);
         if let Some(certificate) = &finalized_session_certificate {

@@ -81,7 +81,7 @@ after which a normal AEM start consumes the result cleanly.
 | Feature | Java | froe | Status |
 | --- | --- | --- | --- |
 | Journal reading (backwards, tolerant) | `JournalReader` | `journal::read_journal` | **Implemented** |
-| Journal append and rewrite | `TarRevisions.doFlush`, `Compact` rewrite | `WritableRepository::flush` and the compaction's byte-preserving journal rewrite | **Implemented** |
+| Journal append and rewrite | `TarRevisions.doFlush`, `Compact` rewrite | `WritableRepository::flush` and the compaction's byte-preserving journal rewrite | **Implemented** (appends and recovered journals must fit the reader's 64 MiB limit) |
 | Record identifier string forms | `RecordId.fromString`/`toString10` | `journal::parse_record_identifier_text` | **Implemented** |
 | `gc.log` writing | `GCJournal.persist` | successful offline compaction appends and syncs Oak's seven-field line | **Implemented** (reduced form: no Oak-style no-op suppression; a run that does not compact leaves the file untouched) |
 | `gc.log` parsing | `GCJournal.read`, `readAll` | `gc_journal::{read_gc_journal, read_all_gc_journal, read_gc_journal_with_options, read_all_gc_journal_with_options}` | **Implemented** (six/seven-field layouts, Java split/numeric fallbacks, line-ending and unreadable-file behavior; streaming readers default to 64 MiB/file, 1 MiB/line, and 250,000 entries, with constructible custom limits and typed errors; default wrappers preserve Oak's I/O/decoding fallback but surface froe-only limit failures) |
