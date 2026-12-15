@@ -439,7 +439,11 @@ impl Selectors for QuerySelectors<'_, '_> {
         if for_this {
             state.join_condition = Some(condition.clone());
         }
-        state.all_join_conditions.push(condition.clone());
+        // `push_down` skips `all_join_conditions` whenever either outer-join
+        // flag is set, and nothing clears those flags once set.
+        if !state.outer_left && !state.outer_right {
+            state.all_join_conditions.push(condition.clone());
+        }
         if is_parent {
             state.is_parent = true;
         }

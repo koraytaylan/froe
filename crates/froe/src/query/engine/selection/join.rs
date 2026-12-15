@@ -31,6 +31,10 @@ use super::SelectorExecutionPlan;
 /// depth.
 const MAX_INNER_JOIN_SELECTORS: usize = 64;
 
+/// The most total selectors [`JoinTree::prepare_query`] accepts across inner
+/// and outer joins before refusing (`R-query-heap`).
+const MAX_JOIN_SELECTORS: usize = MAX_INNER_JOIN_SELECTORS;
+
 /// The helpful `NullPointerException` of `QueryImpl.prepare` when no join
 /// condition links the next source (QE §8.4: `a INNER JOIN b LEFT OUTER
 /// JOIN c`).
@@ -268,6 +272,24 @@ impl JoinTree {
         list
     }
 
+    /// Total selectors in `source`, across `Inner`, `LeftOuter`, and
+    /// `RightOuter` joins.
+    fn selector_count(&self, source: Source) -> usize {
+        let mut count = 0;
+        let mut stack = vec![source];
+        while let Some(current) = stack.pop() {
+            match current {
+                Source::Selector(_) => count += 1,
+                Source::Join(join) => {
+                    let node = &self.joins[join];
+                    stack.push(node.right);
+                    stack.push(node.left);
+                }
+            }
+        }
+        count
+    }
+
     /// `getInnerJoinConditions()`: an inner join's own condition, then its
     /// left side's and its right side's; nothing for an outer join.
     pub(crate) fn inner_join_conditions(&self, source: Source) -> Vec<JoinCondition> {
@@ -293,10 +315,10 @@ impl JoinTree {
     ///
     /// # Errors
     ///
-    /// What planning raises, `R-query-heap` when the inner-join selector
-    /// count exceeds [`MAX_INNER_JOIN_SELECTORS`], or the
-    /// `NullPointerException` Oak throws when no join condition links a
-    /// remaining source (QE §8.4).
+    /// What planning raises, `R-query-heap` when the inner-join or total join
+    /// selector count exceeds [`MAX_INNER_JOIN_SELECTORS`] /
+    /// [`MAX_JOIN_SELECTORS`], or the `NullPointerException` Oak throws when no
+    /// join condition links a remaining source (QE §8.4).
     pub(crate) fn prepare_query(
         &mut self,
         selectors: &mut dyn Selectors,
@@ -312,6 +334,13 @@ impl JoinTree {
                     "inner join has {} selectors, exceeding limit of {MAX_INNER_JOIN_SELECTORS}",
                     sources.len()
                 ),
+            ));
+        }
+        let total = self.selector_count(self.root);
+        if total > MAX_JOIN_SELECTORS {
+            return Err(QueryError::refused(
+                "R-query-heap",
+                format!("join has {total} selectors, exceeding limit of {MAX_JOIN_SELECTORS}"),
             ));
         }
         if sources.len() <= 1 {
@@ -865,6 +894,10 @@ mod regression_tests {
     }
 
     fn build_chain_tree(count: usize) -> (JoinTree, StubSelectors) {
+        build_typed_chain_tree(count, JoinType::Inner)
+    }
+
+    fn build_typed_chain_tree(count: usize, join_type: JoinType) -> (JoinTree, StubSelectors) {
         let names: Vec<String> = (0..count).map(|i| format!("s{i}")).collect();
         let items: Vec<(&str, f64, f64)> = names.iter().map(|n| (n.as_str(), 10.0, 1.0)).collect();
         let selectors = StubSelectors::new(&items);
@@ -879,12 +912,7 @@ mod regression_tests {
                 child: names[i].clone(),
                 parent: names[i - 1].clone(),
             };
-            root = tree.push(JoinNode::new(
-                root,
-                Source::Selector(i),
-                JoinType::Inner,
-                cond,
-            ));
+            root = tree.push(JoinNode::new(root, Source::Selector(i), join_type, cond));
         }
         tree.root = root;
         (tree, selectors)
@@ -919,6 +947,30 @@ mod regression_tests {
             .prepare_query(&mut over_selectors)
             .expect_err("refused");
         assert_eq!(error.refusal, Some("R-query-heap"));
+    }
+
+    #[test]
+    fn outer_join_selector_cap_allows_limit_and_refuses_above() {
+        for join_type in [JoinType::LeftOuter, JoinType::RightOuter] {
+            let (mut ok_tree, mut ok_selectors) =
+                build_typed_chain_tree(MAX_JOIN_SELECTORS, join_type);
+            assert!(ok_tree.prepare_query(&mut ok_selectors).is_ok());
+
+            let (mut over_tree, mut over_selectors) =
+                build_typed_chain_tree(MAX_JOIN_SELECTORS + 1, join_type);
+            let error = over_tree
+                .prepare_query(&mut over_selectors)
+                .expect_err("refused");
+            assert_eq!(error.refusal, Some("R-query-heap"));
+
+            let (mut deep_tree, mut deep_selectors) = build_typed_chain_tree(4_000, join_type);
+            let started = Instant::now();
+            let deep_error = deep_tree
+                .prepare_query(&mut deep_selectors)
+                .expect_err("refused");
+            assert_eq!(deep_error.refusal, Some("R-query-heap"));
+            assert!(started.elapsed().as_secs_f64() < 1.0);
+        }
     }
 
     #[test]
