@@ -75,6 +75,8 @@ impl Drop for TouchedChildren {
 #[derive(Debug, Default)]
 pub(crate) struct SessionBuilder {
     root: TouchedChildren,
+    /// The batch's file inputs for child-order conversions.
+    pub(super) binary_files: super::BinaryFiles,
     update_count: u32,
     /// The root flushes so far: each writes the session's state, which a
     /// name only Java holds does not survive ([`crate::java_name`]).

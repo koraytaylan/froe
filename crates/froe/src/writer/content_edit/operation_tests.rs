@@ -87,6 +87,55 @@ fn title(directory: &Path, at: &str) -> Option<String> {
 
 const SET_TITLE: &str = r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Welcome"}}"#;
 
+pub(crate) fn set_binary_file(at: &str, name: &str, file: &Path) -> super::Operation {
+    use super::{BinarySource, ContentPath, Operation, TypedProperty, TypedValue};
+
+    Operation::Set {
+        path: ContentPath::parse(at).unwrap(),
+        name: name.to_owned(),
+        property: TypedProperty::single(TypedValue::Binary(BinarySource::File(file.to_owned()))),
+    }
+}
+
+pub(crate) fn assert_changed_binary_refused(prepared: PreparedEdit, file: &Path) {
+    let directory = prepared.plan().directory.clone();
+    let journal = directory.join("journal.log");
+    let before = std::fs::read(&journal).unwrap();
+    let original = head(&directory);
+    let error = prepared.apply().expect_err("a changed file was applied");
+    let EditError::Store(crate::Error::InputOutput(source)) = error else {
+        panic!("unexpected error: {error}")
+    };
+    assert_eq!(source.kind(), std::io::ErrorKind::InvalidData);
+    assert!(source.to_string().contains(&file.display().to_string()));
+    assert_eq!(std::fs::read(journal).unwrap(), before);
+    assert_eq!(head(&directory), original);
+}
+
+#[test]
+fn a_segment_binary_replaced_after_prepare_is_refused_even_with_the_same_crc32() {
+    let scratch = Scratch::new("changed-segment-file");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("input.bin");
+    let first = 0xd864_e513_c84f_3927_u64.to_be_bytes();
+    let other = 0xd75a_8092_50bb_9ad3_u64.to_be_bytes();
+    assert_eq!(
+        crate::checksum::crc32(&first),
+        crate::checksum::crc32(&other)
+    );
+    std::fs::write(&file, first).unwrap();
+    let prepared = PreparedEdit::prepare(
+        &store,
+        vec![set_binary_file("/content/page", "data", &file)],
+        EditOptions::default(),
+    )
+    .unwrap();
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, other).unwrap();
+    assert_changed_binary_refused(prepared, &file);
+}
+
 #[test]
 fn a_dry_run_writes_nothing_and_creates_no_lock() {
     let scratch = Scratch::new("dry-run");

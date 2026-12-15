@@ -9,10 +9,12 @@ use crate::content::value::{BinaryValue, read_binary_content, read_binary_value}
 use crate::sha256::{Sha256, lower_hex};
 use crate::store::Repository;
 use crate::writer::content_edit::fixture::{operations, writer};
-use crate::writer::content_edit::operation_tests::{Scratch, write_edit_fixture};
+use crate::writer::content_edit::operation_tests::{
+    Scratch, assert_changed_binary_refused, set_binary_file, write_edit_fixture,
+};
 use crate::writer::content_edit::problem::EditProblem;
 use crate::writer::content_edit::tree::binary::write_binary_value;
-use crate::writer::content_edit::{EditError, EditOptions, apply_edit, plan_edit};
+use crate::writer::content_edit::{EditError, EditOptions, PreparedEdit, apply_edit, plan_edit};
 
 fn content(length: usize) -> Vec<u8> {
     (0..length).map(|index| (index % 251) as u8).collect()
@@ -533,27 +535,54 @@ fn every_created_binary_leaves_its_record_and_tracker_line() {
 #[test]
 fn binaries_created_under_the_lock_other_than_the_plans_are_refused() {
     let scratch = Scratch::new("created-binaries-changed");
-    let (store, _tracker, data_store) = tracked_store(&scratch);
+    let (store, tracker, data_store) = tracked_store(&scratch);
     let file = scratch.0.join("a.bin");
-    std::fs::write(&file, content(20_000)).unwrap();
+    let mut bytes = content(300_000);
+    std::fs::write(&file, &bytes).unwrap();
     let options = EditOptions {
         data_store: Some(DataStoreOptions::new(&data_store)),
+        auto_version: false,
         ..EditOptions::default()
     };
-    let prepared = crate::writer::content_edit::PreparedEdit::prepare(
+    let prepared = PreparedEdit::prepare(
         &store,
-        operations(&[&set_binary("p", &file)]),
+        vec![set_binary_file("/content/page", "p", &file)],
         options,
     )
     .unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, bytes).unwrap();
+    assert_changed_binary_refused(prepared, &file);
+    assert_eq!(files_below(&data_store), Vec::<PathBuf>::new());
+    assert_eq!(tracked_lines(&tracker), Vec::<String>::new());
+}
+
+#[test]
+fn a_changed_file_cannot_create_an_unpublished_data_store_record() {
+    let scratch = Scratch::new("changed-unpublished");
+    let (store, tracker, data_store) = tracked_store(&scratch);
+    let file = scratch.0.join("a.bin");
+    std::fs::write(&file, content(20_000)).unwrap();
+    let prepared = PreparedEdit::prepare(
+        &store,
+        vec![
+            set_binary_file("/content/page", "p", &file),
+            crate::writer::content_edit::Operation::RemoveProperty {
+                path: crate::writer::content_edit::ContentPath::parse("/content/page").unwrap(),
+                name: "p".to_owned(),
+            },
+        ],
+        EditOptions {
+            data_store: Some(DataStoreOptions::new(&data_store)),
+            ..EditOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(prepared.plan().is_empty());
     std::fs::write(&file, content(21_000)).unwrap();
-    let error = prepared
-        .apply()
-        .expect_err("a binary the plan never showed was created");
-    assert!(
-        error.to_string().contains("created other binaries"),
-        "{error}"
-    );
+    assert_changed_binary_refused(prepared, &file);
+    assert_eq!(files_below(&data_store), Vec::<PathBuf>::new());
+    assert_eq!(tracked_lines(&tracker), Vec::<String>::new());
 }
 
 #[cfg(unix)]

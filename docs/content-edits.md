@@ -407,7 +407,12 @@ as they are to Oak.
 
 Binary sources:
 
-- `{"file":"./x.png"}` — streamed from a file when the batch is applied.
+- `{"file":"./x.png"}` — streamed from a file. The locked plan records
+  the SHA-256 of each file it reads. Every subsequent read checks the bytes
+  as they stream, including conversions and writes to a data store. If the
+  content differs, froe stops before publishing the head or placing the
+  changed data-store record. Run the command again to review the new
+  content. A separate `--dry-run` does not pin files for a later command.
 - `{"base64":"…"}` — standard padded base64 carried in the line.
 - `{"record":"<segment-uuid>.<record>","length":n}` — an existing
   segment-stored binary kept by record identity; this is what `froe get`

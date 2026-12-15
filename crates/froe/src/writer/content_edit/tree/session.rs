@@ -453,12 +453,7 @@ fn binary_content(
                 values.push(value.clone());
                 continue;
             }
-            BinarySource::File(file) => std::fs::read(file).map_err(|error| {
-                crate::error::Error::InputOutput(std::io::Error::new(
-                    error.kind(),
-                    format!("{}: {error}", file.display()),
-                ))
-            })?,
+            BinarySource::File(file) => session.values.binary_files.read(file)?,
             BinarySource::Preserved { record, .. } => {
                 match crate::content::value::read_binary_value(session.provider, *record)? {
                     crate::content::value::BinaryValue::External { blob_identifier } => {

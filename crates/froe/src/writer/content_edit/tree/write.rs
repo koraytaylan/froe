@@ -123,6 +123,7 @@ impl EditTree<'_> {
             nodes_written: 0,
             binaries: Vec::new(),
             current: None,
+            binary_files: self.values.binary_files.clone(),
             data_store,
             orders,
             maps: self.committed_maps(),
@@ -163,6 +164,7 @@ impl EditTree<'_> {
         let provider = self.provider();
         let path = ContentPath::parse(&format!("/{}", segments.join("/")))
             .unwrap_or_else(|_| ContentPath::root());
+        let binary_files = self.values.binary_files.clone();
         let Some(node) = self.node_at_segments(segments, false)? else {
             return Ok(None);
         };
@@ -173,6 +175,7 @@ impl EditTree<'_> {
             nodes_written: 0,
             binaries: Vec::new(),
             current: None,
+            binary_files,
             data_store: None,
             orders: Vec::new(),
             maps: Vec::new(),
@@ -189,6 +192,7 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     binaries: Vec<WrittenBinary>,
     /// The property being written, for naming its binaries.
     current: Option<(ContentPath, String)>,
+    binary_files: super::BinaryFiles,
     /// Where binaries of at least 16 512 bytes go, if not to segments.
     data_store: Option<&'write DataStore>,
     /// Paths whose children are written in the order given, the rest
@@ -504,19 +508,11 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
             BinarySource::Inline(bytes) => {
                 super::binary::write_binary_value(self.writer, bytes.as_slice(), self.data_store)?
             }
-            BinarySource::File(path) => {
-                let file = std::fs::File::open(path).map_err(|error| {
-                    crate::error::Error::InputOutput(std::io::Error::new(
-                        error.kind(),
-                        format!("{}: {error}", path.display()),
-                    ))
-                })?;
-                super::binary::write_binary_value(
-                    self.writer,
-                    std::io::BufReader::new(file),
-                    self.data_store,
-                )?
-            }
+            BinarySource::File(path) => super::binary::write_binary_value(
+                self.writer,
+                self.binary_files.open(path)?,
+                self.data_store,
+            )?,
         };
         let (path, property) = self
             .current

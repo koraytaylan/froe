@@ -52,11 +52,12 @@ fn converted_names(
     provider: &dyn SegmentProvider,
     property: &TypedProperty,
     path: &ContentPath,
+    files: &super::BinaryFiles,
 ) -> EditResult<Vec<String>> {
     property
         .values()
         .iter()
-        .map(|value| value_text(provider, value, path))
+        .map(|value| value_text(provider, value, path, files))
         .collect()
 }
 
@@ -65,6 +66,7 @@ fn value_text(
     provider: &dyn SegmentProvider,
     value: &TypedValue,
     path: &ContentPath,
+    files: &super::BinaryFiles,
 ) -> EditResult<String> {
     Ok(match value {
         TypedValue::String(text)
@@ -92,12 +94,7 @@ fn value_text(
                     }
                 }
                 BinarySource::External { identifier } => external(identifier, path)?,
-                BinarySource::File(file) => std::fs::read(file).map_err(|error| {
-                    crate::error::Error::InputOutput(std::io::Error::new(
-                        error.kind(),
-                        format!("{}: {error}", file.display()),
-                    ))
-                })?,
+                BinarySource::File(file) => files.read(file)?,
             };
             String::from_utf8_lossy(&bytes).into_owned()
         }
@@ -123,9 +120,10 @@ pub(crate) fn child_order(
     provider: &dyn SegmentProvider,
     node: &EditedNode,
     path: &ContentPath,
+    files: &super::BinaryFiles,
 ) -> EditResult<Option<Vec<String>>> {
     match edited_property(provider, node, CHILD_ORDER)? {
-        Some(order) => converted_names(provider, &order, path).map(Some),
+        Some(order) => converted_names(provider, &order, path, files).map(Some),
         None => Ok(None),
     }
 }
@@ -148,7 +146,7 @@ pub(crate) fn remove_from_child_order(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, parent_path)? {
+    if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
         let order = order.into_iter().filter(|listed| listed != name).collect();
         session.update(parent_path);
         set_child_order(provider, parent, order)?;
@@ -165,7 +163,7 @@ pub(crate) fn append_to_child_order(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, parent_path)? {
+    if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
         let mut order: Vec<String> = order.into_iter().filter(|listed| listed != name).collect();
         order.push(name.to_owned());
         session.update(parent_path);
@@ -183,7 +181,12 @@ pub(crate) fn append_to_child_order_of_root_write(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, parent_path)? {
+    if let Some(order) = child_order(
+        provider,
+        parent,
+        parent_path,
+        &super::BinaryFiles::default(),
+    )? {
         let mut order: Vec<String> = order.into_iter().filter(|listed| listed != name).collect();
         order.push(name.to_owned());
         set_child_order(provider, parent, order)?;

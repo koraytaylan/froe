@@ -12,11 +12,15 @@
 //! new binary content (§6.2, **R-external-blob-store**). Existing external
 //! references are carried by identity.
 
+use std::collections::HashMap;
 use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use crate::checksum::Crc32;
 use crate::error::Result;
 use crate::segment::record::RecordIdentifier;
+use crate::sha256::Sha256;
 use crate::tar_archive::TarArchiveReader;
 use crate::writer::content_edit::model::{BinarySource, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditResult};
@@ -24,6 +28,88 @@ use crate::writer::record_writer::{MEDIUM_VALUE_LIMIT, RecordWriter, SegmentSink
 
 use super::EditTree;
 use super::data_store::DataStore;
+
+/// One SHA-256 per source path, shared across the plan's trial commits,
+/// conversions and writes. Once sealed, even the first read of an
+/// unplanned source fails. The file itself is outside the repository lock.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct BinaryFiles {
+    digests: Arc<Mutex<HashMap<PathBuf, [u8; 32]>>>,
+    sealed: bool,
+}
+
+impl BinaryFiles {
+    pub(crate) fn seal(&mut self) {
+        self.sealed = true;
+    }
+
+    /// Hash the stream the consumer actually reads. A separate check of
+    /// the path before staging would still let a replacement slip through.
+    pub(super) fn open<'file>(&'file self, path: &'file Path) -> Result<impl Read + 'file> {
+        let file = std::fs::File::open(path).map_err(|error| {
+            crate::error::Error::InputOutput(std::io::Error::new(
+                error.kind(),
+                format!("{}: {error}", path.display()),
+            ))
+        })?;
+        Ok(BinaryFile {
+            reader: std::io::BufReader::new(file),
+            path,
+            files: self,
+            digest: Sha256::new(),
+        })
+    }
+
+    /// A JCR conversion that needs the whole value as text.
+    pub(super) fn read(&self, path: &Path) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.open(path)?.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn check(&self, path: &Path, digest: [u8; 32]) -> std::io::Result<()> {
+        let mut digests = self
+            .digests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match digests.get(path) {
+            Some(expected) if *expected == digest => Ok(()),
+            None if !self.sealed => {
+                digests.insert(path.to_owned(), digest);
+                Ok(())
+            }
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "{}: binary file differs from the planned content",
+                    path.display()
+                ),
+            )),
+        }
+    }
+}
+
+/// Consumers drain the file, including the data-store writer before it
+/// places its temporary record (§6.5). Reject a mismatch at that EOF so
+/// even a batch with no head move cannot place the replacement.
+struct BinaryFile<'file> {
+    reader: std::io::BufReader<std::fs::File>,
+    path: &'file Path,
+    files: &'file BinaryFiles,
+    digest: Sha256,
+}
+
+impl Read for BinaryFile<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buffer)?;
+        if read == 0 && !buffer.is_empty() {
+            self.files.check(self.path, self.digest.clone().finish())?;
+        } else {
+            self.digest.update(&buffer[..read]);
+        }
+        Ok(read)
+    }
+}
 
 /// Counts and checksums what passes through.
 struct Measured<Inner> {
@@ -121,12 +207,14 @@ pub(super) fn write_binary_value<Sink: SegmentSink>(
 pub(crate) fn create_binaries(
     operation: &crate::writer::content_edit::model::Operation,
     data_store: &DataStore,
+    files: &BinaryFiles,
 ) -> Result<Vec<String>> {
     use crate::writer::content_edit::model::{NodeSpec, Operation};
 
     fn property_ids(
         property: &TypedProperty,
         data_store: &DataStore,
+        files: &BinaryFiles,
         ids: &mut Vec<String>,
     ) -> Result<()> {
         for value in property.values() {
@@ -135,15 +223,7 @@ pub(crate) fn create_binaries(
             };
             let identifier = match source {
                 BinarySource::Inline(bytes) => create_binary(bytes.as_slice(), data_store)?,
-                BinarySource::File(path) => {
-                    let file = std::fs::File::open(path).map_err(|error| {
-                        crate::error::Error::InputOutput(std::io::Error::new(
-                            error.kind(),
-                            format!("{}: {error}", path.display()),
-                        ))
-                    })?;
-                    create_binary(std::io::BufReader::new(file), data_store)?
-                }
+                BinarySource::File(path) => create_binary(files.open(path)?, data_store)?,
                 BinarySource::Preserved { .. } | BinarySource::External { .. } => None,
             };
             ids.extend(identifier);
@@ -151,20 +231,25 @@ pub(crate) fn create_binaries(
         Ok(())
     }
 
-    fn spec_ids(spec: &NodeSpec, data_store: &DataStore, ids: &mut Vec<String>) -> Result<()> {
+    fn spec_ids(
+        spec: &NodeSpec,
+        data_store: &DataStore,
+        files: &BinaryFiles,
+        ids: &mut Vec<String>,
+    ) -> Result<()> {
         for (_, property) in &spec.properties {
-            property_ids(property, data_store, ids)?;
+            property_ids(property, data_store, files, ids)?;
         }
         for (_, child) in &spec.children {
-            spec_ids(child, data_store, ids)?;
+            spec_ids(child, data_store, files, ids)?;
         }
         Ok(())
     }
 
     let mut ids = Vec::new();
     match operation {
-        Operation::Set { property, .. } => property_ids(property, data_store, &mut ids)?,
-        Operation::AddNode { node, .. } => spec_ids(node, data_store, &mut ids)?,
+        Operation::Set { property, .. } => property_ids(property, data_store, files, &mut ids)?,
+        Operation::AddNode { node, .. } => spec_ids(node, data_store, files, &mut ids)?,
         _ => {}
     }
     Ok(ids)

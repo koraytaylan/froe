@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 use crate::error::Result;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
-use crate::writer::content_edit::tree::DataStore;
+use crate::writer::content_edit::tree::{BinaryFiles, DataStore};
 
 /// The user id an administrative Oak session reports, and froe's default.
 pub const DEFAULT_USER: &str = "admin";
@@ -226,6 +226,8 @@ pub(crate) struct SessionValues {
     /// The `FileDataStore` existing external binaries are read from when a
     /// conversion needs their content.
     data_store: Option<DataStore>,
+    /// File content pinned across every read, trial commits included.
+    pub(crate) binary_files: BinaryFiles,
     /// Whether the store uses an external blob store none is named for, so
     /// new binary content — index files included — has nowhere to go.
     external_blob_store_unnamed: bool,
@@ -262,6 +264,7 @@ impl SessionValues {
             log: Vec::new(),
             pins: Arc::default(),
             data_store: None,
+            binary_files: BinaryFiles::default(),
             external_blob_store_unnamed: false,
             extraction: std::sync::Arc::default(),
         }

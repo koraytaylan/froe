@@ -7,7 +7,9 @@
 use super::{PreparedEdit, apply_edit, verify_after_reopen, verify_published};
 use crate::store::Repository;
 use crate::writer::content_edit::fixture::operations;
-use crate::writer::content_edit::operation_tests::{Scratch, files, write_edit_fixture};
+use crate::writer::content_edit::operation_tests::{
+    Scratch, assert_changed_binary_refused, files, set_binary_file, write_edit_fixture,
+};
 use crate::writer::content_edit::session::values::GeneratedKind;
 use crate::writer::content_edit::{EditOptions, StagedBatch};
 
@@ -83,6 +85,49 @@ fn values_generated_under_the_lock_other_than_the_plans_are_refused() {
     );
     assert_eq!(head(&scratch.0), head_before);
     assert!(!has_node(&scratch.0, "/content/n"));
+}
+
+#[test]
+fn a_file_absent_from_the_locked_plan_cannot_supply_applied_bytes() {
+    let scratch = Scratch::new("unplanned-file");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("unplanned.bin");
+    std::fs::write(&file, b"new").unwrap();
+    let mut prepared =
+        PreparedEdit::prepare(&store, operations(&[SET_TITLE]), EditOptions::default()).unwrap();
+    prepared.operations = vec![set_binary_file("/content/page", "data", &file)];
+    assert_changed_binary_refused(prepared, &file);
+}
+
+#[test]
+fn created_blob_ids_must_match_even_when_the_file_is_unchanged() {
+    let scratch = Scratch::new("changed-blob-plan");
+    let store = scratch.0.join("store");
+    let data_store = scratch.0.join("datastore");
+    std::fs::create_dir(&data_store).unwrap();
+    write_edit_fixture(&store);
+    let file = scratch.0.join("data.bin");
+    std::fs::write(&file, vec![7; 16_512]).unwrap();
+    let mut prepared = PreparedEdit::prepare(
+        &store,
+        vec![set_binary_file("/content/page", "data", &file)],
+        EditOptions {
+            data_store: Some(super::DataStoreOptions::new(data_store)),
+            ..EditOptions::default()
+        },
+    )
+    .unwrap();
+    let original = prepared.plan.staged.head_before;
+    prepared.plan.staged.created_binaries.clear();
+    let error = prepared
+        .apply()
+        .expect_err("the unplanned id was published");
+    assert!(
+        error.to_string().contains("created other binaries"),
+        "{error}"
+    );
+    assert_eq!(head(&store), original);
 }
 
 /// An applied `SET_TITLE`: the store, its outcome's batch and heads.

@@ -273,8 +273,12 @@ impl Batch<'_> {
             tree.apply(index, operation)?;
             if let Some(data_store) = self.data_store() {
                 created.extend(
-                    crate::writer::content_edit::tree::create_binaries(operation, data_store)
-                        .map_err(|error| EditError::from(error).at_operation(index))?,
+                    crate::writer::content_edit::tree::create_binaries(
+                        operation,
+                        data_store,
+                        &self.session.binary_files,
+                    )
+                    .map_err(|error| EditError::from(error).at_operation(index))?,
                 );
             }
         }

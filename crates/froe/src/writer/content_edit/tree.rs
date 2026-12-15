@@ -68,7 +68,7 @@ use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues
 use crate::writer::content_edit::snapshot::typed_property;
 use crate::writer::content_edit::version::CheckedInPolicy;
 
-pub(crate) use binary::{create_binaries, uses_external_blob_store};
+pub(crate) use binary::{BinaryFiles, create_binaries, uses_external_blob_store};
 pub(crate) use blob_id_tracker::track_blob_identifiers;
 pub(crate) use child_order::append_to_child_order_of_root_write;
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
@@ -309,6 +309,7 @@ impl<'provider> EditTree<'provider> {
 
     /// Gives the session the user id and clock the batch runs with.
     pub(crate) fn set_session_values(&mut self, values: SessionValues) {
+        self.session.binary_files = values.binary_files.clone();
         self.values = values;
     }
 

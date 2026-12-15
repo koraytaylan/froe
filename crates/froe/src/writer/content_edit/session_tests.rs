@@ -249,6 +249,25 @@ fn a_typeless_child_of_a_node_validated_in_full_fails_constraint_one() {
 }
 
 #[test]
+fn a_replaced_binary_is_refused_even_when_converted_to_a_string() {
+    use super::operation_tests::{assert_changed_binary_refused, set_binary_file};
+
+    let scratch = fixture("changed-converted-file");
+    let input = Scratch::new("converted-file");
+    let file = input.0.join("input.bin");
+    std::fs::write(&file, b"hi").unwrap();
+    let prepared = super::PreparedEdit::prepare(
+        &scratch.0,
+        vec![set_binary_file("/content/strict", "pattern", &file)],
+        options(),
+    )
+    .unwrap();
+    assert_eq!(prepared.plan().staged.binaries.len(), 0);
+    std::fs::write(&file, b"ho").unwrap();
+    assert_changed_binary_refused(prepared, &file);
+}
+
+#[test]
 fn an_external_binary_converted_to_a_string_is_read_from_its_blob_store() {
     // `pattern` requires STRING: Oak reads the binary's content
     // (`Conversions.convert(Blob).toString()`). An in-memory `0x` id carries

@@ -34,7 +34,8 @@ use crate::writer::content_edit::session::values::{
     DEFAULT_USER, GeneratedValue, SessionValues, host_now,
 };
 use crate::writer::content_edit::tree::{
-    ChangeScope, DataStore, DataStoreOptions, track_blob_identifiers, uses_external_blob_store,
+    BinaryFiles, ChangeScope, DataStore, DataStoreOptions, track_blob_identifiers,
+    uses_external_blob_store,
 };
 use crate::writer::maintenance::{
     DirectoryFingerprint, canonical_repository_directory, directory_fingerprint,
@@ -216,7 +217,7 @@ fn plan_over(
     operations: &[Operation],
     options: &EditOptions,
     data_store: Option<&DataStore>,
-) -> EditResult<EditPlan> {
+) -> EditResult<(EditPlan, BinaryFiles)> {
     let head = repository.head_record_identifier();
     check_expected_head(head, options)?;
     let staged_segments = StagedSegments::new(repository);
@@ -236,11 +237,12 @@ fn plan_over(
         options.auto_version,
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )?;
-    Ok(EditPlan {
+    let plan = EditPlan {
         directory: directory.to_owned(),
         staged,
         external_blob_store: external,
-    })
+    };
+    Ok((plan, session.binary_files))
 }
 
 /// Plans a batch without taking the lock or writing a byte: the dry run.
@@ -261,6 +263,7 @@ pub fn plan_edit(
         options,
         data_store.as_ref(),
     )
+    .map(|(plan, _)| plan)
 }
 
 /// A batch planned under the repository lock, ready to apply.
@@ -273,6 +276,7 @@ pub struct PreparedEdit {
     certified_archive_number: u32,
     repository_lock: Arc<RepositoryLock>,
     data_store: Option<DataStore>,
+    binary_files: BinaryFiles,
 }
 
 /// What an applied batch did.
@@ -296,6 +300,8 @@ impl EditOutcome {
 
 impl PreparedEdit {
     /// Takes the lock, runs every gate, and replans the batch from disk.
+    /// Pins the SHA-256 of each file the batch reads. Applying the batch
+    /// refuses any different content read from those paths.
     pub fn prepare(
         directory: &Path,
         operations: Vec<Operation>,
@@ -316,13 +322,14 @@ impl PreparedEdit {
 
         let repository = Repository::open_regular(&directory)?;
         let data_store = open_data_store(&repository, &options)?;
-        let plan = plan_over(
+        let (plan, mut binary_files) = plan_over(
             &directory,
             &repository,
             &operations,
             &options,
             data_store.as_ref(),
         )?;
+        binary_files.seal();
         drop(repository);
         probe(AFTER_LOCK)?;
         let fingerprint = directory_fingerprint(&directory)?;
@@ -338,6 +345,7 @@ impl PreparedEdit {
             certified_archive_number,
             repository_lock,
             data_store,
+            binary_files,
         })
     }
 
@@ -423,7 +431,9 @@ impl PreparedEdit {
         let mut created = Vec::new();
         for operation in &self.operations {
             created.extend(crate::writer::content_edit::tree::create_binaries(
-                operation, &writing,
+                operation,
+                &writing,
+                &self.binary_files,
             )?);
         }
         if created != self.plan.staged.created_binaries {
@@ -464,10 +474,11 @@ impl PreparedEdit {
         let data_store = self.data_store.as_ref().map(DataStore::writing);
         // The apply replays its plan's draws, so what was shown and
         // confirmed is what is published.
-        let session = self
+        let mut session = self
             .options
             .session_values()?
             .with_pins(&self.plan.staged.generated);
+        session.binary_files = self.binary_files.clone();
         let staged = stage(
             store,
             head_before,
