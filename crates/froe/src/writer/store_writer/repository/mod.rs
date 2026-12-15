@@ -223,7 +223,7 @@ impl WritableRepository {
         // lock, prove eligibility before creating one. Repeat under the
         // lock, since a live writer can change the head between opens.
         if !directory.join("repo.lock").try_exists()? {
-            crate::store::Repository::open_regular(directory)?.content_root()?;
+            validate_existing_content_root(directory)?;
         }
         Self::open_store(directory, observer, false)
     }
@@ -244,7 +244,7 @@ impl WritableRepository {
         if !allow_bootstrap {
             // Check that the record itself resolves before manifest
             // upgrade, generation cleanup or on-disk index recovery.
-            crate::store::Repository::open_regular(directory)?.content_root()?;
+            validate_existing_content_root(directory)?;
         }
         let journal_path = directory.join("journal.log");
         let journal_entries = match read_journal_regular_file(&journal_path) {
@@ -542,6 +542,20 @@ impl WritableRepository {
     pub(crate) fn upgrade_manifest_atomically_if_version_one(directory: &Path) -> Result<()> {
         crate::writer::maintenance::manifest::upgrade_manifest_atomically(directory)
     }
+}
+
+fn validate_existing_content_root(directory: &Path) -> Result<()> {
+    let repository = crate::store::Repository::open_regular(directory)?;
+    let root = repository.content_root()?;
+    let identifier = root.record_identifier();
+    let segment = repository.segment(identifier.segment)?;
+    if segment.structure.record_type(identifier.record_number) != Some(RecordType::Node) {
+        return Err(Error::InvalidFormat {
+            details: format!("content root {identifier} does not resolve to a node record"),
+        });
+    }
+    root.template()?;
+    Ok(())
 }
 
 pub(super) struct UncommittedManifestUpgrade {

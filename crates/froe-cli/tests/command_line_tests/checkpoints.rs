@@ -1,6 +1,9 @@
 //! Checkpoint commands operate on existing repositories only.
 
 use super::{TestDirectory, populate};
+use crate::filesystem_snapshot::directory_snapshot;
+use froe::writer::record_writer::ChildNodesToWrite;
+use froe::writer::store_writer::WritableRepository;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -88,4 +91,49 @@ fn checkpoint_commands_validate_the_head_before_writable_startup() {
         "store.version=1\n"
     );
     assert_eq!(std::fs::read_dir(path).unwrap().count(), 3);
+}
+
+#[test]
+fn checkpoint_commands_reject_missing_content_root_records_before_writable_startup() {
+    let directory = TestDirectory::new("checkpoint-missing-root-record");
+    let path = &directory.path;
+    let store = WritableRepository::open(path).expect("open store");
+    let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+    let mut missing_root = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+        .expect("write a node to identify the segment");
+    missing_root.record_number = 999_999;
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: missing_root,
+            },
+            &[],
+        )
+        .expect("write super-root");
+    assert_eq!(head.segment, missing_root.segment);
+    writer.finish().expect("finish writing records");
+    assert!(store.compare_and_set_head(store.head(), head));
+    store.close().expect("close store");
+
+    // A version-one manifest exposes any upgrade attempted under an existing lock.
+    std::fs::write(path.join("manifest"), "store.version=1\n").unwrap();
+    let lock = path.join("repo.lock");
+    for existing_lock in [true, false] {
+        if !existing_lock {
+            std::fs::remove_file(&lock).expect("remove repository lock");
+        }
+        let before = directory_snapshot(path);
+        let result = checkpoint(path, "create", &[]);
+        assert!(!result.status.success(), "{result:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr)
+                .contains(&format!("content root {missing_root}")),
+            "{result:?}"
+        );
+        assert_eq!(directory_snapshot(path), before);
+    }
 }
