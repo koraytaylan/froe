@@ -50,10 +50,11 @@ pub(super) fn extract(
     if let Some(language) = lookup::string(pdf.objects, pdf.catalog.dictionary(), "Lang")? {
         metadata.set(&names::LANGUAGE, &language);
     }
-    if let Some(form) = acro_form
-        && form::has_fields(pdf, form)?
-    {
-        metadata.set(&names::HAS_ACROFORM_FIELDS, "true");
+    if let Some(form) = acro_form {
+        let mut visits = 0;
+        if form::has_fields(pdf, form, &mut visits)? {
+            metadata.set(&names::HAS_ACROFORM_FIELDS, "true");
+        }
     }
     super::xmp::extract(pdf, metadata, charsets)?;
     document_information(pdf, metadata)?;
