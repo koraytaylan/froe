@@ -139,17 +139,17 @@ impl DigestSummary {
 
 /// Renders `repository` to `output` and returns what the run observed.
 ///
-/// Output is one line per node, `\n`-terminated:
+/// After the format header, output is one line per node, `\n`-terminated:
 ///
 /// ```text
-/// <path>\t<name>=<Type>[]:<value>\x1F<value>\t<name>=<Type>:<value>
+/// <path>\t<name>=<Type>[2]:<value>\x1F<value>\t<name>=<Type>:<value>
 /// ```
 ///
 /// Properties are separated by tabs and multiple values by `\x1F`, with
 /// those bytes — and backslash, newline and carriage return — escaped
 /// inside names and values, so the grammar survives any content.
 ///
-/// Binary values render as `<length>@<crc32>` over their content, so a
+/// Binary values render as `<length>/<bytes read>@<crc32>` over their content, so a
 /// binary that changed is a changed line rather than an unchanged record
 /// identifier. External blobs render as `external:<identifier>`, which is
 /// all the store itself knows about them.
@@ -189,6 +189,31 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
     excluded_property_prefixes: &[String],
     output: &mut Output,
 ) -> Result<DigestSummary> {
+    let summary = render_digest(
+        repository,
+        excluded_content_prefixes,
+        excluded_property_prefixes,
+        &mut |line| {
+            output
+                .write_all(line.as_bytes())
+                .map_err(Error::InputOutput)
+        },
+    )?;
+    output.flush()?;
+    Ok(summary)
+}
+
+mod comparison;
+pub use comparison::{DigestReport, PathSample, compare_repository_digest};
+
+const FORMAT_HEADER: &str = "#froe-digest\t2\n";
+
+fn render_digest(
+    repository: &Repository,
+    excluded_content_prefixes: &[String],
+    excluded_property_prefixes: &[String],
+    output: &mut dyn FnMut(&str) -> Result<()>,
+) -> Result<DigestSummary> {
     let mut normalized_excluded_content: Vec<String> = excluded_content_prefixes
         .iter()
         .map(|prefix| crate::content::normalized_path(prefix))
@@ -203,7 +228,7 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
         binary_checksums: BoundedCache::new(BINARY_CHECKSUM_CACHE_BUDGET_BYTES),
         excluded_property_prefixes,
     };
-    output.write_all(b"#froe-digest\t2\n")?;
+    output(FORMAT_HEADER)?;
     for (label, prefixes) in [
         ("#excluded", normalized_excluded_content.as_slice()),
         ("#excluded-properties", excluded_property_prefixes),
@@ -219,9 +244,7 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
             header.push_str(&escape(prefix));
         }
         header.push('\n');
-        output
-            .write_all(header.as_bytes())
-            .map_err(Error::InputOutput)?;
+        output(&header)?;
     }
 
     // The content tree first, so the commonest diff — a content change —
@@ -271,7 +294,6 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
             },
         )?;
 
-    output.flush().map_err(Error::InputOutput)?;
     Ok(summary)
 }
 
@@ -358,12 +380,12 @@ fn property_values_agree(left: &PropertyValues, right: &PropertyValues) -> bool 
 }
 
 impl Renderer<'_> {
-    fn walk_excluding<Output: Write + ?Sized>(
+    fn walk_excluding(
         &mut self,
         root: &NodeState<'_>,
         root_path: &str,
         excluded_prefixes: &[String],
-        output: &mut Output,
+        output: &mut dyn FnMut(&str) -> Result<()>,
         summary: &mut DigestSummary,
     ) -> Result<()> {
         let mut stack = vec![Step::Visit {
@@ -434,11 +456,11 @@ impl Renderer<'_> {
         Ok(())
     }
 
-    fn emit_node<Output: Write + ?Sized>(
+    fn emit_node(
         &mut self,
         node: &NodeState<'_>,
         path: &str,
-        output: &mut Output,
+        output: &mut dyn FnMut(&str) -> Result<()>,
         summary: &mut DigestSummary,
     ) -> Result<()> {
         summary.nodes += 1;
@@ -500,9 +522,7 @@ impl Renderer<'_> {
             }
         }
         line.push('\n');
-        output
-            .write_all(line.as_bytes())
-            .map_err(Error::InputOutput)?;
+        output(&line)?;
 
         // Lookup probes, after the line is emitted so the digest is
         // complete even when a probe reports a disagreement.
@@ -673,7 +693,9 @@ fn record_mismatch_line(
 }
 
 /// Tees a digest stream to an inner writer while comparing it line-by-line
-/// against a baseline reader in bounded memory.
+/// against a baseline reader in arbitrary path order. Memory grows with
+/// unmatched rows and differences. For canonical digests and a bounded
+/// report use [`compare_repository_digest`].
 ///
 /// Identical lines encountered in lockstep are discarded immediately without
 /// retaining either line; only unmatched lines remain in `pending_baseline`

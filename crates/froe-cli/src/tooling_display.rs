@@ -14,7 +14,7 @@ use froe::tooling::archive_debug::{
 };
 use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_head};
 use froe::tooling::digest::{
-    DigestDifference, DigestSummary, StreamingDigestWriter, digest_repository_excluding,
+    DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
 use froe::tooling::history::node_history_report_with_progress;
 use froe::tooling::search::SearchQuery;
@@ -322,15 +322,15 @@ pub(crate) fn print_digest(
 
     let baseline = std::fs::File::open(baseline_path)?;
     let baseline_reader = io::BufReader::new(&baseline);
-    let run = |output: &mut dyn io::Write| -> froe::Result<(DigestSummary, DigestDifference)> {
-        let mut writer = StreamingDigestWriter::new(output, baseline_reader);
-        let summary = digest_repository_excluding(
+    let run = |output: &mut dyn io::Write| -> froe::Result<(DigestSummary, DigestReport)> {
+        compare_repository_digest(
             &repository,
             exclude_subtrees,
             exclude_property_prefixes,
-            &mut writer,
-        )?;
-        Ok((summary, writer.finish()?))
+            output,
+            baseline_reader,
+            DIGEST_DIFFERENCE_REPORT_LIMIT,
+        )
     };
     let result = if let Some(path) = output_path {
         Some(write_digest_via_temp(
@@ -368,23 +368,21 @@ pub(crate) fn print_digest(
         let _ = writeln!(
             report,
             "content differs from the baseline: {} changed, {} removed, {} added",
-            difference.changed.len(),
-            difference.removed.len(),
-            difference.added.len()
+            difference.changed.count, difference.removed.count, difference.added.count
         );
-        for (label, paths) in [
+        for (label, sample) in [
             ("changed", &difference.changed),
             ("removed", &difference.removed),
             ("added", &difference.added),
         ] {
-            for node_path in paths.iter().take(DIGEST_DIFFERENCE_REPORT_LIMIT) {
+            for node_path in &sample.paths {
                 let _ = writeln!(report, "  {label} {}", sanitize_terminal_text(node_path));
             }
-            if paths.len() > DIGEST_DIFFERENCE_REPORT_LIMIT {
+            if sample.count > sample.paths.len() as u64 {
                 let _ = writeln!(
                     report,
                     "  ... and {} more {label}",
-                    paths.len() - DIGEST_DIFFERENCE_REPORT_LIMIT
+                    sample.count - sample.paths.len() as u64
                 );
             }
         }

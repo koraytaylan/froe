@@ -205,3 +205,35 @@ fn a_comparison_never_replaces_its_baseline_or_a_hard_link() {
         assert_eq!(std::fs::read(&baseline).unwrap(), original);
     }
 }
+
+#[test]
+fn the_cli_counts_all_changes_and_limits_examples_per_category() {
+    use std::fmt::Write as _;
+    let directory = TestDirectory::new("bounded");
+    let store = directory.path.join("store");
+    std::fs::create_dir(&store).unwrap();
+    commit_revision(&store, "new", &[]);
+    let baseline = directory.path.join("before");
+    let mut rows = String::from("#froe-digest\t2\n/\n");
+    for item in 0..1000 {
+        writeln!(rows, "/old{item:03}\ttitle=String:removed").unwrap();
+    }
+    rows.push_str("/shared\n#super-root\n");
+    std::fs::write(&baseline, rows).unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .arg("digest")
+        .arg(&store)
+        .arg("--baseline")
+        .arg(&baseline)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let report = String::from_utf8(result.stderr).unwrap();
+    assert!(
+        report.contains("0 changed, 1000 removed, 1 added"),
+        "{report}"
+    );
+    assert_eq!(report.matches("  removed /old").count(), 20);
+    assert!(report.contains("... and 980 more removed"));
+    assert!(report.contains("  added /new"));
+}
