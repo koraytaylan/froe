@@ -65,7 +65,7 @@ pub(crate) use reclaim_session::*;
 /// A read-write segment store session holding the repository lock.
 pub struct WritableRepository {
     pub(super) directory: PathBuf,
-    pub(super) _repository_lock: Arc<RepositoryLock>,
+    pub(super) repository_lock: Arc<RepositoryLock>,
     pub(super) maximum_archive_size: u64,
     /// Archives that existed before this session, newest first.
     pub(super) base_archives: Vec<TarArchiveReader>,
@@ -301,7 +301,7 @@ impl WritableRepository {
 
         let store = Self {
             directory: directory.to_owned(),
-            _repository_lock: repository_lock,
+            repository_lock,
             maximum_archive_size: DEFAULT_MAXIMUM_ARCHIVE_SIZE,
             base_archives,
             session_segments: RwLock::new(HashMap::new()),
@@ -424,7 +424,7 @@ impl WritableRepository {
 
         Ok(Self {
             directory: directory.to_owned(),
-            _repository_lock: repository_lock,
+            repository_lock,
             maximum_archive_size: DEFAULT_MAXIMUM_ARCHIVE_SIZE,
             base_archives,
             session_segments: RwLock::new(HashMap::new()),

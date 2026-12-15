@@ -471,7 +471,11 @@ fn decide_manifest_upgrade_and_reserve_journal_names(
         segment_work.residue_sweep.as_ref(),
         segment_work.effective_compaction_kind,
     )?;
-    if options.contains(MaintenanceTask::Journal) && state.journal_analysis.plan.removed_lines != 0
+    // Every copy retires even a clean journal's previous head. An append
+    // that would exceed the byte limit needs these names before the sweep.
+    if segment_work.effective_compaction_kind.is_some()
+        || (options.contains(MaintenanceTask::Journal)
+            && state.journal_analysis.plan.removed_lines != 0)
     {
         ensure_numbered_name_available(directory, "journal.log.cleaning")?;
         ensure_numbered_name_available(directory, "journal.log.bak")?;

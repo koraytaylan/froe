@@ -370,13 +370,17 @@ generation, reclaims the older ones without any history veto, and truncates
 bound to set and no opt-in: retiring history is what a maintenance run does,
 because the segments behind the older revisions are exactly what it reclaims.
 
-The removed history is not recoverable from the store afterwards. The copy
-appends its own journal line before the retirement, so the numbered
-`journal.log.bak.NNN` holds the journal as it stood immediately before the
-rewrite — every earlier revision plus the compacted head. That restores the
-journal *file*, not the history: by the time it exists, the segments those
-revisions named are already unlinked. Take a repository backup first if the
-history matters.
+Normally the copy appends its own journal line before retirement, so the
+numbered `journal.log.bak.NNN` holds every earlier revision plus the
+compacted head. If that append would exceed the 64 MiB journal limit,
+compaction instead backs up the original journal byte for byte and atomically
+installs the one-line journal after verifying the fresh archives. The sweep
+starts only after the replacement is durable. In this case the backup omits
+the compacted head, and restoring it after reclamation can leave the store
+without a readable head.
+
+In either case reclamation can unlink the segments behind earlier revisions.
+Take a repository backup first if the history matters.
 
 A checkpoint this run retires is dropped by never entering it during the copy,
 so it costs no second head update and leaves no older head behind to protect

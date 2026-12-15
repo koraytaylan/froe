@@ -7,6 +7,35 @@ use super::{
     RecordIdentifier, Repository, RepositoryLock, Result, analyze_journal,
     rewrite_journal_atomically, scan_raw_journal, sync_directory_strict, verify_exact_super_root,
 };
+use crate::writer::maintenance::journal::{JournalRewriteCounts, install_journal_atomically};
+use crate::writer::maintenance::planning::file_fingerprint;
+
+/// The compacted head cannot be appended without making the journal
+/// unreadable. Retire the original lines at publication, while every
+/// original archive is still present and the new ones are certified.
+pub(super) fn publish_compacted_journal(
+    directory: &Path,
+    plan: &CompactionPlan,
+    line: &[u8],
+    recertify: &dyn Fn() -> Result<()>,
+) -> Result<JournalRewriteOutcome> {
+    let raw = scan_raw_journal(directory)?;
+    let source = file_fingerprint("journal.log".into(), &raw.metadata);
+    if !plan.fingerprint.entries.contains(&source) {
+        return Err(Error::InvalidFormat {
+            details: "journal.log changed during the compaction copy".to_owned(),
+        });
+    }
+    install_journal_atomically(
+        &raw,
+        line,
+        JournalRewriteCounts {
+            retained_record_count: 1,
+            removed_line_count: raw.lines().len(),
+        },
+        recertify,
+    )
+}
 
 /// Rewrites the journal for whatever this run changed.
 ///
@@ -26,6 +55,11 @@ pub(crate) fn rewrite_journal_for_run(
 ) -> Result<JournalRewriteOutcome> {
     let journal_outcome = if let Some(compaction) = &compaction_outcome {
         repository_lock.validate_path_identity(directory)?;
+        if let Some(retirement) = &compaction.journal_retirement {
+            // Publication already installed and synced the one-line journal.
+            // Fresh reopen below still checks its exact head and line count.
+            return Ok(retirement.clone());
+        }
         // Byte-level checks only, deliberately: the compacted head was
         // fully walked through the writable session before it was
         // published, and the final verification walks the published store
@@ -217,4 +251,74 @@ pub(in crate::writer::maintenance) fn retained_raw_line_matches(
         && actual.len() == expected.len() + 1
         && actual.starts_with(expected)
         && actual.last() == Some(&b'\n')
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use crate::journal::MAX_JOURNAL_BYTES;
+    use crate::progress::{ProgressObserver, Step};
+    use crate::store::Repository;
+    use crate::writer::compaction::CompactionKind;
+    use crate::writer::maintenance::test_support::TestDirectory;
+    use crate::writer::maintenance::{CompactionOptions, compact_with_progress};
+    use std::path::Path;
+
+    struct BeforeSweep<'a> {
+        directory: &'a Path,
+        journal: Option<Vec<u8>>,
+    }
+
+    impl ProgressObserver for BeforeSweep<'_> {
+        fn step_began(&mut self, step: &Step<'_>) {
+            if step.description() == "reclaiming old generations" {
+                assert!(self.directory.join("journal.log.bak.000").is_file());
+                assert!(self.directory.join("data00000a.tar").is_file());
+                let journal = std::fs::read(self.directory.join("journal.log")).expect("journal");
+                assert!(journal.len() < 100 && journal.ends_with(b"\n"));
+                self.journal = Some(journal);
+            }
+        }
+
+        fn step_advanced(&mut self, _: u64) {}
+        fn step_ended(&mut self) {}
+    }
+
+    #[test]
+    fn compact_retires_full_journal_before_sweep_without_appending() {
+        for length in [MAX_JOURNAL_BYTES, MAX_JOURNAL_BYTES - 1] {
+            let directory = TestDirectory::repository("full-journal");
+            let path = directory.path.join("journal.log");
+            let original = std::fs::read(&path).expect("original revision");
+            // A readable revision followed by an unterminated ignored line.
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .expect("open journal")
+                .set_len(length)
+                .expect("pad to journal limit");
+            let mut observer = BeforeSweep {
+                directory: &directory.path,
+                journal: None,
+            };
+            let outcome = compact_with_progress(
+                &directory.path,
+                CompactionOptions::default().with_compaction(CompactionKind::Full),
+                &mut observer,
+            )
+            .expect("compact despite no append space");
+            assert_eq!(outcome.removed_journal_lines, 2);
+            assert_ne!(outcome.head_before, outcome.head_after);
+            assert!(outcome.removed_segments() > 0);
+            let backup = std::fs::read(outcome.journal_backup_path().expect("backup path"))
+                .expect("read backup");
+            assert_eq!(backup.len() as u64, length);
+            assert!(backup.starts_with(&original));
+            assert!(backup[original.len()..].iter().all(|&byte| byte == 0));
+            let journal = std::fs::read(path).expect("read installed journal");
+            assert_eq!(journal, observer.journal.expect("sweep ran"));
+            let reopened = Repository::open(&directory.path).expect("reopen compacted store");
+            assert_eq!(reopened.journal_entries().len(), 1);
+            assert_eq!(reopened.head_record_identifier(), outcome.head_after);
+        }
+    }
 }

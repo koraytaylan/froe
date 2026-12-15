@@ -4,12 +4,12 @@
 
 use super::{
     Arc, ArchiveRewritePolicy, CompactionKind, CompactionPlan, Error, GarbageCollectionGeneration,
-    MaintenanceTask, Path, ProgressObserver, ReclaimRule, RecordIdentifier, Repository,
-    RepositoryLock, Result, Step, WorkUnit, WritableRepository, analyze_journal,
+    JournalRewriteOutcome, MaintenanceTask, Path, ProgressObserver, ReclaimRule, RecordIdentifier,
+    Repository, RepositoryLock, Result, Step, WorkUnit, WritableRepository, analyze_journal,
     compaction_target_generation, final_expected_retained_lines, inject_final_retained_root_fault,
-    read_optional_regular_file, remove_checkpoints, retained_compacted_head_line, scan_raw_journal,
-    sync_directory_strict, verify_exact_super_root, verify_retained_journal_lines,
-    verify_retained_journal_roots,
+    publish_compacted_journal, read_optional_regular_file, remove_checkpoints,
+    retained_compacted_head_line, scan_raw_journal, sync_directory_strict, verify_exact_super_root,
+    verify_retained_journal_lines, verify_retained_journal_roots,
 };
 use crate::writer::store_writer::archive_file_bytes;
 
@@ -23,6 +23,9 @@ pub(in crate::writer::maintenance) struct CompactionPhaseOutcome {
     pub(in crate::writer::maintenance) target_generation: GarbageCollectionGeneration,
     /// Distinct node records the copy rewrote.
     pub(in crate::writer::maintenance) copied_nodes: u64,
+    /// Retirement already completed at publication if the append would
+    /// have exceeded the journal byte limit.
+    pub(in crate::writer::maintenance) journal_retirement: Option<JournalRewriteOutcome>,
     /// What the reclaim pass that follows the copy did.
     pub(in crate::writer::maintenance) sweep: crate::writer::store_writer::SegmentSweepOutcome,
     /// The exact `gc.log` line this cycle appended.
@@ -62,23 +65,10 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         Arc::clone(repository_lock),
         certified_archive_number,
     )?;
-    let head_before = store.head();
-    let mut head_published = false;
-    let outcome = run_compaction_session(
-        directory,
-        &mut store,
-        plan,
-        kind,
-        rewrite_policy,
-        observer,
-        &mut head_published,
-    );
-    if outcome.is_err() && !head_published {
-        let current = store.head();
-        if current != head_before {
-            store.compare_and_set_head(current, head_before);
-        }
-    }
+    // Publication updates the session head only on success. Closing a
+    // failed copy therefore cannot append the unpublished revision.
+    let outcome =
+        run_compaction_session(directory, &mut store, plan, kind, rewrite_policy, observer);
     let closed = store.close();
     let session = outcome?;
     closed?;
@@ -108,6 +98,7 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
         head_after: session.new_head,
         target_generation: session.target_generation,
         copied_nodes: session.copied_nodes,
+        journal_retirement: session.journal_retirement,
         sweep: session.sweep,
         garbage_collection_entry,
     })
@@ -115,6 +106,7 @@ pub(in crate::writer::maintenance) fn apply_compaction_phase(
 
 struct CompactionSessionOutcome {
     new_head: RecordIdentifier,
+    journal_retirement: Option<JournalRewriteOutcome>,
     target_generation: GarbageCollectionGeneration,
     copied_nodes: u64,
     sweep: crate::writer::store_writer::SegmentSweepOutcome,
@@ -132,7 +124,6 @@ fn run_compaction_session(
     kind: CompactionKind,
     rewrite_policy: ArchiveRewritePolicy,
     observer: &mut dyn ProgressObserver,
-    head_published: &mut bool,
 ) -> Result<CompactionSessionOutcome> {
     if store.head() != plan.current_head {
         return Err(Error::InvalidFormat {
@@ -207,13 +198,10 @@ fn run_compaction_session(
     #[cfg(test)]
     probe_compacted_copy_publication_boundary("cleanup.before-compacted-head-publication")?;
 
-    if !store.compare_and_set_head(plan.current_head, new_head) {
-        return Err(Error::InvalidFormat {
-            details: "the head moved during the compaction phase".to_owned(),
-        });
-    }
-    store.flush()?;
-    *head_published = true;
+    let journal_retirement =
+        store.publish_compacted_head(plan.current_head, new_head, |line, recertify| {
+            publish_compacted_journal(directory, plan, line, recertify)
+        })?;
 
     let sweep = crate::progress::observe(
         observer,
@@ -236,6 +224,7 @@ fn run_compaction_session(
 
     Ok(CompactionSessionOutcome {
         new_head,
+        journal_retirement,
         target_generation,
         copied_nodes,
         sweep,
@@ -550,6 +539,7 @@ mod tests {
                 is_compacted: true,
             },
             copied_nodes: 1,
+            journal_retirement: None,
             sweep: SegmentSweepOutcome::default(),
             garbage_collection_entry: entry.to_owned(),
         }

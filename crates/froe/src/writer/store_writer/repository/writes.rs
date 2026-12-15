@@ -6,8 +6,10 @@
 //! of it.
 
 use super::*;
-use crate::journal::MAX_JOURNAL_BYTES;
 use crate::writer::store_writer::file_identity::{FileAccess, open_regular_file_no_follow};
+
+#[path = "publication.rs"]
+mod publication;
 
 #[cfg(test)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -380,127 +382,6 @@ impl WritableRepository {
             .insert(segment.identifier, (structure, Arc::new(segment.bytes)));
         self.record_session_write(&archive_file_name, segment.identifier);
         drop(state);
-        Ok(())
-    }
-
-    /// Publishes a new head only if the in-memory head still equals
-    /// `expected`. Returns `Ok(false)` on conflict. A successful publication
-    /// is durable before another caller can move or observe the new head.
-    pub fn compare_and_flush_head(
-        &self,
-        expected: RecordIdentifier,
-        new_head: RecordIdentifier,
-    ) -> Result<bool> {
-        let mut state = self.lock_write_state();
-        if state.head != expected {
-            return Ok(false);
-        }
-        state.head = new_head;
-        if let Err(error) = self.flush_locked(&mut state) {
-            // The expected head may itself be a pending low-level write.
-            // Never discard that earlier caller's work on our failure.
-            state.head = expected;
-            return Err(error);
-        }
-        Ok(true)
-    }
-
-    /// Flushes with Oak's durability ordering: archive fsync first, then
-    /// — only when the head moved since the last flush — one appended
-    /// journal line, fdatasynced. Pending segment bytes are forced to
-    /// disk even when the head is unchanged, exactly like Java's
-    /// `flush()`; only the journal line is conditional.
-    /// If the entry would exceed the journal size limit, the in-memory
-    /// head returns to the last durable head when one exists.
-    pub fn flush(&self) -> Result<()> {
-        self.flush_locked(&mut self.lock_write_state())
-    }
-
-    fn flush_locked(&self, state: &mut WriteState) -> Result<()> {
-        let head_moved = state.persisted_head != Some(state.head);
-        let finalized_session_certificate = if self.seal_archive_before_head && head_moved {
-            // Cleanup is an offline maintenance transaction. Its newly
-            // checkpoint-free head must never become durable while its TAR
-            // still lacks graph/catalog/index trailers. Consume and fully
-            // close the writer, persist the directory entry, then traverse
-            // the exact head through fresh on-disk archive readers.
-            if let Some(tar_writer) = state.tar_writer.take() {
-                self.close_archive_writer(tar_writer)?;
-            }
-            sync_directory_strict(&self.directory)?;
-            self.directory_needs_sync
-                .store(false, std::sync::atomic::Ordering::Release);
-            let certificate = self.validate_finalized_session(Some(state.head))?;
-            #[cfg(test)]
-            certificate.substitute_first_path_if_armed("checkpoint.tar-durable-before-journal")?;
-            #[cfg(test)]
-            crate::writer::fault_injection::crash_if_armed("checkpoint.tar-durable-before-journal");
-            Some(certificate)
-        } else if let Some(tar_writer) = &mut state.tar_writer {
-            tar_writer.flush()?;
-            None
-        } else {
-            None
-        };
-        if !head_moved {
-            return Ok(());
-        }
-        if self
-            .directory_needs_sync
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
-            sync_directory_strict(&self.directory)?;
-            self.directory_needs_sync
-                .store(false, std::sync::atomic::Ordering::Release);
-        }
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |duration| duration.as_millis());
-        let head = state.head;
-        let line = format!(
-            "{}:{} root {timestamp}\n",
-            head.segment, head.record_number as i32
-        );
-        // A crash may leave the previous journal append without its line
-        // terminator. Appending the next head directly would concatenate the
-        // two revisions and make the newly committed head invisible to every
-        // Oak-compatible reader. Segment bytes are already durable above, so
-        // assembling the separator and entry before mutating the journal
-        // ensures no bytes reach disk if pre-write certification fails.
-        let entry_bytes = if journal_needs_separator(&self.directory.join("journal.log"))? {
-            format!("\n{line}")
-        } else {
-            line
-        };
-        let journal_len_before = state.journal_file.metadata()?.len();
-        if journal_len_before.saturating_add(entry_bytes.len() as u64) > MAX_JOURNAL_BYTES {
-            // Restore under the same lock as the size check. Neither a later
-            // commit nor close() should publish the refused revision.
-            if let Some(persisted_head) = state.persisted_head {
-                state.head = persisted_head;
-            }
-            return Err(Error::InvalidFormat {
-                details: format!(
-                    "appending to journal.log would exceed maximum size of {MAX_JOURNAL_BYTES} bytes"
-                ),
-            });
-        }
-        #[cfg(test)]
-        invoke_flush_recertify_hook(FlushRecertifyHookPoint::BeforeJournalWrite);
-        if let Some(certificate) = &finalized_session_certificate {
-            certificate.recertify()?;
-        }
-        if let Err(error) = append_journal_entry(
-            &mut state.journal_file,
-            entry_bytes.as_bytes(),
-            finalized_session_certificate.as_ref(),
-        ) {
-            if rollback_journal_append(&mut state.journal_file, journal_len_before).is_err() {
-                state.persisted_head = None;
-            }
-            return Err(error);
-        }
-        state.persisted_head = Some(head);
         Ok(())
     }
 

@@ -59,7 +59,26 @@ pub(in crate::writer::maintenance) fn rewrite_journal_atomically(
 ) -> Result<JournalRewriteOutcome> {
     let retained = validate_retained_indexes(snapshot, retained_record_line_indexes)?;
     let output = assemble_replacement(snapshot, &retained);
+    install_journal_atomically(
+        snapshot,
+        &output,
+        JournalRewriteCounts {
+            retained_record_count: retained.len(),
+            removed_line_count: snapshot.lines().len() - retained.len(),
+        },
+        &|| Ok(()),
+    )
+}
 
+/// Installs retained lines or a newly certified compacted head. The latter
+/// depends on fresh session archives whose certificates must hold across
+/// publication, just as they must across an ordinary journal append.
+pub(in crate::writer::maintenance) fn install_journal_atomically(
+    snapshot: &RawJournal,
+    output: &[u8],
+    counts: JournalRewriteCounts,
+    recertify_head: &dyn Fn() -> Result<()>,
+) -> Result<JournalRewriteOutcome> {
     // Do not turn a stale plan into a write. The cleanup session also guards
     // broader repository state, but this local check makes the primitive safe
     // to use on its own while the repository lock is held.
@@ -71,27 +90,24 @@ pub(in crate::writer::maintenance) fn rewrite_journal_atomically(
         "source journal",
     )?;
 
-    let removed_line_count = snapshot.lines().len() - retained.len();
     if output == snapshot.source_bytes {
         return Ok(JournalRewriteOutcome {
             changed: false,
             backup_path: None,
-            retained_record_count: retained.len(),
-            removed_line_count,
+            retained_record_count: counts.retained_record_count,
+            removed_line_count: counts.removed_line_count,
             bytes_written: output.len(),
         });
     }
 
-    let staged = stage_journal_replacement(snapshot, &output)?;
+    let staged = stage_journal_replacement(snapshot, output)?;
     publish_journal_replacement(
         snapshot,
-        &output,
+        output,
         source_certificate,
         staged,
-        JournalRewriteCounts {
-            retained_record_count: retained.len(),
-            removed_line_count,
-        },
+        counts,
+        recertify_head,
     )
 }
 
@@ -226,6 +242,7 @@ pub(in crate::writer::maintenance) fn publish_journal_replacement(
     source_certificate: JournalFileCertificate,
     staged: StagedJournal,
     counts: JournalRewriteCounts,
+    recertify_head: &dyn Fn() -> Result<()>,
 ) -> Result<JournalRewriteOutcome> {
     let StagedJournal {
         directory,
@@ -272,6 +289,7 @@ pub(in crate::writer::maintenance) fn publish_journal_replacement(
         "source journal",
     )?;
     recertify_staged_replacement()?;
+    recertify_head()?;
     std::fs::rename(&temporary_path, &snapshot.path)?;
     recertify_installed_replacement()?;
     drop(source_certificate);
@@ -285,6 +303,20 @@ pub(in crate::writer::maintenance) fn publish_journal_replacement(
     recertify_installed_replacement()?;
     sync_directory_strict(directory)?;
     recertify_installed_replacement()?;
+    if let Err(error) = recertify_head() {
+        // No sweep has started. Restore the original journal only while
+        // both paths still identify exactly the files this run installed.
+        recertify_installed_replacement()?;
+        std::fs::rename(&backup_path, &snapshot.path)?;
+        sync_directory_strict(directory)?;
+        backup_certificate.recertify(
+            &snapshot.path,
+            &snapshot.source_bytes,
+            StagingAccess::ReadAppend,
+            "restored journal",
+        )?;
+        return Err(error);
+    }
     #[cfg(test)]
     crate::writer::fault_injection::fail_if_armed("journal.after-post-rename-directory-sync")?;
     recertify_installed_replacement()?;
@@ -360,6 +392,38 @@ mod tests {
     use super::rewrite_journal_atomically;
     use crate::writer::maintenance::journal::scan::scan_raw_journal;
     use crate::writer::maintenance::journal::test_support::{FIRST, SECOND, TestDirectory};
+
+    #[test]
+    fn compacted_head_certification_failure_preserves_original_journal() {
+        for fail_after_rename in [false, true] {
+            let directory = TestDirectory::new("compaction-recertify");
+            let original = format!("{FIRST} root 1\r\nignored");
+            directory.write_journal(original.as_bytes());
+            let snapshot = scan_raw_journal(&directory.path).expect("scan original");
+            let replacement = format!("{SECOND} root 2\n");
+            let result = super::install_journal_atomically(
+                &snapshot,
+                replacement.as_bytes(),
+                super::JournalRewriteCounts {
+                    retained_record_count: 1,
+                    removed_line_count: 2,
+                },
+                &|| {
+                    let bytes = std::fs::read(&snapshot.path)?;
+                    if (bytes == replacement.as_bytes()) == fail_after_rename {
+                        return Err(std::io::Error::other("session TAR changed").into());
+                    }
+                    Ok(())
+                },
+            );
+            let error = result.expect_err("archive substitution must abort publication");
+            assert!(error.to_string().contains("session TAR changed"));
+            assert_eq!(
+                std::fs::read(&snapshot.path).expect("journal"),
+                original.as_bytes()
+            );
+        }
+    }
 
     #[test]
     fn crlf_and_duplicate_records_survive_byte_for_byte() {
