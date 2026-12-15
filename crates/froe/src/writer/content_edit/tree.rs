@@ -97,6 +97,77 @@ pub(crate) enum EditedChild {
     Removed,
 }
 
+/// Child map of an [`EditedNode`], wrapped so deep overlay subtrees drop
+/// iteratively without preventing field-level moves out of `EditedNode`
+/// (such as `..EditedNode::default()`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EditedChildren(BTreeMap<String, EditedChild>);
+
+impl std::ops::Deref for EditedChildren {
+    type Target = BTreeMap<String, EditedChild>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for EditedChildren {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl IntoIterator for EditedChildren {
+    type Item = (String, EditedChild);
+    type IntoIter = std::collections::btree_map::IntoIter<String, EditedChild>;
+
+    fn into_iter(mut self) -> Self::IntoIter {
+        std::mem::take(&mut self.0).into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a EditedChildren {
+    type Item = (&'a String, &'a EditedChild);
+    type IntoIter = std::collections::btree_map::Iter<'a, String, EditedChild>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a mut EditedChildren {
+    type Item = (&'a String, &'a mut EditedChild);
+    type IntoIter = std::collections::btree_map::IterMut<'a, String, EditedChild>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter_mut()
+    }
+}
+
+impl Drop for EditedChildren {
+    fn drop(&mut self) {
+        if self.0.is_empty() {
+            return;
+        }
+        let mut pending = Vec::new();
+        drain_edited_children(&mut self.0, &mut pending);
+        while let Some(mut node) = pending.pop() {
+            drain_edited_children(&mut node.children.0, &mut pending);
+        }
+    }
+}
+
+fn drain_edited_children(
+    children: &mut BTreeMap<String, EditedChild>,
+    pending: &mut Vec<EditedNode>,
+) {
+    for (_, child) in std::mem::take(children) {
+        if let EditedChild::Present(boxed) = child {
+            pending.push(*boxed);
+        }
+    }
+}
+
 /// One node of the overlay: the record it derives from, and what the batch
 /// changed about it.
 #[derive(Clone, Debug, Default)]
@@ -122,7 +193,7 @@ pub(crate) struct EditedNode {
     /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
     /// Children the batch entered, added or removed.
-    pub(crate) children: BTreeMap<String, EditedChild>,
+    pub(crate) children: EditedChildren,
 }
 
 impl EditedNode {
@@ -144,14 +215,28 @@ impl EditedNode {
 
     /// Whether writing this node would reproduce its base record.
     pub(crate) fn is_unchanged(&self) -> bool {
-        self.base.is_some()
-            && self.mixins.is_none()
-            && self.primary_type.is_none()
-            && self.properties.is_empty()
-            && self.children.values().all(|child| match child {
-                EditedChild::Present(node) => !node.placed && node.is_unchanged(),
-                EditedChild::Removed => false,
-            })
+        let mut pending = vec![self];
+        while let Some(node) = pending.pop() {
+            if node.base.is_none()
+                || node.mixins.is_some()
+                || node.primary_type.is_some()
+                || !node.properties.is_empty()
+            {
+                return false;
+            }
+            for child in node.children.values() {
+                match child {
+                    EditedChild::Present(child_node) => {
+                        if child_node.placed {
+                            return false;
+                        }
+                        pending.push(child_node);
+                    }
+                    EditedChild::Removed => return false,
+                }
+            }
+        }
+        true
     }
 }
 
