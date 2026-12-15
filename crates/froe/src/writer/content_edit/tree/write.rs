@@ -1,7 +1,7 @@
 //! Writing a resolved edit tree: bottom-up, each overlay node once, every
 //! untouched property slot, child map and subtree preserved by identity.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::double_to_text;
@@ -221,15 +221,16 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
         stored: Option<RecordIdentifier>,
         inside: bool,
     ) -> Result<RecordIdentifier> {
+        let unchanged = collect_unchanged(node);
         if let Some(base) = node.base
-            && node.is_unchanged()
+            && unchanged.contains(&std::ptr::from_ref(node))
         {
             self.push_node_change(path, node, stored, inside, base);
             return Ok(base);
         }
         let mut stack = vec![self.new_write_frame(path.clone(), node, stored, inside)];
         while let Some(frame) = stack.last_mut() {
-            if let Some(child_frame) = self.advance_next_child(frame)? {
+            if let Some(child_frame) = self.advance_next_child(frame, &unchanged)? {
                 stack.push(child_frame);
                 continue;
             }
@@ -296,6 +297,7 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
     fn advance_next_child<'tree>(
         &mut self,
         frame: &mut WriteFrame<'tree>,
+        unchanged: &HashSet<*const EditedNode>,
     ) -> Result<Option<WriteFrame<'tree>>> {
         let child_inside = frame.inside || frame.node.placed;
         while let Some((name, child)) = frame.ordered.get(frame.next_child).copied() {
@@ -318,11 +320,14 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
                     }
                     frame.edits.child_edits.insert(name.clone(), None);
                 }
-                EditedChild::Present(child_node)
-                    if !child_node.placed && child_node.is_unchanged() => {}
                 EditedChild::Present(child_node) => {
+                    let child_unchanged =
+                        unchanged.contains(&std::ptr::from_ref(child_node.as_ref()));
+                    if !child_node.placed && child_unchanged {
+                        continue;
+                    }
                     if let Some(base) = child_node.base
-                        && child_node.is_unchanged()
+                        && child_unchanged
                     {
                         self.push_node_change(
                             &child_path,
@@ -528,11 +533,51 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
     }
 }
 
+/// Precomputes every node in `root` whose subtree reproduces its `base`
+/// record, matching [`EditedNode::is_unchanged`] in a single linear
+/// post-order pass.
+///
+/// A node's own `placed` flag is checked by its parent rather than on the
+/// node itself so a placed-but-unchanged child still reuses its `base`
+/// record in `advance_next_child`.
+fn collect_unchanged(root: &EditedNode) -> HashSet<*const EditedNode> {
+    let mut stack = vec![root];
+    let mut post_order = Vec::new();
+    while let Some(node) = stack.pop() {
+        post_order.push(node);
+        for child in node.children.values() {
+            if let EditedChild::Present(child_node) = child {
+                stack.push(child_node);
+            }
+        }
+    }
+
+    let mut unchanged = HashSet::new();
+    for node in post_order.into_iter().rev() {
+        let own_unchanged = node.base.is_some()
+            && node.mixins.is_none()
+            && node.primary_type.is_none()
+            && node.properties.is_empty();
+        let children_unchanged = own_unchanged
+            && node.children.values().all(|child| match child {
+                EditedChild::Present(child_node) => {
+                    !child_node.placed
+                        && unchanged.contains(&std::ptr::from_ref(child_node.as_ref()))
+                }
+                EditedChild::Removed => false,
+            });
+        if children_unchanged {
+            unchanged.insert(std::ptr::from_ref(node));
+        }
+    }
+    unchanged
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::content::node::NodeState;
-    use crate::writer::content_edit::fixture::{standard_types, store};
+    use crate::writer::content_edit::fixture::{Node, standard_types, store};
     use crate::writer::memory_segments::MemorySegments;
     use crate::writer::segment_builder::GarbageCollectionGeneration;
 
@@ -631,5 +676,153 @@ mod tests {
         handle
             .join()
             .expect("256 KiB stack thread must complete without stack overflow");
+    }
+
+    #[test]
+    fn deep_in_place_edit_writes_on_256k_stack_in_linear_time() {
+        const DEPTH: usize = 3_000;
+
+        let handle = std::thread::Builder::new()
+            .name("deep-in-place-edit-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let (segments, head) = store(&standard_types(), vec![]);
+                let generation = GarbageCollectionGeneration {
+                    generation: 1,
+                    full_generation: 1,
+                    is_compacted: false,
+                };
+                let base_root = NodeState::new(&segments, head)
+                    .child_node("root")
+                    .expect("read root")
+                    .expect("root exists")
+                    .record_identifier();
+
+                let mut leaf = EditedNode::stored(base_root);
+                leaf.properties.insert(
+                    "marker".to_owned(),
+                    Some(TypedProperty::single(TypedValue::String(
+                        "updated".to_owned(),
+                    ))),
+                );
+
+                let mut chain = leaf;
+                for depth in (1..DEPTH).rev() {
+                    let mut parent = EditedNode::stored(base_root);
+                    parent
+                        .children
+                        .insert(format!("n{depth}"), EditedChild::Present(Box::new(chain)));
+                    chain = parent;
+                }
+
+                let mut tree = EditTree::new(&segments, head).expect("new edit tree");
+                tree.root
+                    .children
+                    .insert("n0".to_owned(), EditedChild::Present(Box::new(chain)));
+                assert!(!tree.is_unchanged());
+
+                let mut writer = RecordWriter::new(MemorySegments::default(), generation);
+                let written = tree
+                    .write(&mut writer)
+                    .expect("write deep in-place edit")
+                    .expect("tree changed");
+                let written_segments = writer.finish().expect("finish segment writer");
+
+                // 3,000 chain nodes + root + super-root = 3,002.
+                assert_eq!(written.nodes_written, DEPTH + 2);
+                assert_eq!(written.changes.len(), 1);
+                assert_eq!(written.changes[0].scope, ChangeScope::Node);
+                assert_eq!(written.changes[0].before, Some(base_root));
+
+                let mut cursor = NodeState::new(&written_segments, written.root);
+                for depth in 0..DEPTH {
+                    cursor = cursor
+                        .child_node(&format!("n{depth}"))
+                        .expect("read chain child")
+                        .expect("chain child exists");
+                }
+                assert!(cursor.property("marker").expect("read marker").is_some());
+
+                drop(tree);
+            })
+            .expect("spawn 256 KiB stack thread");
+
+        handle
+            .join()
+            .expect("256 KiB stack thread must complete without stack overflow");
+    }
+
+    #[test]
+    fn placed_but_unchanged_child_reuses_base_and_emits_subtree_change() {
+        let (segments, head) = store(
+            &standard_types(),
+            vec![(
+                "source",
+                Node::typed("nt:unstructured")
+                    .string("title", "kept")
+                    .child("nested", Node::typed("nt:unstructured").string("k", "v")),
+            )],
+        );
+        let generation = GarbageCollectionGeneration {
+            generation: 1,
+            full_generation: 1,
+            is_compacted: false,
+        };
+
+        let root_state = NodeState::new(&segments, head)
+            .child_node("root")
+            .expect("read root")
+            .expect("root exists");
+        let source_state = root_state
+            .child_node("source")
+            .expect("read source")
+            .expect("source exists");
+        let source_base = source_state.record_identifier();
+        let nested_base = source_state
+            .child_node("nested")
+            .expect("read nested")
+            .expect("nested exists")
+            .record_identifier();
+
+        let mut placed_node = EditedNode {
+            base: Some(source_base),
+            placed: true,
+            ..EditedNode::default()
+        };
+        placed_node.children.insert(
+            "nested".to_owned(),
+            EditedChild::Present(Box::new(EditedNode::stored(nested_base))),
+        );
+
+        let mut tree = EditTree::new(&segments, head).expect("new edit tree");
+        tree.root
+            .children
+            .insert("placed".to_owned(), EditedChild::Present(Box::new(placed_node)));
+        assert!(!tree.is_unchanged());
+
+        let mut writer = RecordWriter::new(MemorySegments::default(), generation);
+        let written = tree
+            .write(&mut writer)
+            .expect("write placed unchanged subtree")
+            .expect("tree changed");
+        let written_segments = writer.finish().expect("finish segment writer");
+
+        // Only root and super-root are rewritten; source_base is reused directly.
+        assert_eq!(written.nodes_written, 2);
+        assert_eq!(
+            written.changes,
+            vec![ContentChange {
+                path: ContentPath::parse("/placed").expect("valid path"),
+                before: None,
+                after: Some(source_base),
+                scope: ChangeScope::Subtree,
+            }]
+        );
+
+        let placed_state = NodeState::new(&written_segments, written.root)
+            .child_node("placed")
+            .expect("read placed")
+            .expect("placed exists");
+        assert_eq!(placed_state.record_identifier(), source_base);
     }
 }
