@@ -12,6 +12,8 @@
 //! the depth of the trees the engine recurses over by [`CHAIN_DEPTH_LIMIT`]
 //! and [`UNION_LIMIT`] (QL §13.5, `R-query-stack-depth`).
 
+use std::collections::HashMap;
+
 use crate::java_hash::JavaHashMap;
 use crate::query::QueryError;
 use crate::query::language::nesting::{Nesting, Spent};
@@ -30,6 +32,18 @@ use super::{Dialect, TypeLookup, set_limit, set_measure, set_offset, set_options
 
 /// The refusal past a nesting or tree-depth bound.
 pub(crate) const STACK_DEPTH: &str = "R-query-stack-depth";
+
+/// The most columns a single `SELECT` clause may parse or resolve
+/// (`R-query-heap`).
+pub(super) const MAX_RESOLVED_COLUMNS: usize = 4096;
+
+/// Refusal when a `SELECT` clause exceeds [`MAX_RESOLVED_COLUMNS`].
+fn too_many_columns() -> QueryError {
+    QueryError::refused(
+        "R-query-heap",
+        format!("the statement selects more than {MAX_RESOLVED_COLUMNS} columns"),
+    )
+}
 
 /// The most `UNION`s a statement may chain: 1024 statements (1023
 /// unions). Oak builds the chain in a loop and recurses over it later
@@ -122,6 +136,8 @@ pub(super) struct Parser<'a> {
     /// `selectors`: selector name → the Oak node-type name it reads, a
     /// `HashMap` for the whole statement (QL §4.1).
     selectors: JavaHashMap<String>,
+    /// Cached `wildcard_columns(node_type)` lookups for this parse.
+    wildcard_cache: HashMap<String, Vec<String>>,
     /// The stack the enclosing recursive constructs spend.
     depth: Spent,
     /// The parser recursion's bound, per construct ([`NESTING`]).
@@ -145,6 +161,7 @@ impl<'a> Parser<'a> {
             lookup,
             dialect,
             selectors: JavaHashMap::new(),
+            wildcard_cache: HashMap::new(),
             depth: Spent::default(),
             nesting,
             too_deep: false,
@@ -482,8 +499,6 @@ impl<'a> Parser<'a> {
             };
             self.read_expected("JOIN")?;
             let selector = self.parse_selector()?;
-            self.selectors
-                .insert(selector.selector_name.clone(), selector.node_type.clone());
             self.read_expected("ON")?;
             let condition = self.parse_join_condition()?;
             joins += 1;
@@ -492,6 +507,8 @@ impl<'a> Parser<'a> {
                 self.too_deep = true;
                 source = Source::Selector(selector);
             } else {
+                self.selectors
+                    .insert(selector.selector_name.clone(), selector.node_type.clone());
                 source = Source::Join(Box::new(Join {
                     left: source,
                     right: Source::Selector(selector),
@@ -850,6 +867,9 @@ impl<'a> Parser<'a> {
                 }
             }
             list.push(column);
+            if list.len() > MAX_RESOLVED_COLUMNS {
+                return Err(too_many_columns());
+            }
             if !self.read_if(",")? {
                 return Ok(list);
             }
@@ -866,7 +886,10 @@ impl<'a> Parser<'a> {
     }
 
     /// `resolveColumns(list)` (QL §4.2, §4.3).
-    fn resolve_columns(&self, list: Vec<ColumnOrWildcard>) -> Result<Vec<Column>, QueryError> {
+    fn resolve_columns(&mut self, list: Vec<ColumnOrWildcard>) -> Result<Vec<Column>, QueryError> {
+        if self.too_deep {
+            return Ok(Vec::new());
+        }
         let mut columns = Vec::new();
         for column in list {
             match column.property_name {
@@ -876,6 +899,9 @@ impl<'a> Parser<'a> {
                         Some(name) => name,
                         None => self.only_selector_name()?,
                     };
+                    if columns.len() >= MAX_RESOLVED_COLUMNS {
+                        return Err(too_many_columns());
+                    }
                     let column_name = column.column_name.unwrap_or_else(|| property_name.clone());
                     columns.push(make_column(selector_name, property_name, column_name));
                 }
@@ -886,21 +912,28 @@ impl<'a> Parser<'a> {
 
     /// `addWildcardColumns(columns, selectorName)`.
     fn add_wildcard_columns(
-        &self,
+        &mut self,
         columns: &mut Vec<Column>,
         selector_name: Option<&str>,
     ) -> Result<(), QueryError> {
         match selector_name {
             None => {
-                for (name, node_type) in self.selectors.iter() {
+                let selectors: Vec<(String, String)> = self
+                    .selectors
+                    .iter()
+                    .map(|(name, node_type)| (name.to_owned(), node_type.clone()))
+                    .collect();
+                for (name, node_type) in &selectors {
                     self.add_selector_wildcard_columns(columns, name, node_type)?;
                 }
                 Ok(())
             }
-            Some(name) => match self.selectors.get(name) {
-                Some(node_type) => self.add_selector_wildcard_columns(columns, name, node_type),
-                None => Err(self.syntax_error(&format!("Unknown selector: {name}"))),
-            },
+            Some(name) => {
+                let Some(node_type) = self.selectors.get(name).cloned() else {
+                    return Err(self.syntax_error(&format!("Unknown selector: {name}")));
+                };
+                self.add_selector_wildcard_columns(columns, name, &node_type)
+            }
         }
     }
 
@@ -908,14 +941,23 @@ impl<'a> Parser<'a> {
     /// single-valued property names, then OAK-1354's selector-named column
     /// if the list is still empty.
     fn add_selector_wildcard_columns(
-        &self,
+        &mut self,
         columns: &mut Vec<Column>,
         selector_name: &str,
         node_type: &str,
     ) -> Result<(), QueryError> {
-        for property_name in self.lookup.wildcard_columns(node_type)? {
-            let property_name = jcr_name(property_name)?;
-            let column_name = if self.dialect == Dialect::XPath {
+        if !self.wildcard_cache.contains_key(node_type) {
+            let properties = self.lookup.wildcard_columns(node_type)?;
+            self.wildcard_cache.insert(node_type.to_owned(), properties);
+        }
+        let properties = &self.wildcard_cache[node_type];
+        if columns.len().saturating_add(properties.len()) > MAX_RESOLVED_COLUMNS {
+            return Err(too_many_columns());
+        }
+        let xpath = self.dialect == Dialect::XPath;
+        for property_name in properties {
+            let property_name = jcr_name(property_name.clone())?;
+            let column_name = if xpath {
                 property_name.clone()
             } else {
                 format!("{selector_name}.{property_name}")

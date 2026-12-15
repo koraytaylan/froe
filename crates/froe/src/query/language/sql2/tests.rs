@@ -5,8 +5,8 @@
 //! bounds of QL §13.5.
 
 use super::parser::{
-    CHAIN_DEPTH_LIMIT, FUNCTION, NEGATION_RUN, NESTING, NOT_DEPTH_LIMIT, PARENS, SQL1_PARENS,
-    STACK_DEPTH, UNION_LIMIT,
+    CHAIN_DEPTH_LIMIT, FUNCTION, MAX_RESOLVED_COLUMNS, NEGATION_RUN, NESTING, NOT_DEPTH_LIMIT,
+    PARENS, SQL1_PARENS, STACK_DEPTH, UNION_LIMIT,
 };
 use super::*;
 use crate::content::property::PropertyType;
@@ -592,4 +592,175 @@ fn the_query_length_is_checked_first() {
         exception_text(&error),
         "java.text.ParseException: Query length 11 is larger than max supported query length: 10"
     );
+}
+
+struct CountingLookup<'a, 'provider> {
+    inner: StoreLookup<'a, 'provider>,
+    wildcard_calls: std::cell::RefCell<std::collections::HashMap<String, usize>>,
+}
+
+impl<'a, 'provider> CountingLookup<'a, 'provider> {
+    fn new(root: &'a NodeState<'provider>) -> Self {
+        Self {
+            inner: StoreLookup {
+                root,
+                registry: TypeRegistry::new(root).expect("type registry"),
+            },
+            wildcard_calls: std::cell::RefCell::new(std::collections::HashMap::new()),
+        }
+    }
+
+    fn wildcard_count(&self, node_type: &str) -> usize {
+        self.wildcard_calls
+            .borrow()
+            .get(node_type)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    fn total_wildcard_calls(&self) -> usize {
+        self.wildcard_calls.borrow().values().sum()
+    }
+}
+
+impl TypeLookup for CountingLookup<'_, '_> {
+    fn oak_name(&self, name: &str) -> Result<Option<String>, QueryError> {
+        self.inner.oak_name(name)
+    }
+
+    fn exists(&self, name: &str) -> Result<bool, QueryError> {
+        self.inner.exists(name)
+    }
+
+    fn selector_sets(&self, name: &str) -> Result<SelectorTypeSets, QueryError> {
+        self.inner.selector_sets(name)
+    }
+
+    fn wildcard_columns(&self, name: &str) -> Result<Vec<String>, QueryError> {
+        *self
+            .wildcard_calls
+            .borrow_mut()
+            .entry(name.to_owned())
+            .or_insert(0) += 1;
+        self.inner.wildcard_columns(name)
+    }
+}
+
+fn parse_with_counting(statement: &str, lookup: &CountingLookup<'_, '_>) -> Result<Statement, QueryError> {
+    let units: Vec<u16> = statement.encode_utf16().collect();
+    parse_with(
+        &units,
+        ParseOptions {
+            dialect: Dialect::Sql2,
+            allow_literals: true,
+        },
+        lookup,
+        NESTING,
+    )
+}
+
+#[test]
+fn wildcard_columns_are_cached_per_node_type_across_wildcards_and_unions() {
+    let (segments, head) = store();
+    let root = NodeState::new(&segments, head);
+    let lookup = CountingLookup::new(&root);
+
+    let statement = "select [a], *, *, [nt:base].* from [nt:base] \
+                     union select f.[b], *, * from [nt:file] as f \
+                     union select * from [nt:base] as b2";
+    let parsed = parse_with_counting(statement, &lookup).expect("parses");
+    assert_eq!(lookup.wildcard_count("nt:base"), 1);
+    assert_eq!(lookup.wildcard_count("nt:file"), 1);
+    assert_eq!(lookup.total_wildcard_calls(), 2);
+
+    // Output matches the uncached IPC parse.
+    let uncached = sql2(statement).expect("parses");
+    assert_eq!(parsed.to_string(), uncached.to_string());
+}
+
+#[test]
+fn excessive_columns_are_refused_with_r_query_heap() {
+    let (segments, head) = store();
+    let root = NodeState::new(&segments, head);
+
+    // Raw column list limit in `parse_columns`.
+    let at_limit_raw = format!(
+        "select {} from [nt:base]",
+        (0..MAX_RESOLVED_COLUMNS)
+            .map(|i| format!("[c{i}]"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    sql2(&at_limit_raw).expect("4096 raw columns allowed");
+
+    let over_limit_raw = format!(
+        "select {} from [nt:base]",
+        (0..=MAX_RESOLVED_COLUMNS)
+            .map(|i| format!("[c{i}]"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let err = sql2(&over_limit_raw).expect_err("4097 raw columns refused");
+    assert_eq!(err.refusal, Some("R-query-heap"), "{err}");
+
+    // Repeated wildcards exceeding `MAX_RESOLVED_COLUMNS` in `resolve_columns`:
+    // `nt:file` has 3 wildcard columns, so `a` + 1365 * `*` = 4096 (ok),
+    // `a` + 1366 * `*` = 4099 (refused) with only 1 `wildcard_columns` lookup.
+    let lookup = CountingLookup::new(&root);
+    let ok_wildcards = format!(
+        "select [a], {} from [nt:file]",
+        vec!["*"; 1365].join(", ")
+    );
+    let Statement::Query(query) = parse_with_counting(&ok_wildcards, &lookup).expect("4096 cols")
+    else {
+        panic!("expected query");
+    };
+    assert_eq!(query.columns.len(), MAX_RESOLVED_COLUMNS);
+    assert_eq!(lookup.wildcard_count("nt:file"), 1);
+
+    let lookup = CountingLookup::new(&root);
+    let over_wildcards = format!(
+        "select [a], {} from [nt:file]",
+        vec!["*"; 1366].join(", ")
+    );
+    let err = parse_with_counting(&over_wildcards, &lookup).expect_err("4099 cols refused");
+    assert_eq!(err.refusal, Some("R-query-heap"), "{err}");
+    assert_eq!(lookup.wildcard_count("nt:file"), 1);
+}
+
+#[test]
+fn deep_join_chain_with_wildcard_refuses_stack_depth_without_wildcard_lookups() {
+    let check = || {
+        let mut statement = "select * from [nt:file] as s0".to_owned();
+        for i in 1..=(CHAIN_DEPTH_LIMIT + 1) {
+            use std::fmt::Write as _;
+            write!(
+                statement,
+                " inner join [nt:file] as s{i} on issamenode(s{}, s{i})",
+                i - 1
+            )
+            .expect("write");
+        }
+
+        let (segments, head) = store();
+        let root = NodeState::new(&segments, head);
+        let lookup = CountingLookup::new(&root);
+        let err = parse_with_counting(&statement, &lookup).expect_err("refused");
+        assert_eq!(err.refusal, Some(STACK_DEPTH), "{err}");
+        assert_eq!(lookup.total_wildcard_calls(), 0);
+
+        // Full IPC `parse()` also refuses with `R-query-stack-depth` (not `R-query-heap`).
+        let ipc_err = sql2(&statement).expect_err("refused");
+        assert_eq!(ipc_err.refusal, Some(STACK_DEPTH), "{ipc_err}");
+
+        // Syntax error later in the statement still wins before `STACK_DEPTH`.
+        let syntax_err = sql2(&format!("{statement} x")).expect_err("syntax error");
+        assert_eq!(syntax_err.java_class, PARSE_EXCEPTION, "{syntax_err}");
+    };
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
 }
