@@ -399,6 +399,8 @@ impl Parser<'_, '_> {
                     if b"<&%]".iter().any(|b| c == i32::from(*b)) {
                         let scanned = self.scan_char(None)?;
                         buffer.push(scanned as u16);
+                    } else if c != -1 && chars::is_high_surrogate(c) {
+                        self.scan_surrogates(&mut buffer)?;
                     } else if c != -1 && self.is_invalid_literal(c) {
                         return fatal("InvalidCharInSystemID");
                     }
@@ -524,5 +526,49 @@ impl Parser<'_, '_> {
         buffer.push(high as u16);
         buffer.push(low as u16);
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, Attribute, ContentHandler};
+
+    #[derive(Default)]
+    struct RootRecorder {
+        elements: Vec<String>,
+    }
+
+    impl ContentHandler for RootRecorder {
+        fn start_element(&mut self, _: &str, _: &str, qname: &str, _: &[Attribute]) -> Step {
+            self.elements.push(qname.to_owned());
+            Ok(())
+        }
+
+        fn end_element(&mut self, _: &str, _: &str, _: &str) -> Step {
+            Ok(())
+        }
+
+        fn characters(&mut self, _: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn system_id_accepts_supplementary_utf16_surrogates_in_xml10_and_xml11() {
+        for xml in [
+            "<?xml version=\"1.0\"?><!DOCTYPE r SYSTEM \"a\u{1F600}b\"><r/>",
+            "<?xml version=\"1.1\"?><!DOCTYPE r SYSTEM \"a\u{1F600}b\"><r/>",
+            "<!DOCTYPE r SYSTEM \"a\u{1F600}b\"><r/>",
+        ] {
+            let mut recorder = RootRecorder::default();
+            let result = sax::parse(xml.as_bytes(), &mut recorder, &JdkCharsets);
+            assert!(
+                result.is_ok(),
+                "expected clean parse for {xml}, got {result:?}"
+            );
+            assert_eq!(recorder.elements, vec!["r"]);
+        }
     }
 }
