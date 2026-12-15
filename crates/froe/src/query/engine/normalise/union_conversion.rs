@@ -436,8 +436,10 @@ impl JavaHashed for BudgetedOperandRef<'_> {
     }
 }
 
-/// Prebuilt set and O(1) signature for a `Constraint::In`'s `operand2` values.
+/// Cached operand weight and O(1) signature for a `Constraint::In`'s value set.
 struct InSetSignature<'a> {
+    operand: &'a DynamicOperand,
+    operand_units: usize,
     unique_len: usize,
     hash_sum: u64,
     hash_xor: u64,
@@ -445,8 +447,10 @@ struct InSetSignature<'a> {
 }
 
 impl<'a> InSetSignature<'a> {
-    fn empty() -> Self {
+    fn empty(operand: &'a DynamicOperand, operand_units: usize) -> Self {
         Self {
+            operand,
+            operand_units,
             unique_len: 0,
             hash_sum: 0,
             hash_xor: 0,
@@ -454,25 +458,30 @@ impl<'a> InSetSignature<'a> {
         }
     }
 
-    fn new(values: &'a [StaticOperand], shared: &ConversionShared<'a>) -> Self {
-        if values.is_empty() || shared.is_over_budget() {
-            return Self::empty();
+    fn new(
+        operand: &'a DynamicOperand,
+        values: &'a [StaticOperand],
+        shared: &ConversionShared<'a>,
+    ) -> Self {
+        let operand_units = operand.work_units();
+        if shared.record_work(1 + operand_units / 64) || values.is_empty() {
+            return Self::empty(operand, operand_units);
         }
         // Match `GenericJavaHashSet::copy_of_collection`'s initial capacity
         // so non-budgeted iteration order stays identical to Oak.
         let initial_capacity = (values.len().max(12) * 4).div_ceil(3);
         let mut set = GenericJavaHashSet::with_initial_capacity(initial_capacity);
-        for operand in values {
-            let cost = 1 + operand.work_units() / 64;
+        for value in values {
+            let cost = 1 + value.work_units() / 64;
             if shared.record_work(cost) {
-                return Self::empty();
+                return Self::empty(operand, operand_units);
             }
             set.insert(BudgetedOperandRef {
-                operand,
+                operand: value,
                 work_steps: Rc::clone(&shared.work_steps),
             });
             if shared.is_over_budget() {
-                return Self::empty();
+                return Self::empty(operand, operand_units);
             }
         }
         let mut hash_sum = 0_u64;
@@ -483,11 +492,21 @@ impl<'a> InSetSignature<'a> {
             hash_xor ^= mixed;
         }
         Self {
+            operand,
+            operand_units,
             unique_len: set.len(),
             hash_sum,
             hash_xor,
             set,
         }
+    }
+
+    fn matches(&self, other: &Self, shared: &ConversionShared<'a>) -> bool {
+        let cost = 1 + self.operand_units.saturating_add(other.operand_units) / 64;
+        self.matches_header(other)
+            && !shared.record_work(cost)
+            && self.operand.java_equals(other.operand)
+            && self.matches_elements(other, shared)
     }
 
     fn matches_header(&self, other: &Self) -> bool {
@@ -534,20 +553,19 @@ impl<'a> ConversionShared<'a> {
     fn in_signature(
         &self,
         constraint: &'a Constraint,
+        operand: &'a DynamicOperand,
         values: &'a [StaticOperand],
     ) -> Rc<InSetSignature<'a>> {
         if self.is_over_budget() {
-            return Rc::new(InSetSignature::empty());
+            return Rc::new(InSetSignature::empty(operand, 0));
         }
         let address: *const Constraint = constraint;
         if let Some(existing) = self.in_sigs.borrow().get(&address).cloned() {
             return existing;
         }
-        let built = Rc::new(InSetSignature::new(values, self));
+        let built = Rc::new(InSetSignature::new(operand, values, self));
         if !self.is_over_budget() {
-            self.in_sigs
-                .borrow_mut()
-                .insert(address, Rc::clone(&built));
+            self.in_sigs.borrow_mut().insert(address, Rc::clone(&built));
         }
         built
     }
@@ -643,18 +661,9 @@ impl<'a> Node<'a> {
                         },
                     ),
                 ) => {
-                    let my_sig = shared.in_signature(my_tree, my_op2);
-                    let their_sig = shared.in_signature(their_tree, their_op2);
-                    if shared.is_over_budget() {
-                        return true;
-                    }
-                    let matched = my_sig.matches_header(&their_sig)
-                        && my_op1.java_equals(their_op1)
-                        && my_sig.matches_elements(&their_sig, shared);
-                    if shared.is_over_budget() {
-                        return true;
-                    }
-                    matched
+                    let my_sig = shared.in_signature(my_tree, my_op1, my_op2);
+                    let their_sig = shared.in_signature(their_tree, their_op1, their_op2);
+                    my_sig.matches(&their_sig, shared) || shared.is_over_budget()
                 }
                 (Self::Tree(mine), Self::Tree(theirs)) => {
                     let cost = 1 + mine.work_units().saturating_add(theirs.work_units()) / 64;
@@ -689,25 +698,7 @@ impl JavaHashed for Key<'_> {
             return true;
         }
         if let (Some(mine), Some(theirs)) = (&self.in_sig, &other.in_sig) {
-            let (
-                Node::Tree(Constraint::In {
-                    operand1: my_op1, ..
-                }),
-                Node::Tree(Constraint::In {
-                    operand1: their_op1,
-                    ..
-                }),
-            ) = (&self.node, &other.node)
-            else {
-                unreachable!("in_sig is only populated for Constraint::In");
-            };
-            let matched = mine.matches_header(theirs)
-                && my_op1.java_equals(their_op1)
-                && mine.matches_elements(theirs, &self.shared);
-            if self.shared.is_over_budget() {
-                return true;
-            }
-            return matched;
+            return mine.matches(theirs, &self.shared) || self.shared.is_over_budget();
         }
         self.node.equals(&other.node, &self.shared)
     }
@@ -766,8 +757,8 @@ impl<'s, 'a> Conversion<'s, 'a> {
             Node::And(and) => and.hash,
         };
         let in_sig = match node {
-            Node::Tree(constraint @ Constraint::In { operand2, .. }) => {
-                Some(self.shared.in_signature(constraint, operand2))
+            Node::Tree(constraint @ Constraint::In { operand1, operand2 }) => {
+                Some(self.shared.in_signature(constraint, operand1, operand2))
             }
             _ => None,
         };
@@ -1434,6 +1425,52 @@ mod tests {
             "hash-colliding OR chain took {:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn colliding_long_in_properties_exhaust_comparison_budget() {
+        use crate::query::model::values::{PropertyValue, Value};
+
+        let padding = "x".repeat(16_384);
+        let values = [1, 2].map(|value| {
+            StaticOperand::Literal(PropertyValue::single(
+                PropertyType::Long,
+                Value::Long(value),
+            ))
+        });
+        let terms: Vec<Constraint> = (0..80)
+            .map(|bits| {
+                // Equal-length Aa/BB pairs give distinct properties the same Java hash.
+                let mut property_name = padding.clone();
+                for bit in 0..7 {
+                    property_name.push_str(if (bits >> bit) & 1 == 0 { "Aa" } else { "BB" });
+                }
+                Constraint::In {
+                    operand1: DynamicOperand::PropertyValue {
+                        selector_name: "nt:base".into(),
+                        property_name: property_name.into(),
+                        property_type: None,
+                    },
+                    operand2: values.to_vec(),
+                }
+            })
+            .collect();
+        assert_eq!(terms[0].java_hash_code(), terms[1].java_hash_code());
+
+        let mut query = parse_query("select * from [nt:base] where [guard] = 1");
+        let guard = query.constraint.take().unwrap();
+        query.constraint = Some(Constraint::Or(terms.clone()));
+        let direct = alternative(&query, &Settings::IMAGE).unwrap_err();
+        assert_eq!(direct.refusal, Some(STACK_DEPTH));
+
+        query.constraint = Some(Constraint::Or(
+            terms
+                .into_iter()
+                .map(|term| Constraint::And(vec![term, guard.clone()]))
+                .collect(),
+        ));
+        let nested = alternative(&query, &Settings::IMAGE).unwrap_err();
+        assert_eq!(nested.refusal, Some(STACK_DEPTH));
     }
 
     #[test]
