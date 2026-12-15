@@ -640,7 +640,7 @@ fn condition_text_after_left(
                 right.text(selectors)?
             };
             if right.precedence() < precedence {
-                text = parenthesised(right.text(selectors)?);
+                text = parenthesised(text);
             }
             text
         }
@@ -978,3 +978,7 @@ fn append_xpath_as_comment(out: &mut Vec<u16>, xpath: &[u16]) {
     }
     out.extend(units(" */"));
 }
+
+#[cfg(test)]
+#[path = "render_tests.rs"]
+mod tests;
