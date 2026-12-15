@@ -503,11 +503,10 @@ pub(crate) fn read_commit<Source: LuceneFileSource + ?Sized>(
     .map_err(|error| error.to_string())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::{LocalIndexDirectory, LuceneFileSource as _};
 
-    #[cfg(unix)]
     #[test]
     fn local_index_directory_skips_and_refuses_symlinks() {
         let root = std::env::temp_dir().join(format!(

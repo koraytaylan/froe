@@ -800,17 +800,16 @@ fn epoch_milliseconds() -> i64 {
 
 #[cfg(test)]
 mod tests {
-    use super::write_directory;
-    use crate::index::IndexDefinition;
-    use crate::index::definitions_json_reader::ParsedNode;
-    use crate::writer::index::lucene_import::materialize::materialize;
-    use crate::writer::memory_segments::MemorySegments;
-    use crate::writer::record_writer::RecordWriter;
-    use crate::writer::segment_builder::GarbageCollectionGeneration;
-
     #[cfg(unix)]
     #[test]
     fn write_directory_skips_symlinks_and_no_follow_rejects_symlink_reads() {
+        use super::write_directory;
+        use crate::index::IndexDefinition;
+        use crate::index::definitions_json_reader::ParsedNode;
+        use crate::writer::index::lucene_import::materialize::materialize;
+        use crate::writer::memory_segments::MemorySegments;
+        use crate::writer::record_writer::RecordWriter;
+        use crate::writer::segment_builder::GarbageCollectionGeneration;
         let root = std::env::temp_dir().join(format!(
             "froe-write-directory-symlink-{}",
             std::process::id()

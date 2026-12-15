@@ -759,6 +759,7 @@ pub(super) fn sync_lucene_failure(index_path: &str, error: crate::Error) -> Edit
 pub(super) fn scratch_directory() -> EditResult<std::path::PathBuf> {
     const MAX_ATTEMPTS: usize = 32;
     let base = std::env::temp_dir();
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {

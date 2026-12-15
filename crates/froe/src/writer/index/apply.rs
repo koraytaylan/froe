@@ -311,6 +311,7 @@ impl RunDirectory {
 /// Creates a new directory exclusively (`AlreadyExists` on collision or symlink)
 /// with owner-only `0o700` permissions on Unix.
 pub(super) fn create_exclusive_dir_0700(path: &Path) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
