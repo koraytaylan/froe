@@ -26,6 +26,7 @@ mod deep;
 mod names;
 mod null_type;
 mod offered;
+mod prepare_budget;
 mod qe;
 mod qe_joins;
 mod qe_results;
