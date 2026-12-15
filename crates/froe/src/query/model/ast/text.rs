@@ -26,7 +26,7 @@ use std::fmt::{self, Display, Formatter};
 use crate::java_hash::{GenericJavaHashSet, JavaHashed};
 use crate::query::model::values::compare::internal_string;
 use crate::query::model::values::conversion::{NO_STORE, Origin, cast, text};
-use crate::query::model::values::{JavaText, PropertyType, PropertyValue};
+use crate::query::model::values::{BinaryReference, JavaText, PropertyType, PropertyValue, Value};
 
 use super::{
     Column, Constraint, DynamicOperand, Join, JoinCondition, JoinType, Operator, Ordering, Query,
@@ -43,6 +43,19 @@ pub(crate) trait JavaString {
         let mut out = JavaText::new();
         self.write_java(&mut out);
         out
+    }
+
+    /// Strong 64-bit collision-resistant hash over the node's UTF-16 text.
+    fn strong_hash(&self) -> u64 {
+        let mut hasher = StrongUtf16Hasher::default();
+        let text = self.java_text();
+        hasher.push_text(&text);
+        hasher.finish()
+    }
+
+    /// Estimated text-comparison work units without materialising `JavaText`.
+    fn work_units(&self) -> usize {
+        1
     }
 }
 
@@ -146,6 +159,256 @@ impl JavaTextSink for Utf16Hasher {
             self.push_unit(unit);
         }
     }
+}
+
+/// Streaming 64-bit FNV-1a over UTF-16 code units, finalised with `SplitMix64`.
+struct StrongUtf16Hasher(u64);
+
+impl Default for StrongUtf16Hasher {
+    fn default() -> Self {
+        Self(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl StrongUtf16Hasher {
+    #[inline]
+    fn push_unit(&mut self, unit: u16) {
+        self.0 ^= u64::from(unit & 0xff);
+        self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+        self.0 ^= u64::from(unit >> 8);
+        self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+    }
+
+    #[inline]
+    fn finish(self) -> u64 {
+        let mut x = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        x ^ (x >> 31)
+    }
+}
+
+impl JavaTextSink for StrongUtf16Hasher {
+    #[inline]
+    fn push(&mut self, character: char) {
+        let mut buffer = [0_u16; 2];
+        for &unit in &*character.encode_utf16(&mut buffer) {
+            self.push_unit(unit);
+        }
+    }
+
+    #[inline]
+    fn push_str(&mut self, text: &str) {
+        for unit in text.encode_utf16() {
+            self.push_unit(unit);
+        }
+    }
+
+    #[inline]
+    fn push_text(&mut self, text: &JavaText) {
+        if let Some(text) = text.as_str() {
+            self.push_str(text);
+        } else {
+            self.push_units(&text.units());
+        }
+    }
+
+    #[inline]
+    fn push_units(&mut self, units: &[u16]) {
+        for &unit in units {
+            self.push_unit(unit);
+        }
+    }
+}
+
+/// Strong 64-bit collision-resistant hash over `operand`'s UTF-16 text
+/// representation, distinguishing Java `hashCode()` collisions such as
+/// `("Aa"|"BB")^k`.
+pub(crate) fn operand_strong_hash(operand: &StaticOperand) -> u64 {
+    let mut hasher = StrongUtf16Hasher::default();
+    operand.write_sink(&mut hasher);
+    hasher.finish()
+}
+
+fn java_text_len(text: &JavaText) -> usize {
+    match text.as_str() {
+        Some(s) => s.len(),
+        None => text.units().len(),
+    }
+}
+
+fn property_value_work_units(value: &PropertyValue) -> usize {
+    let mut total = 1usize;
+    for item in &value.values {
+        total = total.saturating_add(match item {
+            Value::String(text) => java_text_len(text),
+            Value::Date(text) | Value::StoredDecimal(text) => text.len(),
+            Value::Binary(BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes)) => {
+                bytes.len()
+            }
+            Value::Binary(BinaryReference::StoredExternal {
+                blob_identifier, ..
+            }) => blob_identifier.len(),
+            Value::Binary(BinaryReference::Stored(_))
+            | Value::Long(_)
+            | Value::Double(_)
+            | Value::Decimal(_)
+            | Value::Boolean(_) => 8,
+        });
+    }
+    total
+}
+
+/// Estimates the text-comparison work of `operand` without allocating.
+pub(crate) fn static_operand_work_units(operand: &StaticOperand) -> usize {
+    match operand {
+        StaticOperand::Literal(value) | StaticOperand::Cast { value, .. } => {
+            property_value_work_units(value)
+        }
+        StaticOperand::BindVariable(name) => name.len().max(1),
+    }
+}
+
+fn dynamic_operand_work_units(operand: &DynamicOperand) -> usize {
+    let mut total = 0usize;
+    let mut pending = vec![operand];
+    while let Some(current) = pending.pop() {
+        match current {
+            DynamicOperand::PropertyValue {
+                selector_name,
+                property_name,
+                ..
+            } => {
+                total = total
+                    .saturating_add(selector_name.len())
+                    .saturating_add(java_text_len(property_name))
+                    .saturating_add(4);
+            }
+            DynamicOperand::Length(inner)
+            | DynamicOperand::LowerCase(inner)
+            | DynamicOperand::UpperCase(inner)
+            | DynamicOperand::First(inner) => {
+                total = total.saturating_add(6);
+                pending.push(inner);
+            }
+            DynamicOperand::Coalesce(first, second) => {
+                total = total.saturating_add(8);
+                pending.push(second);
+                pending.push(first);
+            }
+            DynamicOperand::NodeName(selector)
+            | DynamicOperand::NodeLocalName(selector)
+            | DynamicOperand::Path(selector)
+            | DynamicOperand::Score(selector) => {
+                total = total.saturating_add(selector.len()).saturating_add(8);
+            }
+        }
+    }
+    total
+}
+
+fn leaf_constraint_work_units(constraint: &Constraint) -> usize {
+    match constraint {
+        Constraint::Comparison {
+            operand1, operand2, ..
+        } => 3usize
+            .saturating_add(dynamic_operand_work_units(operand1))
+            .saturating_add(static_operand_work_units(operand2)),
+        Constraint::In { operand1, operand2 } => operand2
+            .iter()
+            .fold(4usize.saturating_add(dynamic_operand_work_units(operand1)), |acc, value| {
+                acc.saturating_add(static_operand_work_units(value))
+            }),
+        Constraint::PropertyExistence {
+            selector_name,
+            property_name,
+        }
+        | Constraint::PropertyInexistence {
+            selector_name,
+            property_name,
+        } => selector_name
+            .len()
+            .saturating_add(java_text_len(property_name))
+            .saturating_add(12),
+        Constraint::FullTextSearch {
+            selector_name,
+            relative_path,
+            property_name,
+            expression,
+            ..
+        } => selector_name
+            .len()
+            .saturating_add(relative_path.as_ref().map_or(0, java_text_len))
+            .saturating_add(property_name.as_ref().map_or(0, java_text_len))
+            .saturating_add(static_operand_work_units(expression))
+            .saturating_add(12),
+        Constraint::SameNode {
+            selector_name,
+            path,
+        }
+        | Constraint::ChildNode {
+            selector_name,
+            path,
+        }
+        | Constraint::DescendantNode {
+            selector_name,
+            path,
+        } => selector_name
+            .len()
+            .saturating_add(java_text_len(path))
+            .saturating_add(12),
+        Constraint::Spellcheck {
+            selector_name,
+            expression,
+        }
+        | Constraint::Suggest {
+            selector_name,
+            expression,
+        } => selector_name
+            .len()
+            .saturating_add(static_operand_work_units(expression))
+            .saturating_add(12),
+        Constraint::Native {
+            selector_name,
+            language,
+            expression,
+        } => selector_name
+            .len()
+            .saturating_add(language.len())
+            .saturating_add(static_operand_work_units(expression))
+            .saturating_add(12),
+        Constraint::Similar {
+            selector_name,
+            property_name,
+            path_expression,
+        } => selector_name
+            .len()
+            .saturating_add(property_name.as_ref().map_or(0, java_text_len))
+            .saturating_add(static_operand_work_units(path_expression))
+            .saturating_add(12),
+        Constraint::And(_) | Constraint::Or(_) | Constraint::Not(_) => 1,
+    }
+}
+
+/// Iterative estimate of `constraint`'s rendered text size for proportional
+/// comparison-work accounting.
+pub(crate) fn constraint_work_units(constraint: &Constraint) -> usize {
+    let mut total = 0usize;
+    let mut pending = vec![constraint];
+    while let Some(current) = pending.pop() {
+        match current {
+            Constraint::And(children) | Constraint::Or(children) => {
+                total = total.saturating_add(children.len().max(1));
+                pending.extend(children);
+            }
+            Constraint::Not(child) => {
+                total = total.saturating_add(4);
+                pending.push(child);
+            }
+            leaf => total = total.saturating_add(leaf_constraint_work_units(leaf)),
+        }
+    }
+    total
 }
 
 /// Internal streaming counterpart of [`JavaString`] for nodes that can be
@@ -494,6 +757,10 @@ impl JavaString for Constraint {
     fn write_java(&self, out: &mut JavaText) {
         self.write_sink(out);
     }
+
+    fn work_units(&self) -> usize {
+        constraint_work_units(self)
+    }
 }
 
 impl JavaSink for Constraint {
@@ -766,6 +1033,14 @@ impl JavaString for StaticOperand {
     fn write_java(&self, out: &mut JavaText) {
         self.write_sink(out);
     }
+
+    fn strong_hash(&self) -> u64 {
+        operand_strong_hash(self)
+    }
+
+    fn work_units(&self) -> usize {
+        static_operand_work_units(self)
+    }
 }
 
 impl JavaSink for StaticOperand {
@@ -1018,5 +1293,37 @@ mod regression_tests {
         assert!(c1.java_equals(&c2));
         assert!(!c1.java_equals(&c3));
         assert_eq!(c1.java_hash_code(), c2.java_hash_code());
+    }
+
+    #[test]
+    fn operand_strong_hash_and_constraint_work_units_distinguish_collisions_and_scale() {
+        let make_str = |bits: usize| {
+            let mut s = String::with_capacity(20);
+            for bit in 0..10 {
+                s.push_str(if (bits >> bit) & 1 == 0 { "Aa" } else { "BB" });
+            }
+            StaticOperand::Literal(PropertyValue::single(
+                PropertyType::String,
+                Value::String(s.into()),
+            ))
+        };
+        let a = make_str(0);
+        let b = make_str(1);
+        assert_eq!(a.java_hash_code(), b.java_hash_code());
+        assert_ne!(operand_strong_hash(&a), operand_strong_hash(&b));
+
+        let large = Constraint::Comparison {
+            operand1: DynamicOperand::PropertyValue {
+                selector_name: "s".into(),
+                property_name: "p".into(),
+                property_type: None,
+            },
+            operator: Operator::Equal,
+            operand2: StaticOperand::Literal(PropertyValue::single(
+                PropertyType::String,
+                Value::String("x".repeat(4096).into()),
+            )),
+        };
+        assert!(constraint_work_units(&large) > 4096);
     }
 }
