@@ -86,6 +86,9 @@ pub(crate) fn merge_tables(
             )
         },
     )?;
+    if let Some(reason) = failure.borrow().clone() {
+        return Ok(MergeVerdict::Unusable(reason));
+    }
     merge_row_streams(
         previous_properties,
         PropertyRows::new(&delta_properties_reader, &failure, RowSource::FreshDelta)?,
@@ -150,16 +153,26 @@ pub(crate) fn merge_row_streams<R: MergeRow>(
 ) -> froe::Result<()> {
     let mut old_rows = old_rows.peekable();
     let mut delta_rows = delta_rows.peekable();
+    let mut peeked_old_clean = false;
     for range in ranges {
         loop {
             match old_rows.peek() {
-                Some(Ok(row)) if index.contains(row.path()) => {
+                Some(Ok(row)) if !peeked_old_clean && index.contains(row.path()) => {
                     old_rows.next();
+                    peeked_old_clean = false;
                 }
                 Some(Ok(row)) if row.path() < range.path.as_str() => {
                     write(old_rows.next().expect("the peeked row")?)?;
+                    peeked_old_clean = false;
                 }
-                Some(Ok(_)) | None => break,
+                Some(Ok(_)) => {
+                    peeked_old_clean = true;
+                    break;
+                }
+                None => {
+                    peeked_old_clean = false;
+                    break;
+                }
                 Some(Err(_)) => return Err(take_error(&mut old_rows)),
             }
         }
@@ -175,7 +188,10 @@ pub(crate) fn merge_row_streams<R: MergeRow>(
     }
     for row in old_rows {
         let row = row?;
-        if !index.contains(row.path()) {
+        if peeked_old_clean {
+            peeked_old_clean = false;
+            write(row)?;
+        } else if !index.contains(row.path()) {
             write(row)?;
         }
     }
@@ -364,7 +380,7 @@ pub(crate) fn parquet_read_error(error: ::parquet::errors::ParquetError) -> froe
 
 #[cfg(test)]
 mod tests {
-    use super::{MergeRow, merge_row_streams};
+    use super::{ExportProvenance, MergeRow, ParquetSink, merge_row_streams};
     use crate::parquet::ParquetExportOptions;
     use crate::refresh::ranges::{DirtyRange, RangeIndex, Replacement};
     use crate::refresh::refresh_parquet_export;
@@ -701,6 +717,178 @@ mod tests {
         assert!(
             replaceable,
             "stamped corrupt base must be eligible for automatic rebuild"
+        );
+    }
+
+    #[test]
+    fn stalled_deep_clean_rows_evaluate_containment_once_and_match_output() {
+        use std::cell::Cell;
+        use std::fmt::Write as _;
+        use std::rc::Rc;
+
+        struct CountingRow {
+            path: String,
+            path_calls: Rc<Cell<usize>>,
+        }
+
+        impl MergeRow for CountingRow {
+            fn path(&self) -> &str {
+                self.path_calls.set(self.path_calls.get() + 1);
+                &self.path
+            }
+        }
+
+        let range_count = 2_000usize;
+        let ranges: Vec<DirtyRange> = (0..range_count)
+            .map(|i| DirtyRange {
+                path: format!("/r/{i:04}"),
+                subtree: false,
+                replacement: Replacement::ReExport { depth: Some(0) },
+            })
+            .collect();
+        let index = RangeIndex::new(&ranges);
+
+        let mut deep_suffix = String::new();
+        for i in 0..250 {
+            let _ = write!(deep_suffix, "/seg{i}");
+        }
+        let mid_clean_path = format!("/r/0500{deep_suffix}");
+        let tail_clean_path = format!("/z{deep_suffix}");
+
+        let mid_calls = Rc::new(Cell::new(0));
+        let tail_calls = Rc::new(Cell::new(0));
+        let old_rows = vec![
+            ("/a/before".to_owned(), Rc::new(Cell::new(0))),
+            ("/r/0010".to_owned(), Rc::new(Cell::new(0))),
+            (mid_clean_path.clone(), Rc::clone(&mid_calls)),
+            ("/r/1500".to_owned(), Rc::new(Cell::new(0))),
+            (tail_clean_path.clone(), Rc::clone(&tail_calls)),
+        ]
+        .into_iter()
+        .map(|(path, path_calls)| Ok(CountingRow { path, path_calls }));
+
+        let delta_rows = (0..range_count).map(|i| {
+            Ok(CountingRow {
+                path: format!("/r/{i:04}"),
+                path_calls: Rc::new(Cell::new(0)),
+            })
+        });
+
+        let mut actual = Vec::new();
+        merge_row_streams(old_rows, delta_rows, &ranges, &index, |row| {
+            actual.push(row.path);
+            Ok(())
+        })
+        .expect("merge");
+
+        let mut expected = Vec::with_capacity(range_count + 3);
+        expected.push("/a/before".to_owned());
+        for i in 0..=500 {
+            expected.push(format!("/r/{i:04}"));
+        }
+        expected.push(mid_clean_path);
+        for i in 501..range_count {
+            expected.push(format!("/r/{i:04}"));
+        }
+        expected.push(tail_clean_path);
+        assert_eq!(actual, expected);
+
+        // `mid_clean_path` becomes peeked at range 0000 (after `/a/before` drains and
+        // `/r/0010` is dropped) and stalls across ranges 0000..=0500 (501 ranges) before
+        // draining at 0501: 1 containment check + 501 `<` checks + 1 drain `<` check = 503.
+        assert_eq!(mid_calls.get(), 503);
+        // `tail_clean_path` becomes peeked at range 0501 (after `/r/1500` is dropped) and
+        // stalls across ranges 0501..=1999 (1499 ranges), then drains in the trailing
+        // `for row in old_rows` loop without another `index.contains` call:
+        // 1 containment check + 1499 `<` checks = 1500.
+        assert_eq!(tail_calls.get(), 1_500);
+    }
+
+    #[test]
+    fn merge_tables_skips_properties_merge_after_previous_nodes_error() {
+        use ::parquet::file::reader::SerializedFileReader;
+
+        let directory = TestDirectory::new("merge-short-circuit");
+        populate_first(&directory.store());
+        let first_revision = full_export(
+            &directory.store(),
+            "/content",
+            None,
+            &directory.export(),
+            None,
+        );
+
+        // Corrupt only `nodes.parquet` page bytes while keeping the Thrift footer intact
+        // so `NodeRows::new` succeeds and the decode error triggers during `merge_row_streams`.
+        let nodes_path = directory.export().join("nodes.parquet");
+        let mut nodes_bytes = std::fs::read(&nodes_path).expect("read nodes.parquet");
+        let footer_len = u32::from_le_bytes(
+            nodes_bytes[nodes_bytes.len() - 8..nodes_bytes.len() - 4]
+                .try_into()
+                .expect("footer len"),
+        ) as usize;
+        let body_end = nodes_bytes.len() - 8 - footer_len;
+        for byte in &mut nodes_bytes[4..body_end.min(64)] {
+            *byte ^= 0xFF;
+        }
+        std::fs::write(&nodes_path, nodes_bytes).expect("write corrupt nodes.parquet");
+
+        // Build valid delta tables containing a non-empty delta properties row outside `ranges`:
+        // if `merge_tables` did not short-circuit after `previous_nodes` failed, merging
+        // `previous_properties` would fail on the leftover delta row instead of returning Unusable.
+        let delta_dir = directory.path.join("delta");
+        full_export(&directory.store(), "/content", None, &delta_dir, None);
+        let empty_delta_nodes = directory.path.join("empty-delta-nodes.parquet");
+        {
+            use super::ExportSink;
+            let empty_nodes =
+                std::fs::File::create(&empty_delta_nodes).expect("create empty delta nodes");
+            let empty_props = std::fs::File::create(directory.path.join("empty-delta-props"))
+                .expect("create empty delta props");
+            let mut sink =
+                ParquetSink::new(empty_nodes, empty_props, &ParquetExportOptions::default())
+                    .expect("empty sink");
+            sink.finish().expect("finish empty sink");
+        }
+
+        let prev_nodes =
+            SerializedFileReader::new(std::fs::File::open(&nodes_path).expect("open prev nodes"))
+                .expect("prev nodes reader");
+        let prev_props = SerializedFileReader::new(
+            std::fs::File::open(directory.export().join("properties.parquet"))
+                .expect("open prev props"),
+        )
+        .expect("prev props reader");
+
+        let repository = Repository::open(&directory.store()).expect("open repo");
+        let provenance = ExportProvenance::new(first_revision, "/content", None);
+        let merged_nodes = directory.path.join("merged-nodes.parquet");
+        let merged_props = directory.path.join("merged-props.parquet");
+
+        let verdict = super::merge_tables(
+            &repository,
+            super::TableMerge {
+                previous: &prev_nodes,
+                delta: &empty_delta_nodes,
+                merged: &merged_nodes,
+            },
+            super::TableMerge {
+                previous: &prev_props,
+                delta: &delta_dir.join("properties.parquet"),
+                merged: &merged_props,
+            },
+            &[],
+            &provenance,
+            &ParquetExportOptions::default(),
+        )
+        .expect("merge_tables must convert previous_nodes failure into Unusable");
+
+        let super::MergeVerdict::Unusable(reason) = verdict else {
+            panic!("expected Unusable verdict, got {verdict:?}");
+        };
+        assert!(
+            reason.contains("not readable"),
+            "unexpected failure reason: {reason}"
         );
     }
 }
