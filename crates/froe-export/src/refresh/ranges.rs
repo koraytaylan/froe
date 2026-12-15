@@ -2,6 +2,8 @@
 //! old export a refresh replaces, and the lookup the merge asks whether
 //! a row falls inside one.
 
+use std::collections::HashMap;
+
 use super::{HashSet, NodeDifference};
 
 /// One dirty path range: the old rows it replaces and the replacement
@@ -137,23 +139,85 @@ pub(crate) fn path_under(path: &str, ancestor: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
+#[derive(Default)]
+struct SubtreeNode<'ranges> {
+    terminal: bool,
+    children: HashMap<&'ranges str, usize>,
+}
+
+/// Segment-level prefix trie of subtree dirty ranges.
+#[derive(Default)]
+pub(crate) struct SubtreeTrie<'ranges> {
+    nodes: Vec<SubtreeNode<'ranges>>,
+}
+
+impl<'ranges> SubtreeTrie<'ranges> {
+    fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    fn insert(&mut self, path: &'ranges str) {
+        if self.nodes.is_empty() {
+            self.nodes.push(SubtreeNode::default());
+        }
+        let mut current = 0usize;
+        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            if self.nodes[current].terminal {
+                return;
+            }
+            if let Some(&next) = self.nodes[current].children.get(segment) {
+                current = next;
+            } else {
+                let next = self.nodes.len();
+                self.nodes.push(SubtreeNode::default());
+                self.nodes[current].children.insert(segment, next);
+                current = next;
+            }
+        }
+        self.nodes[current].terminal = true;
+    }
+
+    fn contains_prefix(&self, path: &str) -> bool {
+        if self.nodes.is_empty() {
+            return false;
+        }
+        let mut current = 0usize;
+        for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            let Some(&next) = self.nodes[current].children.get(segment) else {
+                return false;
+            };
+            if self.nodes[next].terminal {
+                return true;
+            }
+            current = next;
+        }
+        false
+    }
+}
+
 /// The dirty ranges indexed for containment queries: a path is dirty
 /// when it is an exact range root or has a subtree range root among its
 /// ancestors (itself included).
 pub(crate) struct RangeIndex<'ranges> {
     pub(crate) exact: HashSet<&'ranges str>,
-    pub(crate) subtree: HashSet<&'ranges str>,
+    pub(crate) root_dirty: bool,
+    pub(crate) subtree_trie: SubtreeTrie<'ranges>,
 }
 
 impl<'ranges> RangeIndex<'ranges> {
     pub(crate) fn new(ranges: &'ranges [DirtyRange]) -> Self {
         let mut index = Self {
             exact: HashSet::new(),
-            subtree: HashSet::new(),
+            root_dirty: false,
+            subtree_trie: SubtreeTrie::default(),
         };
         for range in ranges {
             if range.subtree {
-                index.subtree.insert(range.path.as_str());
+                if range.path.split('/').all(str::is_empty) {
+                    index.root_dirty = true;
+                } else {
+                    index.subtree_trie.insert(range.path.as_str());
+                }
             } else {
                 index.exact.insert(range.path.as_str());
             }
@@ -163,21 +227,13 @@ impl<'ranges> RangeIndex<'ranges> {
 
     /// Whether `path` falls inside any dirty range.
     pub(crate) fn contains(&self, path: &str) -> bool {
-        if self.exact.contains(path) || self.subtree.contains(path) {
+        if self.root_dirty || self.exact.contains(path) {
             return true;
         }
-        let mut rest = path;
-        while let Some((parent, _)) = rest.rsplit_once('/') {
-            let parent = if parent.is_empty() { "/" } else { parent };
-            if self.subtree.contains(parent) {
-                return true;
-            }
-            if parent == "/" {
-                return false;
-            }
-            rest = parent;
+        if self.subtree_trie.is_empty() {
+            return false;
         }
-        false
+        self.subtree_trie.contains_prefix(path)
     }
 }
 
@@ -337,5 +393,106 @@ mod tests {
         let root_index = RangeIndex::new(&ranges[2..]);
         assert!(root_index.contains("/anything/at/all"));
         assert!(root_index.contains("/"));
+    }
+
+    #[test]
+    fn range_index_covers_siblings_nested_subtrees_and_slash_boundaries() {
+        let ranges = [
+            DirtyRange {
+                path: "/a".to_owned(),
+                subtree: true,
+                replacement: Replacement::Excise,
+            },
+            DirtyRange {
+                path: "/x/y".to_owned(),
+                subtree: true,
+                replacement: Replacement::Excise,
+            },
+            DirtyRange {
+                path: "/x/z/deep".to_owned(),
+                subtree: true,
+                replacement: Replacement::Excise,
+            },
+            DirtyRange {
+                path: "/x/z".to_owned(),
+                subtree: true,
+                replacement: Replacement::Excise,
+            },
+        ];
+        let index = RangeIndex::new(&ranges);
+        assert!(index.contains("/a"));
+        assert!(index.contains("/a/child"));
+        assert!(!index.contains("/ab"), "/ab must not match /a subtree");
+        assert!(!index.contains("/ab/c"));
+        assert!(!index.contains("/"));
+        assert!(!index.contains("/x"), "parent of siblings is not dirty");
+        assert!(index.contains("/x/y"));
+        assert!(index.contains("/x/y/leaf"));
+        assert!(index.contains("/x/z"));
+        assert!(index.contains("/x/z/deep/leaf"));
+        assert!(!index.contains("/x/other"));
+    }
+
+    #[test]
+    fn range_index_exact_only_and_exact_root_do_not_match_descendants() {
+        let exact_only = [DirtyRange {
+            path: "/a/b".to_owned(),
+            subtree: false,
+            replacement: Replacement::ReExport { depth: Some(0) },
+        }];
+        let index = RangeIndex::new(&exact_only);
+        assert!(!index.root_dirty);
+        assert!(index.subtree_trie.is_empty());
+        assert!(index.contains("/a/b"));
+        assert!(!index.contains("/a"));
+        assert!(!index.contains("/a/b/c"));
+
+        let exact_root = [DirtyRange {
+            path: "/".to_owned(),
+            subtree: false,
+            replacement: Replacement::ReExport { depth: Some(0) },
+        }];
+        let root_exact_index = RangeIndex::new(&exact_root);
+        assert!(!root_exact_index.root_dirty);
+        assert!(root_exact_index.contains("/"));
+        assert!(!root_exact_index.contains("/a"));
+    }
+
+    #[test]
+    fn range_index_handles_deep_10000_level_chain_linearly() {
+        use std::fmt::Write as _;
+
+        let mut deep_subtree = String::with_capacity(60_000);
+        for level in 0..10_000 {
+            let _ = write!(deep_subtree, "/n{level}");
+        }
+        let deep_descendant = format!("{deep_subtree}/leaf");
+        let deep_sibling_miss = format!("{deep_subtree}_other/leaf");
+
+        let ranges = [
+            DirtyRange {
+                path: deep_subtree.clone(),
+                subtree: true,
+                replacement: Replacement::Excise,
+            },
+            DirtyRange {
+                path: "/exact/only".to_owned(),
+                subtree: false,
+                replacement: Replacement::ReExport { depth: Some(0) },
+            },
+        ];
+        let index = RangeIndex::new(&ranges);
+
+        let started = std::time::Instant::now();
+        for _ in 0..50 {
+            assert!(index.contains(&deep_subtree));
+            assert!(index.contains(&deep_descendant));
+            assert!(!index.contains(&deep_sibling_miss));
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "10,000-level deep lookups took {:?}",
+            started.elapsed()
+        );
     }
 }
