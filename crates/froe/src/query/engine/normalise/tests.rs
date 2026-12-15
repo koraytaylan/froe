@@ -595,6 +595,7 @@ fn an_oversized_alternative_is_refused() {
     );
     let error = alternative(&query(&statement), &Settings::IMAGE).unwrap_err();
     assert_eq!(error.refusal, Some(STACK_DEPTH));
+    assert!(error.message.lossy().contains("more than 4000 queries"));
     let statement = format!("{statement} and [z] = 0");
     assert!(
         alternative(&query(&statement), &Settings::IMAGE)
@@ -615,6 +616,7 @@ fn an_oversized_alternative_is_refused() {
     );
     let error = alternative(&query(&statement), &Settings::IMAGE).unwrap_err();
     assert_eq!(error.refusal, Some(STACK_DEPTH));
+    assert!(error.message.lossy().contains("more than 4000 queries"));
 }
 
 /// Equal children of the `OR`s are expanded once: Oak's 2^40 calls end in

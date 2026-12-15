@@ -94,7 +94,8 @@ const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsExcept
 /// A `StringIndexOutOfBoundsException` where `recomposeStatement` cuts
 /// past the statement's end (its upper-case form is longer), and
 /// `R-query-stack-depth` for an alternative of more than [`MEMBER_LIMIT`]
-/// members. `R-query-heap` if the copies exceed the aggregate size budget.
+/// members or exhausted conversion work or expansion budgets.
+/// `R-query-heap` if the copies exceed the aggregate size budget.
 pub(crate) fn alternative(
     query: &Query,
     settings: &Settings,
@@ -106,15 +107,7 @@ pub(crate) fn alternative(
         let mut conversion = Conversion::new(settings);
         let members = match conversion.convert(constraint) {
             Err(TooManyUnion) | Ok(Members::NoOr | Members::Empty) => return Ok(None),
-            Ok(Members::Oversized) => {
-                return Err(QueryError::refused(
-                    STACK_DEPTH,
-                    format!(
-                        "the OR to UNION alternative has more than {MEMBER_LIMIT} queries, \
-                         past the depth the image was measured to answer"
-                    ),
-                ));
-            }
+            Ok(Members::Oversized(limit)) => return Err(limit.refusal()),
             Ok(Members::Set(set)) => set.into_keys().collect::<Vec<_>>(),
             Ok(Members::List(list)) => list,
         };
@@ -377,6 +370,31 @@ fn to_upper_case_english(units: &[u16]) -> Vec<u16> {
 #[derive(Debug)]
 struct TooManyUnion;
 
+/// Preserve why conversion stopped, including through enclosing ORs.
+enum ConversionLimit {
+    Members,
+    Work,
+    Expansion,
+}
+
+impl ConversionLimit {
+    fn refusal(self) -> QueryError {
+        let message = match self {
+            Self::Members => format!(
+                "the OR to UNION alternative has more than {MEMBER_LIMIT} queries, \
+                 past the depth the image was measured to answer"
+            ),
+            Self::Work => format!(
+                "OR to UNION conversion work budget exceeded ({MAX_UNION_WORK_STEPS} steps)"
+            ),
+            Self::Expansion => {
+                format!("OR to UNION expansion budget exceeded ({MAX_UNION_EXPANSION_STEPS} steps)")
+            }
+        };
+        QueryError::refused(STACK_DEPTH, message)
+    }
+}
+
 /// A conversion's set.
 enum Members<'a> {
     /// No union and no OR reachable by flattening ANDs.
@@ -388,8 +406,8 @@ enum Members<'a> {
     Set(GenericJavaHashSet<Key<'a>>),
     /// An ordered list from `AndImpl`.
     List(Vec<Key<'a>>),
-    /// More than [`MEMBER_LIMIT`] distinct elements, or work budget exceeded.
-    Oversized,
+    /// Conversion stopped at a resource limit.
+    Oversized(ConversionLimit),
 }
 
 fn record_work_in(work_steps: &Cell<usize>, steps: usize) -> bool {
@@ -795,31 +813,31 @@ impl<'s, 'a> Conversion<'s, 'a> {
     /// `OrImpl.convertToUnion()`.
     fn convert_or(&mut self, children: &'a [Constraint]) -> Result<Members<'a>, TooManyUnion> {
         if self.shared.is_over_budget() {
-            return Ok(Members::Oversized);
+            return Ok(Members::Oversized(ConversionLimit::Work));
         }
         let mut result: Option<GenericJavaHashSet<Key<'a>>> = None;
-        let mut oversized = false;
+        let mut limit = None;
         for child in children {
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
             let converted = self.convert(child)?;
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
-            if oversized {
+            if limit.is_some() {
                 continue;
             }
-            oversized = self.merge_or_child(child, converted, &mut result);
+            limit = self.merge_or_child(child, converted, &mut result);
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
-            if oversized {
+            if limit.is_some() {
                 result = None;
             }
         }
-        Ok(if oversized || self.shared.is_over_budget() {
-            Members::Oversized
+        Ok(if let Some(reason) = limit {
+            Members::Oversized(reason)
         } else {
             match result {
                 Some(set) if !set.is_empty() => Members::Set(set),
@@ -833,25 +851,27 @@ impl<'s, 'a> Conversion<'s, 'a> {
         child: &'a Constraint,
         converted: Members<'a>,
         result: &mut Option<GenericJavaHashSet<Key<'a>>>,
-    ) -> bool {
-        match converted {
+    ) -> Option<ConversionLimit> {
+        let too_many = match converted {
             Members::NoOr | Members::Empty => self.insert_or_child(child, result),
             Members::Set(set) if set.is_empty() => self.insert_or_child(child, result),
             Members::Set(set) => {
-                let Some(target) = result else {
+                if let Some(target) = result {
+                    self.insert_or_many(set.into_keys(), target)
+                } else {
+                    let too_many = set.len() > MEMBER_LIMIT;
                     *result = Some(set);
-                    return self.shared.is_over_budget()
-                        || result.as_ref().is_some_and(|s| s.len() > MEMBER_LIMIT);
-                };
-                self.insert_or_many(set.into_keys(), target)
+                    too_many
+                }
             }
             Members::List(members) if members.is_empty() => self.insert_or_child(child, result),
             Members::List(members) => {
                 let target = result.get_or_insert_with(GenericJavaHashSet::new);
                 self.insert_or_many(members, target)
             }
-            Members::Oversized => true,
-        }
+            Members::Oversized(reason) => return Some(reason),
+        };
+        too_many.then_some(ConversionLimit::Members)
     }
 
     fn insert_or_child(
@@ -909,7 +929,7 @@ impl<'s, 'a> Conversion<'s, 'a> {
         children: &'a [Constraint],
     ) -> Result<Members<'a>, TooManyUnion> {
         if self.shared.is_over_budget() {
-            return Ok(Members::Oversized);
+            return Ok(Members::Oversized(ConversionLimit::Work));
         }
         let mut has_or = false;
         let mut union = JavaLinkedHashSet::new();
@@ -917,11 +937,11 @@ impl<'s, 'a> Conversion<'s, 'a> {
         let mut non_union: Vec<Key<'a>> = Vec::new();
         for child in children {
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
             let converted = self.convert(child)?;
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
             has_or |= !matches!(converted, Members::NoOr);
             match converted {
@@ -935,10 +955,10 @@ impl<'s, 'a> Conversion<'s, 'a> {
                 Members::Set(set) => self.extend_and_union(set.into_keys(), &mut union)?,
                 Members::List(members) => self.extend_and_union(members, &mut union)?,
                 // More than `MAX_UNION` at once.
-                Members::Oversized => return Err(TooManyUnion),
+                Members::Oversized(_) => return Err(TooManyUnion),
             }
             if self.shared.is_over_budget() {
-                return Ok(Members::Oversized);
+                return Ok(Members::Oversized(ConversionLimit::Work));
             }
         }
         // With no OR to pull, addToUnionList would only add this AND.
@@ -956,7 +976,7 @@ impl<'s, 'a> Conversion<'s, 'a> {
                 })
                 .collect();
             return Ok(if self.shared.is_over_budget() {
-                Members::Oversized
+                Members::Oversized(ConversionLimit::Work)
             } else {
                 Members::List(result)
             });
@@ -970,8 +990,14 @@ impl<'s, 'a> Conversion<'s, 'a> {
             steps: 0,
         };
         self.add_to_union_list(Node::Tree(this), &mut target);
-        if target.oversized || self.shared.is_over_budget() {
-            return Ok(Members::Oversized);
+        if self.shared.is_over_budget() {
+            return Ok(Members::Oversized(ConversionLimit::Work));
+        }
+        if target.steps > MAX_UNION_EXPANSION_STEPS {
+            return Ok(Members::Oversized(ConversionLimit::Expansion));
+        }
+        if target.oversized {
+            return Ok(Members::Oversized(ConversionLimit::Members));
         }
         Ok(if target.set.len() == 1 {
             Members::Empty
@@ -1169,6 +1195,10 @@ mod tests {
         let start = std::time::Instant::now();
         let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
         assert_eq!(err.refusal, Some(STACK_DEPTH));
+        assert!(
+            err.message.lossy().contains("expansion budget exceeded"),
+            "{err}"
+        );
         assert!(
             start.elapsed() < std::time::Duration::from_secs(15),
             "flat union expansion took {:?}",
@@ -1629,6 +1659,13 @@ mod tests {
         let started_or = std::time::Instant::now();
         let err_or = alternative(&or_query, &Settings::IMAGE).unwrap_err();
         assert_eq!(err_or.refusal, Some(STACK_DEPTH));
+        assert!(
+            err_or
+                .message
+                .lossy()
+                .contains("conversion work budget exceeded"),
+            "{err_or}"
+        );
         assert!(started_or.elapsed() < std::time::Duration::from_secs(2));
 
         // Colliding large-literal AND terms inside OR (`convert_and` -> `Empty` -> `Or`).
