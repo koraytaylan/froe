@@ -24,7 +24,7 @@ pub(in crate::writer::maintenance) const JOURNAL_LINE_PREVIEW_LIMIT: usize = 160
 
 pub(in crate::writer::maintenance) fn journal_line_removal(
     index: usize,
-    line: &RawJournalLine,
+    line: RawJournalLine<'_>,
     record_identifier: Option<RecordIdentifier>,
     reason: JournalRemovalReason,
 ) -> JournalLineRemoval {
@@ -70,7 +70,7 @@ pub(in crate::writer::maintenance) fn journal_retention_boundary(
     verifier: &mut NodeTreeVerifier<'_>,
 ) -> Option<usize> {
     let mut remaining = retention.get();
-    for (index, line) in raw.lines().iter().enumerate().rev() {
+    for (index, line) in raw.lines().enumerate().rev() {
         let RawJournalLineClassification::Record(record) = line.classification() else {
             continue;
         };
@@ -168,7 +168,7 @@ pub(in crate::writer::maintenance) fn analyze_journal_lines(
             retained_raw_lines: tally
                 .retained_indexes
                 .iter()
-                .map(|&index| raw.lines()[index].raw_bytes().to_vec())
+                .map(|&index| raw.line(index).raw_bytes().to_vec())
                 .collect(),
             removals: tally.removals,
             removed_lines,
@@ -192,7 +192,6 @@ fn reject_head_disagreement(
 ) -> Result<()> {
     let selected = raw
         .lines()
-        .iter()
         .rev()
         .find_map(|line| match line.classification() {
             RawJournalLineClassification::Record(record)
@@ -226,7 +225,7 @@ fn classify_journal_lines(
     observer: &mut dyn ProgressObserver,
 ) -> JournalTally {
     let mut tally = JournalTally::default();
-    for (index, line) in raw.lines().iter().enumerate() {
+    for (index, line) in raw.lines().enumerate() {
         observer.step_advanced(crate::progress::count(index));
         match line.classification() {
             RawJournalLineClassification::ParserSkippedNoSpace => {

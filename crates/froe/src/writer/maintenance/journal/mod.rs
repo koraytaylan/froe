@@ -71,7 +71,7 @@ pub(in crate::writer::maintenance) fn rewrite_journal_atomically(
         "source journal",
     )?;
 
-    let removed_line_count = snapshot.lines.len() - retained.len();
+    let removed_line_count = snapshot.lines().len() - retained.len();
     if output == snapshot.source_bytes {
         return Ok(JournalRewriteOutcome {
             changed: false,
@@ -311,12 +311,15 @@ pub(in crate::writer::maintenance) fn validate_retained_indexes(
     }
     let mut retained = BTreeSet::new();
     for &index in indexes {
-        let Some(line) = snapshot.lines.get(index) else {
+        if index >= snapshot.lines().len() {
             return Err(Error::InvalidFormat {
                 details: format!("journal cleanup selected nonexistent line index {index}"),
             });
-        };
-        if !matches!(line.classification, RawJournalLineClassification::Record(_)) {
+        }
+        if !matches!(
+            snapshot.line(index).classification(),
+            RawJournalLineClassification::Record(_)
+        ) {
             return Err(Error::InvalidFormat {
                 details: format!("journal cleanup selected non-record line index {index}"),
             });
@@ -335,16 +338,15 @@ pub(in crate::writer::maintenance) fn assemble_replacement(
     retained: &BTreeSet<usize>,
 ) -> Vec<u8> {
     let retained_bytes = snapshot
-        .lines
-        .iter()
+        .lines()
         .enumerate()
         .filter(|(index, _)| retained.contains(index))
-        .map(|(_, line)| line.raw_bytes.len())
+        .map(|(_, line)| line.raw_bytes().len())
         .sum::<usize>();
     let mut output = Vec::with_capacity(retained_bytes.saturating_add(1));
-    for (index, line) in snapshot.lines.iter().enumerate() {
+    for (index, line) in snapshot.lines().enumerate() {
         if retained.contains(&index) {
-            output.extend_from_slice(&line.raw_bytes);
+            output.extend_from_slice(line.raw_bytes());
         }
     }
     if !matches!(output.last(), Some(b'\n' | b'\r')) {
@@ -367,7 +369,7 @@ mod tests {
 
         let journal = scan_raw_journal(&directory.path).expect("scan journal");
         assert_eq!(journal.lines().len(), 2);
-        assert_eq!(journal.lines()[0], journal.lines()[1]);
+        assert_eq!(journal.line(0), journal.line(1));
         let outcome = rewrite_journal_atomically(&journal, &[1, 0]).expect("no-op rewrite");
         assert!(!outcome.changed);
         assert_eq!(outcome.backup_path, None);

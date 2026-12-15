@@ -490,7 +490,7 @@ fn journal_convergence_of(
     JournalConvergence {
         single_line_naming_head: raw_journal.lines().len() == 1
             && matches!(
-                raw_journal.lines()[0].classification(),
+                raw_journal.line(0).classification(),
                 crate::writer::maintenance::journal::RawJournalLineClassification::Record(record)
                     if record.record_identifier == current_head
             ),

@@ -80,7 +80,7 @@ after which a normal AEM start consumes the result cleanly.
 
 | Feature | Java | froe | Status |
 | --- | --- | --- | --- |
-| Journal reading (backwards, tolerant) | `JournalReader` | `journal::read_journal` | **Implemented** |
+| Journal reading (backwards, tolerant) | `JournalReader` | `journal::read_journal` | **Implemented** with [byte and short-line limits](storage-format.md#journal-lines) |
 | Journal append and rewrite | `TarRevisions.doFlush`, `Compact` rewrite | `WritableRepository::flush` and the compaction's byte-preserving journal rewrite | **Implemented** (appends and recovered journals must fit the reader's 64 MiB limit) |
 | Record identifier string forms | `RecordId.fromString`/`toString10` | `journal::parse_record_identifier_text` | **Implemented** |
 | `gc.log` writing | `GCJournal.persist` | successful offline compaction appends and syncs Oak's seven-field line | **Implemented** (reduced form: no Oak-style no-op suppression; a run that does not compact leaves the file untouched) |

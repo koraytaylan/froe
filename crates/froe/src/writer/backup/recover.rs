@@ -383,7 +383,7 @@ mod tests {
         populate(&directory.path);
         let path = directory.path.join("journal.log");
         let original = std::fs::read(&path).expect("read journal");
-        let entry = &crate::journal::parse_journal_bytes(&original)[0];
+        let entry = &crate::journal::parse_journal_bytes(&original).expect("parse journal")[0];
         let record = entry.record_identifier().expect("original head");
         let candidates = [123, 42].map(|timestamp_milliseconds| super::Candidate {
             record,

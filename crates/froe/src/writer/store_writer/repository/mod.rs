@@ -394,7 +394,7 @@ impl WritableRepository {
             let metadata_len = journal_file.metadata()?.len();
             let content =
                 read_bounded_journal_file(&mut journal_file, &journal_path, metadata_len)?;
-            parse_journal_bytes(&content)
+            parse_journal_bytes(&content)?
         };
         let persisted = journal_entries
             .iter()

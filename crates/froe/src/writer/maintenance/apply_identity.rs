@@ -314,9 +314,7 @@ pub(super) fn planned_metadata_sources_for_plan(
     plan: &CompactionPlan,
 ) -> Result<BTreeSet<String>> {
     let compaction_rewrites_journal = plan.effective_compaction_kind.is_some()
-        && !super::journal::scan_raw_journal(directory)?
-            .lines()
-            .is_empty();
+        && super::journal::scan_raw_journal(directory)?.lines().len() != 0;
     let rewrites_journal = compaction_rewrites_journal
         || (plan.tasks.contains(&MaintenanceTask::Journal) && plan.journal.removed_lines != 0);
     planned_metadata_sources(

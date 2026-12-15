@@ -38,6 +38,13 @@ whose children are `root` (the content tree) and optionally
 `timestamp` properties, a `properties` child, and a full `root`
 snapshot that shares records with the live tree).
 
+Froe accepts journals up to 64 MiB. A revision needs at least 39 bytes
+before its line ending (the UUID, a colon, a digit and a space).
+To limit memory spent on malformed input, froe refuses to keep metadata
+for more than 65,536 shorter lines. Ordinary reads skip lines without a
+space. Maintenance counts every physical line because its plan accounts
+for each removed line, including blank lines. CRLF counts as one ending.
+
 ## 2. Archive layout
 
 An archive is a standard tar file (512-byte blocks, two zero blocks at

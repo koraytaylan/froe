@@ -13,95 +13,92 @@ pub(in crate::writer::maintenance) struct RawJournal {
     pub(in crate::writer::maintenance) path: PathBuf,
     pub(in crate::writer::maintenance) source_bytes: Vec<u8>,
     pub(in crate::writer::maintenance) metadata: Metadata,
-    pub(in crate::writer::maintenance) lines: Vec<RawJournalLine>,
+    // Exclusive byte offsets fit in u32 under MAX_JOURNAL_BYTES.
+    line_ends: Vec<u32>,
 }
 
 impl RawJournal {
-    /// Returns the physical lines in their original, oldest-first order.
-    pub(in crate::writer::maintenance) fn lines(&self) -> &[RawJournalLine] {
-        &self.lines
+    /// Borrows lines from one snapshot, without duplicating their fields.
+    pub(in crate::writer::maintenance) fn lines(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = RawJournalLine<'_>> + ExactSizeIterator {
+        (0..self.line_ends.len()).map(|index| self.line(index))
     }
 
-    /// Returns every source byte exactly as it appeared on disk.
+    pub(in crate::writer::maintenance) fn line(&self, index: usize) -> RawJournalLine<'_> {
+        let start = if index == 0 {
+            0
+        } else {
+            self.line_ends[index - 1] as usize
+        };
+        RawJournalLine(&self.source_bytes[start..self.line_ends[index] as usize])
+    }
+
     pub(in crate::writer::maintenance) fn source_bytes(&self) -> &[u8] {
         &self.source_bytes
     }
 }
 
 /// One physical journal line, including its original line terminator.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(in crate::writer::maintenance) struct RawJournalLine {
-    pub(in crate::writer::maintenance) raw_bytes: Vec<u8>,
-    pub(in crate::writer::maintenance) content_length: usize,
-    pub(in crate::writer::maintenance) classification: RawJournalLineClassification,
-}
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::writer::maintenance) struct RawJournalLine<'a>(&'a [u8]);
 
-impl RawJournalLine {
-    /// Returns the complete line, including `LF`, `CRLF`, or bare `CR`.
-    #[allow(
-        dead_code,
-        reason = "the byte-exact line accessor is part of the cleanup scanner's internal contract"
-    )]
-    pub(in crate::writer::maintenance) fn raw_bytes(&self) -> &[u8] {
-        &self.raw_bytes
+impl<'a> RawJournalLine<'a> {
+    pub(in crate::writer::maintenance) fn raw_bytes(self) -> &'a [u8] {
+        self.0
     }
 
-    /// Returns the line without its terminator.
-    #[allow(
-        dead_code,
-        reason = "callers inspecting unusual journal syntax need the un-terminated bytes"
-    )]
-    pub(in crate::writer::maintenance) fn content_bytes(&self) -> &[u8] {
-        &self.raw_bytes[..self.content_length]
+    pub(in crate::writer::maintenance) fn content_bytes(self) -> &'a [u8] {
+        let bytes = self.0.strip_suffix(b"\n").unwrap_or(self.0);
+        bytes.strip_suffix(b"\r").unwrap_or(bytes)
     }
 
-    /// Returns the reader-compatible classification of this line.
-    pub(in crate::writer::maintenance) fn classification(&self) -> &RawJournalLineClassification {
-        &self.classification
+    pub(in crate::writer::maintenance) fn classification(self) -> RawJournalLineClassification<'a> {
+        classify_line(self.content_bytes())
     }
 }
 
 /// Why the ordinary journal reader would retain or ignore a physical line.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(in crate::writer::maintenance) enum RawJournalLineClassification {
+pub(in crate::writer::maintenance) enum RawJournalLineClassification<'a> {
     /// The line contains no ASCII space and is skipped before field parsing.
     ParserSkippedNoSpace,
     /// The line has fields, but its first field is not a record identifier.
     InvalidRecordIdentifier {
         /// The exact, possibly non-UTF-8 first field.
-        revision_text: Vec<u8>,
+        revision_text: &'a [u8],
     },
     /// The line is a syntactic journal record, even if its timestamp is bad.
-    Record(RawJournalRecord),
+    Record(RawJournalRecord<'a>),
 }
 
 /// Parsed fields needed by cleanup while the enclosing line retains the bytes.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(in crate::writer::maintenance) struct RawJournalRecord {
+pub(in crate::writer::maintenance) struct RawJournalRecord<'a> {
     /// The validated record identifier from the first field.
     pub(in crate::writer::maintenance) record_identifier: RecordIdentifier,
     /// The exact bytes of the first field.
-    pub(in crate::writer::maintenance) revision_text: Vec<u8>,
+    pub(in crate::writer::maintenance) revision_text: &'a [u8],
     /// The exact bytes of the second (historical tag) field.
-    pub(in crate::writer::maintenance) tag: Vec<u8>,
+    pub(in crate::writer::maintenance) tag: &'a [u8],
     /// The third-field timestamp classification.
-    pub(in crate::writer::maintenance) timestamp: RawJournalTimestamp,
+    pub(in crate::writer::maintenance) timestamp: RawJournalTimestamp<'a>,
 }
 
 /// Timestamp parsing that preserves the distinction between absent and bad.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(in crate::writer::maintenance) enum RawJournalTimestamp {
+pub(in crate::writer::maintenance) enum RawJournalTimestamp<'a> {
     /// The line has no third space-separated field.
     Missing,
     /// A third field exists but is not an `i64` timestamp.
     Malformed {
         /// The exact third-field bytes.
-        raw: Vec<u8>,
+        raw: &'a [u8],
     },
     /// The third field is a valid millisecond timestamp.
     Milliseconds {
         /// The exact third-field bytes, before numeric parsing.
-        raw: Vec<u8>,
+        raw: &'a [u8],
         /// The parsed signed millisecond value.
         value: i64,
     },
@@ -123,63 +120,45 @@ pub(in crate::writer::maintenance) fn scan_raw_journal_file(path: &Path) -> Resu
     let (mut file, metadata) = open_regular_journal(&path)?;
     let source_bytes =
         crate::journal::read_bounded_journal_file(&mut file, &path, metadata.len())?;
-    let lines = split_and_classify_lines(&source_bytes);
+    let line_ends = index_lines(&source_bytes)?;
     Ok(RawJournal {
         path,
         source_bytes,
         metadata,
-        lines,
+        line_ends,
     })
 }
 
-pub(in crate::writer::maintenance) fn split_and_classify_lines(
-    source: &[u8],
-) -> Vec<RawJournalLine> {
-    let mut lines = Vec::new();
+fn index_lines(source: &[u8]) -> Result<Vec<u32>> {
+    let mut budget = crate::journal::JournalLineBudget::default();
+    let mut ends = Vec::new();
     let mut start = 0;
-    let mut cursor = 0;
-    while cursor < source.len() {
-        let terminator_length = match source[cursor] {
-            b'\r' if source.get(cursor + 1) == Some(&b'\n') => 2,
-            b'\n' | b'\r' => 1,
-            _ => {
-                cursor += 1;
-                continue;
-            }
-        };
-        let end = cursor + terminator_length;
-        lines.push(make_line(&source[start..end], cursor - start));
+    while start < source.len() {
+        let content_length = source[start..]
+            .iter()
+            .position(|byte| matches!(byte, b'\r' | b'\n'))
+            .unwrap_or(source.len() - start);
+        budget.charge(content_length)?;
+        let mut end = start + content_length;
+        if source[end..].starts_with(b"\r\n") {
+            end += 2;
+        } else if end < source.len() {
+            end += 1;
+        }
+        ends.push(u32::try_from(end).expect("journal bounded to 64 MiB"));
         start = end;
-        cursor = end;
     }
-    if start < source.len() {
-        lines.push(make_line(&source[start..], source.len() - start));
-    }
-    lines
+    Ok(ends)
 }
 
-pub(in crate::writer::maintenance) fn make_line(
-    raw: &[u8],
-    content_length: usize,
-) -> RawJournalLine {
-    let content = &raw[..content_length];
-    RawJournalLine {
-        raw_bytes: raw.to_vec(),
-        content_length,
-        classification: classify_line(content),
-    }
-}
-
-pub(in crate::writer::maintenance) fn classify_line(
-    content: &[u8],
-) -> RawJournalLineClassification {
+fn classify_line(content: &[u8]) -> RawJournalLineClassification<'_> {
     if !content.contains(&b' ') {
         return RawJournalLineClassification::ParserSkippedNoSpace;
     }
     let mut fields = content.split(|byte| *byte == b' ');
-    let revision_text = fields.next().unwrap_or_default().to_vec();
-    let tag = fields.next().unwrap_or_default().to_vec();
-    let record_identifier = std::str::from_utf8(&revision_text)
+    let revision_text = fields.next().unwrap_or_default();
+    let tag = fields.next().unwrap_or_default();
+    let record_identifier = std::str::from_utf8(revision_text)
         .ok()
         .and_then(parse_record_identifier_text);
     let Some(record_identifier) = record_identifier else {
@@ -191,11 +170,8 @@ pub(in crate::writer::maintenance) fn classify_line(
             .ok()
             .and_then(|text| text.parse::<i64>().ok())
         {
-            Some(value) => RawJournalTimestamp::Milliseconds {
-                raw: raw.to_vec(),
-                value,
-            },
-            None => RawJournalTimestamp::Malformed { raw: raw.to_vec() },
+            Some(value) => RawJournalTimestamp::Milliseconds { raw, value },
+            None => RawJournalTimestamp::Malformed { raw },
         },
     };
     RawJournalLineClassification::Record(RawJournalRecord {
@@ -214,6 +190,18 @@ mod tests {
     use crate::writer::maintenance::journal::test_support::{FIRST, SECOND, TestDirectory};
 
     #[test]
+    fn physical_lines_charge_once_per_terminator_and_include_the_unterminated_tail() {
+        let limit = crate::journal::MAX_SHORT_JOURNAL_LINES;
+        let mut bytes = b"\r\n".repeat(limit);
+        let ends = super::index_lines(&bytes).expect("CRLF is one line");
+        assert_eq!(ends.len(), limit);
+        assert_eq!(ends.last().copied(), Some(bytes.len() as u32));
+        bytes.push(b'x');
+        assert!(super::index_lines(&bytes).is_err());
+        assert!(super::index_lines(&vec![b'\n'; limit + 1]).is_err());
+    }
+
+    #[test]
     fn scanner_preserves_every_raw_byte_and_classifies_ignored_lines() {
         let directory = TestDirectory::new("raw");
         let bytes = format!("{FIRST} root 1\nno-space\rnot-a-record root 2\n{SECOND} custom 3");
@@ -224,26 +212,25 @@ mod tests {
         assert_eq!(
             journal
                 .lines()
-                .iter()
                 .flat_map(crate::writer::maintenance::journal::RawJournalLine::raw_bytes)
                 .copied()
                 .collect::<Vec<_>>(),
             bytes.as_bytes()
         );
         assert!(matches!(
-            journal.lines()[0].classification(),
+            journal.line(0).classification(),
             RawJournalLineClassification::Record(_)
         ));
         assert!(matches!(
-            journal.lines()[1].classification(),
+            journal.line(1).classification(),
             RawJournalLineClassification::ParserSkippedNoSpace
         ));
         assert!(matches!(
-            journal.lines()[2].classification(),
+            journal.line(2).classification(),
             RawJournalLineClassification::InvalidRecordIdentifier { .. }
         ));
         assert_eq!(
-            journal.lines()[3].content_bytes(),
+            journal.line(3).content_bytes(),
             format!("{SECOND} custom 3").as_bytes()
         );
     }
@@ -255,19 +242,17 @@ mod tests {
         directory.write_journal(bytes.as_bytes());
 
         let journal = scan_raw_journal(&directory.path).expect("scan journal");
-        let RawJournalLineClassification::Record(first) = journal.lines()[0].classification()
-        else {
+        let RawJournalLineClassification::Record(first) = journal.line(0).classification() else {
             panic!("malformed timestamp must remain a record");
         };
         assert_eq!(first.tag, b"tag");
         assert_eq!(
             first.timestamp,
             RawJournalTimestamp::Malformed {
-                raw: b"not-a-number".to_vec()
+                raw: b"not-a-number"
             }
         );
-        let RawJournalLineClassification::Record(second) = journal.lines()[1].classification()
-        else {
+        let RawJournalLineClassification::Record(second) = journal.line(1).classification() else {
             panic!("missing timestamp must remain a record");
         };
         assert_eq!(second.timestamp, RawJournalTimestamp::Missing);
@@ -280,13 +265,13 @@ mod tests {
 
         let journal = scan_raw_journal(&directory.path).expect("scan journal");
         assert!(matches!(
-            journal.lines()[0].classification(),
+            journal.line(0).classification(),
             RawJournalLineClassification::ParserSkippedNoSpace
         ));
         assert_eq!(
-            journal.lines()[1].classification(),
-            &RawJournalLineClassification::InvalidRecordIdentifier {
-                revision_text: b"garbage".to_vec()
+            journal.line(1).classification(),
+            RawJournalLineClassification::InvalidRecordIdentifier {
+                revision_text: b"garbage"
             }
         );
     }

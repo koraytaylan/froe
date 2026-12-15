@@ -57,11 +57,10 @@ pub(super) fn plan_stale_temporaries(
     warnings: &mut Vec<String>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<Vec<PlannedFileRemoval>> {
-    let canonical_records: HashSet<Vec<u8>> = canonical_journal
+    let canonical_records: HashSet<&[u8]> = canonical_journal
         .lines()
-        .iter()
         .filter_map(|line| match line.classification() {
-            RawJournalLineClassification::Record(_) => Some(line.content_bytes().to_vec()),
+            RawJournalLineClassification::Record(_) => Some(line.content_bytes()),
             _ => None,
         })
         .collect();
@@ -96,8 +95,8 @@ pub(super) fn plan_stale_temporaries(
                     true
                 } else {
                     let staging = scan_raw_journal_file(&entry.path())?;
-                    !staging.lines().is_empty()
-                        && staging.lines().iter().all(|line| {
+                    staging.lines().len() != 0
+                        && staging.lines().all(|line| {
                             matches!(
                                 line.classification(),
                                 RawJournalLineClassification::Record(_)

@@ -88,7 +88,7 @@ pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
     })?;
     let metadata_len = file.metadata()?.len();
     let content = read_bounded_journal_file(&mut file, journal_path, metadata_len)?;
-    Ok(parse_journal_bytes(&content))
+    parse_journal_bytes(&content)
 }
 
 /// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
@@ -128,33 +128,62 @@ pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<Journ
         }
     }
     let content = read_bounded_journal_file(&mut file, journal_path, file_metadata.len())?;
-    Ok(parse_journal_bytes(&content))
+    parse_journal_bytes(&content)
+}
+
+/// The byte limit already bounds full-sized revisions. A syntactically
+/// valid record needs at least a UUID, colon, digit and space. Limit the
+/// additional metadata for shorter lines, which can otherwise outnumber
+/// valid revisions by a factor of forty. An appended revision never
+/// consumes this allowance.
+pub(crate) const MAX_SHORT_JOURNAL_LINES: usize = 65_536;
+
+#[derive(Default)]
+pub(crate) struct JournalLineBudget {
+    short_lines: usize,
+}
+
+impl JournalLineBudget {
+    /// Charge only lines for which this reader retains metadata.
+    pub(crate) fn charge(&mut self, content_length: usize) -> Result<()> {
+        if content_length < 39 {
+            self.short_lines += 1;
+            if self.short_lines > MAX_SHORT_JOURNAL_LINES {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "journal exceeds the limit of {MAX_SHORT_JOURNAL_LINES} lines shorter than 39 bytes"
+                    ),
+                });
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Parses raw `journal.log` bytes into entries **newest first** (the reverse
 /// of file order). Lines without a space are skipped; missing or malformed
 /// timestamps become -1.
-pub(crate) fn parse_journal_bytes(content: &[u8]) -> Vec<JournalEntry> {
-    let content = String::from_utf8_lossy(content);
+pub(crate) fn parse_journal_bytes(content: &[u8]) -> Result<Vec<JournalEntry>> {
     let mut entries = Vec::new();
-    for line in content.split(['\n', '\r']).rev() {
-        if !line.contains(' ') {
-            // Also skips empty lines, including those produced by
-            // splitting `\r\n` on both characters.
+    let mut budget = JournalLineBudget::default();
+    for line in content.rsplit(|byte| matches!(byte, b'\n' | b'\r')) {
+        let mut fields = line.split(|byte| *byte == b' ');
+        let revision = fields.next().unwrap_or_default();
+        if fields.next().is_none() {
             continue;
         }
-        let fields: Vec<&str> = line.split(' ').collect();
-        let timestamp_milliseconds = if fields.len() > 2 {
-            fields[2].parse().unwrap_or(-1)
-        } else {
-            -1
-        };
+        budget.charge(line.len())?;
+        let timestamp_milliseconds = fields
+            .next()
+            .and_then(|field| std::str::from_utf8(field).ok())
+            .and_then(|text| text.parse().ok())
+            .unwrap_or(-1);
         entries.push(JournalEntry {
-            revision_text: fields[0].to_owned(),
+            revision_text: String::from_utf8_lossy(revision).into_owned(),
             timestamp_milliseconds,
         });
     }
-    entries
+    Ok(entries)
 }
 
 /// Parses a record identifier string in either of the two forms Oak
@@ -294,6 +323,29 @@ mod tests {
         );
         assert_eq!(entries[3].timestamp_milliseconds, 1000);
         assert!(entries[0].record_identifier().is_some());
+    }
+
+    #[test]
+    fn only_the_first_three_fields_matter_even_with_dense_separators() {
+        let mut bytes = b"first  123 ".to_vec();
+        bytes.extend(std::iter::repeat_n(b' ', 1024 * 1024));
+        bytes.extend_from_slice(b"\r\nsecond root  456\n");
+        let entries = super::parse_journal_bytes(&bytes).expect("parse");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].timestamp_milliseconds, -1);
+        assert_eq!(entries[1].timestamp_milliseconds, 123);
+    }
+
+    #[test]
+    fn short_fields_have_a_budget_but_revisions_and_skipped_lines_do_not_spend_it() {
+        let mut bytes = b" \n".repeat(super::MAX_SHORT_JOURNAL_LINES);
+        bytes.extend_from_slice(b"\n00000000-0000-0000-0000-000000000000:0 \n");
+        assert_eq!(
+            super::parse_journal_bytes(&bytes).unwrap().len(),
+            super::MAX_SHORT_JOURNAL_LINES + 1
+        );
+        bytes.extend_from_slice(b" \n");
+        assert!(super::parse_journal_bytes(&bytes).is_err());
     }
 
     #[test]

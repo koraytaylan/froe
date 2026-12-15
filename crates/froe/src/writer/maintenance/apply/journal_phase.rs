@@ -36,7 +36,7 @@ pub(crate) fn rewrite_journal_for_run(
         // per run on a real store.
         let raw = scan_raw_journal(directory)?;
         let retained = retained_compacted_head_line(&raw, compaction.head_after)?;
-        verify_retained_journal_lines(&raw, &[raw.lines()[retained].content_bytes().to_vec()])?;
+        verify_retained_journal_lines(&raw, &[raw.line(retained).content_bytes().to_vec()])?;
         if raw.lines().len() == 1 {
             JournalRewriteOutcome {
                 changed: false,
@@ -102,7 +102,6 @@ pub(in crate::writer::maintenance) fn retained_compacted_head_line(
 ) -> Result<usize> {
     let matching: Vec<usize> = raw
         .lines()
-        .iter()
         .enumerate()
         .filter(|(_, line)| match line.classification() {
             RawJournalLineClassification::Record(record) => record.record_identifier == head,

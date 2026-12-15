@@ -46,6 +46,11 @@ to a numbered `.bak` first.
 > stores, external blob stores, and Adobe AEM itself, which ships its own Oak
 > build.
 
+The journal scan indexes each physical line, including blank lines.
+It refuses more than 65,536 lines shorter than 39 bytes, the minimum
+width of a revision field followed by a space. The [journal limits](storage-format.md#journal-lines)
+also apply to staging journals inspected during cleanup.
+
 Apply is Unix-only and must run as the operating-system user that owns
 `journal.log`—normally the Oak/AEM service account, not through `sudo`. This is
 checked before `repo.lock` or any replacement file can be created. Rewritten
