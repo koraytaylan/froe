@@ -140,9 +140,12 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
 }
 
 /// Unlinks an unfinished JSON lines output file only if `output_path` still
-/// names the file handle created by this export.
-fn cleanup_uncompleted_output(output_path: &Path, guard: &std::fs::File) {
-    if froe_export::path_still_names(output_path, guard) {
+/// names the file handle created by this export, closing `guard` before the
+/// unlink so an open handle never blocks removal on Windows.
+fn cleanup_uncompleted_output(output_path: &Path, guard: std::fs::File) {
+    let still_ours = froe_export::path_still_names(output_path, &guard);
+    drop(guard);
+    if still_ours {
         let _ = std::fs::remove_file(output_path);
     }
 }
@@ -173,7 +176,7 @@ pub(crate) fn run_json_lines_export(
                     // Nothing was exported: the freshly created, empty
                     // output file must not linger either.
                     drop(sink);
-                    cleanup_uncompleted_output(output_path, &guard);
+                    cleanup_uncompleted_output(output_path, guard);
                 }
                 Ok(match written {
                     Some(nodes) => ExportRun::Exported { nodes, elapsed },
@@ -184,7 +187,7 @@ pub(crate) fn run_json_lines_export(
                 // The file was freshly created above; a partial export
                 // must not linger as if complete.
                 drop(sink);
-                cleanup_uncompleted_output(output_path, &guard);
+                cleanup_uncompleted_output(output_path, guard);
                 Err(error)
             }
         }
@@ -501,6 +504,7 @@ pub(crate) fn run_full_parquet_export(
         match froe_export::create_export_output(repository.directory(), &properties_temporary) {
             Ok(file) => file,
             Err(error) => {
+                drop(nodes_file);
                 remove_temporaries();
                 return Err(error);
             }
@@ -640,7 +644,7 @@ mod tests {
         std::fs::rename(&swapped_output, &aside).expect("move aside");
         std::fs::write(&swapped_output, b"victim content").expect("write victim");
 
-        cleanup_uncompleted_output(&swapped_output, &guard);
+        cleanup_uncompleted_output(&swapped_output, guard);
         assert_eq!(
             std::fs::read(&swapped_output).expect("victim survives"),
             b"victim content",
