@@ -12,9 +12,11 @@
 //! a leaf in memory, keyed by the decoded names. Such a map is updated
 //! here as Oak updates it.
 
+use std::collections::HashSet;
+
 use crate::content::map::raw::{self, RawMap};
 use crate::content::provider::SegmentProvider;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::hashing::map_entry_hash;
 use crate::java_name;
 use crate::segment::record::RecordIdentifier;
@@ -95,8 +97,15 @@ pub(crate) fn update_map<Sink: SegmentSink>(
             });
         }
     }
-    let node = bucket(provider, Some(Node::Stored(base)), entries, 0)?
-        .unwrap_or_else(|| unreachable!("level 0 always has a map"));
+    let mut ancestors = HashSet::new();
+    let node = bucket(
+        provider,
+        Some(Node::Stored(base)),
+        entries,
+        0,
+        &mut ancestors,
+    )?
+    .unwrap_or_else(|| unreachable!("level 0 always has a map"));
     write(writer, node)
 }
 
@@ -167,6 +176,7 @@ fn bucket(
     base: Option<Node>,
     entries: Vec<Entry>,
     level: u32,
+    ancestors: &mut HashSet<RecordIdentifier>,
 ) -> Result<Option<Node>> {
     if entries.is_empty() {
         return Ok(match base {
@@ -183,13 +193,13 @@ fn bucket(
             .into_iter()
             .filter(|entry| entry.value.is_some())
             .collect();
-        if entries.len() <= BUCKETS || level == MAXIMUM_LEVEL {
+        if entries.len() <= BUCKETS || level >= MAXIMUM_LEVEL {
             return Ok(Some(leaf(level, entries)));
         }
         let size = entries.len() as u64;
         let mut buckets = Vec::with_capacity(BUCKETS);
         for changes in split(entries, level) {
-            buckets.push(bucket(provider, None, changes, level + 1)?);
+            buckets.push(bucket(provider, None, changes, level + 1, ancestors)?);
         }
         return Ok(Some(Node::Branch {
             level,
@@ -200,12 +210,43 @@ fn bucket(
     let Node::Stored(identifier) = base else {
         unreachable!("a stored map's buckets are stored")
     };
+    if !ancestors.insert(identifier) {
+        return Err(Error::InvalidFormat {
+            details: format!("stored child map {identifier} contains a record cycle"),
+        });
+    }
+    let updated = bucket_stored(provider, identifier, entries, level, ancestors);
+    ancestors.remove(&identifier);
+    updated
+}
+
+fn bucket_stored(
+    provider: &dyn SegmentProvider,
+    identifier: RecordIdentifier,
+    entries: Vec<Entry>,
+    level: u32,
+    ancestors: &mut HashSet<RecordIdentifier>,
+) -> Result<Option<Node>> {
     match raw::read(provider, identifier)? {
         RawMap::Branch { buckets: old, .. } => {
+            if level >= MAXIMUM_LEVEL {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "stored child map {identifier} has a branch at level {level}, exceeding \
+                         maximum {MAXIMUM_LEVEL}"
+                    ),
+                });
+            }
             let mut buckets = Vec::with_capacity(BUCKETS);
             let mut size = 0;
             for (old, changes) in old.into_iter().zip(split(entries, level)) {
-                let updated = bucket(provider, old.map(Node::Stored), changes, level + 1)?;
+                let updated = bucket(
+                    provider,
+                    old.map(Node::Stored),
+                    changes,
+                    level + 1,
+                    ancestors,
+                )?;
                 if let Some(updated) = &updated {
                     size += node_size(provider, updated)?;
                 }
@@ -221,7 +262,7 @@ fn bucket(
             } else if count <= 1 {
                 match buckets.into_iter().flatten().next() {
                     Some(only) => Ok(Some(only)),
-                    None => bucket(provider, None, Vec::new(), level),
+                    None => bucket(provider, None, Vec::new(), level, ancestors),
                 }
             } else {
                 let mut list = Vec::new();
@@ -251,6 +292,7 @@ fn bucket(
                 None,
                 map.into_iter().map(|(_, entry)| entry).collect(),
                 level,
+                ancestors,
             )
         }
     }
@@ -452,5 +494,129 @@ mod tests {
             ChildNodesToWrite::One { ref name, node }
                 if name == "weird" && node == RecordIdentifier::new(segment, 3)
         ));
+    }
+
+    fn raw_branch_record(level: u32, size: u32, bitmap: u32, buckets: &[u32]) -> Vec<u8> {
+        let head = (level << 29) | size;
+        let mut bytes = head.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&bitmap.to_be_bytes());
+        for &bucket in buckets {
+            bytes.extend_from_slice(&identifier_bytes(bucket));
+        }
+        bytes
+    }
+
+    fn name_for_buckets(b0: usize, b1: usize, b2: usize) -> String {
+        for candidate in 0u32.. {
+            let name = format!("k{candidate}");
+            let hash = map_entry_hash(&name);
+            if super::bucket_index(hash, 0) == b0
+                && super::bucket_index(hash, 1) == b1
+                && super::bucket_index(hash, 2) == b2
+            {
+                return name;
+            }
+        }
+        unreachable!()
+    }
+
+    #[test]
+    fn update_map_rejects_self_referential_branch_cycle_without_stack_overflow() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        // Root branch (record 10, level 0) -> bucket 0 points to branch 11.
+        // Branch 11 (stored level 2) -> bucket 0 points to itself (11), bucket 1 is None.
+        // A key with (b0=0, b1=0, b2=1) passes `raw::entry` (hits None at bucket 1 of
+        // stored level 2) and enters `bucket()` at level 0 -> level 1 (11) -> level 2 (11).
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record("val")),
+                    (10, 1, raw_branch_record(0, 33, 1, &[11])),
+                    (11, 1, raw_branch_record(2, 33, 1, &[11])),
+                ],
+            ),
+        );
+        let base = RecordIdentifier::new(segment, 10);
+        let value = RecordIdentifier::new(segment, 1);
+        let key = name_for_buckets(0, 0, 1);
+        let mut writer = new_writer();
+
+        let error = super::update_map(&provider, &mut writer, base, vec![(key, Some(value))])
+            .expect_err("self-referential RawMap::Branch cycle must be rejected");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
+        assert!(
+            error.to_string().contains("record cycle"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn bucket_rejects_excessive_branch_level_and_allows_sibling_dag_sharing() {
+        let segment = data_segment_identifier(1);
+        let key_a = name_for_buckets(0, 0, 0);
+        let key_b = name_for_buckets(1, 0, 0);
+        let hash_a = map_entry_hash(&key_a);
+        let hash_b = map_entry_hash(&key_b);
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record(&key_a)),
+                    (2, 4, small_string_record("node-a")),
+                    (3, 4, small_string_record(&key_b)),
+                    (4, 4, small_string_record("node-b")),
+                    (10, 1, raw_branch_record(0, 34, 0b11, &[11, 11])),
+                    (11, 2, raw_leaf_record(&[(hash_a, 1, 2), (hash_b, 3, 4)])),
+                ],
+            ),
+        );
+        let base = RecordIdentifier::new(segment, 10);
+        let value = RecordIdentifier::new(segment, 2);
+
+        // 1. Sibling buckets pointing to the same leaf record (DAG sharing) succeed.
+        let mut writer = new_writer();
+        let updated = super::update_map(
+            &provider,
+            &mut writer,
+            base,
+            vec![
+                (name_for_buckets(0, 1, 0), Some(value)),
+                (name_for_buckets(1, 1, 0), Some(value)),
+            ],
+        );
+        assert!(
+            updated.is_ok(),
+            "sibling DAG sharing must succeed: {updated:?}"
+        );
+
+        // 2. Branch at level >= MAXIMUM_LEVEL is rejected.
+        let mut ancestors = std::collections::HashSet::new();
+        let entry = super::Entry {
+            name: key_a,
+            hash: hash_a,
+            key: RecordIdentifier::new(segment, 1),
+            value: Some(value),
+        };
+        let depth_err = super::bucket(
+            &provider,
+            Some(super::Node::Stored(base)),
+            vec![entry],
+            super::MAXIMUM_LEVEL,
+            &mut ancestors,
+        )
+        .expect_err("branch at MAXIMUM_LEVEL must be rejected");
+        assert!(
+            matches!(depth_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {depth_err:?}"
+        );
     }
 }
