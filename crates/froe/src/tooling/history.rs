@@ -7,7 +7,6 @@
 //! node did not change.
 
 use crate::content::node::NodeState;
-use crate::content::provider::SegmentProvider;
 use crate::error::Result;
 use crate::journal::read_journal_regular_file;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
@@ -28,7 +27,9 @@ pub struct NodeHistoryEntry {
 
 /// Returns the history of the node at `path` across journal revisions,
 /// newest first. `path` is relative to the content root; a leading
-/// `checkpoints` segment addresses the super-root's checkpoints.
+/// `checkpoints` segment addresses the super-root's checkpoints. Revisions
+/// whose head segment is absent are skipped. Read errors from indexed heads
+/// are returned.
 pub fn node_history(directory: &std::path::Path, path: &str) -> Result<Vec<NodeHistoryEntry>> {
     node_history_with_progress(directory, path, &mut DiscardedProgress)
 }
@@ -40,12 +41,32 @@ pub fn node_history_with_progress(
     path: &str,
     observer: &mut dyn ProgressObserver,
 ) -> Result<Vec<NodeHistoryEntry>> {
+    Ok(node_history_report_with_progress(directory, path, observer)?.entries)
+}
+
+/// The observed history and the number of revisions unavailable for inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeHistoryReport {
+    /// The entries returned by [`node_history`], newest first.
+    pub entries: Vec<NodeHistoryEntry>,
+    /// Journal revisions skipped because their head segments were absent.
+    pub missing_revisions: usize,
+}
+
+/// Traces the history as [`node_history_with_progress`] does, counting
+/// revisions that have no head segment in the open archives.
+pub fn node_history_report_with_progress(
+    directory: &std::path::Path,
+    path: &str,
+    observer: &mut dyn ProgressObserver,
+) -> Result<NodeHistoryReport> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, not an empty history.
     let journal_entries = read_journal_regular_file(&directory.join("journal.log"))?;
 
     let mut history = Vec::new();
+    let mut missing_revisions = 0;
     observer.step_began(
         &Step::new("tracing revisions", WorkUnit::Revisions)
             .with_total(crate::progress::count(journal_entries.len())),
@@ -55,7 +76,8 @@ pub fn node_history_with_progress(
         let Some(head) = entry.record_identifier() else {
             continue;
         };
-        if provider.segment(head.segment).is_err() {
+        if !provider.contains_segment(head.segment) {
+            missing_revisions += 1;
             continue;
         }
         let record = match navigate(&provider, head, path) {
@@ -73,7 +95,10 @@ pub fn node_history_with_progress(
     }
     observer.step_advanced(crate::progress::count(journal_entries.len()));
     observer.step_ended();
-    Ok(history)
+    Ok(NodeHistoryReport {
+        entries: history,
+        missing_revisions,
+    })
 }
 
 /// Navigates from a super-root to `path` under the content root.

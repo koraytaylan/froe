@@ -134,6 +134,36 @@ pub fn diff_revisions_visiting(
     observer: &mut dyn ProgressObserver,
     emit: &mut dyn FnMut(NodeDifference),
 ) -> Result<()> {
+    diff_revisions_visiting_with_head(
+        directory,
+        before_revision,
+        after_revision,
+        filter_path,
+        observer,
+        emit,
+    )?;
+    Ok(())
+}
+
+/// The journal revision selected for a symbolic `head` argument.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolvedHead {
+    /// The selected super-root record.
+    pub record: RecordIdentifier,
+    /// Newer journal revisions skipped because their segments were absent.
+    pub missing_revisions: usize,
+}
+
+/// Streams differences as [`diff_revisions_visiting`] does and reports the
+/// resolved journal head when either argument requested it.
+pub fn diff_revisions_visiting_with_head(
+    directory: &std::path::Path,
+    before_revision: &str,
+    after_revision: &str,
+    filter_path: &str,
+    observer: &mut dyn ProgressObserver,
+    emit: &mut dyn FnMut(NodeDifference),
+) -> Result<Option<ResolvedHead>> {
     visit_revision_differences(
         directory,
         before_revision,
@@ -165,7 +195,8 @@ pub fn diff_revisions_visiting_paths(
         filter_path,
         observer,
         &mut DiffVisitor::Paths(emit),
-    )
+    )?;
+    Ok(())
 }
 
 enum DiffVisitor<'emit> {
@@ -189,13 +220,14 @@ fn visit_revision_differences(
     filter_path: &str,
     observer: &mut dyn ProgressObserver,
     visitor: &mut DiffVisitor<'_>,
-) -> Result<()> {
+) -> Result<Option<ResolvedHead>> {
     let archives =
         crate::store::open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
 
-    let before_head = resolve_revision(directory, before_revision, &provider)?;
-    let after_head = resolve_revision(directory, after_revision, &provider)?;
+    let mut journal_head = None;
+    let before_head = resolve_revision(directory, before_revision, &provider, &mut journal_head)?;
+    let after_head = resolve_revision(directory, after_revision, &provider, &mut journal_head)?;
 
     let before_node = content_node_at(&provider, before_head, filter_path)?;
     let after_node = content_node_at(&provider, after_head, filter_path)?;
@@ -221,7 +253,7 @@ fn visit_revision_differences(
             compared
         },
     )?;
-    Ok(())
+    Ok(journal_head)
 }
 
 /// Resolves a revision string to a head record identifier. `"head"`
@@ -232,16 +264,26 @@ fn resolve_revision(
     directory: &std::path::Path,
     revision: &str,
     provider: &ArchiveSet,
+    journal_head: &mut Option<ResolvedHead>,
 ) -> Result<RecordIdentifier> {
     if revision.eq_ignore_ascii_case("head") {
+        if let Some(head) = journal_head {
+            return Ok(head.record);
+        }
         let entries = crate::journal::read_journal_regular_file(&directory.join("journal.log"))?;
-        return entries
+        let (missing_revisions, record) = entries
             .iter()
             .filter_map(crate::journal::JournalEntry::record_identifier)
-            .find(|identifier| provider.segment(identifier.segment).is_ok())
+            .enumerate()
+            .find(|(_, identifier)| provider.contains_segment(identifier.segment))
             .ok_or_else(|| crate::error::Error::InvalidFormat {
                 details: "the journal has no resolvable head".to_owned(),
-            });
+            })?;
+        *journal_head = Some(ResolvedHead {
+            record,
+            missing_revisions,
+        });
+        return Ok(record);
     }
     parse_record_identifier_text(revision).ok_or_else(|| crate::error::Error::InvalidFormat {
         details: format!("{revision:?} is not a valid record identifier"),

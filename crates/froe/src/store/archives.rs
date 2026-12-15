@@ -44,6 +44,11 @@ impl ArchiveSet {
         }
     }
 
+    /// Whether an archive indexes the segment, regardless of whether its bytes parse.
+    pub(crate) fn contains_segment(&self, identifier: SegmentIdentifier) -> bool {
+        self.segment_locations.contains_key(&identifier)
+    }
+
     /// Every segment identifier across the archives, duplicates included:
     /// one segment served by two archives is yielded once per archive.
     pub fn segment_identifiers(&self) -> impl Iterator<Item = SegmentIdentifier> + '_ {

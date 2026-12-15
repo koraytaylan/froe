@@ -218,3 +218,51 @@ fn difference_handles_closed_stdout_pipe_cleanly() {
     );
     assert_eq!(run.stderr, b"");
 }
+
+#[test]
+fn missing_head_warnings_identify_the_fallback_and_skipped_history() {
+    use std::io::Write;
+
+    let directory = TestDirectory::new("missing-head");
+    let store_path = directory.path.join("segmentstore");
+    let (previous, newest) = write_two_revisions(&store_path);
+    let mut journal = std::fs::OpenOptions::new()
+        .append(true)
+        .open(store_path.join("journal.log"))
+        .expect("open journal");
+    writeln!(
+        journal,
+        "00000000-0000-0000-a000-000000000003:0 root 1700000000001"
+    )
+    .expect("append missing head");
+    drop(journal);
+
+    let run = |command: &str, arguments: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args([command, "--silent"])
+            .arg(&store_path)
+            .args(arguments)
+            .output()
+            .expect("run inspection")
+    };
+    for revisions in [[previous.as_str(), "head"], ["head", "HEAD"]] {
+        let difference = run("difference", &revisions);
+        assert!(difference.status.success());
+        assert_eq!(
+            String::from_utf8(difference.stderr).expect("stderr"),
+            format!(
+                "froe: warning: head resolved to {newest} after skipping 1 journal revision with a missing head segment\n"
+            )
+        );
+    }
+    let explicit = run("difference", &[&previous, &newest]);
+    assert!(explicit.status.success());
+    assert_eq!(explicit.stderr, b"");
+
+    let history = run("history", &["/"]);
+    assert!(history.status.success());
+    assert_eq!(
+        history.stderr,
+        b"froe: warning: history skipped 1 journal revision with a missing head segment\n"
+    );
+}

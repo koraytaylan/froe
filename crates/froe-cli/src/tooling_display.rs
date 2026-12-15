@@ -12,14 +12,14 @@ use froe::store::Repository;
 use froe::tooling::archive_debug::{
     ArchiveDebugState, ArchiveGraphReferences, ArchivePathReference, debug_archive,
 };
-use froe::tooling::diff::{NodeDifference, PropertyChange};
+use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_head};
 use froe::tooling::digest::{
     DigestDifference, DigestSummary, StreamingDigestWriter, digest_repository_excluding,
 };
+use froe::tooling::history::node_history_report_with_progress;
 use froe::tooling::search::SearchQuery;
 use froe::tooling::{
-    BinaryCheck, check_consistency_with_progress, diff_revisions_visiting, dump_segment,
-    node_history_with_progress, search_nodes_visiting,
+    BinaryCheck, check_consistency_with_progress, dump_segment, search_nodes_visiting,
 };
 
 use froe_export::json::append_json_values;
@@ -520,7 +520,7 @@ pub(crate) fn print_difference(
         let mut saw_difference = false;
         let mut write_error: Option<io::Error> = None;
         let mut progress = reporter.clone();
-        diff_revisions_visiting(
+        let head = diff_revisions_visiting_with_head(
             repository,
             before,
             after,
@@ -539,6 +539,14 @@ pub(crate) fn print_difference(
             },
         )?;
         reporter.finish();
+        if let Some(head) = head.filter(|head| head.missing_revisions != 0) {
+            eprintln!(
+                "froe: warning: head resolved to {}:{} after skipping {}",
+                head.record.segment,
+                head.record.record_number,
+                missing_revision_description(head.missing_revisions)
+            );
+        }
         if let Some(error) = write_error {
             return Err(error.into());
         }
@@ -626,7 +634,14 @@ pub(crate) fn print_history(
     path: &str,
     reporter: &Reporter,
 ) -> froe::Result<()> {
-    for entry in node_history_with_progress(repository, path, &mut reporter.clone())? {
+    let history = node_history_report_with_progress(repository, path, &mut reporter.clone())?;
+    if history.missing_revisions != 0 {
+        eprintln!(
+            "froe: warning: history skipped {}",
+            missing_revision_description(history.missing_revisions)
+        );
+    }
+    for entry in history.entries {
         let record = entry
             .record
             .map_or_else(|| "absent".to_owned(), |record| record.to_string());
@@ -637,6 +652,14 @@ pub(crate) fn print_history(
         );
     }
     Ok(())
+}
+
+fn missing_revision_description(count: usize) -> String {
+    if count == 1 {
+        "1 journal revision with a missing head segment".to_owned()
+    } else {
+        format!("{count} journal revisions with missing head segments")
+    }
 }
 
 /// `froe search-nodes`: print nodes matching the given predicates.

@@ -19,6 +19,7 @@ use support::{
 };
 
 mod fixtures;
+mod inspection;
 mod opening;
 mod reading;
 

@@ -115,7 +115,8 @@ pub fn search_nodes_with_progress(
 /// budgets, shared, not copied per thread.
 ///
 /// Returns the number of node records that could not be read, the same count
-/// [`SearchOutcome::unreadable_nodes`] carries.
+/// [`SearchOutcome::unreadable_nodes`] carries. An unreadable data segment
+/// returns an error because its node records cannot be enumerated.
 pub fn search_nodes_visiting(
     directory: &std::path::Path,
     query: &SearchQuery,
@@ -125,31 +126,33 @@ pub fn search_nodes_visiting(
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let identifiers: Vec<SegmentIdentifier> = provider.distinct_segment_identifiers().collect();
-    let mut unreadable_nodes = 0u64;
-    observer.step_began(
+    crate::progress::observe(
+        observer,
         &Step::new("searching segments", WorkUnit::Segments)
             .with_total(crate::progress::count(identifiers.len())),
-    );
-    let window_size = worker_count(identifiers.len());
-    let mut searched_segments = 0usize;
-    for window in identifiers.chunks(window_size.max(1)) {
-        observer.step_advanced(crate::progress::count(searched_segments));
-        let window_hits = search_segment_window(&provider, window, query);
-        searched_segments += window.len();
-        for hits in window_hits {
-            unreadable_nodes += hits.unreadable_nodes;
-            for found in hits.matches {
-                if visit(found).is_break() {
-                    observer.step_advanced(crate::progress::count(searched_segments));
-                    observer.step_ended();
-                    return Ok(unreadable_nodes);
+        |observer| {
+            let mut unreadable_nodes = 0u64;
+            let window_size = worker_count(identifiers.len());
+            let mut searched_segments = 0usize;
+            for window in identifiers.chunks(window_size.max(1)) {
+                observer.step_advanced(crate::progress::count(searched_segments));
+                let window_hits = search_segment_window(&provider, window, query);
+                searched_segments += window.len();
+                for hits in window_hits {
+                    let hits = hits?;
+                    unreadable_nodes += hits.unreadable_nodes;
+                    for found in hits.matches {
+                        if visit(found).is_break() {
+                            observer.step_advanced(crate::progress::count(searched_segments));
+                            return Ok(unreadable_nodes);
+                        }
+                    }
                 }
             }
-        }
-    }
-    observer.step_advanced(crate::progress::count(searched_segments));
-    observer.step_ended();
-    Ok(unreadable_nodes)
+            observer.step_advanced(crate::progress::count(searched_segments));
+            Ok(unreadable_nodes)
+        },
+    )
 }
 
 struct SegmentSearchHits {
@@ -161,10 +164,10 @@ fn search_segment_window(
     provider: &ArchiveSet,
     identifiers: &[SegmentIdentifier],
     query: &SearchQuery,
-) -> Vec<SegmentSearchHits> {
+) -> Vec<Result<SegmentSearchHits>> {
     let workers = worker_count(identifiers.len());
     let next = AtomicUsize::new(0);
-    let slots: Vec<Mutex<Option<SegmentSearchHits>>> =
+    let slots: Vec<Mutex<Option<Result<SegmentSearchHits>>>> =
         identifiers.iter().map(|_| Mutex::new(None)).collect();
     std::thread::scope(|scope| {
         for _ in 1..workers {
@@ -187,7 +190,7 @@ fn search_window_worker(
     identifiers: &[SegmentIdentifier],
     query: &SearchQuery,
     next: &AtomicUsize,
-    slots: &[Mutex<Option<SegmentSearchHits>>],
+    slots: &[Mutex<Option<Result<SegmentSearchHits>>>],
 ) {
     loop {
         let position = next.fetch_add(1, Ordering::Relaxed);
@@ -205,19 +208,14 @@ fn search_one_segment(
     provider: &ArchiveSet,
     segment_identifier: SegmentIdentifier,
     query: &SearchQuery,
-) -> SegmentSearchHits {
+) -> Result<SegmentSearchHits> {
     if segment_identifier.is_bulk_segment() {
-        return SegmentSearchHits {
+        return Ok(SegmentSearchHits {
             matches: Vec::new(),
             unreadable_nodes: 0,
-        };
+        });
     }
-    let Ok(view) = provider.segment(segment_identifier) else {
-        return SegmentSearchHits {
-            matches: Vec::new(),
-            unreadable_nodes: 0,
-        };
-    };
+    let view = provider.segment(segment_identifier)?;
     let mut unreadable_nodes = 0u64;
     let mut node_records = Vec::new();
     // An unknown type byte means the record table itself is suspect;
@@ -247,10 +245,10 @@ fn search_one_segment(
             Err(_) => unreadable_nodes += 1,
         }
     }
-    SegmentSearchHits {
+    Ok(SegmentSearchHits {
         matches,
         unreadable_nodes,
-    }
+    })
 }
 
 /// Whether one node satisfies every predicate of the query.

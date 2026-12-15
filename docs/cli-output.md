@@ -205,6 +205,14 @@ because that is the first thing that takes time on a large store — except
 | `query` | nothing, not even the archive scan. Standard output carries the column names and the rows; standard error carries only the exception, as `<class>: <message>` after any rows already printed (exit code 3), a refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1), so a successful query leaves it empty. The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
 | `summary`, `journal`, `archives`, `segments`, `segment`, `node`, `tree`, `checkpoints`, `debug` | the archive scan only — these do no other work worth waiting for |
 
+`history` skips journal revisions whose head segment is absent from the
+archives and prints the skipped count on standard error. The `head` argument
+to `difference` likewise rewinds past them and reports the selected revision.
+If the indexed head is malformed, both commands report the read error.
+`search-nodes` reports skipped unreadable records when it can enumerate the
+segment. If a data segment itself cannot be read, the search exits with an
+error. Any matches printed before the error are partial results.
+
 `check` gets one step *per revision* rather than one bar across all of
 them, because a healthy store pins every path at the first revision: a
 single step counting revisions would sit at `0` of the whole journal for
