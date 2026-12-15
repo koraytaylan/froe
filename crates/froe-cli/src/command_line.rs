@@ -370,8 +370,7 @@ pub(crate) enum Command {
         /// Require a property NAME=VALUE (repeatable).
         #[arg(long = "value")]
         values: Vec<String>,
-        /// Stop after this many matches (0 = no limit, which buffers every
-        /// match in memory and is unbounded on a large store).
+        /// Stop after this many matches. Use 0 to stream every match in archive order.
         #[arg(long, default_value_t = 10_000)]
         limit: usize,
     },

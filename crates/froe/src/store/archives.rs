@@ -57,6 +57,11 @@ impl ArchiveSet {
             .flat_map(TarArchiveReader::segment_identifiers)
     }
 
+    /// How many identifiers [`Self::distinct_segment_identifiers`] yields.
+    pub(crate) fn distinct_segment_count(&self) -> usize {
+        self.segment_locations.len()
+    }
+
     /// Every segment identifier exactly once, in archive probe order.
     ///
     /// A scan over the whole store that must not process a segment twice can

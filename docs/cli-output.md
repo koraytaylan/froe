@@ -209,7 +209,9 @@ because that is the first thing that takes time on a large store — except
 archives and prints the skipped count on standard error. The `head` argument
 to `difference` likewise rewinds past them and reports the selected revision.
 If the indexed head is malformed, both commands report the read error.
-`search-nodes` reports skipped unreadable records when it can enumerate the
+`search-nodes --limit 0` streams every match in archive order. Search reuses
+its workers across windows and buffers at most one window of segment results.
+It reports skipped unreadable records when it can enumerate the
 segment. If a data segment itself cannot be read, the search exits with an
 error. Any matches printed before the error are partial results.
 

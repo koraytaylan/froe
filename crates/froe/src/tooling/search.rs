@@ -10,8 +10,8 @@
 //! existing byte-budgeted caches; they do not clone them.
 
 use crate::parallel::worker_count;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::ops::ControlFlow;
+use std::sync::mpsc::sync_channel;
 
 use crate::content::node::{NodeState, PropertyValues};
 use crate::content::property::PropertyValue;
@@ -88,9 +88,9 @@ pub fn search_nodes_with_progress(
     let unreadable_nodes = search_nodes_visiting(directory, query, observer, &mut |found| {
         matches.push(found);
         if limit != 0 && matches.len() >= limit {
-            std::ops::ControlFlow::Break(())
+            ControlFlow::Break(())
         } else {
-            std::ops::ControlFlow::Continue(())
+            ControlFlow::Continue(())
         }
     })?;
     Ok(SearchOutcome {
@@ -121,35 +121,38 @@ pub fn search_nodes_visiting(
     directory: &std::path::Path,
     query: &SearchQuery,
     observer: &mut dyn ProgressObserver,
-    visit: &mut dyn FnMut(NodeMatch) -> std::ops::ControlFlow<()>,
+    visit: &mut dyn FnMut(NodeMatch) -> ControlFlow<()>,
 ) -> Result<u64> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
-    let identifiers: Vec<SegmentIdentifier> = provider.distinct_segment_identifiers().collect();
+    let segment_count = provider.distinct_segment_count();
     crate::progress::observe(
         observer,
         &Step::new("searching segments", WorkUnit::Segments)
-            .with_total(crate::progress::count(identifiers.len())),
+            .with_total(crate::progress::count(segment_count)),
         |observer| {
             let mut unreadable_nodes = 0u64;
-            let window_size = worker_count(identifiers.len());
             let mut searched_segments = 0usize;
-            for window in identifiers.chunks(window_size.max(1)) {
-                observer.step_advanced(crate::progress::count(searched_segments));
-                let window_hits = search_segment_window(&provider, window, query);
-                searched_segments += window.len();
-                for hits in window_hits {
-                    let hits = hits?;
-                    unreadable_nodes += hits.unreadable_nodes;
-                    for found in hits.matches {
-                        if visit(found).is_break() {
-                            observer.step_advanced(crate::progress::count(searched_segments));
-                            return Ok(unreadable_nodes);
+            observer.step_advanced(0);
+            visit_search_windows(
+                provider.distinct_segment_identifiers(),
+                worker_count(segment_count),
+                |identifier| search_one_segment(&provider, identifier, query),
+                |window| {
+                    searched_segments += window.len();
+                    observer.step_advanced(crate::progress::count(searched_segments));
+                    for hits in window {
+                        let hits = hits?;
+                        unreadable_nodes += hits.unreadable_nodes;
+                        for found in hits.matches {
+                            if visit(found).is_break() {
+                                return Ok(ControlFlow::Break(()));
+                            }
                         }
                     }
-                }
-            }
-            observer.step_advanced(crate::progress::count(searched_segments));
+                    Ok(ControlFlow::Continue(()))
+                },
+            )?;
             Ok(unreadable_nodes)
         },
     )
@@ -160,48 +163,50 @@ struct SegmentSearchHits {
     unreadable_nodes: u64,
 }
 
-fn search_segment_window(
-    provider: &ArchiveSet,
-    identifiers: &[SegmentIdentifier],
-    query: &SearchQuery,
-) -> Vec<Result<SegmentSearchHits>> {
-    let workers = worker_count(identifiers.len());
-    let next = AtomicUsize::new(0);
-    let slots: Vec<Mutex<Option<Result<SegmentSearchHits>>>> =
-        identifiers.iter().map(|_| Mutex::new(None)).collect();
+/// Each worker accepts one segment per window. The calling thread searches
+/// the first segment and collects the replies in probe order. No worker
+/// receives its next segment until the visitor accepts the current window.
+fn visit_search_windows<Hits: Send>(
+    mut identifiers: impl Iterator<Item = SegmentIdentifier>,
+    width: usize,
+    search: impl Fn(SegmentIdentifier) -> Hits + Sync,
+    mut visit: impl FnMut(std::vec::Drain<'_, Hits>) -> Result<ControlFlow<()>>,
+) -> Result<()> {
     std::thread::scope(|scope| {
-        for _ in 1..workers {
-            scope.spawn(|| search_window_worker(provider, identifiers, query, &next, &slots));
+        let search = &search;
+        let mut workers = Vec::new();
+        for _ in 1..width {
+            let (assign, assignments) = sync_channel(1);
+            let (reply, replies) = sync_channel(1);
+            std::thread::Builder::new().spawn_scoped(scope, move || {
+                for identifier in assignments {
+                    if reply.send(search(identifier)).is_err() {
+                        break;
+                    }
+                }
+            })?;
+            workers.push((assign, replies));
         }
-        search_window_worker(provider, identifiers, query, &next, &slots);
-    });
-    slots
-        .into_iter()
-        .map(|slot| {
-            slot.into_inner()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .expect("every window slot is filled")
-        })
-        .collect()
-}
 
-fn search_window_worker(
-    provider: &ArchiveSet,
-    identifiers: &[SegmentIdentifier],
-    query: &SearchQuery,
-    next: &AtomicUsize,
-    slots: &[Mutex<Option<Result<SegmentSearchHits>>>],
-) {
-    loop {
-        let position = next.fetch_add(1, Ordering::Relaxed);
-        let Some(identifier) = identifiers.get(position) else {
-            return;
-        };
-        let hits = search_one_segment(provider, *identifier, query);
-        *slots[position]
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(hits);
-    }
+        let mut hits = Vec::with_capacity(width);
+        while let Some(first) = identifiers.next() {
+            let mut assigned = 0;
+            for ((assign, _), identifier) in workers.iter().zip(&mut identifiers) {
+                assign.send(identifier).expect("search worker exited");
+                assigned += 1;
+            }
+            hits.push(search(first));
+            for (_, replies) in &workers[..assigned] {
+                hits.push(replies.recv().expect("search worker exited"));
+            }
+            if visit(hits.drain(..))?.is_break() {
+                break;
+            }
+        }
+        // The assignment senders drop here, including on a visitor error or
+        // unwind, before the enclosing scope joins the workers.
+        Ok(())
+    })
 }
 
 fn search_one_segment(
@@ -323,7 +328,7 @@ fn property_has_string_value(values: &PropertyValues, expected: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{SearchQuery, search_nodes};
+    use super::{SearchQuery, search_nodes, visit_search_windows};
     use crate::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
     use crate::writer::store_writer::WritableRepository;
 
@@ -490,6 +495,102 @@ mod tests {
             "windowed parallel search must visit in archive probe order"
         );
         assert_ne!(first.matches, Vec::new());
+    }
+
+    #[test]
+    fn the_same_workers_visit_full_and_partial_windows_in_probe_order() {
+        use crate::segment::parsed_segment::tests::data_segment_identifier;
+        use std::collections::HashSet;
+        use std::ops::ControlFlow;
+
+        let mut visited = Vec::new();
+        let mut window_lengths = Vec::new();
+        let mut workers = HashSet::new();
+        visit_search_windows(
+            (0..11).map(data_segment_identifier),
+            3,
+            |identifier| {
+                (
+                    identifier.most_significant_bits,
+                    std::thread::current().id(),
+                )
+            },
+            |window| {
+                window_lengths.push(window.len());
+                for (position, worker) in window {
+                    visited.push(position);
+                    workers.insert(worker);
+                }
+                Ok(ControlFlow::Continue(()))
+            },
+        )
+        .expect("scan");
+        assert_eq!(visited, (0..11).collect::<Vec<_>>());
+        assert_eq!(window_lengths, [3, 3, 3, 2]);
+        assert_eq!(workers.len(), 3);
+    }
+
+    #[test]
+    fn a_visitor_break_stops_scheduling_at_the_current_window() {
+        use crate::segment::parsed_segment::tests::data_segment_identifier;
+        use std::ops::ControlFlow;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let searched = AtomicUsize::new(0);
+        let mut visited = Vec::new();
+        visit_search_windows(
+            (0..20).map(data_segment_identifier),
+            3,
+            |identifier| {
+                searched.fetch_add(1, Ordering::Relaxed);
+                identifier.most_significant_bits
+            },
+            |window| {
+                for position in window {
+                    visited.push(position);
+                    if position == 3 {
+                        return Ok(ControlFlow::Break(()));
+                    }
+                }
+                Ok(ControlFlow::Continue(()))
+            },
+        )
+        .expect("scan");
+        assert_eq!(visited, [0, 1, 2, 3]);
+        assert_eq!(searched.into_inner(), 6);
+    }
+
+    #[test]
+    fn a_worker_error_reaches_the_visitor_in_order_and_closes_the_pool() {
+        use crate::segment::parsed_segment::tests::data_segment_identifier;
+        use std::ops::ControlFlow;
+
+        let broken = data_segment_identifier(4);
+        let mut visited = Vec::new();
+        let error = visit_search_windows(
+            (0..10).map(data_segment_identifier),
+            3,
+            |identifier| {
+                if identifier == broken {
+                    Err(crate::Error::SegmentNotFound {
+                        segment_identifier: broken,
+                    })
+                } else {
+                    Ok(identifier.most_significant_bits)
+                }
+            },
+            |window| {
+                for identifier in window {
+                    visited.push(identifier?);
+                }
+                Ok(ControlFlow::Continue(()))
+            },
+        )
+        .expect_err("the second window contains a failed worker result");
+        assert!(
+            matches!(error, crate::Error::SegmentNotFound { segment_identifier } if segment_identifier == broken)
+        );
+        assert_eq!(visited, [0, 1, 2, 3]);
     }
 
     fn populate_with_over_64mib_string(directory: &std::path::Path) {

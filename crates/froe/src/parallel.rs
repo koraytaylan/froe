@@ -1,9 +1,8 @@
 //! How wide froe fans a scan out.
 //!
 //! Two read paths walk a store's segments in parallel: the search over a
-//! revision's records, and the recovery scan for super-roots. Both spawn
-//! scoped workers over a shared cursor, and both need the same answer to
-//! the same question — which is why it is answered once, here.
+//! store's records, and the recovery scan for super-roots. Both limit
+//! their scoped workers to the available parallelism.
 
 /// Workers to spawn for `work_items` units of work.
 ///
