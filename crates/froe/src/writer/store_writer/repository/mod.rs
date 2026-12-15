@@ -219,6 +219,12 @@ impl WritableRepository {
                 });
             }
         }
+        // A new lock file is itself a mutation. If there is no existing
+        // lock, prove eligibility before creating one. Repeat under the
+        // lock, since a live writer can change the head between opens.
+        if !directory.join("repo.lock").try_exists()? {
+            crate::store::Repository::open_regular(directory)?.content_root()?;
+        }
         Self::open_store(directory, observer, false)
     }
 
@@ -235,6 +241,11 @@ impl WritableRepository {
         // holds. The ordering has no on-disk consequence in the success
         // path.
         let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
+        if !allow_bootstrap {
+            // Check that the record itself resolves before manifest
+            // upgrade, generation cleanup or on-disk index recovery.
+            crate::store::Repository::open_regular(directory)?.content_root()?;
+        }
         let journal_path = directory.join("journal.log");
         let journal_entries = match read_journal_regular_file(&journal_path) {
             Ok(entries) => entries,

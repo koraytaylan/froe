@@ -56,3 +56,36 @@ fn checkpoint_creation_and_removal_still_persist_in_existing_stores() {
         );
     }
 }
+
+#[test]
+fn checkpoint_commands_validate_the_head_before_writable_startup() {
+    let directory = TestDirectory::new("checkpoint-invalid-journal");
+    let path = &directory.path;
+    for bytes in [
+        "not-a-revision root 1\n",
+        "00000000-0000-4000-a000-000000000000:1 root 1\n",
+    ] {
+        std::fs::write(path.join("journal.log"), bytes).unwrap();
+        for action in ["create", "remove-all"] {
+            let result = checkpoint(path, action, &[]);
+            assert!(!result.status.success(), "{result:?}");
+            assert_eq!(std::fs::read_dir(path).unwrap().count(), 1);
+            assert_eq!(
+                std::fs::read_to_string(path.join("journal.log")).unwrap(),
+                bytes
+            );
+        }
+    }
+
+    // Even when taking the existing lock is harmless, an unresolved
+    // revision must not trigger a manifest upgrade or archive recovery.
+    std::fs::write(path.join("repo.lock"), []).unwrap();
+    std::fs::write(path.join("manifest"), "store.version=1\n").unwrap();
+    let result = checkpoint(path, "remove-unreferenced", &[]);
+    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(
+        std::fs::read_to_string(path.join("manifest")).unwrap(),
+        "store.version=1\n"
+    );
+    assert_eq!(std::fs::read_dir(path).unwrap().count(), 3);
+}
