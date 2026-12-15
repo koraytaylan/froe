@@ -197,6 +197,11 @@ impl<V, K: StoredKey> JavaHashMap<V, K> {
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect()
     }
+
+    /// The values in iteration order, consuming the map.
+    pub(crate) fn into_values(self) -> impl Iterator<Item = V> {
+        self.table.into_entries().map(|(_, value)| value)
+    }
 }
 
 /// `HashSet<K>` (keys `String` unless stated) in iteration order.
@@ -288,5 +293,24 @@ impl<K: StoredKey> JavaHashSet<K> {
     #[cfg(test)]
     pub(crate) fn was_treeified(&self) -> bool {
         self.table.was_treeified()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JavaHashMap;
+
+    #[test]
+    fn into_values_yields_values_in_iteration_order() {
+        let mut map = JavaHashMap::new();
+        assert_eq!(
+            map.clone().into_values().collect::<Vec<_>>(),
+            Vec::<i32>::new()
+        );
+        map.insert("b".to_owned(), 1);
+        map.insert("d".to_owned(), 2);
+        map.insert("a".to_owned(), 3);
+        let expected: Vec<i32> = map.values().copied().collect();
+        assert_eq!(map.into_values().collect::<Vec<_>>(), expected);
     }
 }

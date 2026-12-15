@@ -55,6 +55,22 @@ struct TouchedChildren {
     nodes: JavaHashMap<TouchedChildren>,
 }
 
+impl Drop for TouchedChildren {
+    fn drop(&mut self) {
+        if self.nodes.is_empty() {
+            return;
+        }
+        let mut stack = vec![std::mem::take(&mut self.nodes)];
+        while let Some(nodes) = stack.pop() {
+            for mut child in nodes.into_values() {
+                if !child.nodes.is_empty() {
+                    stack.push(std::mem::take(&mut child.nodes));
+                }
+            }
+        }
+    }
+}
+
 /// The touched-children model of one session (one segment of a batch).
 #[derive(Debug, Default)]
 pub(crate) struct SessionBuilder {
@@ -215,5 +231,23 @@ mod tests {
             session.touched_names(&ContentPath::root()),
             Vec::<String>::new()
         );
+    }
+
+    #[test]
+    fn dropping_a_deep_touched_children_tree_is_iterative() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let deep_path = path(&"/n".repeat(5_000));
+                let mut session = SessionBuilder::default();
+                session.connect(&deep_path);
+                session.flush_root();
+                assert_eq!(session.flushes(), 1);
+                session.connect(&deep_path);
+                drop(session);
+            })
+            .expect("thread spawn should succeed")
+            .join()
+            .expect("deep TouchedChildren drop should not overflow the stack");
     }
 }
