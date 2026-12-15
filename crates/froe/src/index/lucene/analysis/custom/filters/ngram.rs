@@ -174,7 +174,8 @@ impl NGramTokenFilter {
             return Ok(false);
         };
         let length = current.term.len() as i64;
-        while self.gram_size <= self.max_gram {
+        let limit = self.max_gram.min(length);
+        while self.gram_size <= limit {
             if self.position + self.gram_size <= length {
                 let start = self.position as usize;
                 current.gram(attributes, start, start + self.gram_size as usize);
@@ -539,5 +540,25 @@ mod tests {
         let elapsed = started.elapsed();
         assert_eq!(count, 11);
         assert!(elapsed.as_secs_f64() < 1.0, "took {elapsed:?}");
+    }
+
+    #[test]
+    fn legacy_ngram_huge_max_gram_completes_immediately() {
+        let token: Vec<u16> = "a".encode_utf16().collect();
+        let mut filter = NGramTokenFilter::new(
+            Version::Lucene43,
+            Box::new(SingleToken(Some(token))),
+            1,
+            i32::MAX,
+        )
+        .expect("ngram");
+        let mut attrs = Attributes::default();
+        let started = Instant::now();
+        let mut grams = Vec::new();
+        while filter.increment_token(&mut attrs).expect("token") {
+            grams.push(String::from_utf16_lossy(&attrs.term));
+        }
+        assert_eq!(grams, ["a"]);
+        assert!(started.elapsed().as_secs_f64() < 1.0);
     }
 }
