@@ -696,9 +696,9 @@ fn read_positions(
     while total - decoded >= BLOCK_SIZE {
         let deltas = read_block(positions, formats)?;
         let mut extras = read_block_payload_and_offsets(shape, formats, payloads.as_deref_mut())?;
-        for at in 0..BLOCK_SIZE {
+        for (at, &delta) in deltas.iter().enumerate().take(BLOCK_SIZE) {
             sink.push(
-                deltas[at],
+                delta,
                 extras.payloads[at].take(),
                 extras.starts[at],
                 extras.lengths[at],
