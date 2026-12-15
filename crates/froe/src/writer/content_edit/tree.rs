@@ -679,25 +679,26 @@ fn enter<'node>(
     node: &'node mut EditedNode,
     segments: &[&str],
 ) -> Result<Option<&'node mut EditedNode>> {
-    let Some((first, rest)) = segments.split_first() else {
-        return Ok(Some(node));
-    };
-    if !node.children.contains_key(*first) {
-        let Some(base) = node.base else {
-            return Ok(None);
-        };
-        let Some(child) = NodeState::new(provider, base).child_node(first)? else {
-            return Ok(None);
-        };
-        node.children.insert(
-            (*first).to_owned(),
-            EditedChild::Present(Box::new(EditedNode::stored(child.record_identifier()))),
-        );
+    let mut current = node;
+    for &segment in segments {
+        if !current.children.contains_key(segment) {
+            let Some(base) = current.base else {
+                return Ok(None);
+            };
+            let Some(child) = NodeState::new(provider, base).child_node(segment)? else {
+                return Ok(None);
+            };
+            current.children.insert(
+                segment.to_owned(),
+                EditedChild::Present(Box::new(EditedNode::stored(child.record_identifier()))),
+            );
+        }
+        match current.children.get_mut(segment) {
+            Some(EditedChild::Present(child)) => current = child,
+            _ => return Ok(None),
+        }
     }
-    match node.children.get_mut(*first) {
-        Some(EditedChild::Present(child)) => enter(provider, child, rest),
-        _ => Ok(None),
-    }
+    Ok(Some(current))
 }
 
 /// The base node's property, as the edit model reads it.
@@ -876,4 +877,108 @@ pub(crate) fn set_mixin_property(
     };
     node.mixins = (mixins != base).then_some(mixins);
     Ok(())
+}
+
+#[cfg(test)]
+mod enter_tests {
+    use std::fmt::Write as _;
+
+    use super::*;
+    use crate::writer::content_edit::fixture::{standard_types, store};
+    use crate::writer::memory_segments::MemorySegments;
+    use crate::writer::record_writer::RecordWriter;
+    use crate::writer::segment_builder::GarbageCollectionGeneration;
+
+    #[test]
+    fn existing_in_traverses_deep_tree_on_256k_stack() {
+        const DEPTH: usize = 3_000;
+
+        let handle = std::thread::Builder::new()
+            .name("existing-in-3000-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let (segments, head) = store(&standard_types(), vec![]);
+                let generation = GarbageCollectionGeneration {
+                    generation: 1,
+                    full_generation: 1,
+                    is_compacted: false,
+                };
+
+                let mut chain = EditedNode {
+                    primary_type: Some("nt:unstructured".to_owned()),
+                    placed: true,
+                    ..EditedNode::default()
+                };
+                chain.properties.insert(
+                    "marker".to_owned(),
+                    Some(TypedProperty::single(TypedValue::String("leaf".to_owned()))),
+                );
+                for depth in (1..DEPTH).rev() {
+                    let mut parent = EditedNode {
+                        primary_type: Some("nt:unstructured".to_owned()),
+                        placed: true,
+                        ..EditedNode::default()
+                    };
+                    parent
+                        .children
+                        .insert(format!("n{depth}"), EditedChild::Present(Box::new(chain)));
+                    chain = parent;
+                }
+
+                let mut tree = EditTree::new(&segments, head).expect("new edit tree");
+                tree.root
+                    .children
+                    .insert("n0".to_owned(), EditedChild::Present(Box::new(chain)));
+
+                let mut deep_path_text = String::new();
+                for depth in 0..DEPTH {
+                    write!(&mut deep_path_text, "/n{depth}").expect("write deep path segment");
+                }
+                let deep_path = ContentPath::parse(&deep_path_text).expect("valid deep path");
+                let missing_path = ContentPath::parse(&format!("{deep_path_text}/missing"))
+                    .expect("valid missing path");
+
+                // 1. Traverse an in-memory overlay chain of 3,000 levels.
+                let found = existing_in(&segments, &mut tree.root, &deep_path)
+                    .expect("existing_in finds 3,000-deep overlay node");
+                assert!(found.properties.contains_key("marker"));
+
+                let err = existing_in(&segments, &mut tree.root, &missing_path)
+                    .expect_err("missing child below leaf must be refused");
+                assert!(matches!(
+                    err,
+                    EditError::Refused {
+                        problem: EditProblem::NodeNotFound { .. },
+                        ..
+                    }
+                ));
+
+                // 2. Write the 3,000-level tree and traverse it from stored records.
+                let mut writer = RecordWriter::new(MemorySegments::default(), generation);
+                let written = tree
+                    .write(&mut writer)
+                    .expect("write deep tree")
+                    .expect("tree changed");
+                let written_segments = writer.finish().expect("finish segment writer");
+
+                let mut stored_root = EditedNode::stored(written.root);
+                let entered = existing_in(&written_segments, &mut stored_root, &deep_path)
+                    .expect("existing_in enters 3,000-deep stored node");
+                let prop = edited_property(&written_segments, entered, "marker")
+                    .expect("read marker")
+                    .expect("marker exists");
+                assert_eq!(
+                    prop,
+                    TypedProperty::single(TypedValue::String("leaf".to_owned()))
+                );
+
+                drop(stored_root);
+                drop(tree);
+            })
+            .expect("spawn 256 KiB stack thread");
+
+        handle
+            .join()
+            .expect("256 KiB stack thread must complete without stack overflow");
+    }
 }
