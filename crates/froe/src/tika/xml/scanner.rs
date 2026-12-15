@@ -128,10 +128,11 @@ impl Parser<'_, '_> {
                 self.invoke_listeners();
                 let offset = self.offset;
                 let entity = self.cur_mut()?;
-                if length == entity.ch.len() {
-                    entity.grow(entity.ch.len() * 2, length);
-                } else {
+                if offset > 0 {
                     entity.copy_within(offset, 0, length)?;
+                }
+                if entity.ch.len() - length < 2 {
+                    entity.grow(entity.ch.len() * 2, length);
                 }
                 self.offset = 0;
                 if self.load(length, false, false)? {

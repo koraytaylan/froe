@@ -87,10 +87,11 @@ impl Parser<'_, '_> {
         let length = self.cur()?.position - offset;
         self.invoke_listeners();
         let entity = self.cur_mut()?;
-        if length == entity.ch.len() {
-            entity.grow(entity.ch.len() * 2, length);
-        } else {
+        if offset > 0 {
             entity.copy_within(offset, 0, length)?;
+        }
+        if entity.ch.len() - length < 2 {
+            entity.grow(entity.ch.len() * 2, length);
         }
         Ok(length)
     }
@@ -679,5 +680,52 @@ impl Parser<'_, '_> {
             self.check_entity_limit(None, length)?;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::java_charset::JdkCharsets;
+    use crate::tika::sink::Step;
+    use crate::tika::xml::sax::{self, Attribute, ContentHandler};
+
+    #[derive(Default)]
+    struct RootRecorder {
+        elements: Vec<String>,
+    }
+
+    impl ContentHandler for RootRecorder {
+        fn start_element(&mut self, _: &str, _: &str, qname: &str, _: &[Attribute]) -> Step {
+            self.elements.push(qname.to_owned());
+            Ok(())
+        }
+
+        fn end_element(&mut self, _: &str, _: &str, _: &str) -> Step {
+            Ok(())
+        }
+
+        fn characters(&mut self, _: &[u16]) -> Step {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn xml11_nmtoken_crossing_8192_boundary_before_supplemental_char() {
+        let prefix = "<?xml version=\"1.1\"?>       <!DOCTYPE r [";
+        let attlist_head = "<!ATTLIST r a (";
+        let nmtoken = format!("{}\u{10000}", "a".repeat(8191));
+        for pad in [8192 - 28, 8192 - 27] {
+            let xml = format!(
+                "{prefix}{}{attlist_head}{nmtoken}) #IMPLIED>]><r/>",
+                " ".repeat(pad)
+            );
+            let mut recorder = RootRecorder::default();
+            let result = sax::parse(xml.as_bytes(), &mut recorder, &JdkCharsets);
+            assert!(
+                result.is_ok(),
+                "expected clean parse for pad={pad}, got {result:?}"
+            );
+            assert_eq!(recorder.elements, vec!["r"]);
+        }
     }
 }
