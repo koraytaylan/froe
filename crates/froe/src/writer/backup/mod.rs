@@ -4,7 +4,7 @@
 //!   so the content root *and* every checkpoint — into a target store,
 //!   read-only on the source (no lock) and read-write on the target.
 //! * **Restore** does the same with the roles swapped: the backup is the
-//!   read-only source, and its head is copied into an existing store and
+//!   read-only source, and its head is copied into a new or existing store and
 //!   becomes the new head.
 //! * **Recover-journal** rebuilds `journal.log` when it is missing or
 //!   unusable by scanning every data segment for candidate super-roots
@@ -80,7 +80,7 @@ pub fn backup_with_progress(
     copy_repository_head(source_directory, target_directory, "b", observer)
 }
 
-/// Restores a backup into an existing store: the backup's head is copied
+/// Restores a backup into a new or existing store. The backup's head is copied
 /// into `target_directory` and becomes the new head. The target's earlier
 /// revisions remain in the journal until later compaction reclaims them.
 pub fn restore(backup_directory: &Path, target_directory: &Path) -> Result<()> {

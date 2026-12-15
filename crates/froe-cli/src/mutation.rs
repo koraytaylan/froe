@@ -138,7 +138,7 @@ pub(crate) fn run_backup(
     Ok(true)
 }
 
-/// `froe restore`: copy a backup's head into an existing store.
+/// `froe restore`: copy a backup's head into a new or existing store.
 pub(crate) fn run_restore(
     backup_directory: &Path,
     target: &Path,

@@ -548,7 +548,7 @@ pub(crate) enum Command {
         #[arg(long)]
         yes: bool,
     },
-    /// Restore a backup into an existing store (modifies the target).
+    /// Restore a backup, creating the target store or replacing its head.
     ///
     /// If repo.lock is absent in a locked store, safe lock publication requires
     /// same-directory hard-link and durable directory-fsync support.
