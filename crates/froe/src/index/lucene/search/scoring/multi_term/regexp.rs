@@ -575,7 +575,7 @@ impl Expression {
                     inner.repeat_between(count(*min), count(*max))?
                 }
             }
-            Self::Complement(inner) => inner.to_automaton()?.complement(),
+            Self::Complement(inner) => inner.to_automaton()?.complement()?,
             Self::Char(code_point) => Dfa::char_range(*code_point, *code_point),
             Self::CharRange(from, to) => Dfa::char_range(*from, *to),
             Self::AnyChar => Dfa::char_range(0, MAX_CODE_POINT),
@@ -630,7 +630,7 @@ fn interval(min: i32, max: i32, digits: usize) -> Result<Dfa, RegexpError> {
             }
         }
         let zero = u32::from(b'0');
-        builder.nfa.add_transition(initial, zero, zero, initial);
+        builder.nfa.add_transition(initial, zero, zero, initial)?;
     }
     Ok(builder.nfa.determinize(initial)?)
 }
@@ -645,16 +645,16 @@ struct IntervalBuilder {
 
 impl IntervalBuilder {
     /// A transition on the digits `from..=to`.
-    fn digits(&mut self, state: usize, from: u8, to: u8, next: usize) {
+    fn digits(&mut self, state: usize, from: u8, to: u8, next: usize) -> Result<(), TooComplex> {
         self.nfa
-            .add_transition(state, u32::from(from), u32::from(to), next);
+            .add_transition(state, u32::from(from), u32::from(to), next)
     }
 
     fn any_of_right_length(&mut self, length: usize, at: usize) -> Result<usize, TooComplex> {
         let mut next = self.nfa.add_state(true)?;
         for _ in at..length {
             let state = self.nfa.add_state(false)?;
-            self.digits(state, b'0', b'9', next);
+            self.digits(state, b'0', b'9', next)?;
             next = state;
         }
         Ok(next)
@@ -675,10 +675,10 @@ impl IntervalBuilder {
         for (offset, &digit) in low[at..].iter().enumerate() {
             let state = states[offset];
             let next = states[offset + 1];
-            self.digits(state, digit, digit, next);
+            self.digits(state, digit, digit, next)?;
             if digit < b'9' {
                 let any = self.any_of_right_length(low.len(), at + offset + 1)?;
-                self.digits(state, digit + 1, b'9', any);
+                self.digits(state, digit + 1, b'9', any)?;
             }
         }
         Ok(states[0])
@@ -689,10 +689,10 @@ impl IntervalBuilder {
         for pos in (at..high.len()).rev() {
             let digit = high[pos];
             let state = self.nfa.add_state(false)?;
-            self.digits(state, digit, digit, next);
+            self.digits(state, digit, digit, next)?;
             if digit > b'0' {
                 let any = self.any_of_right_length(high.len(), pos + 1)?;
-                self.digits(state, b'0', digit - 1, any);
+                self.digits(state, b'0', digit - 1, any)?;
             }
             next = state;
         }
@@ -717,19 +717,19 @@ impl IntervalBuilder {
                 at += 1;
             } else {
                 let lower = self.at_least(low, at + 1, zeros && from == b'0')?;
-                self.digits(state, from, from, lower);
+                self.digits(state, from, from, lower)?;
                 let upper = self.at_most(high, at + 1)?;
-                self.digits(state, to, to, upper);
+                self.digits(state, to, to, upper)?;
                 if from + 1 < to {
                     let any = self.any_of_right_length(low.len(), at + 1)?;
-                    self.digits(state, from + 1, to - 1, any);
+                    self.digits(state, from + 1, to - 1, any)?;
                 }
                 break state;
             }
         };
         let mut next = end_state;
         for (state, digit) in prefix_states.into_iter().rev() {
-            self.digits(state, digit, digit, next);
+            self.digits(state, digit, digit, next)?;
             next = state;
         }
         Ok(next)
@@ -827,5 +827,23 @@ mod tests {
         let zeros = "0".repeat(90_000);
         let pattern = format!("<{zeros}1-{zeros}2>");
         assert_eq!(compile(&pattern), Err(RegexpError::TooComplex));
+    }
+
+    #[test]
+    fn wide_disjoint_char_class_repetition_returns_too_complex_promptly() {
+        let class_body: String = (0..50u32)
+            .map(|i| char::from_u32(0x0100 + 2 * i).unwrap())
+            .collect();
+        let exact = format!("[{class_body}]{{49999}}");
+        let at_least = format!("[{class_body}]{{49998,}}");
+
+        let start = std::time::Instant::now();
+        assert_eq!(compile(&exact), Err(RegexpError::TooComplex));
+        assert_eq!(compile(&at_least), Err(RegexpError::TooComplex));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "expected prompt TooComplex refusal, took {:?}",
+            start.elapsed()
+        );
     }
 }

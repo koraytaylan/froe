@@ -37,7 +37,11 @@ pub(crate) const MAX_CODE_POINT: u32 = 0x10_FFFF;
 /// The most states any automaton froe builds for one query may have.
 pub(crate) const MAX_STATES: usize = 100_000;
 
-/// Why an automaton could not be built within [`MAX_STATES`].
+/// The most transitions any automaton froe builds for one query may have.
+pub(crate) const MAX_TRANSITIONS: usize = 1_000_000;
+
+/// Why an automaton could not be built within [`MAX_STATES`] or
+/// [`MAX_TRANSITIONS`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TooComplex;
 
@@ -54,6 +58,7 @@ struct Transition {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Nfa {
     states: Vec<NfaState>,
+    transitions: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -77,10 +82,21 @@ impl Nfa {
     }
 
     /// A transition `from --[min, max]--> to`.
-    pub(crate) fn add_transition(&mut self, from: usize, min: u32, max: u32, to: usize) {
+    pub(crate) fn add_transition(
+        &mut self,
+        from: usize,
+        min: u32,
+        max: u32,
+        to: usize,
+    ) -> Result<(), TooComplex> {
+        if self.transitions >= MAX_TRANSITIONS {
+            return Err(TooComplex);
+        }
+        self.transitions += 1;
         self.states[from]
             .transitions
             .push(Transition { min, max, to });
+        Ok(())
     }
 
     /// An epsilon move `from --> to`.
@@ -99,6 +115,11 @@ impl Nfa {
         if base + dfa.states.len() > MAX_STATES {
             return Err(TooComplex);
         }
+        let added_transitions = dfa.transition_count();
+        if self.transitions.saturating_add(added_transitions) > MAX_TRANSITIONS {
+            return Err(TooComplex);
+        }
+        self.transitions += added_transitions;
         for state in &dfa.states {
             self.states.push(NfaState {
                 accept: state.accept,
@@ -152,12 +173,16 @@ impl Nfa {
         numbers.insert(start, 0);
         let mut states = Vec::new();
         let mut next = 0;
+        let mut total_transitions = 0usize;
         while next < sets.len() {
             let set = sets[next].clone();
             next += 1;
             let accept = set.iter().any(|&state| self.states[state].accept);
             let mut transitions = Vec::new();
             for (min, max, targets) in self.segments(&set) {
+                if total_transitions >= MAX_TRANSITIONS {
+                    return Err(TooComplex);
+                }
                 let target = self.closure(targets);
                 let to = if let Some(&number) = numbers.get(&target) {
                     number
@@ -169,6 +194,7 @@ impl Nfa {
                     sets.push(target);
                     sets.len() - 1
                 };
+                total_transitions += 1;
                 transitions.push(Transition { min, max, to });
             }
             states.push(DfaState {
@@ -464,42 +490,68 @@ impl Dfa {
         nfa.determinize(initial)
     }
 
+    /// Total number of transitions across all states.
+    fn transition_count(&self) -> usize {
+        self.states
+            .iter()
+            .map(|state| state.transitions.len())
+            .sum()
+    }
+
     /// Refuses `copies` repetitions of `part` that could not fit.
     fn check_copies(part: &Self, copies: usize) -> Result<(), TooComplex> {
-        if copies.saturating_mul(part.states.len()) > MAX_STATES {
+        if copies.saturating_mul(part.states.len()) > MAX_STATES
+            || copies.saturating_mul(part.transition_count()) > MAX_TRANSITIONS
+        {
             return Err(TooComplex);
         }
         Ok(())
     }
 
     /// `BasicOperations.complement`: every string not in the language.
-    pub(crate) fn complement(&self) -> Self {
-        let mut total = self.totalized();
+    pub(crate) fn complement(&self) -> Result<Self, TooComplex> {
+        let mut total = self.totalized()?;
         for state in &mut total.states {
             state.accept = !state.accept;
         }
-        total.minimize()
+        Ok(total.minimize())
     }
 
     /// The automaton with a rejecting sink taking every missing range.
-    fn totalized(&self) -> Self {
+    fn totalized(&self) -> Result<Self, TooComplex> {
         let sink = self.states.len();
+        if sink >= MAX_STATES {
+            return Err(TooComplex);
+        }
         let mut states = self.states.clone();
+        let mut total_transitions = 1usize; // sink's self-loop
         for state in &mut states {
             let mut filled = Vec::new();
             let mut next = 0u32;
             for transition in &state.transitions {
                 if transition.min > next {
+                    total_transitions += 1;
+                    if total_transitions > MAX_TRANSITIONS {
+                        return Err(TooComplex);
+                    }
                     filled.push(Transition {
                         min: next,
                         max: transition.min - 1,
                         to: sink,
                     });
                 }
+                total_transitions += 1;
+                if total_transitions > MAX_TRANSITIONS {
+                    return Err(TooComplex);
+                }
                 filled.push(*transition);
                 next = transition.max.saturating_add(1);
             }
             if next <= MAX_CODE_POINT {
+                total_transitions += 1;
+                if total_transitions > MAX_TRANSITIONS {
+                    return Err(TooComplex);
+                }
                 filled.push(Transition {
                     min: next,
                     max: MAX_CODE_POINT,
@@ -516,10 +568,10 @@ impl Dfa {
                 to: sink,
             }],
         });
-        Self {
+        Ok(Self {
             states,
             initial: self.initial,
-        }
+        })
     }
 
     /// `BasicOperations.intersection`: the strings in both languages.
@@ -529,6 +581,7 @@ impl Dfa {
         numbers.insert(pairs[0], 0);
         let mut states = Vec::new();
         let mut next = 0;
+        let mut total_transitions = 0usize;
         while next < pairs.len() {
             let (left, right) = pairs[next];
             next += 1;
@@ -542,6 +595,9 @@ impl Dfa {
                 let min = first.min.max(second.min);
                 let max = first.max.min(second.max);
                 if min <= max {
+                    if total_transitions >= MAX_TRANSITIONS {
+                        return Err(TooComplex);
+                    }
                     let pair = (first.to, second.to);
                     let to = if let Some(&number) = numbers.get(&pair) {
                         number
@@ -553,6 +609,7 @@ impl Dfa {
                         pairs.push(pair);
                         pairs.len() - 1
                     };
+                    total_transitions += 1;
                     transitions.push(Transition { min, max, to });
                 }
                 if first.max <= second.max {
@@ -748,206 +805,5 @@ pub(crate) fn code_points_of_units(units: &[u16]) -> Vec<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn word(text: &str) -> Vec<u32> {
-        text.chars().map(u32::from).collect()
-    }
-
-    fn string(text: &str) -> Dfa {
-        Dfa::string(&word(text)).expect("small")
-    }
-
-    #[test]
-    fn concatenation_union_and_repetition_accept_their_languages() {
-        let ab = Dfa::concatenate(&[string("a"), Dfa::char_range(u32::from('b'), u32::from('c'))])
-            .unwrap();
-        assert!(ab.accepts(&word("ab")) && ab.accepts(&word("ac")) && !ab.accepts(&word("a")));
-        let either = Dfa::union(&[string("x"), ab.clone()]).unwrap();
-        assert!(
-            either.accepts(&word("x"))
-                && either.accepts(&word("ac"))
-                && !either.accepts(&word("xa"))
-        );
-        let star = ab.repeat().unwrap();
-        assert!(star.accepts(&[]) && star.accepts(&word("abac")) && !star.accepts(&word("aba")));
-        let between = string("a").repeat_between(1, 3).unwrap();
-        assert!(
-            !between.accepts(&[])
-                && between.accepts(&word("aaa"))
-                && !between.accepts(&word("aaaa"))
-        );
-        assert!(string("a").repeat_between(2, 1).unwrap().is_empty());
-        let at_least = string("a").repeat_at_least(2).unwrap();
-        assert!(!at_least.accepts(&word("a")) && at_least.accepts(&word("aaaaa")));
-    }
-
-    #[test]
-    fn complement_and_intersection_range_over_every_code_point() {
-        let not_a = string("a").complement();
-        assert!(not_a.accepts(&[]) && not_a.accepts(&[0xD800]) && !not_a.accepts(&word("a")));
-        assert!(not_a.accepts(&[MAX_CODE_POINT, 0]));
-        let both = Dfa::any_string().intersection(&not_a).unwrap();
-        assert_eq!(both, not_a);
-        assert!(Dfa::any_string().complement().is_empty());
-    }
-
-    #[test]
-    fn minimal_automata_reveal_a_prefix_followed_by_anything() {
-        let prefixed = Dfa::concatenate(&[string("ab"), Dfa::any_string()]).unwrap();
-        assert_eq!(
-            prefixed.common_prefix(),
-            (word("ab"), PrefixForm::PrefixThenAnything)
-        );
-        assert_eq!(
-            Dfa::any_string().common_prefix(),
-            (Vec::new(), PrefixForm::PrefixThenAnything)
-        );
-        let longer = Dfa::concatenate(&[
-            string("ab"),
-            Dfa::char_range(0, MAX_CODE_POINT),
-            Dfa::any_string(),
-        ])
-        .unwrap();
-        assert_eq!(longer.common_prefix(), (word("ab"), PrefixForm::Other));
-        assert_eq!(
-            string("abc").common_prefix(),
-            (word("abc"), PrefixForm::Other)
-        );
-    }
-
-    #[test]
-    fn term_bytes_decode_as_lucene_encodes_code_points() {
-        assert_eq!(
-            decode_code_points(b"a\xed\xa0\x80"),
-            Some(vec![0x61, 0xD800])
-        );
-        assert_eq!(
-            decode_code_points("\u{1d538}".as_bytes()),
-            Some(vec![0x1_D538])
-        );
-        assert_eq!(decode_code_points(b"\xc0\x80"), None);
-        assert_eq!(decode_code_points(b"\xf4\x90\x80\x80"), None);
-        assert_eq!(decode_code_points(b"ab\xc3"), None);
-        assert_eq!(decode_code_points(b"\xff"), None);
-        assert_eq!(java_utf8(&[0x61, 0xDFFF]), b"a\xef\xbf\xbd");
-    }
-
-    #[test]
-    fn surrogates_encode_in_three_bytes() {
-        assert_eq!(
-            encode_code_points(&[0x61, 0xD800, 0x1_D538]),
-            b"a\xed\xa0\x80\xf0\x9d\x94\xb8"
-        );
-        assert_eq!(
-            encode_code_points(&[0xE9, 0x800]),
-            "\u{e9}\u{800}".as_bytes()
-        );
-    }
-
-    #[test]
-    fn construction_past_the_state_budget_is_refused() {
-        let long = vec![u32::from('a'); MAX_STATES];
-        assert_eq!(Dfa::string(&long), Err(TooComplex));
-        assert_eq!(string("ab").repeat_between(0, MAX_STATES), Err(TooComplex));
-    }
-
-    #[test]
-    fn intersection_with_many_disjoint_transitions_runs_in_linear_time() {
-        let count = 32_000u32;
-        let left_transitions: Vec<Transition> = (0..count)
-            .map(|k| Transition {
-                min: 3 * k,
-                max: 3 * k + 1,
-                to: if k % 2 == 0 { 1 } else { 2 },
-            })
-            .collect();
-        let right_transitions: Vec<Transition> = (0..count)
-            .map(|m| Transition {
-                min: 4 * m + 1,
-                max: 4 * m + 2,
-                to: 1,
-            })
-            .collect();
-
-        let left = Dfa {
-            states: vec![
-                DfaState {
-                    accept: false,
-                    transitions: left_transitions,
-                },
-                DfaState {
-                    accept: true,
-                    transitions: vec![Transition {
-                        min: u32::from('a'),
-                        max: u32::from('a'),
-                        to: 3,
-                    }],
-                },
-                DfaState {
-                    accept: true,
-                    transitions: vec![Transition {
-                        min: u32::from('b'),
-                        max: u32::from('b'),
-                        to: 3,
-                    }],
-                },
-                DfaState {
-                    accept: true,
-                    transitions: Vec::new(),
-                },
-            ],
-            initial: 0,
-        };
-        let right = Dfa {
-            states: vec![
-                DfaState {
-                    accept: false,
-                    transitions: right_transitions,
-                },
-                DfaState {
-                    accept: true,
-                    transitions: vec![Transition {
-                        min: u32::from('a'),
-                        max: u32::from('b'),
-                        to: 2,
-                    }],
-                },
-                DfaState {
-                    accept: true,
-                    transitions: Vec::new(),
-                },
-            ],
-            initial: 0,
-        };
-
-        let both = left.intersection(&right).expect("intersects cleanly");
-        assert!(!both.accepts(&[]));
-        let suffix_a = u32::from('a');
-        let suffix_b = u32::from('b');
-        let suffix_c = u32::from('c');
-        for cp in 0..=(4 * count + 4) {
-            assert_eq!(
-                both.accepts(&[cp]),
-                left.accepts(&[cp]) && right.accepts(&[cp]),
-                "mismatch at single code point {cp}"
-            );
-            assert_eq!(
-                both.accepts(&[cp, suffix_a]),
-                left.accepts(&[cp, suffix_a]) && right.accepts(&[cp, suffix_a]),
-                "mismatch at [{cp}, 'a']"
-            );
-            assert_eq!(
-                both.accepts(&[cp, suffix_b]),
-                left.accepts(&[cp, suffix_b]) && right.accepts(&[cp, suffix_b]),
-                "mismatch at [{cp}, 'b']"
-            );
-            assert_eq!(
-                both.accepts(&[cp, suffix_c]),
-                left.accepts(&[cp, suffix_c]) && right.accepts(&[cp, suffix_c]),
-                "mismatch at [{cp}, 'c']"
-            );
-        }
-    }
-}
+#[path = "automaton_tests.rs"]
+mod tests;
