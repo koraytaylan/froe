@@ -115,9 +115,7 @@ struct ClusterState {
     regional_indicators: usize,
 }
 
-/// The end of the extended grapheme cluster that starts at `start`
-/// (`start < text.len()`).
-pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
+fn walk_cluster(text: &[u16], start: usize, mut on_point: impl FnMut(u32, usize) -> bool) -> usize {
     let (point, length) = code_point_at(text, start);
     let first = class_of(point);
     let mut cluster = ClusterState {
@@ -126,6 +124,9 @@ pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
     };
     let mut before = first;
     let mut at = start + length;
+    if !on_point(point, at) {
+        return at;
+    }
     while at < text.len() {
         let (point, length) = code_point_at(text, at);
         let after = class_of(point);
@@ -137,6 +138,35 @@ pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
         }
         before = after;
         at += length;
+        if !on_point(point, at) {
+            return at;
+        }
     }
     at
+}
+
+/// The end of the extended grapheme cluster that starts at `start`
+/// (`start < text.len()`).
+pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
+    walk_cluster(text, start, |_, _| true)
+}
+
+/// Collects up to `max_points` code points and their UTF-16 end offsets from
+/// the extended grapheme cluster starting at `start` (`start < text.len()`).
+pub(super) fn cluster_prefix(
+    text: &[u16],
+    start: usize,
+    max_points: usize,
+) -> (Vec<u32>, Vec<usize>) {
+    let mut points = Vec::new();
+    let mut ends = Vec::new();
+    if max_points == 0 {
+        return (points, ends);
+    }
+    walk_cluster(text, start, |point, end| {
+        points.push(point);
+        ends.push(end);
+        points.len() < max_points
+    });
+    (points, ends)
 }

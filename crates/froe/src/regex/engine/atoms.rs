@@ -9,6 +9,10 @@ use super::super::charset::{CharSet, Fold, ascii_other_case, unicode_case_matche
 use super::super::grapheme;
 use super::{Next, Outcome, Search};
 
+/// Strict upper bound on code points inspected in `run_canonical`, above
+/// Unicode's maximum single-character canonical decomposition length of 4.
+const MAX_CANONICAL_CLUSTER_POINTS: usize = 8;
+
 /// The code point at `at` (a pair read whole) and its length in units.
 pub(super) fn code_point_at(text: &[u16], at: usize) -> (u32, usize) {
     grapheme::code_point_at(text, at)
@@ -143,16 +147,7 @@ impl<'a> Search<'a> {
         if at >= text.len() {
             return Ok(false);
         }
-        let cluster_end = grapheme::cluster_end(text, at);
-        let mut points = Vec::new();
-        let mut ends = Vec::new();
-        let mut position = at;
-        while position < cluster_end {
-            let (point, length) = code_point_at(text, position);
-            points.push(point);
-            position += length;
-            ends.push(position);
-        }
+        let (points, ends) = grapheme::cluster_prefix(text, at, MAX_CANONICAL_CLUSTER_POINTS);
         if points.len() == 1 {
             return if set.contains(points[0]) {
                 next(self, ends[0])
@@ -167,5 +162,32 @@ impl<'a> Search<'a> {
             }
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::java::unicode::normalizer::{self, Form};
+    use crate::regex::Pattern;
+
+    use super::MAX_CANONICAL_CLUSTER_POINTS;
+
+    #[test]
+    fn canonical_decompositions_fit_within_cluster_prefix_bound() {
+        for &point in normalizer::canonically_decomposable() {
+            let decomposed = normalizer::normalize_code_points(&[point], Form::Nfd);
+            assert!(
+                decomposed.len() <= 4 && decomposed.len() < MAX_CANONICAL_CLUSTER_POINTS,
+                "U+{point:04X} decomposes to {} code points",
+                decomposed.len()
+            );
+        }
+    }
+
+    #[test]
+    fn canonical_match_over_huge_combining_run_terminates_quickly() {
+        let pattern = Pattern::compile("(?c)[b]").expect("compiles");
+        let input = format!("a{}", "\u{0301}".repeat(50_000));
+        assert_eq!(pattern.find(&input), Ok(false));
     }
 }
