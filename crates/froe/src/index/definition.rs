@@ -8,7 +8,7 @@
 //! Oak's own consumers disagree, both readings are recorded — the editor's as
 //! the value and the planner's as an [`IndexWarning`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::content::node::{NodeState, PropertyState};
 use crate::content::property::PropertyValue;
@@ -19,6 +19,7 @@ use crate::index::{
     IndexResult, IndexWarning, converting_boolean, converting_long, converting_strings,
     stored_type_name, strict_boolean, strict_name, strict_names, strict_string,
 };
+use crate::segment::record::RecordIdentifier;
 
 /// The default `blobSize` a Lucene definition gets, `1024 * 1024 - 1024`.
 pub const DEFAULT_LUCENE_BLOB_SIZE: i64 = 1_047_552;
@@ -741,7 +742,7 @@ fn node_type_mirror_paths(
             let Some(key) = entries.child_node(&mirror_key(value))? else {
                 continue;
             };
-            collect_mirror_matches(&key, "", &mut paths, &mut seen)?;
+            collect_mirror_matches(&key, &mut paths, &mut seen)?;
         }
     }
     Ok(paths)
@@ -804,10 +805,59 @@ fn mirror_key(value: &str) -> String {
     crate::java::url_encode(value.encode_utf16())
 }
 
+enum MirrorFrame<'provider> {
+    Visit {
+        node: NodeState<'provider>,
+        path: String,
+    },
+    Leave(RecordIdentifier),
+}
+
 /// A depth-first walk of a mirror key's subtree, collecting the paths of
 /// every node carrying `match = true`, hidden children skipped below the key
 /// level as Oak's visible editor skips them.
 fn collect_mirror_matches(
+    root: &NodeState<'_>,
+    paths: &mut Vec<String>,
+    seen: &mut BTreeSet<String>,
+) -> IndexResult<()> {
+    let mut ancestors = HashSet::new();
+    let mut stack = vec![MirrorFrame::Visit {
+        node: *root,
+        path: String::new(),
+    }];
+    while let Some(frame) = stack.pop() {
+        match frame {
+            MirrorFrame::Leave(record_id) => {
+                ancestors.remove(&record_id);
+            }
+            MirrorFrame::Visit { node, path } => {
+                let record_id = node.record_identifier();
+                if !ancestors.insert(record_id) {
+                    return Err(IndexError::Record(crate::Error::InvalidFormat {
+                        details: format!("cycle in mirror index subtree at record {record_id}"),
+                    }));
+                }
+                stack.push(MirrorFrame::Leave(record_id));
+                record_mirror_match(&node, &path, paths, seen)?;
+                let children: Vec<_> = node
+                    .child_node_entries()?
+                    .into_iter()
+                    .filter(|(name, _)| !name.starts_with(':'))
+                    .collect();
+                for (name, child) in children.into_iter().rev() {
+                    stack.push(MirrorFrame::Visit {
+                        node: child,
+                        path: format!("{path}/{name}"),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn record_mirror_match(
     node: &NodeState<'_>,
     path: &str,
     paths: &mut Vec<String>,
@@ -822,12 +872,6 @@ fn collect_mirror_matches(
         if seen.insert(absolute.clone()) {
             paths.push(absolute);
         }
-    }
-    for (name, child) in node.child_node_entries()? {
-        if name.starts_with(':') {
-            continue;
-        }
-        collect_mirror_matches(&child, &format!("{path}/{name}"), paths, seen)?;
     }
     Ok(())
 }
@@ -907,90 +951,5 @@ fn is_array(property: &PropertyState) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{IndexDefinition, planner_definition_entries};
-    use crate::content::node::NodeState;
-    use crate::content::property::PropertyType;
-    use crate::writer::content_edit::fixture::{self, Node};
-
-    fn with_root(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
-        let mut writer = fixture::writer();
-        let record = fixture::write(&mut writer, root);
-        let store = writer.finish().expect("segments");
-        check(&NodeState::new(&store, record));
-    }
-
-    fn property_index(build: impl FnOnce(Node) -> Node) -> Node {
-        build(Node::typed("oak:QueryIndexDefinition").string("type", "property"))
-    }
-
-    fn child<'p>(node: &NodeState<'p>, name: &str) -> NodeState<'p> {
-        node.child_node(name).expect("readable").expect("present")
-    }
-
-    fn read(root: &NodeState<'_>, name: &str) -> IndexDefinition {
-        let node = child(&child(root, "oak:index"), name);
-        IndexDefinition::read(&node, &format!("/oak:index/{name}")).expect("a definition")
-    }
-
-    fn names<T>(entries: Vec<(String, T)>) -> Vec<String> {
-        entries.into_iter().map(|(name, _)| name).collect()
-    }
-
-    #[test]
-    fn the_planner_enumerates_every_oak_index_child_in_stored_order() {
-        let mut oak_index = Node::typed("nt:unstructured");
-        for name in ["zeta", "alpha", "nodetype", "mid", "uuid", "b"] {
-            oak_index = oak_index.child(name, property_index(|node| node));
-        }
-        oak_index = oak_index.child("notADefinition", Node::typed("nt:unstructured"));
-        with_root(&Node::default().child("oak:index", oak_index), |root| {
-            let listed = names(planner_definition_entries(root).expect("readable"));
-            let stored = names(
-                child(root, "oak:index")
-                    .child_node_entries()
-                    .expect("readable"),
-            );
-            assert_eq!(listed, stored);
-            assert_eq!(listed.len(), 7);
-            assert!(listed.iter().any(|name| name == "notADefinition"));
-        });
-        with_root(&Node::default(), |root| {
-            let listed = planner_definition_entries(root).expect("readable");
-            assert!(listed.is_empty());
-        });
-    }
-
-    #[test]
-    fn the_planner_reads_keep_present_but_unreadable_apart_from_absent() {
-        let types = ["nt:unstructured"];
-        let unreadable = property_index(|node| {
-            let node = node.string("propertyNames", "foo");
-            node.multiple("declaringNodeTypes", PropertyType::String, &types)
-        });
-        let declared = property_index(|node| {
-            let node = node.names("propertyNames", &["foo", "bar"]);
-            node.names("declaringNodeTypes", &types)
-        });
-        let absent = property_index(|node| node.names("propertyNames", &["foo"]));
-        let oak_index = Node::typed("nt:unstructured")
-            .child("absent", absent)
-            .child("unreadable", unreadable)
-            .child("declared", declared);
-        with_root(&Node::default().child("oak:index", oak_index), |root| {
-            let absent = read(root, "absent").property.planner;
-            assert_eq!(absent.property_names, ["foo"]);
-            assert_eq!(absent.declaring_node_types, None);
-
-            let unreadable = read(root, "unreadable").property;
-            assert_eq!(unreadable.property_names, ["foo"], "the editor converts");
-            assert_eq!(unreadable.planner.property_names, Vec::<String>::new());
-            assert_eq!(unreadable.planner.declaring_node_types, Some(Vec::new()));
-
-            let declared = read(root, "declared").property.planner;
-            assert_eq!(declared.property_names, ["foo", "bar"]);
-            let expected = vec!["nt:unstructured".to_owned()];
-            assert_eq!(declared.declaring_node_types, Some(expected));
-        });
-    }
-}
+#[path = "definition_tests.rs"]
+mod tests;
