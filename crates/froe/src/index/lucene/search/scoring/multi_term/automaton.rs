@@ -28,7 +28,7 @@
 #[path = "minimize.rs"]
 mod minimize;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 /// `Character.MAX_CODE_POINT`: Lucene's automata range over every code
 /// point, the surrogates included.
@@ -40,8 +40,17 @@ pub(crate) const MAX_STATES: usize = 100_000;
 /// The most transitions any automaton froe builds for one query may have.
 pub(crate) const MAX_TRANSITIONS: usize = 1_000_000;
 
-/// Why an automaton could not be built within [`MAX_STATES`] or
-/// [`MAX_TRANSITIONS`].
+/// The most epsilon moves any NFA froe builds for one query may have.
+pub(crate) const MAX_EPSILONS: usize = 1_000_000;
+
+/// The most cumulative subset elements [`Nfa::determinize`] may retain
+/// across discovered DFA states.
+pub(crate) const MAX_DETERMINIZE_SUBSET_STATES: usize = 2_000_000;
+
+/// The most closure and segment visits [`Nfa::determinize`] may perform.
+pub(crate) const MAX_DETERMINIZE_VISITS: usize = 10_000_000;
+
+/// Why an automaton could not be built within froe's complexity budgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TooComplex;
 
@@ -59,6 +68,7 @@ struct Transition {
 pub(crate) struct Nfa {
     states: Vec<NfaState>,
     transitions: usize,
+    epsilons: usize,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -100,8 +110,13 @@ impl Nfa {
     }
 
     /// An epsilon move `from --> to`.
-    pub(crate) fn add_epsilon(&mut self, from: usize, to: usize) {
+    pub(crate) fn add_epsilon(&mut self, from: usize, to: usize) -> Result<(), TooComplex> {
+        if self.epsilons >= MAX_EPSILONS {
+            return Err(TooComplex);
+        }
+        self.epsilons += 1;
         self.states[from].epsilons.push(to);
+        Ok(())
     }
 
     /// Sets whether `state` accepts.
@@ -145,29 +160,47 @@ impl Nfa {
     }
 
     /// The states reachable from `seeds` by epsilon moves, sorted.
-    fn closure(&self, seeds: impl IntoIterator<Item = usize>) -> Vec<usize> {
-        let mut seen: HashSet<usize> = HashSet::new();
-        let mut stack: Vec<usize> = seeds
-            .into_iter()
-            .filter(|&seed| seen.insert(seed))
-            .collect();
+    fn closure(
+        &self,
+        seeds: impl IntoIterator<Item = usize>,
+        scratch: &mut DeterminizeScratch,
+        visits: &mut usize,
+    ) -> Result<Vec<usize>, TooComplex> {
+        scratch.stamp += 1;
+        let stamp = scratch.stamp;
+        let mut stack: Vec<usize> = Vec::new();
+        for seed in seeds {
+            count_visit(visits, 1)?;
+            if scratch.seen[seed] != stamp {
+                scratch.seen[seed] = stamp;
+                stack.push(seed);
+            }
+        }
         let mut members = Vec::new();
         while let Some(state) = stack.pop() {
             members.push(state);
             for &next in &self.states[state].epsilons {
-                if seen.insert(next) {
+                count_visit(visits, 1)?;
+                if scratch.seen[next] != stamp {
+                    scratch.seen[next] = stamp;
                     stack.push(next);
                 }
             }
         }
         members.sort_unstable();
-        members
+        Ok(members)
     }
 
     /// The minimal deterministic automaton of the language from `initial`:
     /// subset construction, then minimization.
     pub(crate) fn determinize(&self, initial: usize) -> Result<Dfa, TooComplex> {
-        let start = self.closure([initial]);
+        let mut visits = 0usize;
+        let mut scratch = DeterminizeScratch::new(self.states.len());
+        let start = self.closure([initial], &mut scratch, &mut visits)?;
+        let mut subset_states = start.len();
+        if subset_states > MAX_DETERMINIZE_SUBSET_STATES {
+            return Err(TooComplex);
+        }
         let mut numbers: HashMap<Vec<usize>, usize> = HashMap::new();
         let mut sets = vec![start.clone()];
         numbers.insert(start, 0);
@@ -179,15 +212,19 @@ impl Nfa {
             next += 1;
             let accept = set.iter().any(|&state| self.states[state].accept);
             let mut transitions = Vec::new();
-            for (min, max, targets) in self.segments(&set) {
+            for (min, max, targets) in self.segments(&set, &mut scratch, &mut visits)? {
                 if total_transitions >= MAX_TRANSITIONS {
                     return Err(TooComplex);
                 }
-                let target = self.closure(targets);
+                let target = self.closure(targets, &mut scratch, &mut visits)?;
                 let to = if let Some(&number) = numbers.get(&target) {
                     number
                 } else {
                     if sets.len() >= MAX_STATES {
+                        return Err(TooComplex);
+                    }
+                    subset_states = subset_states.saturating_add(target.len());
+                    if subset_states > MAX_DETERMINIZE_SUBSET_STATES {
                         return Err(TooComplex);
                     }
                     numbers.insert(target.clone(), sets.len());
@@ -205,14 +242,17 @@ impl Nfa {
         Ok(Dfa { states, initial: 0 }.minimize())
     }
 
-    /// The set's transitions split into disjoint ranges, each with the
-    /// states it leads to, in code-point order.
-    fn segments(&self, set: &[usize]) -> Vec<(u32, u32, Vec<usize>)> {
-        // A sweep over the range boundaries: at each one the targets whose
-        // range starts there join, and those whose range ended leave.
-        let mut events: BTreeMap<u32, (Vec<usize>, Vec<usize>)> = BTreeMap::new();
+    /// Collects transition start/end events for `set`, counting visits.
+    fn segment_events(
+        &self,
+        set: &[usize],
+        visits: &mut usize,
+    ) -> Result<SegmentEvents, TooComplex> {
+        let mut events: SegmentEvents = BTreeMap::new();
         for &state in set {
+            count_visit(visits, 1)?;
             for transition in &self.states[state].transitions {
+                count_visit(visits, 1)?;
                 events
                     .entry(transition.min)
                     .or_default()
@@ -227,35 +267,84 @@ impl Nfa {
                 }
             }
         }
+        Ok(events)
+    }
+
+    /// The set's transitions split into disjoint ranges, each with the
+    /// states it leads to, in code-point order.
+    fn segments(
+        &self,
+        set: &[usize],
+        scratch: &mut DeterminizeScratch,
+        visits: &mut usize,
+    ) -> Result<Vec<(u32, u32, Vec<usize>)>, TooComplex> {
+        // A sweep over the range boundaries: at each one the targets whose
+        // range starts there join, and those whose range ended leave.
+        let events = self.segment_events(set, visits)?;
         let points: Vec<u32> = events.keys().copied().collect();
-        let mut active: BTreeMap<usize, usize> = BTreeMap::new();
         let mut segments = Vec::new();
         for (index, point) in points.iter().enumerate() {
             let (joining, leaving) = &events[point];
-            for to in leaving {
-                if let Some(count) = active.get_mut(to) {
-                    *count -= 1;
-                    if *count == 0 {
-                        active.remove(to);
-                    }
-                }
+            for &to in leaving {
+                scratch.counts[to] -= 1;
             }
             for &to in joining {
-                *active.entry(to).or_default() += 1;
+                if scratch.counts[to] == 0 {
+                    scratch.active.push(to);
+                }
+                scratch.counts[to] += 1;
             }
-            if !active.is_empty() {
+            if !leaving.is_empty() {
+                scratch.active.retain(|&to| scratch.counts[to] > 0);
+            }
+            if !scratch.active.is_empty() {
                 let end = points
                     .get(index + 1)
                     .map_or(MAX_CODE_POINT, |next| next - 1);
-                segments.push((*point, end, active.keys().copied().collect()));
+                count_visit(visits, scratch.active.len())?;
+                let mut targets = scratch.active.clone();
+                targets.sort_unstable();
+                segments.push((*point, end, targets));
             }
         }
-        segments
+        for to in scratch.active.drain(..) {
+            scratch.counts[to] = 0;
+        }
+        Ok(segments)
     }
+}
+
+struct DeterminizeScratch {
+    seen: Vec<usize>,
+    stamp: usize,
+    counts: Vec<usize>,
+    active: Vec<usize>,
+}
+
+impl DeterminizeScratch {
+    fn new(state_count: usize) -> Self {
+        Self {
+            seen: vec![0; state_count],
+            stamp: 0,
+            counts: vec![0; state_count],
+            active: Vec::new(),
+        }
+    }
+}
+
+fn count_visit(visits: &mut usize, delta: usize) -> Result<(), TooComplex> {
+    *visits = visits.saturating_add(delta);
+    if *visits > MAX_DETERMINIZE_VISITS {
+        return Err(TooComplex);
+    }
+    Ok(())
 }
 
 /// A transition range `(min, max, class)` while minimizing.
 type ClassRange = (u32, u32, usize);
+
+/// Joining and leaving target states keyed by transition boundary code point.
+type SegmentEvents = BTreeMap<u32, (Vec<usize>, Vec<usize>)>;
 
 /// A deterministic automaton over code-point ranges, partial (a missing
 /// transition rejects), with each state's transitions sorted and
@@ -416,7 +505,7 @@ impl Dfa {
         let initial = nfa.add_state(false)?;
         for part in parts {
             let start = nfa.embed(part)?;
-            nfa.add_epsilon(initial, start);
+            nfa.add_epsilon(initial, start)?;
         }
         nfa.determinize(initial)
     }
@@ -431,7 +520,7 @@ impl Dfa {
             let start = nfa.embed(part)?;
             for &end in &ends {
                 nfa.set_accept(end, false);
-                nfa.add_epsilon(end, start);
+                nfa.add_epsilon(end, start)?;
             }
             ends = nfa.accepting_from(base);
         }
@@ -449,9 +538,9 @@ impl Dfa {
         let initial = nfa.add_state(true)?;
         let base = nfa.states.len();
         let start = nfa.embed(self)?;
-        nfa.add_epsilon(initial, start);
+        nfa.add_epsilon(initial, start)?;
         for end in nfa.accepting_from(base) {
-            nfa.add_epsilon(end, initial);
+            nfa.add_epsilon(end, initial)?;
         }
         nfa.determinize(initial)
     }
@@ -483,7 +572,7 @@ impl Dfa {
                 if copy < min {
                     nfa.set_accept(end, false);
                 }
-                nfa.add_epsilon(end, start);
+                nfa.add_epsilon(end, start)?;
             }
             ends = nfa.accepting_from(base);
         }

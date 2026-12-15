@@ -626,7 +626,7 @@ fn interval(min: i32, max: i32, digits: usize) -> Result<Dfa, RegexpError> {
     if leading_zeros {
         for &state in &builder.initials {
             if state != initial {
-                builder.nfa.add_epsilon(initial, state);
+                builder.nfa.add_epsilon(initial, state)?;
             }
         }
         let zero = u32::from(b'0');

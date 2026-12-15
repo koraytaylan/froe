@@ -320,3 +320,52 @@ fn intersection_with_many_disjoint_transitions_runs_in_linear_time() {
         );
     }
 }
+
+#[test]
+fn nfa_add_epsilon_refuses_past_epsilon_budget() {
+    let mut nfa = Nfa::default();
+    let s0 = nfa.add_state(false).unwrap();
+    let s1 = nfa.add_state(true).unwrap();
+    for _ in 0..MAX_EPSILONS {
+        nfa.add_epsilon(s0, s1).unwrap();
+    }
+    assert_eq!(nfa.add_epsilon(s0, s1), Err(TooComplex));
+}
+
+#[test]
+fn determinize_refuses_optional_repetition_blowup_promptly() {
+    use std::time::Instant;
+
+    use super::super::regexp::{RegexpError, parse};
+
+    let started = Instant::now();
+    // (0?){0,49999}
+    let opt_zero = string("0").optional().unwrap();
+    assert_eq!(opt_zero.repeat_between(0, 49_999), Err(TooComplex));
+
+    let units_zero: Vec<u16> = "(0?){0,49999}".encode_utf16().collect();
+    assert_eq!(
+        parse(&units_zero).unwrap().to_automaton(),
+        Err(RegexpError::TooComplex)
+    );
+
+    // ((a|c|e|g|i|k|m|o|q|s)?){0,49999}
+    let ten_chars: Vec<Dfa> = ['a', 'c', 'e', 'g', 'i', 'k', 'm', 'o', 'q', 's']
+        .into_iter()
+        .map(|ch| Dfa::char_range(u32::from(ch), u32::from(ch)))
+        .collect();
+    let opt_ten = Dfa::union(&ten_chars).unwrap().optional().unwrap();
+    assert_eq!(opt_ten.repeat_between(0, 49_999), Err(TooComplex));
+
+    let units_ten: Vec<u16> = "((a|c|e|g|i|k|m|o|q|s)?){0,49999}".encode_utf16().collect();
+    assert_eq!(
+        parse(&units_ten).unwrap().to_automaton(),
+        Err(RegexpError::TooComplex)
+    );
+
+    assert!(
+        started.elapsed().as_secs_f64() < 15.0,
+        "determinize refusal took {:?}",
+        started.elapsed()
+    );
+}
