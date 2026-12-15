@@ -503,6 +503,10 @@ impl WritableRepository {
             },
             &[],
         )?;
+        // Both bootstrap nodes still fit in the first segment. Refuse
+        // before persisting it: without a durable predecessor an orphan
+        // bootstrap archive would prevent the next open from retrying.
+        self.check_journal_capacity(head)?;
         writer.finish()?;
         Ok(head)
     }
@@ -604,6 +608,36 @@ mod tests {
     use crate::store::Repository;
     use crate::writer::record_writer::ChildNodesToWrite;
     use crate::writer::store_writer::test_support::*;
+
+    #[test]
+    fn a_full_unresolvable_journal_leaves_bootstrap_retryable() {
+        let directory = TestDirectory::new("bootstrap-capacity");
+        std::fs::create_dir_all(&directory.path).unwrap();
+        let journal = directory.path.join("journal.log");
+        let file = File::create(&journal).unwrap();
+        file.set_len(crate::journal::MAX_JOURNAL_BYTES).unwrap();
+        let result = WritableRepository::open(&directory.path);
+        assert!(
+            matches!(result, Err(Error::InvalidFormat { details }) if details.contains("maximum size"))
+        );
+        assert_eq!(
+            file.metadata().unwrap().len(),
+            crate::journal::MAX_JOURNAL_BYTES
+        );
+        assert!(!directory.path.join("data00000a.tar").exists());
+        // A corrected journal must suffice, with no archive cleanup or
+        // recovery command needed.
+        file.set_len(0).unwrap();
+        drop(file);
+        WritableRepository::open(&directory.path)
+            .unwrap()
+            .close()
+            .unwrap();
+        Repository::open_regular(&directory.path)
+            .unwrap()
+            .content_root()
+            .unwrap();
+    }
 
     #[test]
     fn writes_survive_reopening_through_both_stores() {
