@@ -95,26 +95,13 @@ impl SegmentFiles {
     ///
     /// A file that is missing or malformed.
     pub fn open(files: &dyn IndexFiles, entry: &SegmentEntry) -> Result<Self> {
-        let mut contents = BTreeMap::new();
-        if entry.info.compound {
+        let contents = if entry.info.compound {
             let table_name = format!("{}.cfe", entry.name);
             let table = files.read_file(&table_name)?;
             let data = files.read_file(&format!("{}.cfs", entry.name))?;
-            let mut input = ByteInput::new(&table_name, &table);
-            input.header("CompoundFileWriterEntries", 0, 0)?;
-            let count = input.length_vint()?;
-            for _ in 0..count {
-                let name = input.string()?;
-                let offset = usize::try_from(input.long()?)
-                    .map_err(|_| input.malformed("a negative compound offset"))?;
-                let length = usize::try_from(input.long()?)
-                    .map_err(|_| input.malformed("a negative compound length"))?;
-                let bytes = data
-                    .get(offset..offset.saturating_add(length))
-                    .ok_or_else(|| input.malformed(format!("{name} past the compound file")))?;
-                contents.insert(name, bytes.to_vec());
-            }
+            read_compound_entries(&table_name, &table, &data)?
         } else {
+            let mut contents = BTreeMap::new();
             for name in &entry.info.files {
                 if name
                     .rsplit_once('.')
@@ -124,7 +111,8 @@ impl SegmentFiles {
                 }
                 contents.insert(strip_segment_name(name).to_owned(), files.read_file(name)?);
             }
-        }
+            contents
+        };
         let live = match entry.deletions_file_name() {
             Some(name) => Some(read_live_documents(
                 &name,
@@ -248,6 +236,61 @@ fn doc_values_type(input: &ByteInput<'_>, code: u8) -> Result<Option<DocValuesTy
 
 /// Maximum size of an in-memory live-documents bit vector (16 MiB = 128M documents).
 pub(crate) const MAX_LIVE_BITS_BYTES: usize = 16 << 20;
+
+/// Maximum document count accepted for a single Lucene segment (128M documents,
+/// matching [`MAX_LIVE_BITS_BYTES`] * 8).
+pub(crate) const MAX_DOCUMENT_COUNT: i32 = 16 * 1024 * 1024 * 8;
+
+const _: () = assert!(MAX_DOCUMENT_COUNT as usize == MAX_LIVE_BITS_BYTES * 8);
+
+/// Reads and validates `.cfe` entries against `.cfs` before cloning each slice,
+/// rejecting range overflows, duplicate names, total lengths past `.cfs`, and
+/// overlapping intervals.
+fn read_compound_entries(
+    table_name: &str,
+    table: &[u8],
+    data: &[u8],
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    let mut input = ByteInput::new(table_name, table);
+    input.header("CompoundFileWriterEntries", 0, 0)?;
+    let count = input.length_vint()?;
+    let mut entries = Vec::new();
+    let mut total_bytes = 0usize;
+    for _ in 0..count {
+        let name = input.string()?;
+        let offset = usize::try_from(input.long()?)
+            .map_err(|_| input.malformed("a negative compound offset"))?;
+        let length = usize::try_from(input.long()?)
+            .map_err(|_| input.malformed("a negative compound length"))?;
+        let end = offset
+            .checked_add(length)
+            .ok_or_else(|| input.malformed(format!("{name} compound range overflows")))?;
+        if end > data.len() {
+            return Err(input.malformed(format!("{name} past the compound file")));
+        }
+        total_bytes = total_bytes
+            .checked_add(length)
+            .filter(|&sum| sum <= data.len())
+            .ok_or_else(|| input.malformed("compound entries exceed compound file length"))?;
+        entries.push((name, offset, end));
+    }
+    let mut intervals: Vec<(usize, usize)> = entries
+        .iter()
+        .map(|&(_, offset, end)| (offset, end))
+        .collect();
+    intervals.sort_unstable();
+    if intervals.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        return Err(input.malformed("overlapping compound file entries"));
+    }
+    let mut contents = BTreeMap::new();
+    for (name, offset, end) in entries {
+        if contents.contains_key(&name) {
+            return Err(input.malformed(format!("duplicate compound entry {name}")));
+        }
+        contents.insert(name, data[offset..end].to_vec());
+    }
+    Ok(contents)
+}
 
 /// `Lucene40LiveDocsFormat`'s `BitVector`: dense, or cleared d-gaps.
 fn read_live_documents(name: &str, bytes: &[u8], document_count: i32) -> Result<Vec<bool>> {
@@ -374,8 +417,16 @@ pub(crate) fn read_live_bits(name: &str, bytes: &[u8], document_count: i32) -> R
 
 #[cfg(test)]
 mod tests {
-    use super::{read_live_bits, read_live_documents};
+    use std::collections::BTreeMap;
+
+    use super::{
+        MAX_DOCUMENT_COUNT, ReadFieldInfo, SegmentFiles, read_compound_entries, read_live_bits,
+        read_live_documents,
+    };
     use crate::index::lucene::CODEC_MAGIC;
+    use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::codec::field_infos::FieldInfo;
+    use crate::index::lucene::codec::postings::IndexOptions;
 
     /// A `.del` file: `-2`, `CodecUtil.writeHeader("BitVector", version)`
     /// and `body`; or, for `None`, the header-less `VERSION_PRE` `body`.
@@ -452,5 +503,264 @@ mod tests {
         assert!(read_live_bits("_0_1.del", &sparse_20, i32::MAX).is_err());
         // Sparse `count > size` is also rejected.
         assert!(read_live_bits("_0_1.del", &file(Some(1), &[-1, 10, 11], &[]), 10).is_err());
+    }
+
+    fn cfe_bytes(entries: &[(&str, i64, i64)]) -> Vec<u8> {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("CompoundFileWriterEntries", 0)
+            .expect("cfe header");
+        out.write_vint(i32::try_from(entries.len()).expect("entry count"))
+            .expect("count");
+        for &(name, offset, length) in entries {
+            out.write_string(name).expect("name");
+            out.write_long(offset).expect("offset");
+            out.write_long(length).expect("length");
+        }
+        out.into_inner()
+    }
+
+    #[test]
+    fn compound_entries_reject_overlap_overflow_and_excess_total() {
+        let cfs = vec![0xabu8; 200];
+
+        // Partial overlap with total bytes <= cfs.len() (60 + 60 = 120 <= 200).
+        let overlap = cfe_bytes(&[(".fnm", 0, 60), (".fdt", 40, 60)]);
+        assert!(read_compound_entries("_0.cfe", &overlap, &cfs).is_err());
+
+        // Identical overlapping ranges (100 + 100 = 200 <= 200, yet overlapping).
+        let identical = cfe_bytes(&[(".fnm", 0, 100), (".fdt", 0, 100)]);
+        assert!(read_compound_entries("_0.cfe", &identical, &cfs).is_err());
+
+        // Many identical slices exceeding cfs.len() must be rejected without cloning.
+        let repeat = cfe_bytes(&[(".a", 0, 200), (".b", 0, 200), (".c", 0, 200)]);
+        assert!(read_compound_entries("_0.cfe", &repeat, &cfs).is_err());
+
+        // Overflowing offset + length must be rejected.
+        let overflow = cfe_bytes(&[(".fnm", i64::MAX, 16)]);
+        assert!(read_compound_entries("_0.cfe", &overflow, &cfs).is_err());
+
+        // Duplicate entry names must be rejected.
+        let duplicate = cfe_bytes(&[(".fnm", 0, 10), (".fnm", 10, 10)]);
+        assert!(read_compound_entries("_0.cfe", &duplicate, &cfs).is_err());
+
+        // Valid out-of-order non-overlapping entries (including empty entry at boundary) succeed.
+        let valid = cfe_bytes(&[(".tim", 100, 100), (".empty", 0, 0), (".fnm", 0, 100)]);
+        let map =
+            read_compound_entries("_0.cfe", &valid, &cfs).expect("valid non-overlapping .cfe");
+        assert_eq!(map.len(), 3);
+        assert_eq!(map[".empty"].len(), 0);
+        assert_eq!(map[".fnm"].len(), 100);
+        assert_eq!(map[".tim"].len(), 100);
+    }
+
+    fn doc_header_and_for_util_table() -> (Vec<u8>, i64) {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("Lucene41PostingsWriterDoc", 1)
+            .expect("doc header");
+        out.write_vint(1).expect("packed version");
+        for _ in 1..=32 {
+            out.write_vint(0).expect("forutil format");
+        }
+        let start = out.position() as i64;
+        (out.into_inner(), start)
+    }
+
+    fn pos_header() -> (Vec<u8>, i64) {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("Lucene41PostingsWriterPos", 0)
+            .expect("pos header");
+        let start = out.position() as i64;
+        (out.into_inner(), start)
+    }
+
+    fn tim_with_single_term(
+        options: IndexOptions,
+        document_frequency: i32,
+        total_term_frequency: i64,
+        doc_start: i64,
+        pos_start: i64,
+        singleton: Option<i32>,
+    ) -> Vec<u8> {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header("BLOCK_TREE_TERMS_DICT", 2)
+            .expect("tim header");
+        out.write_header("Lucene41PostingsWriterTerms", 1)
+            .expect("postings header");
+        out.write_vint(128).expect("block_size");
+
+        let root_pos = out.position();
+        out.write_vint((1 << 1) | 1).expect("leaf code");
+        let mut suffixes = CodecOutput::new(Vec::new());
+        suffixes.write_vint(1).expect("suffix len");
+        suffixes.write_bytes(b"a").expect("suffix");
+        let suffix_bytes = suffixes.into_inner();
+        out.write_vint(((suffix_bytes.len() as i32) << 1) | 1)
+            .expect("suffix_code");
+        out.write_bytes(&suffix_bytes).expect("suffixes");
+
+        let mut stats = CodecOutput::new(Vec::new());
+        stats.write_vint(document_frequency).expect("doc_freq");
+        if options != IndexOptions::Documents {
+            stats
+                .write_vlong(total_term_frequency - i64::from(document_frequency))
+                .expect("ttf delta");
+        }
+        let stats_bytes = stats.into_inner();
+        out.write_vint(stats_bytes.len() as i32).expect("stats len");
+        out.write_bytes(&stats_bytes).expect("stats");
+
+        let mut meta = CodecOutput::new(Vec::new());
+        meta.write_vlong(doc_start).expect("doc_start");
+        if options.has_positions() {
+            meta.write_vlong(pos_start).expect("pos_start");
+        }
+        if let Some(doc) = singleton {
+            meta.write_vint(doc).expect("singleton");
+        }
+        if options.has_positions() && total_term_frequency > 128 {
+            meta.write_vlong(0).expect("last_pos_block_offset");
+        }
+        if document_frequency > 128 {
+            meta.write_vlong(0).expect("skip_offset");
+        }
+        let meta_bytes = meta.into_inner();
+        out.write_vint(meta_bytes.len() as i32).expect("meta len");
+        out.write_bytes(&meta_bytes).expect("meta");
+
+        let dir_pos = out.position() as i64;
+        out.write_vint(1).expect("num_fields");
+        out.write_vint(0).expect("field_number");
+        out.write_vlong(1).expect("num_terms");
+        let mut root_code = CodecOutput::new(Vec::new());
+        root_code
+            .write_vlong((root_pos as i64) << 2)
+            .expect("root_code");
+        let root_code_bytes = root_code.into_inner();
+        out.write_vint(root_code_bytes.len() as i32)
+            .expect("root_code_len");
+        out.write_bytes(&root_code_bytes).expect("root_code_bytes");
+        if options != IndexOptions::Documents {
+            out.write_vlong(total_term_frequency).expect("sum_ttf");
+        }
+        out.write_vlong(i64::from(document_frequency))
+            .expect("sum_doc_freq");
+        out.write_vint(1).expect("doc_count");
+        out.write_vint(if options.has_positions() { 2 } else { 1 })
+            .expect("long_count");
+        out.write_long(dir_pos).expect("trailer");
+        out.into_inner()
+    }
+
+    fn test_field(options: IndexOptions) -> [ReadFieldInfo; 1] {
+        [ReadFieldInfo {
+            info: FieldInfo {
+                name: "f".to_owned(),
+                number: 0,
+                indexed: true,
+                options,
+                omits_norms: true,
+                store_payloads: false,
+                doc_values: None,
+                norms: None,
+                doc_values_generation: -1,
+                attributes: Vec::new(),
+            },
+            payloads: false,
+            term_vectors: false,
+        }]
+    }
+
+    fn repeat_width_zero_blocks(prefix: &[u8], blocks: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(prefix.len() + blocks * 2);
+        out.extend_from_slice(prefix);
+        for _ in 0..blocks {
+            out.extend_from_slice(&[0x00, 0x01]);
+        }
+        out
+    }
+
+    fn segment_with_files(document_count: i32, files: BTreeMap<String, Vec<u8>>) -> SegmentFiles {
+        SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count,
+            files,
+            live: None,
+        }
+    }
+
+    #[test]
+    fn width_zero_doc_and_pos_oom_amplification_is_rejected() {
+        let fields_docs_only = test_field(IndexOptions::Documents);
+        let fields_with_positions = test_field(IndexOptions::DocumentsAndFrequenciesAndPositions);
+        let (doc_prefix, doc_start) = doc_header_and_for_util_table();
+        let (pos_prefix, pos_start) = pos_header();
+
+        // Sanity check: a single valid width-0 block (128 postings) decodes cleanly.
+        let valid_doc_seg = segment_with_files(
+            128,
+            BTreeMap::from([
+                (
+                    "_Lucene41_0.tim".to_owned(),
+                    tim_with_single_term(IndexOptions::Documents, 128, -1, doc_start, 0, None),
+                ),
+                (
+                    "_Lucene41_0.doc".to_owned(),
+                    repeat_width_zero_blocks(&doc_prefix, 1),
+                ),
+            ]),
+        );
+        assert_eq!(
+            valid_doc_seg.terms(&fields_docs_only, "f").expect("valid")[0]
+                .postings
+                .len(),
+            128
+        );
+
+        // ~300 KB of 2-byte width-0 blocks (153,600 blocks = 19,660,800 entries).
+        let width_zero_doc = repeat_width_zero_blocks(&doc_prefix, 153_600);
+        let bomb_tim =
+            tim_with_single_term(IndexOptions::Documents, 19_660_800, -1, doc_start, 0, None);
+        // 1) document_frequency exceeding segment document_count is rejected.
+        let segment_small = segment_with_files(
+            1,
+            BTreeMap::from([
+                ("_Lucene41_0.tim".to_owned(), bomb_tim.clone()),
+                ("_Lucene41_0.doc".to_owned(), width_zero_doc.clone()),
+            ]),
+        );
+        assert!(segment_small.terms(&fields_docs_only, "f").is_err());
+
+        // 2) Even with document_count = MAX_DOCUMENT_COUNT, width-0 .doc amplification is rejected.
+        let segment_max_docs = segment_with_files(
+            MAX_DOCUMENT_COUNT,
+            BTreeMap::from([
+                ("_Lucene41_0.tim".to_owned(), bomb_tim),
+                ("_Lucene41_0.doc".to_owned(), width_zero_doc),
+            ]),
+        );
+        assert!(segment_max_docs.terms(&fields_docs_only, "f").is_err());
+
+        // 3) ~300 KB width-0 .pos with singleton doc must be rejected without gigabyte allocation.
+        let pos_bytes = repeat_width_zero_blocks(&pos_prefix, 153_600);
+        let segment_pos_bomb = segment_with_files(
+            1,
+            BTreeMap::from([
+                (
+                    "_Lucene41_0.tim".to_owned(),
+                    tim_with_single_term(
+                        IndexOptions::DocumentsAndFrequenciesAndPositions,
+                        1,
+                        19_660_800,
+                        doc_start,
+                        pos_start,
+                        Some(0),
+                    ),
+                ),
+                ("_Lucene41_0.doc".to_owned(), doc_prefix),
+                ("_Lucene41_0.pos".to_owned(), pos_bytes),
+            ]),
+        );
+        assert!(segment_pos_bomb.terms(&fields_with_positions, "f").is_err());
     }
 }

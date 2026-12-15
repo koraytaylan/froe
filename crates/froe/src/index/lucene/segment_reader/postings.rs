@@ -14,6 +14,12 @@ use crate::error::Result;
 use crate::index::lucene::codec::for_util::{BLOCK_SIZE, ForUtilFormats};
 use crate::index::lucene::codec::postings::IndexOptions;
 
+/// Hard ceiling on postings or positions decoded in memory for a single term,
+/// preventing 2-byte width-0 `ForUtil` blocks from amplifying a small
+/// `.doc`/`.pos` payload into gigabytes.
+const MAX_TERM_POSTINGS: i32 = 1 << 23;
+const MAX_TOTAL_TERM_FREQUENCY: i64 = 1 << 23;
+
 /// One occurrence of a term in a document.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedPosition {
@@ -97,6 +103,14 @@ impl SegmentFiles {
         if entries.is_empty() {
             return Ok(Vec::new());
         }
+        if self.document_count < 0 || self.document_count > super::MAX_DOCUMENT_COUNT {
+            return Err(crate::error::Error::InvalidFormat {
+                details: format!(
+                    "segment {} has out-of-range document count {}",
+                    self.name, self.document_count
+                ),
+            });
+        }
         let shape = shape_of(info, 0);
         let documents = self.required("doc")?;
         let formats = read_formats(documents.0, documents.1)?;
@@ -111,6 +125,7 @@ impl SegmentFiles {
                 &entry,
                 shape,
                 &formats,
+                self.document_count,
                 &mut document_input,
                 position_input.as_mut(),
                 payload_input.as_mut(),
@@ -419,20 +434,54 @@ fn read_block(input: &mut ByteInput<'_>, formats: &ForUtilFormats) -> Result<Vec
     Ok(values.into_iter().map(i64::from).collect())
 }
 
+fn validate_term_bounds(
+    entry: &TermEntry,
+    shape: Shape,
+    document_count: i32,
+    documents: &ByteInput<'_>,
+) -> Result<usize> {
+    let doc_bound = document_count.min(super::MAX_DOCUMENT_COUNT);
+    if entry.document_frequency < 1 || entry.document_frequency > doc_bound {
+        return Err(documents.malformed(format!(
+            "document frequency {} is outside 1..={doc_bound}",
+            entry.document_frequency
+        )));
+    }
+    if entry.document_frequency > MAX_TERM_POSTINGS {
+        return Err(documents.malformed(format!(
+            "document frequency {} exceeds limit of {MAX_TERM_POSTINGS}",
+            entry.document_frequency
+        )));
+    }
+    if shape.frequencies
+        && (entry.total_term_frequency < i64::from(entry.document_frequency)
+            || entry.total_term_frequency > MAX_TOTAL_TERM_FREQUENCY)
+    {
+        return Err(documents.malformed(format!(
+            "total term frequency {} is outside {}..={MAX_TOTAL_TERM_FREQUENCY}",
+            entry.total_term_frequency, entry.document_frequency
+        )));
+    }
+    usize::try_from(entry.document_frequency)
+        .map_err(|_| documents.malformed("negative document frequency"))
+}
+
 /// One term's documents, frequencies and positions.
 fn read_postings(
     entry: &TermEntry,
     shape: Shape,
     formats: &ForUtilFormats,
+    document_count: i32,
     documents: &mut ByteInput<'_>,
     positions: Option<&mut ByteInput<'_>>,
     payloads: Option<&mut ByteInput<'_>>,
 ) -> Result<Vec<DecodedPosting>> {
-    let total = usize::try_from(entry.document_frequency).unwrap_or(0);
+    let total = validate_term_bounds(entry, shape, document_count, documents)?;
     let mut postings: Vec<DecodedPosting> = Vec::with_capacity(total.min(1 << 20));
     if let Some(document) = entry.singleton {
         let frequency = if shape.frequencies {
-            i32::try_from(entry.total_term_frequency).unwrap_or(i32::MAX)
+            i32::try_from(entry.total_term_frequency)
+                .map_err(|_| documents.malformed("singleton frequency overflow"))?
         } else {
             1
         };
@@ -442,7 +491,14 @@ fn read_postings(
             positions: Vec::new(),
         });
     } else {
-        documents.seek(usize::try_from(entry.document_start).unwrap_or(usize::MAX))?;
+        let start = usize::try_from(entry.document_start)
+            .map_err(|_| documents.malformed("document start past the file"))?;
+        documents.seek(start)?;
+        let min_block_bytes = if shape.frequencies { 4 } else { 2 };
+        let min_bytes = (total / BLOCK_SIZE) * min_block_bytes + (total % BLOCK_SIZE);
+        if documents.length() - start < min_bytes {
+            return Err(documents.malformed("postings past end of .doc"));
+        }
         let mut last = 0i64;
         while total - postings.len() >= BLOCK_SIZE {
             let deltas = read_block(documents, formats)?;
@@ -483,6 +539,113 @@ fn read_postings(
     Ok(postings)
 }
 
+struct PositionSink<'a> {
+    postings: &'a mut [DecodedPosting],
+    posting_index: usize,
+    remaining: i32,
+    position: i64,
+    start: i64,
+    offsets: bool,
+}
+
+impl<'a> PositionSink<'a> {
+    const fn new(postings: &'a mut [DecodedPosting], offsets: bool) -> Self {
+        Self {
+            postings,
+            posting_index: 0,
+            remaining: 0,
+            position: 0,
+            start: 0,
+            offsets,
+        }
+    }
+
+    fn push(
+        &mut self,
+        delta: i64,
+        payload: Option<Vec<u8>>,
+        start_delta: i64,
+        length: i64,
+        positions: &ByteInput<'_>,
+    ) -> Result<()> {
+        while self.remaining == 0 {
+            let posting = self
+                .postings
+                .get_mut(self.posting_index)
+                .ok_or_else(|| positions.malformed("fewer positions than frequencies"))?;
+            self.posting_index += 1;
+            self.remaining = posting.frequency;
+            self.position = 0;
+            self.start = 0;
+            let reserve = usize::try_from(posting.frequency).unwrap_or(0).min(1 << 16);
+            posting.positions.reserve(reserve);
+        }
+        self.position += delta;
+        let (start_offset, end_offset) = if self.offsets {
+            self.start += start_delta;
+            (self.start as i32, (self.start + length) as i32)
+        } else {
+            (-1, -1)
+        };
+        self.postings[self.posting_index - 1]
+            .positions
+            .push(DecodedPosition {
+                position: self.position as i32,
+                start_offset,
+                end_offset,
+                payload,
+            });
+        self.remaining -= 1;
+        Ok(())
+    }
+}
+
+struct BlockExtras {
+    payloads: Vec<Option<Vec<u8>>>,
+    starts: Vec<i64>,
+    lengths: Vec<i64>,
+}
+
+fn read_block_payload_and_offsets(
+    shape: Shape,
+    formats: &ForUtilFormats,
+    payloads: Option<&mut ByteInput<'_>>,
+) -> Result<BlockExtras> {
+    let mut block_payloads = vec![None; BLOCK_SIZE];
+    let mut starts = vec![0i64; BLOCK_SIZE];
+    let mut lengths = vec![0i64; BLOCK_SIZE];
+    if let Some(payloads) = payloads {
+        if shape.payloads {
+            let payload_lengths = read_block(payloads, formats)?;
+            let byte_count = payloads.length_vint()?;
+            let bytes = payloads.take(byte_count)?;
+            let mut upto = 0usize;
+            for (slot, length) in block_payloads.iter_mut().zip(payload_lengths) {
+                let length = usize::try_from(length).unwrap_or(0);
+                if length > 0 {
+                    let end = upto
+                        .checked_add(length)
+                        .ok_or_else(|| payloads.malformed("a payload past its block"))?;
+                    let payload = bytes
+                        .get(upto..end)
+                        .ok_or_else(|| payloads.malformed("a payload past its block"))?;
+                    *slot = Some(payload.to_vec());
+                    upto = end;
+                }
+            }
+        }
+        if shape.offsets {
+            starts = read_block(payloads, formats)?;
+            lengths = read_block(payloads, formats)?;
+        }
+    }
+    Ok(BlockExtras {
+        payloads: block_payloads,
+        starts,
+        lengths,
+    })
+}
+
 /// The term's positions across its documents: whole blocks of 128 with
 /// their payloads and offsets in `.pay`, then the `VInt` tail in `.pos`.
 fn read_positions(
@@ -493,55 +656,60 @@ fn read_positions(
     positions: &mut ByteInput<'_>,
     mut payloads: Option<&mut ByteInput<'_>>,
 ) -> Result<()> {
-    let total = usize::try_from(entry.total_term_frequency).unwrap_or(0);
-    positions.seek(usize::try_from(entry.position_start).unwrap_or(usize::MAX))?;
+    if entry.total_term_frequency < i64::from(entry.document_frequency)
+        || entry.total_term_frequency > MAX_TOTAL_TERM_FREQUENCY
+    {
+        return Err(positions.malformed(format!(
+            "total term frequency {} is outside {}..={MAX_TOTAL_TERM_FREQUENCY}",
+            entry.total_term_frequency, entry.document_frequency
+        )));
+    }
+    let mut frequency_sum = 0i64;
+    for posting in postings.iter() {
+        if posting.frequency < 1 {
+            return Err(positions.malformed("non-positive posting frequency"));
+        }
+        frequency_sum = frequency_sum
+            .checked_add(i64::from(posting.frequency))
+            .ok_or_else(|| positions.malformed("posting frequency sum overflow"))?;
+    }
+    if frequency_sum != entry.total_term_frequency {
+        return Err(positions.malformed("fewer positions than frequencies"));
+    }
+    let total = usize::try_from(entry.total_term_frequency)
+        .map_err(|_| positions.malformed("negative total term frequency"))?;
+    let start = usize::try_from(entry.position_start)
+        .map_err(|_| positions.malformed("position start past the file"))?;
+    positions.seek(start)?;
+    let min_bytes = (total / BLOCK_SIZE) * 2 + (total % BLOCK_SIZE);
+    if positions.length() - start < min_bytes {
+        return Err(positions.malformed("positions past end of .pos"));
+    }
     if shape.payloads || shape.offsets {
         let payloads = payloads
             .as_deref_mut()
             .ok_or_else(|| positions.malformed("payloads or offsets without .pay"))?;
         payloads.seek(usize::try_from(entry.payload_start).unwrap_or(usize::MAX))?;
     }
-    // (position delta, payload, offset start delta, offset length)
-    let mut raw: Vec<(i64, Option<Vec<u8>>, i64, i64)> = Vec::with_capacity(total.min(1 << 20));
-    while total - raw.len() >= BLOCK_SIZE {
+    let mut sink = PositionSink::new(postings, shape.offsets);
+    let mut decoded = 0usize;
+    while total - decoded >= BLOCK_SIZE {
         let deltas = read_block(positions, formats)?;
-        let mut block_payloads = vec![None; BLOCK_SIZE];
-        let mut starts = vec![0i64; BLOCK_SIZE];
-        let mut lengths = vec![0i64; BLOCK_SIZE];
-        if let Some(payloads) = payloads.as_deref_mut() {
-            if shape.payloads {
-                let payload_lengths = read_block(payloads, formats)?;
-                let byte_count = payloads.length_vint()?;
-                let bytes = payloads.take(byte_count)?;
-                let mut upto = 0usize;
-                for (slot, length) in block_payloads.iter_mut().zip(payload_lengths) {
-                    let length = usize::try_from(length).unwrap_or(0);
-                    if length > 0 {
-                        let payload = bytes
-                            .get(upto..upto + length)
-                            .ok_or_else(|| payloads.malformed("a payload past its block"))?;
-                        *slot = Some(payload.to_vec());
-                    }
-                    upto += length;
-                }
-            }
-            if shape.offsets {
-                starts = read_block(payloads, formats)?;
-                lengths = read_block(payloads, formats)?;
-            }
-        }
+        let mut extras = read_block_payload_and_offsets(shape, formats, payloads.as_deref_mut())?;
         for at in 0..BLOCK_SIZE {
-            raw.push((
+            sink.push(
                 deltas[at],
-                block_payloads[at].take(),
-                starts[at],
-                lengths[at],
-            ));
+                extras.payloads[at].take(),
+                extras.starts[at],
+                extras.lengths[at],
+                positions,
+            )?;
         }
+        decoded += BLOCK_SIZE;
     }
     let mut payload_length = 0usize;
     let mut offset_length = 0i64;
-    while raw.len() < total {
+    while decoded < total {
         let code = positions.vint()?;
         let mut payload = None;
         let delta = if shape.payloads {
@@ -555,7 +723,7 @@ fn read_positions(
         } else {
             i64::from(code)
         };
-        let (start, length) = if shape.offsets {
+        let (start_delta, length) = if shape.offsets {
             let code = positions.vint()?;
             if code & 1 == 1 {
                 offset_length = i64::from(positions.vint()?);
@@ -564,30 +732,8 @@ fn read_positions(
         } else {
             (0, 0)
         };
-        raw.push((delta, payload, start, length));
-    }
-    let mut raw = raw.into_iter();
-    for posting in postings.iter_mut() {
-        let mut position = 0i64;
-        let mut start = 0i64;
-        for _ in 0..posting.frequency {
-            let (delta, payload, start_delta, length) = raw
-                .next()
-                .ok_or_else(|| positions.malformed("fewer positions than frequencies"))?;
-            position += delta;
-            let (start_offset, end_offset) = if shape.offsets {
-                start += start_delta;
-                (start as i32, (start + length) as i32)
-            } else {
-                (-1, -1)
-            };
-            posting.positions.push(DecodedPosition {
-                position: position as i32,
-                start_offset,
-                end_offset,
-                payload,
-            });
-        }
+        sink.push(delta, payload, start_delta, length, positions)?;
+        decoded += 1;
     }
     Ok(())
 }
