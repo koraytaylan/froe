@@ -581,17 +581,56 @@ fn is_node_type(root: &NodeState<'_>, path: &str) -> Result<bool, QueryError> {
     }
 }
 
-/// `IntersectionCursor`: the first cursor's rows the second also holds,
-/// each path once.
-pub(super) struct Intersection<'a> {
-    /// `first`.
-    first: Box<dyn Cursor + 'a>,
-    /// `second`.
-    second: Box<dyn Cursor + 'a>,
-    /// `secondSet`: the second cursor's paths read ahead.
+/// Per-stage state for [`Intersection`].
+#[derive(Default)]
+struct IntersectionStage {
+    /// `secondSet`: this stage's cursor paths read ahead.
     second_set: HashSet<String>,
-    /// `seen`.
+    /// `seen`: paths already matched at this stage.
     seen: HashSet<String>,
+}
+
+impl IntersectionStage {
+    /// Returns `true` if `path` matches `cursor` for the first time at this
+    /// stage, updating `second_set` and `seen` with memory-limit checks.
+    fn matches(
+        &mut self,
+        cursor: &mut dyn Cursor,
+        path: &str,
+        cx: &QueryContext<'_>,
+    ) -> Result<bool, QueryError> {
+        if self.seen.contains(path) {
+            return Ok(false);
+        }
+        if self.second_set.remove(path) {
+            self.mark_seen(path, cx)?;
+            return Ok(true);
+        }
+        while let Some(other) = cursor.next_row()? {
+            if other.path == path {
+                self.mark_seen(path, cx)?;
+                return Ok(true);
+            }
+            self.second_set.insert(other.path);
+            memory(self.second_set.len(), cx)?;
+        }
+        Ok(false)
+    }
+
+    /// `markSeen(path)`.
+    fn mark_seen(&mut self, path: &str, cx: &QueryContext<'_>) -> Result<(), QueryError> {
+        self.seen.insert(path.to_owned());
+        memory(self.seen.len(), cx)
+    }
+}
+
+/// `IntersectionCursor`: the first cursor's rows every subsequent cursor
+/// also holds, left to right, each path once.
+pub(super) struct Intersection<'a> {
+    /// The intersected cursors, left to right.
+    cursors: Vec<Box<dyn Cursor + 'a>>,
+    /// Per-stage `secondSet` and `seen` state for `cursors[1..]`.
+    stages: Vec<IntersectionStage>,
     /// The query's context (its memory limit).
     cx: QueryContext<'a>,
     /// `closed`.
@@ -601,27 +640,25 @@ pub(super) struct Intersection<'a> {
 }
 
 impl<'a> Intersection<'a> {
-    /// `Cursors.newIntersectionCursor(first, second, settings)`.
-    pub(super) fn new(
-        first: Box<dyn Cursor + 'a>,
-        second: Box<dyn Cursor + 'a>,
-        cx: QueryContext<'a>,
-    ) -> Self {
+    /// Multi-way `IntersectionCursor` over `cursors` in left-to-right order.
+    pub(super) fn new(cursors: Vec<Box<dyn Cursor + 'a>>, cx: QueryContext<'a>) -> Self {
+        let stage_count = cursors.len().saturating_sub(1);
+        let stages = (0..stage_count)
+            .map(|_| IntersectionStage::default())
+            .collect();
         Self {
-            first,
-            second,
-            second_set: HashSet::new(),
-            seen: HashSet::new(),
+            cursors,
+            stages,
             cx,
             closed: false,
             rows: 0,
         }
     }
+}
 
-    /// `markSeen(path)`.
-    fn mark_seen(&mut self, path: &str) -> Result<(), QueryError> {
-        self.seen.insert(path.to_owned());
-        memory(self.seen.len(), &self.cx)
+impl Drop for Intersection<'_> {
+    fn drop(&mut self) {
+        while self.cursors.pop().is_some() {}
     }
 }
 
@@ -636,27 +673,25 @@ impl Cursor for Intersection<'_> {
         if self.closed {
             return Ok(None);
         }
+        let Some((first, rest)) = self.cursors.split_first_mut() else {
+            self.closed = true;
+            return Ok(None);
+        };
         loop {
-            let Some(row) = self.first.next_row()? else {
+            let Some(row) = first.next_row()? else {
                 self.closed = true;
                 return Ok(None);
             };
-            if self.seen.contains(&row.path) {
-                continue;
+            let mut matched = true;
+            for (cursor, stage) in rest.iter_mut().zip(&mut self.stages) {
+                if !stage.matches(&mut **cursor, &row.path, &self.cx)? {
+                    matched = false;
+                    break;
+                }
             }
-            if self.second_set.remove(&row.path) {
-                self.mark_seen(&row.path)?;
+            if matched {
                 self.rows += 1;
                 return Ok(Some(row));
-            }
-            while let Some(other) = self.second.next_row()? {
-                if other.path == row.path {
-                    self.mark_seen(&row.path)?;
-                    self.rows += 1;
-                    return Ok(Some(row));
-                }
-                self.second_set.insert(other.path);
-                memory(self.second_set.len(), &self.cx)?;
             }
         }
     }
@@ -775,5 +810,179 @@ mod node_type_tests {
              trying to read a BLOB using getString; can not convert BLOB to String"
         );
         assert_eq!(is_node_type(&root, "/b"), Ok(true));
+    }
+}
+
+#[cfg(test)]
+mod intersection_tests {
+    use std::collections::VecDeque;
+
+    use super::Intersection;
+    use crate::java_hash::GenericJavaHashSet;
+    use crate::query::QueryError;
+    use crate::query::model::index_api::{Cursor, IndexRow, NodeTypeInfo, QueryContext};
+    use crate::query::model::settings::Settings;
+    use crate::query::model::values::{PropertyType, PropertyValue, Value};
+    use crate::store::Repository;
+    use crate::writer::content_edit::fixture::{Node, disk_store, standard_types};
+    use crate::writer::content_edit::operation_tests::Scratch;
+
+    struct NoTypes;
+
+    impl NodeTypeInfo for NoTypes {
+        fn exists(&self, _: &str) -> bool {
+            false
+        }
+        fn is_mixin(&self, _: &str) -> bool {
+            false
+        }
+        fn supertypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn primary_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn mixin_subtypes(&self, _: &str) -> GenericJavaHashSet<String> {
+            GenericJavaHashSet::new()
+        }
+        fn named_single_valued_properties(&self, _: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    struct VecCursor {
+        rows: VecDeque<IndexRow>,
+        read: u64,
+    }
+
+    impl VecCursor {
+        fn boxed(items: Vec<(&str, f64)>) -> Box<dyn Cursor> {
+            let rows = items
+                .into_iter()
+                .map(|(path, score)| IndexRow {
+                    path: path.to_owned(),
+                    columns: vec![(
+                        "jcr:score".to_owned(),
+                        Some(PropertyValue::single(
+                            PropertyType::Double,
+                            Value::Double(score),
+                        )),
+                    )],
+                    is_virtual: false,
+                    failing_columns: Vec::new(),
+                })
+                .collect();
+            Box::new(Self { rows, read: 0 })
+        }
+    }
+
+    impl Cursor for VecCursor {
+        fn next_row(&mut self) -> Result<Option<IndexRow>, QueryError> {
+            let next = self.rows.pop_front();
+            if next.is_some() {
+                self.read += 1;
+            }
+            Ok(next)
+        }
+
+        fn read_count(&self) -> u64 {
+            self.read
+        }
+    }
+
+    #[test]
+    fn multi_way_intersection_512_runs_and_drops_on_small_stack() {
+        let scratch = Scratch::new("intersection-512");
+        disk_store(
+            &scratch.0,
+            &standard_types(),
+            vec![("content", Node::typed("nt:unstructured"))],
+        );
+
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 * 1024)
+                .spawn_scoped(scope, || {
+                    let repository = Repository::open(&scratch.0).expect("store");
+                    let root = repository.content_root().expect("root");
+                    let cx = QueryContext {
+                        provider: &repository,
+                        root,
+                        settings: &Settings::IMAGE,
+                        node_types: &NoTypes,
+                        data_store: None,
+                    };
+                    let mut cursors = Vec::with_capacity(512);
+                    // First cursor sets row order and score, plus a duplicate `/hit1`.
+                    cursors.push(VecCursor::boxed(vec![
+                        ("/only0", 9.0),
+                        ("/hit2", 7.0),
+                        ("/hit1", 5.0),
+                        ("/hit1", 4.0),
+                        ("/miss_last", 3.0),
+                    ]));
+                    for i in 1..512 {
+                        let extra = format!("/extra_{i}");
+                        if i == 511 {
+                            cursors.push(VecCursor::boxed(vec![("/hit1", 1.0), ("/hit2", 1.0)]));
+                        } else {
+                            cursors.push(VecCursor::boxed(vec![
+                                (&extra, 1.0),
+                                ("/hit1", 1.0),
+                                ("/hit2", 1.0),
+                                ("/miss_last", 1.0),
+                            ]));
+                        }
+                    }
+                    let mut intersection = Intersection::new(cursors, cx);
+                    let mut results = Vec::new();
+                    while let Some(row) = intersection.next_row().expect("row") {
+                        let score = row.columns[0].1.as_ref().unwrap().values[0].clone();
+                        results.push((row.path, score));
+                    }
+                    assert_eq!(
+                        results,
+                        vec![
+                            ("/hit2".to_owned(), Value::Double(7.0)),
+                            ("/hit1".to_owned(), Value::Double(5.0)),
+                        ]
+                    );
+                    assert_eq!(intersection.read_count(), 2);
+                    drop(intersection);
+                })
+                .expect("spawn")
+                .join()
+                .expect("completed without stack overflow");
+        });
+    }
+
+    #[test]
+    fn multi_way_intersection_enforces_per_stage_memory_limit() {
+        let scratch = Scratch::new("intersection-mem");
+        disk_store(
+            &scratch.0,
+            &standard_types(),
+            vec![("content", Node::typed("nt:unstructured"))],
+        );
+        let repository = Repository::open(&scratch.0).expect("store");
+        let root = repository.content_root().expect("root");
+        let settings = Settings {
+            limit_in_memory: 2,
+            ..Settings::IMAGE
+        };
+        let cx = QueryContext {
+            provider: &repository,
+            root,
+            settings: &settings,
+            node_types: &NoTypes,
+            data_store: None,
+        };
+        let cursors = vec![
+            VecCursor::boxed(vec![("/target", 1.0)]),
+            VecCursor::boxed(vec![("/a", 1.0), ("/b", 1.0), ("/c", 1.0)]),
+        ];
+        let mut intersection = Intersection::new(cursors, cx);
+        let err = intersection.next_row().expect_err("memory limit");
+        assert_eq!(err.java_class, "java.lang.UnsupportedOperationException");
     }
 }

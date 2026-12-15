@@ -208,7 +208,16 @@ impl QueryIndex for AggregateLuceneIndex<'_> {
         }
         let mut plans = JavaHashMap::new();
         let mut without_plan = false;
-        collect_combined_plan(expression, filter, cx, "", &mut plans, &mut without_plan)?;
+        let mut term_count = 0usize;
+        collect_combined_plan(
+            expression,
+            filter,
+            cx,
+            "",
+            &mut plans,
+            &mut without_plan,
+            &mut term_count,
+        )?;
         if without_plan {
             return Ok(Vec::new());
         }
@@ -268,7 +277,8 @@ impl QueryIndex for AggregateLuceneIndex<'_> {
                         "an aggregate plan without a full-text condition",
                     )
                 })?;
-                self.flatten(expression, plans, cx, "")
+                let mut term_count = 0usize;
+                self.flatten(expression, plans, cx, "", &mut term_count)
             }
         }
     }
@@ -405,10 +415,17 @@ impl AggregateLuceneIndex<'_> {
         plans: &JavaHashMap<BasePlan>,
         cx: &QueryContext<'a>,
         path: &str,
+        term_count: &mut usize,
     ) -> Result<Box<dyn Cursor + 'a>, QueryError> {
         match expression {
-            FullTextExpression::Contains { base, .. } => self.flatten(base, plans, cx, path),
+            FullTextExpression::Contains { base, .. } => {
+                self.flatten(base, plans, cx, path, term_count)
+            }
             FullTextExpression::Term { .. } => {
+                *term_count += 1;
+                if *term_count > cx.settings.boolean_clause_limit {
+                    return Err(exceeded_clause_limit(cx.settings.boolean_clause_limit));
+                }
                 let base = plans.get(path).ok_or_else(|| {
                     QueryError::new(
                         "java.lang.NullPointerException",
@@ -419,22 +436,35 @@ impl AggregateLuceneIndex<'_> {
                 Ok(Box::new(Aggregation::new(Box::new(rows), cx.root)))
             }
             FullTextExpression::And(list) => {
-                let mut cursor: Option<Box<dyn Cursor + 'a>> = None;
+                let mut cursors = Vec::with_capacity(list.len());
                 for (index, child) in list.iter().enumerate() {
-                    let next = self.flatten(child, plans, cx, &format!("{path} and({index})"))?;
-                    cursor = Some(match cursor {
-                        None => next,
-                        Some(first) => Box::new(Intersection::new(first, next, *cx)),
-                    });
+                    cursors.push(self.flatten(
+                        child,
+                        plans,
+                        cx,
+                        &format!("{path} and({index})"),
+                        term_count,
+                    )?);
                 }
-                cursor.ok_or_else(|| {
-                    QueryError::new("java.util.NoSuchElementException", "an empty AND")
-                })
+                match cursors.len() {
+                    0 => Err(QueryError::new(
+                        "java.util.NoSuchElementException",
+                        "an empty AND",
+                    )),
+                    1 => Ok(cursors.pop().expect("one cursor")),
+                    _ => Ok(Box::new(Intersection::new(cursors, *cx))),
+                }
             }
             FullTextExpression::Or(list) => {
                 let mut cursors = Vec::with_capacity(list.len());
                 for (index, child) in list.iter().enumerate() {
-                    cursors.push(self.flatten(child, plans, cx, &format!("{path} or({index})"))?);
+                    cursors.push(self.flatten(
+                        child,
+                        plans,
+                        cx,
+                        &format!("{path} or({index})"),
+                        term_count,
+                    )?);
                 }
                 Ok(Box::new(Concat::new(cursors, *cx)))
             }
@@ -499,6 +529,14 @@ fn has_negative(expression: &FullTextExpression) -> bool {
     false
 }
 
+/// Refusal when a composite full-text expression exceeds `boolean_clause_limit`.
+fn exceeded_clause_limit(limit: usize) -> QueryError {
+    QueryError::refused(
+        "R-query-heap",
+        format!("aggregate full-text condition exceeds boolean clause limit ({limit})"),
+    )
+}
+
 /// `collectCombinedPlan`: each term's plans over the aggregation filter
 /// holding that term alone, by its path; a term without one marks the
 /// plan unusable.
@@ -509,12 +547,17 @@ fn collect_combined_plan(
     path: &str,
     plans: &mut JavaHashMap<BasePlan>,
     without_plan: &mut bool,
+    term_count: &mut usize,
 ) -> Result<(), QueryError> {
     match expression {
         FullTextExpression::Contains { base, .. } => {
-            collect_combined_plan(base, filter, cx, path, plans, without_plan)
+            collect_combined_plan(base, filter, cx, path, plans, without_plan, term_count)
         }
         FullTextExpression::Term { .. } => {
+            *term_count += 1;
+            if *term_count > cx.settings.boolean_clause_limit {
+                return Err(exceeded_clause_limit(cx.settings.boolean_clause_limit));
+            }
             let term_filter = aggregation_filter(filter, Some(expression));
             match lucene_plan(term_filter, cx)? {
                 Some(plan) => {
@@ -533,7 +576,15 @@ fn collect_combined_plan(
             };
             for (index, child) in list.iter().enumerate() {
                 let child_path = format!("{path} {operator}({index})");
-                collect_combined_plan(child, filter, cx, &child_path, plans, without_plan)?;
+                collect_combined_plan(
+                    child,
+                    filter,
+                    cx,
+                    &child_path,
+                    plans,
+                    without_plan,
+                    term_count,
+                )?;
             }
             Ok(())
         }
@@ -753,4 +804,124 @@ fn single_parent(expression: Option<&FullTextExpression>) -> Result<String, Quer
 /// `PathUtils.getName(path)`: the last element.
 fn name_of(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod clause_limit_tests {
+    use super::AggregateLuceneIndex;
+    use super::tests::{add, commit, committed, context, filter};
+    use crate::content::property::PropertyType as ContentType;
+    use crate::query::model::index_api::{QueryContext, QueryIndex};
+    use crate::query::model::settings::Settings;
+    use crate::query::model::values::conversion::NO_STORE;
+    use crate::store::Repository;
+    use crate::writer::content_edit::fixture::{Node, disk_store, standard_types};
+    use crate::writer::content_edit::operation_tests::Scratch;
+
+    #[test]
+    fn composite_and_or_exceeding_boolean_clause_limit_refuses_with_r_query_heap() {
+        let scratch = committed();
+        let repository = Repository::open(&scratch.0).expect("store");
+        let limited = Settings {
+            boolean_clause_limit: 4,
+            ..Settings::IMAGE
+        };
+        let cx = QueryContext {
+            settings: &limited,
+            ..context(&repository)
+        };
+        let index = AggregateLuceneIndex::new(NO_STORE);
+
+        // Exactly at the limit (4 terms) plans cleanly.
+        let ok_and = filter(None, "a b c d");
+        assert_eq!(index.plans(&ok_and, &[], &cx).expect("4-term AND").len(), 1);
+        let ok_or = filter(None, "a OR b OR c OR d");
+        assert_eq!(index.plans(&ok_or, &[], &cx).expect("4-term OR").len(), 1);
+
+        // Exceeding the limit (5 terms) refuses in `plans` with `R-query-heap`.
+        for condition in ["a b c d e", "a OR b OR c OR d OR e"] {
+            let Err(err) = index.plans(&filter(None, condition), &[], &cx) else {
+                panic!("expected refusal for {condition}");
+            };
+            assert_eq!(err.refusal, Some("R-query-heap"), "{condition}: {err}");
+        }
+
+        // Default limit (1024): 1025-term composite refuses without constructing 1025 plans.
+        let default_cx = context(&repository);
+        let words: Vec<String> = (0..1025).map(|i| format!("t{i}")).collect();
+        let over_and = filter(None, &words.join(" "));
+        let Err(err) = index.plans(&over_and, &[], &default_cx) else {
+            panic!("expected refusal for 1025-term AND");
+        };
+        assert_eq!(err.refusal, Some("R-query-heap"), "{err}");
+
+        // Defensive check in `flatten`: a 4-term plan queried under a limit of 3 refuses.
+        let mut plans = index.plans(&ok_and, &[], &cx).expect("4-term plan");
+        let plan = plans.remove(0);
+        let tighter = Settings {
+            boolean_clause_limit: 3,
+            ..Settings::IMAGE
+        };
+        let tighter_cx = QueryContext {
+            settings: &tighter,
+            ..context(&repository)
+        };
+        let Err(err) = index.query(&plan, &tighter_cx) else {
+            panic!("flatten should refuse");
+        };
+        assert_eq!(err.refusal, Some("R-query-heap"), "{err}");
+    }
+
+    #[test]
+    fn aggregate_and_512_completes_on_small_stack() {
+        let scratch = Scratch::new("compat-512-and");
+        let old = Node::typed("oak:QueryIndexDefinition")
+            .string("type", "lucene")
+            .prop("compatVersion", ContentType::Long, "1")
+            .boolean("reindex", true);
+        disk_store(
+            &scratch.0,
+            &standard_types(),
+            vec![
+                (
+                    "oak:index",
+                    Node::typed("nt:unstructured").child("old", old),
+                ),
+                ("content", Node::typed("nt:unstructured")),
+            ],
+        );
+        let terms: Vec<String> = (0..512).map(|i| format!("w{i}")).collect();
+        let all_terms = terms.join(" ");
+        let partial_terms = terms[..511].join(" ");
+        commit(
+            &scratch,
+            &[
+                add("/content/both", "nt:unstructured", Some(&all_terms)),
+                add("/content/partial", "nt:unstructured", Some(&partial_terms)),
+            ],
+        );
+        let and_512 = filter(None, &all_terms);
+
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(256 * 1024)
+                .spawn_scoped(scope, || {
+                    let repository = Repository::open(&scratch.0).expect("store");
+                    let cx = context(&repository);
+                    let index = AggregateLuceneIndex::new(NO_STORE);
+                    let mut plans = index.plans(&and_512, &[], &cx).expect("plans");
+                    assert_eq!(plans.len(), 1);
+                    let plan = plans.remove(0);
+                    let mut cursor = index.query(&plan, &cx).expect("cursor");
+                    let mut paths = Vec::new();
+                    while let Some(row) = cursor.next_row().expect("row") {
+                        paths.push(row.path);
+                    }
+                    assert_eq!(paths, vec!["/content/both"]);
+                })
+                .expect("spawn")
+                .join()
+                .expect("completed on 256 KiB stack");
+        });
+    }
 }
