@@ -22,8 +22,27 @@ pub(crate) fn archive_file_bytes(directory: &Path) -> Result<u64> {
 }
 
 pub(crate) fn sync_directory_strict(directory: &Path) -> Result<()> {
-    std::fs::File::open(directory)?.sync_all()?;
-    Ok(())
+    #[cfg(unix)]
+    {
+        let handle = std::fs::File::open(directory)?;
+        if !handle.metadata()?.is_dir() {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a directory", directory.display()),
+            });
+        }
+        handle.sync_all()?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let metadata = std::fs::metadata(directory)?;
+        if !metadata.is_dir() {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a directory", directory.display()),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Stable identity of a regular file used in a destructive maintenance step.
@@ -394,5 +413,28 @@ mod tests {
         let repository = Repository::open(&directory.path).expect("reopen committed store");
         assert_eq!(repository.head_record_identifier(), new_head);
         repository.content_root().expect("new root is traversable");
+    }
+}
+
+#[cfg(test)]
+mod sync_directory_tests {
+    use super::sync_directory_strict;
+    use crate::error::Error;
+    use crate::writer::store_writer::test_support::TestDirectory;
+
+    #[test]
+    fn sync_directory_strict_accepts_directory_and_rejects_missing_or_regular_file() {
+        let directory = TestDirectory::new("sync-directory-strict");
+        sync_directory_strict(&directory.path).expect("valid directory should sync");
+
+        let missing = directory.path.join("missing");
+        let missing_error = sync_directory_strict(&missing).expect_err("missing path must fail");
+        assert!(matches!(missing_error, Error::InputOutput(_)));
+
+        let regular_file = directory.path.join("regular.txt");
+        std::fs::write(&regular_file, b"hello").expect("write regular file");
+        let file_error =
+            sync_directory_strict(&regular_file).expect_err("regular file must be rejected");
+        assert!(matches!(file_error, Error::InvalidFormat { .. }));
     }
 }

@@ -136,7 +136,7 @@ fn write_generation(directory: &Path, repository: &str, now: i64, bytes: &[u8]) 
     };
     let target = placed?;
     removed?;
-    File::open(directory)?.sync_all()?;
+    crate::writer::store_writer::sync_directory_strict(directory)?;
     Ok(target)
 }
 
