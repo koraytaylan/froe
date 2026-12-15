@@ -11,6 +11,8 @@
 //! child map's order (`OrderedChildnameIterator`); otherwise the map's
 //! order (WSS §4.2).
 
+use std::collections::HashMap;
+
 use crate::content::property::PropertyValue as StoredValue;
 use crate::content::{BinaryValue, NodeState, PropertyState, PropertyValues};
 use crate::query::QueryError;
@@ -209,25 +211,42 @@ fn child_names(node: &NodeState<'_>) -> Result<Vec<String>, QueryError> {
 }
 
 /// `OrderedChildnameIterator(ordered, all)`, drained: each listed name
-/// that is a child, read ahead from `all` as far as needed, then the
-/// children read ahead and not listed, then the rest of `all`.
-fn ordered_child_names<'n>(listed: impl Iterator<Item = &'n str>, all: Vec<String>) -> Vec<String> {
-    let mut all = all.into_iter();
-    let mut read_ahead: Vec<String> = Vec::new();
-    let mut names = Vec::new();
-    for name in listed {
-        while !read_ahead.iter().any(|read| read == name) {
-            match all.next() {
-                Some(next) => read_ahead.push(next),
-                None => break,
-            }
-        }
-        if let Some(position) = read_ahead.iter().position(|read| read == name) {
-            names.push(read_ahead.remove(position));
+/// that is a child, in `listed` order (consuming the earliest unconsumed
+/// occurrence in `all`), then every remaining child in `all`'s order.
+fn ordered_child_names<'n>(
+    listed: impl Iterator<Item = &'n str>,
+    mut all: Vec<String>,
+) -> Vec<String> {
+    let len = all.len();
+    let mut next = vec![usize::MAX; len];
+    let mut heads: HashMap<&str, usize> = HashMap::with_capacity(len);
+    for (idx, name) in all.iter().enumerate().rev() {
+        if let Some(prev) = heads.insert(name.as_str(), idx) {
+            next[idx] = prev;
         }
     }
-    names.extend(read_ahead);
-    names.extend(all);
+    let mut consumed = vec![false; len];
+    let mut order = Vec::with_capacity(len);
+    for name in listed {
+        if let Some(head) = heads.get_mut(name)
+            && *head != usize::MAX
+        {
+            let idx = *head;
+            *head = next[idx];
+            consumed[idx] = true;
+            order.push(idx);
+        }
+    }
+    drop(heads);
+    let mut names = Vec::with_capacity(len);
+    for idx in order {
+        names.push(std::mem::take(&mut all[idx]));
+    }
+    for (idx, name) in all.into_iter().enumerate() {
+        if !consumed[idx] {
+            names.push(name);
+        }
+    }
     names
 }
 
@@ -512,5 +531,66 @@ mod tests {
                 .expect("read");
             assert_eq!(current, Some(Current::segment(string("x"))));
         });
+    }
+
+    fn naive_ordered_child_names<'n>(
+        listed: impl Iterator<Item = &'n str>,
+        all: Vec<String>,
+    ) -> Vec<String> {
+        let mut all = all.into_iter();
+        let mut read_ahead: Vec<String> = Vec::new();
+        let mut names = Vec::new();
+        for name in listed {
+            while !read_ahead.iter().any(|read| read == name) {
+                match all.next() {
+                    Some(next) => read_ahead.push(next),
+                    None => break,
+                }
+            }
+            if let Some(position) = read_ahead.iter().position(|read| read == name) {
+                names.push(read_ahead.remove(position));
+            }
+        }
+        names.extend(read_ahead);
+        names.extend(all);
+        names
+    }
+
+    #[test]
+    fn ordered_child_names_matches_naive_across_edge_cases() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (&[], &[]),
+            (&["x", "y"], &[]),
+            (&[], &["a", "b", "c"]),
+            (&["x", "y"], &["a", "b", "c"]),
+            (&["c", "b", "a"], &["a", "b", "c"]),
+            (&["b"], &["a", "b", "c"]),
+            (&["c", "x", "a", "c"], &["a", "b", "c"]),
+            (&["a", "a"], &["a", "b", "a"]),
+            (&["a", "a", "a"], &["a", "b", "a"]),
+            (&["a"], &["a", "b", "a"]),
+            (&["b", "a", "b"], &["a", "b", "a", "b"]),
+        ];
+        for (listed, all) in cases {
+            let owned_all: Vec<String> = all.iter().map(|s| (*s).to_owned()).collect();
+            let expected = naive_ordered_child_names(listed.iter().copied(), owned_all.clone());
+            let actual = ordered_child_names(listed.iter().copied(), owned_all);
+            assert_eq!(actual, expected, "listed={listed:?} all={all:?}");
+        }
+    }
+
+    #[test]
+    fn ordered_child_names_handles_50k_reversed_in_linear_time() {
+        const COUNT: usize = 50_000;
+        let all: Vec<String> = (0..COUNT).map(|i| format!("c{i}")).collect();
+        let reversed: Vec<String> = all.iter().rev().cloned().collect();
+        let start = std::time::Instant::now();
+        let actual = ordered_child_names(reversed.iter().map(String::as_str), all);
+        let elapsed = start.elapsed();
+        assert_eq!(actual, reversed);
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "ordered_child_names took {elapsed:?} for {COUNT} children"
+        );
     }
 }

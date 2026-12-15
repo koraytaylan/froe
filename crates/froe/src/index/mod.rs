@@ -40,6 +40,7 @@
 //! over an open write session before publication, where no `Repository`
 //! exists yet.
 
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
@@ -552,15 +553,23 @@ pub(crate) fn children_in_tree_order<'provider>(
     let Some(named) = strict_names(Some(&order)) else {
         return Ok(entries);
     };
-    Ok(named
+    Ok(order_entries_in_tree_order(&entries, named))
+}
+
+/// Resolves `named` against `entries` in `O(M + N)`, keeping only listed
+/// entries (matching `entries.iter().find(...)` on first occurrence).
+fn order_entries_in_tree_order<'provider>(
+    entries: &[(String, NodeState<'provider>)],
+    named: Vec<String>,
+) -> Vec<(String, NodeState<'provider>)> {
+    let mut by_name: HashMap<&str, NodeState<'provider>> = HashMap::with_capacity(entries.len());
+    for (entry, child) in entries {
+        by_name.entry(entry.as_str()).or_insert(*child);
+    }
+    named
         .into_iter()
-        .filter_map(|name| {
-            entries
-                .iter()
-                .find(|(entry, _)| *entry == name)
-                .map(|(_, child)| (name, *child))
-        })
-        .collect())
+        .filter_map(|name| by_name.get(name.as_str()).map(|&child| (name, child)))
+        .collect()
 }
 
 /// The values of `property` as the slice every read below iterates.
@@ -665,4 +674,146 @@ pub(crate) fn converting_long(property: Option<&PropertyState>) -> Option<i64> {
         .and_then(PropertyValue::as_text)?;
     crate::java::parse_java_signed_decimal(&text, i64::MIN.into(), i64::MAX.into())
         .and_then(|value| i64::try_from(value).ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{children_in_tree_order, order_entries_in_tree_order, strict_string};
+    use crate::content::node::NodeState;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    fn with_node(root: &Node, check: impl FnOnce(&NodeState<'_>)) {
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, root);
+        let store = writer.finish().expect("segments");
+        check(&NodeState::new(&store, record));
+    }
+
+    fn naive_order_entries<'provider>(
+        entries: &[(String, NodeState<'provider>)],
+        named: Vec<String>,
+    ) -> Vec<(String, NodeState<'provider>)> {
+        named
+            .into_iter()
+            .filter_map(|name| {
+                entries
+                    .iter()
+                    .find(|(entry, _)| *entry == name)
+                    .map(|(_, child)| (name, *child))
+            })
+            .collect()
+    }
+
+    fn entry_names<T>(entries: Vec<(String, T)>) -> Vec<String> {
+        entries.into_iter().map(|(name, _)| name).collect()
+    }
+
+    #[test]
+    fn children_in_tree_order_handles_empty_missing_duplicate_reversed_and_partial() {
+        let base = Node::default()
+            .child("a", Node::default())
+            .child("b", Node::default())
+            .child("c", Node::default());
+
+        // Without `:childOrder`, stored order is returned.
+        with_node(&base, |node| {
+            let entries = entry_names(node.child_node_entries().expect("entries"));
+            let ordered = entry_names(children_in_tree_order(node).expect("ordered"));
+            assert_eq!(ordered, entries);
+        });
+
+        // Non-NAMES `:childOrder` falls back to stored order.
+        with_node(&base.clone().string(":childOrder", "c"), |node| {
+            let entries = entry_names(node.child_node_entries().expect("entries"));
+            let ordered = entry_names(children_in_tree_order(node).expect("ordered"));
+            assert_eq!(ordered, entries);
+        });
+
+        let cases: &[(&[&str], &[&str])] = &[
+            (&[], &[]),
+            (&["x", "y"], &[]),
+            (&["c", "b", "a"], &["c", "b", "a"]),
+            (&["b"], &["b"]),
+            (&["c", "x", "a", "c"], &["c", "a", "c"]),
+        ];
+        for (listed, expected) in cases {
+            let node = base.clone().names(":childOrder", listed);
+            with_node(&node, |state| {
+                let actual = entry_names(children_in_tree_order(state).expect("ordered"));
+                assert_eq!(actual, *expected, "listed={listed:?}");
+            });
+        }
+    }
+
+    fn resolved_ids(entries: Vec<(String, NodeState<'_>)>) -> Vec<(String, String)> {
+        entries
+            .into_iter()
+            .map(|(name, state)| {
+                let id = strict_string(state.property("id").expect("prop").as_ref())
+                    .expect("id")
+                    .to_owned();
+                (name, id)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn order_entries_in_tree_order_matches_naive_on_duplicate_entries() {
+        let fixture_tree = Node::default()
+            .child("a", Node::default().string("id", "first"))
+            .child("b", Node::default().string("id", "second"))
+            .child("c", Node::default().string("id", "third"));
+        with_node(&fixture_tree, |state| {
+            let base = state.child_node_entries().expect("entries");
+            let a_first = base.iter().find(|(n, _)| n == "a").expect("a").1;
+            let b_node = base.iter().find(|(n, _)| n == "b").expect("b").1;
+            let c_node = base.iter().find(|(n, _)| n == "c").expect("c").1;
+            let entries = vec![
+                ("a".to_owned(), a_first),
+                ("b".to_owned(), b_node),
+                ("a".to_owned(), c_node),
+            ];
+            let cases: &[&[&str]] = &[
+                &[],
+                &["x"],
+                &["a"],
+                &["a", "a"],
+                &["b", "x", "a", "b"],
+                &["a", "b"],
+            ];
+            for listed in cases {
+                let named: Vec<String> = listed.iter().map(|s| (*s).to_owned()).collect();
+                let expected = naive_order_entries(&entries, named.clone());
+                let actual = order_entries_in_tree_order(&entries, named);
+                assert_eq!(
+                    resolved_ids(actual),
+                    resolved_ids(expected),
+                    "listed={listed:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn children_in_tree_order_handles_50k_reversed_in_linear_time() {
+        const COUNT: usize = 50_000;
+        let names: Vec<String> = (0..COUNT).map(|i| format!("c{i}")).collect();
+        let reversed: Vec<String> = names.iter().rev().cloned().collect();
+        let reversed_refs: Vec<&str> = reversed.iter().map(String::as_str).collect();
+        let mut root = Node::default().names(":childOrder", &reversed_refs);
+        for name in &names {
+            root = root.child(name, Node::default());
+        }
+        with_node(&root, |state| {
+            let start = std::time::Instant::now();
+            let ordered = children_in_tree_order(state).expect("ordered");
+            let elapsed = start.elapsed();
+            let ordered_names = entry_names(ordered);
+            assert_eq!(ordered_names, reversed);
+            assert!(
+                elapsed < std::time::Duration::from_secs(1),
+                "children_in_tree_order took {elapsed:?} for {COUNT} children"
+            );
+        });
+    }
 }

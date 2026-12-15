@@ -9,6 +9,8 @@
 //! single-valued, non-binary, non-hidden properties as strings, less
 //! `class`, `name` and `jcr:primaryType`, plus `luceneMatchVersion`.
 
+use std::collections::HashMap;
+
 use super::arguments::Arguments;
 use super::chain::{AnalyzerKind, CustomAnalyzer, TokenizerChain};
 use super::error::{AnalysisError, AnalysisResult, JavaException};
@@ -127,25 +129,34 @@ impl AnalyzerNode {
     }
 }
 
-/// `OrderedChildnameIterator`: the listed names that exist, then the rest.
+/// `OrderedChildnameIterator`: the listed names that exist, then the rest
+/// in `all` order.
 fn ordered_child_names<'name>(order: &'name [String], all: &[&'name str]) -> Vec<&'name str> {
-    let mut remaining_all = all.iter().copied();
-    let mut read_ahead: Vec<&str> = Vec::new();
-    let mut result = Vec::new();
-    for listed in order {
-        while !read_ahead.contains(&listed.as_str()) {
-            match remaining_all.next() {
-                Some(name) => read_ahead.push(name),
-                None => break,
-            }
-        }
-        if let Some(at) = read_ahead.iter().position(|name| *name == listed) {
-            read_ahead.remove(at);
-            result.push(listed.as_str());
+    let len = all.len();
+    let mut next = vec![usize::MAX; len];
+    let mut heads: HashMap<&str, usize> = HashMap::with_capacity(len);
+    for (idx, &name) in all.iter().enumerate().rev() {
+        if let Some(prev) = heads.insert(name, idx) {
+            next[idx] = prev;
         }
     }
-    result.extend(read_ahead);
-    result.extend(remaining_all);
+    let mut consumed = vec![false; len];
+    let mut result = Vec::with_capacity(len);
+    for listed in order {
+        if let Some(head) = heads.get_mut(listed.as_str())
+            && *head != usize::MAX
+        {
+            let idx = *head;
+            *head = next[idx];
+            consumed[idx] = true;
+            result.push(all[idx]);
+        }
+    }
+    for (idx, &name) in all.iter().enumerate() {
+        if !consumed[idx] {
+            result.push(name);
+        }
+    }
     result
 }
 
@@ -307,5 +318,74 @@ pub(crate) fn version_of(node: &AnalyzerNode) -> AnalysisResult<Version> {
         None => Ok(Version::Lucene47),
         Some(PropertyValue::String(text)) => Ok(Version::parse_leniently(text)?),
         Some(_) => Err(JavaException::null_pointer().into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ordered_child_names;
+
+    fn naive_ordered_child_names<'name>(
+        order: &'name [String],
+        all: &[&'name str],
+    ) -> Vec<&'name str> {
+        let mut remaining_all = all.iter().copied();
+        let mut read_ahead: Vec<&str> = Vec::new();
+        let mut result = Vec::new();
+        for listed in order {
+            while !read_ahead.contains(&listed.as_str()) {
+                match remaining_all.next() {
+                    Some(name) => read_ahead.push(name),
+                    None => break,
+                }
+            }
+            if let Some(at) = read_ahead.iter().position(|name| *name == listed) {
+                read_ahead.remove(at);
+                result.push(listed.as_str());
+            }
+        }
+        result.extend(read_ahead);
+        result.extend(remaining_all);
+        result
+    }
+
+    #[test]
+    fn ordered_child_names_matches_naive_across_edge_cases() {
+        let cases: &[(&[&str], &[&str])] = &[
+            (&[], &[]),
+            (&["x", "y"], &[]),
+            (&[], &["a", "b", "c"]),
+            (&["x", "y"], &["a", "b", "c"]),
+            (&["c", "b", "a"], &["a", "b", "c"]),
+            (&["b"], &["a", "b", "c"]),
+            (&["c", "x", "a", "c"], &["a", "b", "c"]),
+            (&["a", "a"], &["a", "b", "a"]),
+            (&["a", "a", "a"], &["a", "b", "a"]),
+            (&["a"], &["a", "b", "a"]),
+            (&["b", "a", "b"], &["a", "b", "a", "b"]),
+        ];
+        for (order, all) in cases {
+            let owned_order: Vec<String> = order.iter().map(|s| (*s).to_owned()).collect();
+            let expected = naive_ordered_child_names(&owned_order, all);
+            let actual = ordered_child_names(&owned_order, all);
+            assert_eq!(actual, expected, "order={order:?} all={all:?}");
+        }
+    }
+
+    #[test]
+    fn ordered_child_names_handles_50k_reversed_in_linear_time() {
+        const COUNT: usize = 50_000;
+        let all_owned: Vec<String> = (0..COUNT).map(|i| format!("c{i}")).collect();
+        let all_refs: Vec<&str> = all_owned.iter().map(String::as_str).collect();
+        let reversed: Vec<String> = all_owned.iter().rev().cloned().collect();
+        let reversed_refs: Vec<&str> = reversed.iter().map(String::as_str).collect();
+        let start = std::time::Instant::now();
+        let actual = ordered_child_names(&reversed, &all_refs);
+        let elapsed = start.elapsed();
+        assert_eq!(actual, reversed_refs);
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "ordered_child_names took {elapsed:?} for {COUNT} children"
+        );
     }
 }
