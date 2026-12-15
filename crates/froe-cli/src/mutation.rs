@@ -208,6 +208,11 @@ pub(crate) fn run_checkpoint_create(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
+    if lifetime_milliseconds <= 0 {
+        return Err(froe::Error::InvalidFormat {
+            details: "checkpoint lifetime must be positive".to_owned(),
+        });
+    }
     let answer = confirm(
         &format!(
             "about to create a checkpoint in {}",
@@ -220,7 +225,7 @@ pub(crate) fn run_checkpoint_create(
         report_cancelled("checkpoint creation", answer);
         return Ok(false);
     }
-    let store = WritableRepository::open_with_progress(repository, &mut reporter.clone())?;
+    let store = WritableRepository::open_existing_with_progress(repository, &mut reporter.clone())?;
     let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
     store.close()?;
     println!(
@@ -257,7 +262,7 @@ pub(crate) fn run_checkpoint_remove(
         report_cancelled("checkpoint removal", answer);
         return Ok(false);
     }
-    let store = WritableRepository::open_with_progress(repository, &mut reporter.clone())?;
+    let store = WritableRepository::open_existing_with_progress(repository, &mut reporter.clone())?;
     match target {
         CheckpointRemoval::Named(name) => {
             if release_checkpoint(&store, name)? {

@@ -6,6 +6,7 @@ use std::io::{Read as _, Write as _};
 use froe::writer::record_writer::ChildNodesToWrite;
 use froe::writer::store_writer::WritableRepository;
 
+mod checkpoints;
 mod compaction;
 mod compaction_decisions;
 mod content;

@@ -195,7 +195,7 @@ safely; archive rewrites have the additional hard-link requirement noted below:
 | `froe backup SOURCE TARGET` | Copy a repository's head into a target store. |
 | `froe restore BACKUP TARGET` | Copy a backup's head into an existing store. |
 | `froe recover-journal REPOSITORY` | Rebuild `journal.log` from the segments. |
-| `froe checkpoint create/remove/remove-all/remove-unreferenced REPOSITORY` | Manage checkpoints. |
+| `froe checkpoint create/remove/remove-all/remove-unreferenced REPOSITORY` | Manage checkpoints in an existing store. A missing or empty store is refused. |
 
 ## 4. Replication and cold standby
 

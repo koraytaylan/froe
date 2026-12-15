@@ -194,7 +194,39 @@ impl WritableRepository {
         observer: &mut dyn crate::progress::ProgressObserver,
     ) -> Result<Self> {
         std::fs::create_dir_all(directory)?;
+        Self::open_store(directory, observer, true)
+    }
 
+    /// Opens a store for writing only if an existing journal revision resolves.
+    /// A missing or empty journal is refused before creating a lock file.
+    /// Normal writable startup, including archive recovery, still applies.
+    pub fn open_existing_with_progress(
+        directory: &Path,
+        observer: &mut dyn crate::progress::ProgressObserver,
+    ) -> Result<Self> {
+        // Avoid leaving even repo.lock in an empty directory. The actual
+        // journal and archive checks run under the lock in open_store.
+        let journal = directory.join("journal.log");
+        match std::fs::symlink_metadata(&journal) {
+            Ok(metadata) if metadata.is_file() && metadata.len() > 0 => {}
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "expected an existing store with a nonempty regular journal at {}",
+                        journal.display()
+                    ),
+                });
+            }
+        }
+        Self::open_store(directory, observer, false)
+    }
+
+    fn open_store(
+        directory: &Path,
+        observer: &mut dyn crate::progress::ProgressObserver,
+        allow_bootstrap: bool,
+    ) -> Result<Self> {
         // Deliberate deviation from Java's open order, which opens the
         // journal writer (creating `journal.log`) *before* taking the
         // lock: the lock comes first here, so an open that loses the
@@ -206,7 +238,9 @@ impl WritableRepository {
         let journal_path = directory.join("journal.log");
         let journal_entries = match read_journal_regular_file(&journal_path) {
             Ok(entries) => entries,
-            Err(Error::InputOutput(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(Error::InputOutput(error))
+                if allow_bootstrap && error.kind() == std::io::ErrorKind::NotFound =>
+            {
                 Vec::new()
             }
             Err(error) => return Err(error),
@@ -247,7 +281,12 @@ impl WritableRepository {
             });
         }
 
-        let journal_file = open_journal_append(&journal_path, true)?;
+        if !allow_bootstrap && persisted.is_none() {
+            return Err(Error::InvalidFormat {
+                details: format!("no journal revision resolves in {}", directory.display()),
+            });
+        }
+        let journal_file = open_journal_append(&journal_path, allow_bootstrap)?;
 
         let store = Self {
             directory: directory.to_owned(),
