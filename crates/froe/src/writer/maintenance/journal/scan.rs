@@ -3,7 +3,7 @@
 //! resolve to.
 
 use super::{
-    Metadata, Path, PathBuf, Read, RecordIdentifier, Result, open_regular_journal,
+    Metadata, Path, PathBuf, RecordIdentifier, Result, open_regular_journal,
     parse_record_identifier_text,
 };
 
@@ -121,8 +121,8 @@ pub(in crate::writer::maintenance) fn scan_raw_journal(directory: &Path) -> Resu
 pub(in crate::writer::maintenance) fn scan_raw_journal_file(path: &Path) -> Result<RawJournal> {
     let path = path.to_owned();
     let (mut file, metadata) = open_regular_journal(&path)?;
-    let mut source_bytes = Vec::new();
-    file.read_to_end(&mut source_bytes)?;
+    let source_bytes =
+        crate::journal::read_bounded_journal_file(&mut file, &path, metadata.len())?;
     let lines = split_and_classify_lines(&source_bytes);
     Ok(RawJournal {
         path,
@@ -208,7 +208,9 @@ pub(in crate::writer::maintenance) fn classify_line(
 
 #[cfg(test)]
 mod tests {
-    use super::{RawJournalLineClassification, RawJournalTimestamp, scan_raw_journal};
+    use super::{
+        RawJournalLineClassification, RawJournalTimestamp, scan_raw_journal, scan_raw_journal_file,
+    };
     use crate::writer::maintenance::journal::test_support::{FIRST, SECOND, TestDirectory};
 
     #[test]
@@ -299,5 +301,20 @@ mod tests {
         symlink("target", directory.path.join("journal.log")).expect("create symlink");
 
         assert!(scan_raw_journal(&directory.path).is_err());
+    }
+
+    #[test]
+    fn scan_raw_journal_file_rejects_oversized_sparse_file() {
+        let directory = TestDirectory::new("oversized-scan");
+        let path = directory.path.join("journal.log.cleaning.000");
+        let file = std::fs::File::create(&path).expect("create sparse journal");
+        file.set_len(crate::journal::MAX_JOURNAL_BYTES + 1)
+            .expect("extend sparse journal");
+
+        let error = scan_raw_journal_file(&path).expect_err("oversized journal must fail");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
     }
 }

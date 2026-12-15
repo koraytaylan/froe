@@ -38,12 +38,46 @@ impl JournalEntry {
     }
 }
 
+/// Maximum size in bytes accepted when reading a `journal.log` or staging journal file (64 MiB).
+pub(crate) const MAX_JOURNAL_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Reads a journal file into memory up to [`MAX_JOURNAL_BYTES`], rejecting oversized files
+/// before allocating or reading past the limit.
+pub(crate) fn read_bounded_journal_file(
+    file: &mut std::fs::File,
+    path: &Path,
+    metadata_len: u64,
+) -> Result<Vec<u8>> {
+    use std::io::Read as _;
+
+    if metadata_len > MAX_JOURNAL_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "journal {} exceeds maximum size of {MAX_JOURNAL_BYTES} bytes",
+                path.display()
+            ),
+        });
+    }
+    let mut bytes =
+        Vec::with_capacity(usize::try_from(metadata_len.min(MAX_JOURNAL_BYTES)).unwrap_or(0));
+    file.take(MAX_JOURNAL_BYTES + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_JOURNAL_BYTES {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "journal {} exceeds maximum size of {MAX_JOURNAL_BYTES} bytes",
+                path.display()
+            ),
+        });
+    }
+    Ok(bytes)
+}
+
 /// Reads the journal file, returning entries **newest first** (the reverse
 /// of file order). Lines without a space are skipped; missing or
 /// malformed timestamps become -1. A missing journal file is an error:
 /// a repository without a journal has no readable state.
 pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
-    let content = std::fs::read(journal_path).map_err(|source| {
+    let mut file = std::fs::File::open(journal_path).map_err(|source| {
         if source.kind() == std::io::ErrorKind::NotFound {
             Error::InvalidFormat {
                 details: format!("journal file {} does not exist", journal_path.display()),
@@ -52,14 +86,14 @@ pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
             Error::InputOutput(source)
         }
     })?;
+    let metadata_len = file.metadata()?.len();
+    let content = read_bounded_journal_file(&mut file, journal_path, metadata_len)?;
     Ok(parse_journal_bytes(&content))
 }
 
 /// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
 /// entries **newest first** like [`read_journal`].
 pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<JournalEntry>> {
-    use std::io::Read as _;
-
     let link_metadata = std::fs::symlink_metadata(journal_path)?;
     if !link_metadata.file_type().is_file() {
         return Err(Error::InvalidFormat {
@@ -93,8 +127,7 @@ pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<Journ
             });
         }
     }
-    let mut content = Vec::with_capacity(usize::try_from(file_metadata.len()).unwrap_or(0));
-    file.read_to_end(&mut content)?;
+    let content = read_bounded_journal_file(&mut file, journal_path, file_metadata.len())?;
     Ok(parse_journal_bytes(&content))
 }
 
@@ -267,6 +300,35 @@ mod tests {
     fn missing_journal_is_an_error() {
         let missing = std::path::Path::new("/nonexistent-froe-test/journal.log");
         assert!(read_journal(missing).is_err());
+    }
+
+    #[test]
+    fn oversized_sparse_journal_is_rejected_without_oom() {
+        let directory = TestDirectory {
+            path: std::env::temp_dir().join(format!(
+                "froe-journal-oversized-test-{}",
+                std::process::id()
+            )),
+        };
+        let _ = std::fs::remove_dir_all(&directory.path);
+        std::fs::create_dir_all(&directory.path).expect("create test directory");
+        let journal_path = directory.path.join("journal.log");
+        let file = std::fs::File::create(&journal_path).expect("create sparse journal");
+        file.set_len(super::MAX_JOURNAL_BYTES + 1)
+            .expect("extend sparse journal");
+
+        let read_error = read_journal(&journal_path).expect_err("oversized journal must fail");
+        assert!(
+            matches!(read_error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {read_error:?}"
+        );
+
+        let regular_error = read_journal_regular_file(&journal_path)
+            .expect_err("oversized regular journal must fail");
+        assert!(
+            matches!(regular_error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {regular_error:?}"
+        );
     }
 
     #[cfg(unix)]

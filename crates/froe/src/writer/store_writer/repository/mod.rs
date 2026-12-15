@@ -35,7 +35,9 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{JournalEntry, parse_journal_bytes, read_journal_regular_file};
+use crate::journal::{
+    JournalEntry, parse_journal_bytes, read_bounded_journal_file, read_journal_regular_file,
+};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::{RecordIdentifier, RecordType};
@@ -348,11 +350,11 @@ impl WritableRepository {
         })?;
 
         let journal_entries = {
-            use std::io::{Read as _, Seek as _, SeekFrom};
+            use std::io::{Seek as _, SeekFrom};
             journal_file.seek(SeekFrom::Start(0))?;
-            let mut content =
-                Vec::with_capacity(usize::try_from(journal_file.metadata()?.len()).unwrap_or(0));
-            journal_file.read_to_end(&mut content)?;
+            let metadata_len = journal_file.metadata()?.len();
+            let content =
+                read_bounded_journal_file(&mut journal_file, &journal_path, metadata_len)?;
             parse_journal_bytes(&content)
         };
         let persisted = journal_entries

@@ -1,7 +1,7 @@
 //! Proving the journal, its staging file, and its backup are each still
 //! the file this run certified, and the numbered names it may claim.
 
-use super::{Error, File, Metadata, OpenOptions, Path, PathBuf, Read, Result};
+use super::{Error, File, Metadata, OpenOptions, Path, PathBuf, Result};
 
 pub(in crate::writer::maintenance) fn open_regular_journal(
     path: &Path,
@@ -166,8 +166,8 @@ pub(in crate::writer::maintenance) fn open_verified_journal_file(
         }
     }
 
-    let mut actual_bytes = Vec::new();
-    reopened.read_to_end(&mut actual_bytes)?;
+    let actual_bytes =
+        crate::journal::read_bounded_journal_file(&mut reopened, path, reopened_metadata.len())?;
     if actual_bytes != expected_bytes {
         return Err(Error::InvalidFormat {
             details: format!(
@@ -407,6 +407,29 @@ mod tests {
                 .any(|name| name.starts_with("journal.log.cleaning.")
                     || name.starts_with("journal.log.bak.")),
             "the uncommitted staging guard removes the rejected replacement"
+        );
+    }
+
+    #[test]
+    fn open_verified_journal_file_rejects_oversized_sparse_file() {
+        let directory = TestDirectory::new("oversized-verified-journal");
+        let path = directory.path.join("journal.log.cleaning.000");
+        let file = std::fs::File::create(&path).expect("create sparse journal");
+        file.set_len(crate::journal::MAX_JOURNAL_BYTES + 1)
+            .expect("extend sparse journal");
+        let metadata = std::fs::symlink_metadata(&path).expect("sparse journal metadata");
+
+        let error = super::open_verified_journal_file(
+            &path,
+            &metadata,
+            b"",
+            super::StagingAccess::Read,
+            "oversized journal",
+        )
+        .expect_err("oversized verified journal must fail");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
         );
     }
 }
