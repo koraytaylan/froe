@@ -9,10 +9,10 @@
 //!    interleave the refresh.
 //! 2. **Validate.** Both files of an existing export carry an
 //!    [`ExportProvenance`] stamp in their footers. The files are a
-//!    usable base when both stamps exist, agree with each other, and
-//!    match the requested root path and depth limit. Anything else —
-//!    missing files, foreign Parquet files, disagreeing stamps (the
-//!    residue of an interrupted refresh) — makes the export
+//!    usable base when both match their expected table schemas and
+//!    carry agreeing stamps for the requested root path and depth
+//!    limit. Missing files, unexpected schemas, foreign Parquet files,
+//!    and disagreeing stamps all make the export
 //!    [`ParquetRefresh::NotReusable`]; its `replaceable` flag records
 //!    whether a full export may replace the files without being asked
 //!    (they are absent or verifiably froe's own at the requested
@@ -49,7 +49,7 @@
 //! The result is exactly the row set a full export of the pinned
 //! revision would produce; a refresh never leaves stale rows behind.
 //!
-//! When the stamp already names the head, the export is
+//! When both footers pass validation and the stamp names the head, the export is
 //! [`ParquetRefresh::Current`] on the strength of the footers alone —
 //! validating row payloads would mean reading the whole dataset, the
 //! very cost a refresh avoids. A footer-intact but row-corrupt file is

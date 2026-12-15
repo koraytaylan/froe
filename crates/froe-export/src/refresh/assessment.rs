@@ -2,9 +2,13 @@
 //! files are, whether their stamps agree with each other and with the
 //! requested scope, and whether a full export may replace them unasked.
 
+use ::parquet::file::reader::{FileReader, SerializedFileReader};
+use ::parquet::schema::parser::parse_message_type;
+
 use super::{
     ExportProvenance, NODES_FILE_NAME, PROPERTIES_FILE_NAME, Path, Repository, provenance_of,
 };
+use crate::parquet::{NODES_SCHEMA, PROPERTIES_SCHEMA};
 
 /// Why an existing export is not a refresh base, classified for the
 /// caller's replace decision.
@@ -22,9 +26,8 @@ pub(crate) struct Rejection {
 pub(crate) enum TableFile {
     /// No directory entry at the path at all.
     Missing,
-    /// A readable, stamped froe export file. The reader is retained
-    /// from inspection on, so the bytes a refresh validates are the
-    /// bytes it merges — a pathname swap can never substitute them.
+    /// A readable, stamped froe export file with the expected table
+    /// schema. The reader is retained from inspection through the merge.
     Stamped {
         /// The file's stamped provenance.
         provenance: ExportProvenance,
@@ -32,17 +35,15 @@ pub(crate) enum TableFile {
         reader: ::parquet::file::reader::SerializedFileReader<std::fs::File>,
     },
     /// Present but not a demonstrably froe-owned regular Parquet file:
-    /// unreadable, unstamped, a symlink (dangling symlinks fail
-    /// `File::open` with `NotFound` and would otherwise masquerade as
-    /// [`TableFile::Missing`]), or another non-regular entry such as a
-    /// FIFO — which must never reach a blocking `File::open`.
+    /// unreadable, unstamped, a schema mismatch, a symlink (dangling
+    /// symlinks fail `File::open` with `NotFound` and would otherwise
+    /// masquerade as [`TableFile::Missing`]), or another non-regular
+    /// entry such as a FIFO — which must never reach a blocking `File::open`.
     Foreign(String),
 }
 
-/// Inspects one table file, retaining the reader of a stamped file.
-pub(crate) fn inspect_table(path: &Path) -> TableFile {
-    use ::parquet::file::reader::SerializedFileReader;
-
+/// Checks the stamp and schema on the reader the merge will consume.
+fn inspect_table(path: &Path, expected_schema: &str) -> TableFile {
     let metadata = match std::fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -84,19 +85,35 @@ pub(crate) fn inspect_table(path: &Path) -> TableFile {
             return TableFile::Foreign(format!("{} was replaced while opening", path.display()));
         }
     }
-    match SerializedFileReader::new(file) {
-        Ok(reader) => match provenance_of(&reader) {
-            Some(provenance) => TableFile::Stamped { provenance, reader },
-            None => TableFile::Foreign(format!(
-                "{} is a Parquet file, but not a froe export — it carries no export stamp",
+    let reader = match SerializedFileReader::new(file) {
+        Ok(reader) => reader,
+        Err(error) => {
+            return TableFile::Foreign(format!(
+                "{} is not readable as a Parquet export: {error}",
                 path.display()
-            )),
-        },
-        Err(error) => TableFile::Foreign(format!(
-            "{} is not readable as a Parquet export: {error}",
+            ));
+        }
+    };
+    let Some(provenance) = provenance_of(&reader) else {
+        return TableFile::Foreign(format!(
+            "{} is a Parquet file, but not a froe export — it carries no export stamp",
             path.display()
-        )),
+        ));
+    };
+    let expected = parse_message_type(expected_schema).expect("valid built-in export schema");
+    let actual = reader
+        .metadata()
+        .file_metadata()
+        .schema_descr()
+        .root_schema();
+    if actual != &expected {
+        return TableFile::Foreign(format!(
+            "{} has an unexpected Parquet schema for the {} table",
+            path.display(),
+            expected.name()
+        ));
     }
+    TableFile::Stamped { provenance, reader }
 }
 
 /// The classification of an export directory against a requested
@@ -170,12 +187,12 @@ pub(crate) fn unresolvable_reason(provenance: &ExportProvenance) -> String {
 /// Classifies the export directory. The authorization rule, in one
 /// place: automatic replacement is safe only when both files are
 /// absent, or when every present file is demonstrably froe-owned —
-/// stamped, in scope, and resolving against this repository — with a
-/// foreign, other-repository, or out-of-scope file anywhere guarding
-/// the directory. Two stamps may disagree only in their revision for
-/// the pair to count as interrupted-refresh residue; any other
-/// disagreement is out of scope by construction and never reaches the
-/// residue branch.
+/// stamped, with the expected table schema, in scope, and resolving
+/// against this repository — with a foreign, other-repository, or
+/// out-of-scope file anywhere guarding the directory. Two stamps may
+/// disagree only in their revision for the pair to count as
+/// interrupted-refresh residue. Any other disagreement guards the
+/// directory.
 pub(crate) fn classify(
     repository: &Repository,
     output_directory: &Path,
@@ -184,8 +201,8 @@ pub(crate) fn classify(
 ) -> Classification {
     let nodes_path = output_directory.join(NODES_FILE_NAME);
     let properties_path = output_directory.join(PROPERTIES_FILE_NAME);
-    let nodes = inspect_table(&nodes_path);
-    let properties = inspect_table(&properties_path);
+    let nodes = inspect_table(&nodes_path, NODES_SCHEMA);
+    let properties = inspect_table(&properties_path, PROPERTIES_SCHEMA);
     for file in [&nodes, &properties] {
         if let TableFile::Foreign(reason) = file {
             return Classification::Guarded(reason.clone());
@@ -312,10 +329,9 @@ pub(crate) struct ValidatedBase {
 
 #[cfg(test)]
 mod tests {
+    use super::{ExportAssessment, Repository, assess_export};
     use crate::refresh::ParquetRefresh;
     use crate::refresh::test_support::*;
-    #[cfg(unix)]
-    use froe::store::Repository;
 
     #[test]
     fn a_missing_export_is_not_reusable() {
@@ -351,6 +367,92 @@ mod tests {
             !replaceable,
             "foreign files wait for the explicit rebuild flag"
         );
+    }
+
+    #[test]
+    fn swapped_or_duplicated_tables_at_head_require_explicit_rebuild() {
+        use super::{NODES_FILE_NAME, PROPERTIES_FILE_NAME};
+
+        let directory = TestDirectory::new("wrong-table-at-head");
+        let store = directory.store();
+        populate_first(&store);
+        let source = directory.path.join("original");
+        full_export(&store, "/content", None, &source, None);
+        let repository = Repository::open(&store).expect("open");
+        let output = directory.export();
+        std::fs::create_dir(&output).expect("output directory");
+
+        for (nodes_source, properties_source, wrong_file) in [
+            (PROPERTIES_FILE_NAME, NODES_FILE_NAME, NODES_FILE_NAME),
+            (PROPERTIES_FILE_NAME, PROPERTIES_FILE_NAME, NODES_FILE_NAME),
+            (NODES_FILE_NAME, NODES_FILE_NAME, PROPERTIES_FILE_NAME),
+        ] {
+            std::fs::copy(source.join(nodes_source), output.join(NODES_FILE_NAME)).expect("nodes");
+            std::fs::copy(
+                source.join(properties_source),
+                output.join(PROPERTIES_FILE_NAME),
+            )
+            .expect("properties");
+
+            let outcome = refresh(&store, "/content", None, &output);
+            let ParquetRefresh::NotReusable {
+                reason,
+                replaceable: false,
+            } = outcome
+            else {
+                panic!("wrong table must require explicit rebuild: {outcome:?}");
+            };
+            assert!(reason.contains(wrong_file), "the reason: {reason}");
+            assert!(reason.contains("unexpected Parquet schema"), "{reason}");
+            assert_eq!(
+                assess_export(&repository, &output, "/content", None),
+                ExportAssessment::Guarded(reason)
+            );
+        }
+    }
+
+    #[test]
+    fn both_table_name_and_columns_are_required_even_with_missing_peer() {
+        use ::parquet::file::properties::WriterProperties;
+        use ::parquet::file::writer::SerializedFileWriter;
+        use ::parquet::schema::parser::parse_message_type;
+        use std::sync::Arc;
+
+        use super::{ExportProvenance, NODES_FILE_NAME, NODES_SCHEMA};
+
+        let directory = TestDirectory::new("wrong-table-missing-peer");
+        populate_first(&directory.store());
+        let repository = Repository::open(&directory.store()).expect("open");
+        let provenance = ExportProvenance::new(
+            repository.head_record_identifier().to_string(),
+            "/content",
+            None,
+        );
+        let output = directory.export();
+        std::fs::create_dir(&output).expect("output directory");
+        let properties = Arc::new(
+            WriterProperties::builder()
+                .set_key_value_metadata(Some(provenance.to_metadata()))
+                .build(),
+        );
+
+        for modified in [
+            NODES_SCHEMA.replace("message nodes", "message properties"),
+            NODES_SCHEMA.replace("int32 depth", "int64 depth"),
+        ] {
+            let schema = Arc::new(parse_message_type(&modified).expect("schema"));
+            let file = std::fs::File::create(output.join(NODES_FILE_NAME)).expect("nodes");
+            SerializedFileWriter::new(file, schema, Arc::clone(&properties))
+                .expect("writer")
+                .close()
+                .expect("write footer");
+
+            let assessment = assess_export(&repository, &output, "/content", None);
+            let ExportAssessment::Guarded(reason) = assessment else {
+                panic!("wrong schema must guard the export: {assessment:?}");
+            };
+            assert!(reason.contains("unexpected Parquet schema"), "{reason}");
+        }
     }
 
     #[test]
@@ -568,7 +670,7 @@ mod tests {
             .expect("live symlink");
         assert!(
             matches!(
-                super::inspect_table(&live_link),
+                super::inspect_table(&live_link, super::NODES_SCHEMA),
                 super::TableFile::Foreign(_)
             ),
             "a live symlink to a valid export must be rejected as Foreign"
@@ -579,7 +681,7 @@ mod tests {
             .expect("dangling symlink");
         assert!(
             matches!(
-                super::inspect_table(&dangling_link),
+                super::inspect_table(&dangling_link, super::NODES_SCHEMA),
                 super::TableFile::Foreign(_)
             ),
             "a dangling symlink must be rejected as Foreign"

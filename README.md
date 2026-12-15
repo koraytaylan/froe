@@ -382,7 +382,9 @@ $ duckdb -c "
 ```
 
 Re-running a Parquet export into the same directory does not start
-over: the tables carry the head revision they were built from, so froe
+over. Froe checks each table's schema in its footer before reusing it.
+Swapped tables or unexpected columns require an explicit `--full` rebuild.
+The tables carry the head revision they were built from, so froe
 diffs that revision against the current head and decodes only the
 changed subtrees — a kept export stays queryable at Parquet speed for
 the price of the delta. Each file is written out completely, forced to
