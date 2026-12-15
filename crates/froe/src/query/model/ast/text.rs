@@ -900,12 +900,37 @@ fn list_equals(mine: &[Constraint], theirs: &[Constraint]) -> bool {
             .all(|(mine, theirs)| mine.java_equals(theirs))
 }
 
+/// Borrowed wrapper for `StaticOperand` inside `GenericJavaHashSet` so
+/// `hash_sets_equal` checks set equality without cloning operands.
+#[derive(Clone, Copy)]
+struct StaticOperandRef<'a>(&'a StaticOperand);
+
+impl JavaHashed for StaticOperandRef<'_> {
+    fn java_hash_code(&self) -> i32 {
+        self.0.java_hash_code()
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self.0.java_equals(other.0)
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.0.java_compare_to(other.0)
+    }
+}
+
 /// `new HashSet<>(mine).equals(new HashSet<>(theirs))`
 /// (`AbstractSet.equals`): the same size, and the first set contains
 /// every element of the second.
 fn hash_sets_equal(mine: &[StaticOperand], theirs: &[StaticOperand]) -> bool {
-    let mine = GenericJavaHashSet::copy_of_collection(mine.iter().cloned());
-    let theirs = GenericJavaHashSet::copy_of_collection(theirs.iter().cloned());
+    if mine.is_empty() && theirs.is_empty() {
+        return true;
+    }
+    if mine.is_empty() || theirs.is_empty() {
+        return false;
+    }
+    let mine = GenericJavaHashSet::copy_of_collection(mine.iter().map(StaticOperandRef));
+    let theirs = GenericJavaHashSet::copy_of_collection(theirs.iter().map(StaticOperandRef));
     mine.len() == theirs.len() && theirs.iter().all(|value| mine.contains(value))
 }
 
@@ -960,5 +985,38 @@ mod regression_tests {
         assert!(ops_text <= 3_000, "unexpected text ops: {ops_text}");
         assert!(started.elapsed().as_secs_f64() < 1.0);
         assert!(constraint_needs_parentheses(&node));
+    }
+
+    #[test]
+    fn in_constraint_equality_handles_empty_duplicates_and_large_sets() {
+        let property = DynamicOperand::PropertyValue {
+            selector_name: "s".into(),
+            property_name: "p".into(),
+            property_type: None,
+        };
+        let literal = |n: i64| {
+            StaticOperand::Literal(PropertyValue::single(PropertyType::Long, Value::Long(n)))
+        };
+        let make_in = |values: Vec<StaticOperand>| Constraint::In {
+            operand1: property.clone(),
+            operand2: values,
+        };
+
+        let empty = make_in(Vec::new());
+        let single = make_in(vec![literal(1)]);
+        assert!(empty.java_equals(&make_in(Vec::new())));
+        assert!(!empty.java_equals(&single));
+        assert!(!single.java_equals(&empty));
+        assert_eq!(empty.java_hash_code(), property.java_hash_code());
+
+        let first: Vec<StaticOperand> = (0..100).map(literal).chain(Some(literal(42))).collect();
+        let reversed: Vec<StaticOperand> = (0..100).rev().map(literal).collect();
+        let modified: Vec<StaticOperand> = (1..=100).map(literal).collect();
+        let c1 = make_in(first);
+        let c2 = make_in(reversed);
+        let c3 = make_in(modified);
+        assert!(c1.java_equals(&c2));
+        assert!(!c1.java_equals(&c3));
+        assert_eq!(c1.java_hash_code(), c2.java_hash_code());
     }
 }

@@ -39,6 +39,7 @@
 //! `AND`/`OR`/`IN` text equals another class's (theirs start with `(` or
 //! hold ` in(`), so the equality here is symmetric where Java's is not.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -46,7 +47,7 @@ use crate::java::unicode::character;
 use crate::java_hash::{GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
 use crate::query::QueryError;
 use crate::query::model::ast::{
-    Constraint, DynamicOperand, JavaString, Ordering, Query, Statement, Union,
+    Constraint, DynamicOperand, JavaString, Ordering, Query, Statement, StaticOperand, Union,
 };
 use crate::query::model::settings::Settings;
 use crate::query::model::values::JavaText;
@@ -62,6 +63,10 @@ pub(super) const MEMBER_LIMIT: usize = 4000;
 /// Bounds exponential branch expansion even when distinct `OR` branches
 /// collapse to equal flattened `AND` keys in `Target::set`.
 const MAX_UNION_EXPANSION_STEPS: usize = MEMBER_LIMIT * 4;
+
+/// Maximum cumulative conversion work steps (`convert_or` insertions and
+/// `Key::java_equals` comparisons) to bound worst-case hash-collision scans.
+const MAX_UNION_WORK_STEPS: usize = 250_000;
 
 /// `java.lang.StringIndexOutOfBoundsException`.
 const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsException";
@@ -96,12 +101,9 @@ pub(crate) fn alternative(
         return Ok(None);
     };
     on_sized_thread(move || {
-        let mut conversion = Conversion {
-            settings,
-            hashes: HashMap::new(),
-        };
+        let mut conversion = Conversion::new(settings);
         let members = match conversion.convert(constraint) {
-            Err(TooManyUnion) => return Ok(None),
+            Err(TooManyUnion) | Ok(Members::Empty) => return Ok(None),
             Ok(Members::Oversized) => {
                 return Err(QueryError::refused(
                     STACK_DEPTH,
@@ -111,7 +113,8 @@ pub(crate) fn alternative(
                     ),
                 ));
             }
-            Ok(Members::Kept(members)) => members,
+            Ok(Members::Set(set)) => set.into_keys().collect::<Vec<_>>(),
+            Ok(Members::List(list)) => list,
         };
         if members.len() <= 1 {
             return Ok(None);
@@ -371,10 +374,135 @@ struct TooManyUnion;
 
 /// A conversion's set.
 enum Members<'a> {
-    /// The set in iteration order; empty for "no union".
-    Kept(Vec<Key<'a>>),
-    /// More than [`MEMBER_LIMIT`] distinct elements.
+    /// No union (empty conversion).
+    Empty,
+    /// A `HashSet` from `OrImpl`, kept directly so a parent `OrImpl` can
+    /// reuse it without quadratic copying.
+    Set(GenericJavaHashSet<Key<'a>>),
+    /// An ordered list from `AndImpl`.
+    List(Vec<Key<'a>>),
+    /// More than [`MEMBER_LIMIT`] distinct elements, or work budget exceeded.
     Oversized,
+}
+
+/// Borrowed wrapper for `StaticOperand` inside `GenericJavaHashSet` so
+/// `Constraint::In` set equality checks never clone operands.
+#[derive(Clone, Copy)]
+struct StaticOperandRef<'a>(&'a StaticOperand);
+
+impl JavaHashed for StaticOperandRef<'_> {
+    fn java_hash_code(&self) -> i32 {
+        self.0.java_hash_code()
+    }
+
+    fn java_equals(&self, other: &Self) -> bool {
+        self.0.java_equals(other.0)
+    }
+
+    fn java_compare_to(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        self.0.java_compare_to(other.0)
+    }
+}
+
+/// Prebuilt set and O(1) signature for a `Constraint::In`'s `operand2` values.
+struct InSetSignature<'a> {
+    unique_len: usize,
+    hash_sum: u64,
+    hash_xor: u64,
+    set: GenericJavaHashSet<StaticOperandRef<'a>>,
+}
+
+impl<'a> InSetSignature<'a> {
+    fn new(values: &'a [StaticOperand]) -> Self {
+        if values.is_empty() {
+            return Self {
+                unique_len: 0,
+                hash_sum: 0,
+                hash_xor: 0,
+                set: GenericJavaHashSet::new(),
+            };
+        }
+        let set = GenericJavaHashSet::copy_of_collection(values.iter().map(StaticOperandRef));
+        let mut hash_sum = 0_u64;
+        let mut hash_xor = 0_u64;
+        for elem in set.iter() {
+            let mixed = mix64(u64::from(elem.java_hash_code() as u32));
+            hash_sum = hash_sum.wrapping_add(mixed);
+            hash_xor ^= mixed;
+        }
+        Self {
+            unique_len: set.len(),
+            hash_sum,
+            hash_xor,
+            set,
+        }
+    }
+
+    fn matches_header(&self, other: &Self) -> bool {
+        self.unique_len == other.unique_len
+            && self.hash_sum == other.hash_sum
+            && self.hash_xor == other.hash_xor
+    }
+
+    fn matches_elements(&self, other: &Self) -> bool {
+        if self.unique_len == 0 {
+            return true;
+        }
+        other.set.iter().all(|value| self.set.contains(value))
+    }
+}
+
+fn mix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// Shared conversion context for cached `Constraint::In` signatures and
+/// cumulative work accounting.
+struct ConversionShared<'a> {
+    in_sigs: RefCell<HashMap<*const Constraint, Rc<InSetSignature<'a>>>>,
+    work_steps: Cell<usize>,
+}
+
+impl<'a> ConversionShared<'a> {
+    fn new() -> Self {
+        Self {
+            in_sigs: RefCell::new(HashMap::new()),
+            work_steps: Cell::new(0),
+        }
+    }
+
+    fn in_signature(
+        &self,
+        constraint: &'a Constraint,
+        values: &'a [StaticOperand],
+    ) -> Rc<InSetSignature<'a>> {
+        let address: *const Constraint = constraint;
+        if let Some(existing) = self.in_sigs.borrow().get(&address).cloned() {
+            return existing;
+        }
+        let built = Rc::new(InSetSignature::new(values));
+        self.in_sigs
+            .borrow_mut()
+            .insert(address, Rc::clone(&built));
+        built
+    }
+
+    fn record_work(&self, steps: usize) -> bool {
+        let current = self.work_steps.get();
+        if current > MAX_UNION_WORK_STEPS {
+            return true;
+        }
+        let next = current.saturating_add(steps);
+        self.work_steps.set(next);
+        next > MAX_UNION_WORK_STEPS
+    }
+
+    fn work_exceeded(&self) -> bool {
+        self.work_steps.get() > MAX_UNION_WORK_STEPS
+    }
 }
 
 /// A constraint of the conversion: one of the parsed tree, or an `AND`
@@ -420,13 +548,37 @@ impl<'a> Node<'a> {
     }
 
     /// Oak's `equals`, with `self` the receiver.
-    fn equals(&self, other: &Self) -> bool {
+    fn equals(&self, other: &Self, shared: &ConversionShared<'a>) -> bool {
         match (self.and_items(), other.and_items()) {
             (Some(mine), Some(theirs)) => {
-                mine.len() == theirs.len() && mine.iter().zip(&theirs).all(|(a, b)| a.equals(b))
+                mine.len() == theirs.len()
+                    && mine
+                        .iter()
+                        .zip(&theirs)
+                        .all(|(a, b)| a.equals(b, shared))
             }
             (Some(_), None) | (None, Some(_)) => false,
             (None, None) => match (self, other) {
+                (
+                    Self::Tree(
+                        my_tree @ Constraint::In {
+                            operand1: my_op1,
+                            operand2: my_op2,
+                        },
+                    ),
+                    Self::Tree(
+                        their_tree @ Constraint::In {
+                            operand1: their_op1,
+                            operand2: their_op2,
+                        },
+                    ),
+                ) => {
+                    let my_sig = shared.in_signature(my_tree, my_op2);
+                    let their_sig = shared.in_signature(their_tree, their_op2);
+                    my_sig.matches_header(&their_sig)
+                        && my_op1.java_equals(their_op1)
+                        && my_sig.matches_elements(&their_sig)
+                }
                 (Self::Tree(mine), Self::Tree(theirs)) => mine.java_equals(theirs),
                 _ => false,
             },
@@ -434,11 +586,14 @@ impl<'a> Node<'a> {
     }
 }
 
-/// A set element: a node and its hash.
+/// A set element: a node, its hash, optional cached `Constraint::In`
+/// signature, and shared conversion work context.
 #[derive(Clone)]
 struct Key<'a> {
     node: Node<'a>,
     hash: i32,
+    in_sig: Option<Rc<InSetSignature<'a>>>,
+    shared: Rc<ConversionShared<'a>>,
 }
 
 impl JavaHashed for Key<'_> {
@@ -447,7 +602,27 @@ impl JavaHashed for Key<'_> {
     }
 
     fn java_equals(&self, other: &Self) -> bool {
-        self.node.equals(&other.node)
+        if self.shared.record_work(1) {
+            return false;
+        }
+        if let (Some(mine), Some(theirs)) = (&self.in_sig, &other.in_sig) {
+            let (
+                Node::Tree(Constraint::In {
+                    operand1: my_op1, ..
+                }),
+                Node::Tree(Constraint::In {
+                    operand1: their_op1,
+                    ..
+                }),
+            ) = (&self.node, &other.node)
+            else {
+                unreachable!("in_sig is only populated for Constraint::In");
+            };
+            return mine.matches_header(theirs)
+                && my_op1.java_equals(their_op1)
+                && mine.matches_elements(theirs);
+        }
+        self.node.equals(&other.node, &self.shared)
     }
 }
 
@@ -459,13 +634,23 @@ struct Target<'a> {
 }
 
 /// One `convertToUnion()` of a parsed constraint.
-struct Conversion<'s> {
+struct Conversion<'s, 'a> {
     settings: &'s Settings,
     /// The parsed constraints' hashes, by address.
     hashes: HashMap<*const Constraint, i32>,
+    /// Shared `Constraint::In` signatures and cumulative work counter.
+    shared: Rc<ConversionShared<'a>>,
 }
 
-impl Conversion<'_> {
+impl<'s, 'a> Conversion<'s, 'a> {
+    fn new(settings: &'s Settings) -> Self {
+        Self {
+            settings,
+            hashes: HashMap::new(),
+            shared: Rc::new(ConversionShared::new()),
+        }
+    }
+
     /// `hashCode()` of a parsed constraint.
     fn tree_hash(&mut self, constraint: &Constraint) -> i32 {
         let address: *const Constraint = constraint;
@@ -484,16 +669,27 @@ impl Conversion<'_> {
         hash
     }
 
-    fn key<'a>(&mut self, node: Node<'a>) -> Key<'a> {
+    fn key(&mut self, node: Node<'a>) -> Key<'a> {
         let hash = match &node {
             Node::Tree(constraint) => self.tree_hash(constraint),
             Node::And(and) => and.hash,
         };
-        Key { node, hash }
+        let in_sig = match node {
+            Node::Tree(constraint @ Constraint::In { operand2, .. }) => {
+                Some(self.shared.in_signature(constraint, operand2))
+            }
+            _ => None,
+        };
+        Key {
+            node,
+            hash,
+            in_sig,
+            shared: Rc::clone(&self.shared),
+        }
     }
 
     /// `new AndImpl(items)`.
-    fn new_and<'a>(&mut self, items: Vec<Node<'a>>) -> Node<'a> {
+    fn new_and(&mut self, items: Vec<Node<'a>>) -> Node<'a> {
         let mut hash = 1i32;
         for item in &items {
             let item_hash = match item {
@@ -506,77 +702,137 @@ impl Conversion<'_> {
     }
 
     /// `convertToUnion()` of a parsed constraint.
-    fn convert<'a>(&mut self, constraint: &'a Constraint) -> Result<Members<'a>, TooManyUnion> {
+    fn convert(&mut self, constraint: &'a Constraint) -> Result<Members<'a>, TooManyUnion> {
         match constraint {
             Constraint::Or(children) => self.convert_or(children),
             Constraint::And(children) => self.convert_and(constraint, children),
-            _ => Ok(Members::Kept(Vec::new())),
+            _ => Ok(Members::Empty),
         }
     }
 
     /// `OrImpl.convertToUnion()`.
-    fn convert_or<'a>(&mut self, children: &'a [Constraint]) -> Result<Members<'a>, TooManyUnion> {
-        let mut result = GenericJavaHashSet::new();
+    fn convert_or(&mut self, children: &'a [Constraint]) -> Result<Members<'a>, TooManyUnion> {
+        if self.shared.work_exceeded() {
+            return Ok(Members::Oversized);
+        }
+        let mut result: Option<GenericJavaHashSet<Key<'a>>> = None;
         let mut oversized = false;
         for child in children {
             let converted = self.convert(child)?;
             if oversized {
                 continue;
             }
-            match converted {
-                Members::Kept(members) if members.is_empty() => {
-                    result.insert(self.key(Node::Tree(child)));
-                }
-                Members::Kept(members) => {
-                    result.add_all(members);
-                }
-                Members::Oversized => oversized = true,
-            }
-            if result.len() > MEMBER_LIMIT {
-                oversized = true;
-            }
+            oversized = self.merge_or_child(child, converted, &mut result);
             if oversized {
-                result = GenericJavaHashSet::new();
+                result = None;
             }
         }
         Ok(if oversized {
             Members::Oversized
         } else {
-            Members::Kept(result.into_keys().collect())
+            match result {
+                Some(set) if !set.is_empty() => Members::Set(set),
+                _ => Members::Empty,
+            }
         })
     }
 
+    fn merge_or_child(
+        &mut self,
+        child: &'a Constraint,
+        converted: Members<'a>,
+        result: &mut Option<GenericJavaHashSet<Key<'a>>>,
+    ) -> bool {
+        match converted {
+            Members::Empty => self.insert_or_child(child, result),
+            Members::Set(set) if set.is_empty() => self.insert_or_child(child, result),
+            Members::Set(set) => {
+                let Some(target) = result else {
+                    *result = Some(set);
+                    return self.shared.work_exceeded()
+                        || result.as_ref().is_some_and(|s| s.len() > MEMBER_LIMIT);
+                };
+                self.insert_or_many(set.into_keys(), target)
+            }
+            Members::List(members) if members.is_empty() => self.insert_or_child(child, result),
+            Members::List(members) => {
+                let target = result.get_or_insert_with(GenericJavaHashSet::new);
+                self.insert_or_many(members, target)
+            }
+            Members::Oversized => true,
+        }
+    }
+
+    fn insert_or_child(
+        &mut self,
+        child: &'a Constraint,
+        result: &mut Option<GenericJavaHashSet<Key<'a>>>,
+    ) -> bool {
+        let key = self.key(Node::Tree(child));
+        let target = result.get_or_insert_with(GenericJavaHashSet::new);
+        if self.shared.record_work(1) {
+            return true;
+        }
+        target.insert(key);
+        self.shared.work_exceeded() || target.len() > MEMBER_LIMIT
+    }
+
+    fn insert_or_many(
+        &self,
+        keys: impl IntoIterator<Item = Key<'a>>,
+        target: &mut GenericJavaHashSet<Key<'a>>,
+    ) -> bool {
+        for member in keys {
+            if self.shared.record_work(1) {
+                return true;
+            }
+            target.insert(member);
+            if self.shared.work_exceeded() || target.len() > MEMBER_LIMIT {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn push_non_union(&mut self, child: &'a Constraint, non_union: &mut Vec<Key<'a>>) {
+        let key = self.key(Node::Tree(child));
+        if non_union.len() < 2
+            && !non_union
+                .iter()
+                .any(|old| old.hash == key.hash && key.java_equals(old))
+        {
+            non_union.push(key);
+        }
+    }
+
     /// `AndImpl.convertToUnion()`.
-    fn convert_and<'a>(
+    fn convert_and(
         &mut self,
         this: &'a Constraint,
         children: &'a [Constraint],
     ) -> Result<Members<'a>, TooManyUnion> {
+        if self.shared.work_exceeded() {
+            return Ok(Members::Oversized);
+        }
         let mut union = JavaLinkedHashSet::new();
         // `nonUnion`: only whether it holds exactly one element matters.
         let mut non_union: Vec<Key<'a>> = Vec::new();
         for child in children {
             match self.convert(child)? {
-                Members::Kept(members) if members.is_empty() => {
-                    let key = self.key(Node::Tree(child));
-                    if non_union.len() < 2
-                        && !non_union
-                            .iter()
-                            .any(|old| old.hash == key.hash && key.java_equals(old))
-                    {
-                        non_union.push(key);
-                    }
+                Members::Empty => self.push_non_union(child, &mut non_union),
+                Members::Set(set) if set.is_empty() => {
+                    self.push_non_union(child, &mut non_union);
                 }
-                Members::Kept(members) => {
-                    for member in members {
-                        union.insert(member);
-                    }
-                    if union.len() > self.settings.max_union {
-                        return Err(TooManyUnion);
-                    }
+                Members::List(members) if members.is_empty() => {
+                    self.push_non_union(child, &mut non_union);
                 }
+                Members::Set(set) => self.extend_and_union(set.into_keys(), &mut union)?,
+                Members::List(members) => self.extend_and_union(members, &mut union)?,
                 // More than `MAX_UNION` at once.
                 Members::Oversized => return Err(TooManyUnion),
+            }
+            if self.shared.work_exceeded() {
+                return Ok(Members::Oversized);
             }
         }
         if !union.is_empty() && non_union.len() == 1 {
@@ -588,10 +844,10 @@ impl Conversion<'_> {
                     self.key(and)
                 })
                 .collect();
-            return Ok(Members::Kept(result));
+            return Ok(Members::List(result));
         }
         if !self.settings.sql2_optimisation_2 {
-            return Ok(Members::Kept(Vec::new()));
+            return Ok(Members::Empty);
         }
         let mut target = Target {
             set: JavaLinkedHashSet::new(),
@@ -602,16 +858,35 @@ impl Conversion<'_> {
         if target.oversized {
             return Ok(Members::Oversized);
         }
-        Ok(Members::Kept(if target.set.len() == 1 {
-            Vec::new()
+        Ok(if target.set.len() == 1 {
+            Members::Empty
         } else {
-            target.set.into_keys().collect()
-        }))
+            Members::List(target.set.into_keys().collect())
+        })
+    }
+
+    fn extend_and_union(
+        &self,
+        members: impl IntoIterator<Item = Key<'a>>,
+        union: &mut JavaLinkedHashSet<Key<'a>>,
+    ) -> Result<(), TooManyUnion> {
+        for member in members {
+            union.insert(member);
+            if union.len() > self.settings.max_union {
+                return Err(TooManyUnion);
+            }
+            if self.shared.work_exceeded() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// `AndImpl.addToUnionList(target)` of the `AND` `this`.
-    fn add_to_union_list<'a>(&mut self, this: Node<'a>, target: &mut Target<'a>) {
-        if target.oversized {
+    fn add_to_union_list(&mut self, this: Node<'a>, target: &mut Target<'a>) {
+        if target.oversized || self.shared.work_exceeded() {
+            target.oversized = true;
+            target.set = JavaLinkedHashSet::new();
             return;
         }
         target.steps += 1;
@@ -627,7 +902,13 @@ impl Conversion<'_> {
             let mut seen = JavaLinkedHashSet::new();
             for child in children {
                 // An equal child adds what the first one added.
-                if !seen.insert(self.key(Node::Tree(child))) {
+                let inserted = seen.insert(self.key(Node::Tree(child)));
+                if self.shared.work_exceeded() {
+                    target.oversized = true;
+                    target.set = JavaLinkedHashSet::new();
+                    return;
+                }
+                if !inserted {
                     continue;
                 }
                 let mut members = first.to_vec();
@@ -642,7 +923,7 @@ impl Conversion<'_> {
         }
         let key = self.key(this);
         target.set.insert(key);
-        if target.set.len() > MEMBER_LIMIT {
+        if target.set.len() > MEMBER_LIMIT || self.shared.work_exceeded() {
             target.oversized = true;
             target.set = JavaLinkedHashSet::new();
         }
@@ -652,7 +933,7 @@ impl Conversion<'_> {
     /// no other `OR` is found; otherwise a new `AND` of the flattened
     /// children (`getAllAndConditions`) with the first `OR` among all but
     /// the last moved last.
-    fn pull_or_right<'a>(&mut self, this: &Node<'a>) -> Node<'a> {
+    fn pull_or_right(&mut self, this: &Node<'a>) -> Node<'a> {
         let items = this.and_items().expect("an AND");
         if items.last().and_then(Node::or_children).is_some() {
             return this.clone();
@@ -837,5 +1118,139 @@ mod tests {
             Ok(())
         })
         .expect("sized thread succeeds");
+    }
+
+    fn union_branch_count(statement: &Statement) -> usize {
+        let mut count = 1usize;
+        let mut cursor = statement;
+        while let Statement::Union(union) = cursor {
+            count += 1;
+            cursor = &union.right;
+        }
+        count
+    }
+
+    fn left_deep_in_query(terms: usize, operands_per_in: usize) -> Query {
+        use crate::query::model::values::{PropertyValue, Value};
+
+        let prop = DynamicOperand::PropertyValue {
+            selector_name: "nt:base".into(),
+            property_name: "a".into(),
+            property_type: None,
+        };
+        let make_in = |idx: usize| -> Constraint {
+            let base = (idx * operands_per_in) as i64;
+            let operand2 = (0..operands_per_in)
+                .map(|offset| {
+                    StaticOperand::Literal(PropertyValue::single(
+                        PropertyType::Long,
+                        Value::Long(base + offset as i64),
+                    ))
+                })
+                .collect();
+            Constraint::In {
+                operand1: prop.clone(),
+                operand2,
+            }
+        };
+        let mut expr = make_in(0);
+        for idx in 1..terms {
+            expr = Constraint::Or(vec![expr, make_in(idx)]);
+        }
+        let mut parsed = parse_query("select * from [nt:base] where [a] = 0");
+        parsed.constraint = Some(expr);
+        parsed
+    }
+
+    #[test]
+    fn left_deep_in_or_chain_completes_quickly_without_cubic_blowup() {
+        // 500 distinct IN terms on the same property (50 operands each) stay within
+        // the work budget and convert to a 500-branch union without copying or
+        // operand cloning.
+        let small = left_deep_in_query(500, 50);
+        let started_small = std::time::Instant::now();
+        let union = alternative(&small, &Settings::IMAGE)
+            .expect("500-term IN OR stays within work budget")
+            .expect("produces a union");
+        assert!(
+            started_small.elapsed() < std::time::Duration::from_secs(2),
+            "500-term left-deep IN OR took {:?}",
+            started_small.elapsed()
+        );
+        assert_eq!(union_branch_count(&union), 500);
+
+        // 2,000 distinct IN terms on the same property (50 operands each): completes
+        // quickly without O(N^3 * M) blowup and stops cleanly at the work budget.
+        let large = left_deep_in_query(2_000, 50);
+        let started_large = std::time::Instant::now();
+        let err = alternative(&large, &Settings::IMAGE).unwrap_err();
+        assert_eq!(err.refusal, Some(STACK_DEPTH));
+        assert!(
+            started_large.elapsed() < std::time::Duration::from_secs(2),
+            "2000-term left-deep IN OR took {:?}",
+            started_large.elapsed()
+        );
+    }
+
+    #[test]
+    fn crafted_hash_colliding_or_chain_returns_stack_depth() {
+        use crate::query::model::ast::Operator;
+        use crate::query::model::values::{PropertyValue, Value};
+
+        let prop = DynamicOperand::PropertyValue {
+            selector_name: "nt:base".into(),
+            property_name: "a".into(),
+            property_type: None,
+        };
+        // `"Aa".hashCode() == "BB".hashCode()`, so 2^11 = 2,048 distinct 22-char
+        // strings share the exact same Java String hash and Constraint hash.
+        let make_colliding_comparison = |bits: usize| -> Constraint {
+            let mut literal = String::with_capacity(22);
+            for bit in 0..11 {
+                literal.push_str(if (bits >> bit) & 1 == 0 { "Aa" } else { "BB" });
+            }
+            Constraint::Comparison {
+                operand1: prop.clone(),
+                operator: Operator::Equal,
+                operand2: StaticOperand::Literal(PropertyValue::single(
+                    PropertyType::String,
+                    Value::String(literal.into()),
+                )),
+            }
+        };
+
+        let first = make_colliding_comparison(0);
+        let second = make_colliding_comparison(1);
+        assert_eq!(first.java_hash_code(), second.java_hash_code());
+
+        let mut expr = first;
+        for idx in 1..2_000 {
+            expr = Constraint::Or(vec![expr, make_colliding_comparison(idx)]);
+        }
+        let mut parsed = parse_query("select * from [nt:base] where [a] = 'x'");
+        parsed.constraint = Some(expr);
+
+        let started = std::time::Instant::now();
+        let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
+        assert_eq!(err.refusal, Some(STACK_DEPTH));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "hash-colliding OR chain took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn in_set_signature_deduplicates_reordered_and_duplicate_operands() {
+        let parsed = parse_query(
+            "select * from [nt:base] where \
+             ([a] in(1, 2, 1) and [b] = 1) or \
+             ([a] in(2, 1) and [b] = 1) or \
+             ([a] in(1, 3) and [b] = 1)",
+        );
+        let union = alternative(&parsed, &Settings::IMAGE)
+            .expect("normalises cleanly")
+            .expect("produces a union");
+        assert_eq!(union_branch_count(&union), 2);
     }
 }
