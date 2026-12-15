@@ -878,11 +878,15 @@ fn duplicate_and_overflow_doc_deltas_return_corrupt_error() {
         .map(|_| Document::new().with(field("f", IndexOptions::Documents, tokens(&["a"]))))
         .collect();
     let directory = written(SegmentCodec::Oak, &docs);
-    let cfe = directory.files.get("_0.cfe").expect(".cfe");
-    let cfs = directory.files.get("_0.cfs").expect(".cfs");
+    let entries_bytes = directory.files.get("_0.cfe").expect(".cfe");
+    let compound_bytes = directory.files.get("_0.cfs").expect(".cfs");
     let toc = read_table_of_contents(
-        &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
-        cfs.len() as i64,
+        &mut Reader::new(
+            std::io::Cursor::new(entries_bytes),
+            "_0.cfe",
+            entries_bytes.len() as u64,
+        ),
+        compound_bytes.len() as i64,
     )
     .expect("toc");
     let doc_entry = toc
@@ -923,11 +927,15 @@ fn duplicate_and_overflow_doc_deltas_return_corrupt_error() {
         .map(|_| Document::new().with(field("f", IndexOptions::Documents, tokens(&["a"]))))
         .collect();
     let mut ovf_dir = written(SegmentCodec::Oak, &docs_128);
-    let cfe = ovf_dir.files.get("_0.cfe").expect(".cfe");
-    let cfs = ovf_dir.files.get("_0.cfs").expect(".cfs");
+    let entries_bytes = ovf_dir.files.get("_0.cfe").expect(".cfe");
+    let compound_bytes = ovf_dir.files.get("_0.cfs").expect(".cfs");
     let toc = read_table_of_contents(
-        &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
-        cfs.len() as i64,
+        &mut Reader::new(
+            std::io::Cursor::new(entries_bytes),
+            "_0.cfe",
+            entries_bytes.len() as u64,
+        ),
+        compound_bytes.len() as i64,
     )
     .expect("toc");
     let doc_entry = toc

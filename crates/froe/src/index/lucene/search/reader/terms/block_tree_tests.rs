@@ -62,11 +62,15 @@ fn segment_with_crafted_tim(label: &str, tim_bytes: &[u8]) -> (MemoryDirectory, 
         .expect("commit")
         .expect("some commit");
     let mut entry = composite.leaves()[0].entry().clone();
-    let cfe = dir.files.get("_0.cfe").expect(".cfe");
-    let cfs = dir.files.get("_0.cfs").expect(".cfs");
+    let entries_bytes = dir.files.get("_0.cfe").expect(".cfe");
+    let compound_bytes = dir.files.get("_0.cfs").expect(".cfs");
     let toc = read_table_of_contents(
-        &mut Reader::new(std::io::Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
-        cfs.len() as i64,
+        &mut Reader::new(
+            std::io::Cursor::new(entries_bytes),
+            "_0.cfe",
+            entries_bytes.len() as u64,
+        ),
+        compound_bytes.len() as i64,
     )
     .expect("toc");
 
@@ -79,7 +83,7 @@ fn segment_with_crafted_tim(label: &str, tim_bytes: &[u8]) -> (MemoryDirectory, 
         } else {
             let start = usize::try_from(toc_entry.offset).expect("offset");
             let len = usize::try_from(toc_entry.length).expect("len");
-            cfs[start..start + len].to_vec()
+            compound_bytes[start..start + len].to_vec()
         };
         si_files.push(full_name.clone());
         loose_files.insert(full_name, bytes);
