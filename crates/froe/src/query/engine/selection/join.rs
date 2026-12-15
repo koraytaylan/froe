@@ -15,6 +15,7 @@
 //! the selectors behind the [`Selectors`] trait, which
 //! `run-the-engine` (task 1338) implements with `SelectorImpl`.
 
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::query::QueryError;
@@ -24,6 +25,11 @@ use crate::query::model::filter::Filter;
 use crate::query::model::values::conversion::{BinaryContent, ILLEGAL_ARGUMENT, NULL_POINTER};
 
 use super::SelectorExecutionPlan;
+
+/// The most inner-join selectors [`JoinTree::prepare_query`] accepts before
+/// refusing (`R-query-heap`), bounding both greedy planning and join-tree
+/// depth.
+const MAX_INNER_JOIN_SELECTORS: usize = 64;
 
 /// The helpful `NullPointerException` of `QueryImpl.prepare` when no join
 /// condition links the next source (QE §8.4: `a INNER JOIN b LEFT OUTER
@@ -241,39 +247,43 @@ impl JoinTree {
     /// a left outer join's left side only, a right outer join's (not yet
     /// rewritten) right side only.
     pub(crate) fn inner_join_selectors(&self, source: Source) -> Vec<usize> {
-        match source {
-            Source::Selector(selector) => vec![selector],
-            Source::Join(join) => {
-                let node = &self.joins[join];
-                match node.join_type {
-                    JoinType::Inner => {
-                        let mut list = self.inner_join_selectors(node.left);
-                        list.extend(self.inner_join_selectors(node.right));
-                        list
+        let mut list = Vec::new();
+        let mut stack = vec![source];
+        while let Some(current) = stack.pop() {
+            match current {
+                Source::Selector(selector) => list.push(selector),
+                Source::Join(join) => {
+                    let node = &self.joins[join];
+                    match node.join_type {
+                        JoinType::Inner => {
+                            stack.push(node.right);
+                            stack.push(node.left);
+                        }
+                        JoinType::LeftOuter => stack.push(node.left),
+                        JoinType::RightOuter => stack.push(node.right),
                     }
-                    JoinType::LeftOuter => self.inner_join_selectors(node.left),
-                    JoinType::RightOuter => self.inner_join_selectors(node.right),
                 }
             }
         }
+        list
     }
 
     /// `getInnerJoinConditions()`: an inner join's own condition, then its
     /// left side's and its right side's; nothing for an outer join.
     pub(crate) fn inner_join_conditions(&self, source: Source) -> Vec<JoinCondition> {
-        match source {
-            Source::Selector(_) => Vec::new(),
-            Source::Join(join) => {
+        let mut list = Vec::new();
+        let mut stack = vec![source];
+        while let Some(current) = stack.pop() {
+            if let Source::Join(join) = current {
                 let node = &self.joins[join];
-                if node.join_type != JoinType::Inner {
-                    return Vec::new();
+                if node.join_type == JoinType::Inner {
+                    list.push(node.condition.clone());
+                    stack.push(node.right);
+                    stack.push(node.left);
                 }
-                let mut list = vec![node.condition.clone()];
-                list.extend(self.inner_join_conditions(node.left));
-                list.extend(self.inner_join_conditions(node.right));
-                list
             }
         }
+        list
     }
 
     /// `QueryImpl.prepare()` (QE §3.2): one inner source is prepared as it
@@ -283,8 +293,10 @@ impl JoinTree {
     ///
     /// # Errors
     ///
-    /// What planning raises, or the `NullPointerException` Oak throws when
-    /// no join condition links a remaining source (QE §8.4).
+    /// What planning raises, `R-query-heap` when the inner-join selector
+    /// count exceeds [`MAX_INNER_JOIN_SELECTORS`], or the
+    /// `NullPointerException` Oak throws when no join condition links a
+    /// remaining source (QE §8.4).
     pub(crate) fn prepare_query(
         &mut self,
         selectors: &mut dyn Selectors,
@@ -293,7 +305,15 @@ impl JoinTree {
             return Ok(prepared);
         }
         let mut sources = self.inner_join_selectors(self.root);
-        let conditions = self.inner_join_conditions(self.root);
+        if sources.len() > MAX_INNER_JOIN_SELECTORS {
+            return Err(QueryError::refused(
+                "R-query-heap",
+                format!(
+                    "inner join has {} selectors, exceeding limit of {MAX_INNER_JOIN_SELECTORS}",
+                    sources.len()
+                ),
+            ));
+        }
         if sources.len() <= 1 {
             let cost = self.prepare(self.root, selectors)?.cost();
             let prepared = Prepared {
@@ -303,33 +323,33 @@ impl JoinTree {
             self.prepared = Some(prepared);
             return Ok(prepared);
         }
+        let conditions = self.inner_join_conditions(self.root);
+        let selector_names: HashMap<usize, String> = sources
+            .iter()
+            .map(|&selector| (selector, selectors.name(selector).to_owned()))
+            .collect();
+        let conditions_by_selector = index_conditions(&conditions);
+        let mut joined_selectors: Vec<usize> = Vec::with_capacity(sources.len());
         let mut result: Option<Source> = None;
         // The query is only slow if every join order tried is.
         let mut potentially_slow_join = true;
         while !sources.is_empty() {
-            let mut best_index = 0;
-            let mut best_cost = f64::INFINITY;
-            let mut best: Option<(Source, ExecutionPlan)> = None;
-            for (i, &last) in sources.iter().enumerate() {
-                let Some(test) = self.build_join(result, last, &conditions, selectors) else {
-                    continue;
-                };
-                let test_plan = self.prepare(test, selectors)?;
-                let cost = test_plan.cost();
-                if best.is_none() || cost < best_cost {
-                    best = Some((test, test_plan));
-                    best_cost = cost;
-                    best_index = i;
-                }
-                if !selectors.potentially_slow() {
-                    potentially_slow_join = false;
-                }
-                self.unprepare(test, selectors);
-            }
-            sources.remove(best_index);
-            let Some((best, best_plan)) = best else {
-                return Err(QueryError::new(NULL_POINTER, NO_JOIN_CONDITION));
-            };
+            let old_names: HashSet<&str> = joined_selectors
+                .iter()
+                .map(|selector| selector_names[selector].as_str())
+                .collect();
+            let (best_index, best, best_plan) = self.pick_best_join_candidate(
+                result,
+                &sources,
+                &selector_names,
+                &old_names,
+                &conditions,
+                &conditions_by_selector,
+                selectors,
+                &mut potentially_slow_join,
+            )?;
+            let chosen = sources.remove(best_index);
+            joined_selectors.push(chosen);
             result = Some(best);
             self.prepare_with(best, &best_plan, selectors)?;
         }
@@ -344,6 +364,54 @@ impl JoinTree {
         Ok(prepared)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "keeps greedy candidate selection linear per round without extra wrapper types"
+    )]
+    fn pick_best_join_candidate(
+        &mut self,
+        result: Option<Source>,
+        sources: &[usize],
+        selector_names: &HashMap<usize, String>,
+        old_names: &HashSet<&str>,
+        conditions: &[JoinCondition],
+        conditions_by_selector: &HashMap<&str, Vec<usize>>,
+        selectors: &mut dyn Selectors,
+        potentially_slow_join: &mut bool,
+    ) -> Result<(usize, Source, ExecutionPlan), QueryError> {
+        let mut best_index = 0;
+        let mut best_cost = f64::INFINITY;
+        let mut best: Option<(Source, ExecutionPlan)> = None;
+        for (i, &last) in sources.iter().enumerate() {
+            let last_name = selector_names[&last].as_str();
+            let Some(test) = self.build_join(
+                result,
+                last,
+                last_name,
+                old_names,
+                conditions,
+                conditions_by_selector,
+            ) else {
+                continue;
+            };
+            let test_plan = self.prepare(test, selectors)?;
+            let cost = test_plan.cost();
+            if best.is_none() || cost < best_cost {
+                best = Some((test, test_plan));
+                best_cost = cost;
+                best_index = i;
+            }
+            if !selectors.potentially_slow() {
+                *potentially_slow_join = false;
+            }
+            self.unprepare(test, selectors);
+        }
+        let Some((best, best_plan)) = best else {
+            return Err(QueryError::new(NULL_POINTER, NO_JOIN_CONDITION));
+        };
+        Ok((best_index, best, best_plan))
+    }
+
     /// `QueryImpl.buildJoin(result, last, conditions)`: `last` alone at
     /// first, then `result INNER JOIN last` on the first condition that
     /// `last` makes evaluable, or `None` when there is none.
@@ -351,22 +419,26 @@ impl JoinTree {
         &mut self,
         result: Option<Source>,
         last: usize,
+        last_name: &str,
+        old_names: &HashSet<&str>,
         conditions: &[JoinCondition],
-        selectors: &dyn Selectors,
+        conditions_by_selector: &HashMap<&str, Vec<usize>>,
     ) -> Option<Source> {
         let Some(result) = result else {
             return Some(Source::Selector(last));
         };
-        let old: Vec<&str> = self
-            .inner_join_selectors(result)
-            .into_iter()
-            .map(|selector| selectors.name(selector))
-            .collect();
-        let mut new = old.clone();
-        new.push(selectors.name(last));
-        let condition = conditions
+        if old_names.contains(last_name) {
+            return None;
+        }
+        let candidate_indices = conditions_by_selector.get(last_name)?;
+        let condition = candidate_indices
             .iter()
-            .find(|condition| !can_evaluate(condition, &old) && can_evaluate(condition, &new))?
+            .map(|&index| &conditions[index])
+            .find(|condition| {
+                let (first, second) = condition_selectors(condition);
+                let other = if first == last_name { second } else { first };
+                other == last_name || old_names.contains(other)
+            })?
             .clone();
         Some(self.push(JoinNode::new(
             result,
@@ -634,10 +706,9 @@ impl JoinTree {
     }
 }
 
-/// `JoinConditionImpl.canEvaluate(available)`: both selectors the
-/// condition names are available.
-fn can_evaluate(condition: &JoinCondition, available: &[&str]) -> bool {
-    let (first, second) = match condition {
+/// The two selector names a join condition references.
+fn condition_selectors(condition: &JoinCondition) -> (&str, &str) {
+    match condition {
         JoinCondition::Equi {
             selector1,
             selector2,
@@ -647,14 +718,27 @@ fn can_evaluate(condition: &JoinCondition, available: &[&str]) -> bool {
             selector1,
             selector2,
             ..
-        } => (selector1, selector2),
-        JoinCondition::ChildNode { child, parent } => (child, parent),
+        } => (selector1.as_str(), selector2.as_str()),
+        JoinCondition::ChildNode { child, parent } => (child.as_str(), parent.as_str()),
         JoinCondition::DescendantNode {
             descendant,
             ancestor,
-        } => (descendant, ancestor),
-    };
-    available.contains(&first.as_str()) && available.contains(&second.as_str())
+        } => (descendant.as_str(), ancestor.as_str()),
+    }
+}
+
+/// Indexes `conditions` by referenced selector name while preserving
+/// `conditions` order within each selector's list.
+fn index_conditions(conditions: &[JoinCondition]) -> HashMap<&str, Vec<usize>> {
+    let mut indexed: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, condition) in conditions.iter().enumerate() {
+        let (first, second) = condition_selectors(condition);
+        indexed.entry(first).or_default().push(index);
+        if second != first {
+            indexed.entry(second).or_default().push(index);
+        }
+    }
+    indexed
 }
 
 /// `JoinConditionImpl.restrict(f)` applied: each [`JoinRestriction`] of
@@ -691,3 +775,202 @@ pub(crate) fn apply_join_restrictions(
 #[cfg(test)]
 #[path = "join_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod regression_tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::query::engine::selection::ChosenIndex;
+    use crate::query::indexes::property::test_support::filter;
+    use crate::query::model::filter::PathRestriction;
+    use crate::query::model::index_api::IndexPlan;
+
+    struct StubSelectors {
+        names: Vec<String>,
+        costs: Vec<(f64, f64)>,
+        plans: Vec<Option<Rc<SelectorExecutionPlan>>>,
+        conditions: Vec<Vec<JoinCondition>>,
+    }
+
+    impl StubSelectors {
+        fn new(items: &[(&str, f64, f64)]) -> Self {
+            let len = items.len();
+            Self {
+                names: items.iter().map(|(n, _, _)| (*n).to_owned()).collect(),
+                costs: items.iter().map(|(_, b, j)| (*b, *j)).collect(),
+                plans: vec![None; len],
+                conditions: vec![Vec::new(); len],
+            }
+        }
+    }
+
+    impl Selectors for StubSelectors {
+        fn name(&self, selector: usize) -> &str {
+            &self.names[selector]
+        }
+        fn prepare(&mut self, selector: usize) -> Result<Rc<SelectorExecutionPlan>, QueryError> {
+            if let Some(plan) = &self.plans[selector] {
+                return Ok(Rc::clone(plan));
+            }
+            let (base, joined) = self.costs[selector];
+            let peer_ready = self.conditions[selector].iter().any(|condition| {
+                let (a, b) = condition_selectors(condition);
+                let other = if a == self.names[selector] { b } else { a };
+                self.names
+                    .iter()
+                    .position(|n| n == other)
+                    .is_some_and(|i| self.plans[i].is_some())
+            });
+            let plan = Rc::new(SelectorExecutionPlan {
+                selector,
+                index: ChosenIndex::Traversal,
+                plan: IndexPlan::new("t".to_owned(), filter(PathRestriction::NoRestriction, "/")),
+                cost: if peer_ready { joined } else { base },
+            });
+            self.plans[selector] = Some(Rc::clone(&plan));
+            Ok(plan)
+        }
+        fn prepare_with(
+            &mut self,
+            selector: usize,
+            plan: Rc<SelectorExecutionPlan>,
+        ) -> Result<(), QueryError> {
+            self.plans[selector] = Some(plan);
+            Ok(())
+        }
+        fn unprepare(&mut self, selector: usize) {
+            self.plans[selector] = None;
+            self.conditions[selector].clear();
+        }
+        fn add_join_condition(&mut self, selector: usize, cond: &JoinCondition, _: bool) {
+            self.conditions[selector].push(cond.clone());
+        }
+        fn set_outer_join(&mut self, _: usize, _: bool, _: bool) {}
+        fn is_outer_join_right_hand_side(&self, _: usize) -> bool {
+            false
+        }
+        fn execute(&mut self, _: usize) -> Result<(), QueryError> {
+            Ok(())
+        }
+        fn next(&mut self, _: usize) -> Result<bool, QueryError> {
+            Ok(false)
+        }
+        fn evaluate_join(&mut self, _: &JoinCondition) -> Result<bool, QueryError> {
+            Ok(false)
+        }
+        fn potentially_slow(&self) -> bool {
+            false
+        }
+    }
+
+    fn build_chain_tree(count: usize) -> (JoinTree, StubSelectors) {
+        let names: Vec<String> = (0..count).map(|i| format!("s{i}")).collect();
+        let items: Vec<(&str, f64, f64)> = names.iter().map(|n| (n.as_str(), 10.0, 1.0)).collect();
+        let selectors = StubSelectors::new(&items);
+        let mut tree = JoinTree {
+            joins: Vec::with_capacity(count.saturating_sub(1)),
+            root: Source::Selector(0),
+            prepared: None,
+        };
+        let mut root = Source::Selector(0);
+        for i in 1..count {
+            let cond = JoinCondition::ChildNode {
+                child: names[i].clone(),
+                parent: names[i - 1].clone(),
+            };
+            root = tree.push(JoinNode::new(
+                root,
+                Source::Selector(i),
+                JoinType::Inner,
+                cond,
+            ));
+        }
+        tree.root = root;
+        (tree, selectors)
+    }
+
+    fn format_shape(tree: &JoinTree, selectors: &dyn Selectors, source: Source) -> String {
+        match source {
+            Source::Selector(idx) => selectors.name(idx).to_owned(),
+            Source::Join(idx) => format!(
+                "({} inner {})",
+                format_shape(tree, selectors, tree.joins[idx].left),
+                format_shape(tree, selectors, tree.joins[idx].right)
+            ),
+        }
+    }
+
+    #[test]
+    fn four_thousand_selector_inner_join_is_refused_with_r_query_heap() {
+        let (mut tree, mut selectors) = build_chain_tree(4_000);
+        let started = Instant::now();
+        let error = tree.prepare_query(&mut selectors).expect_err("refused");
+        assert_eq!(error.refusal, Some("R-query-heap"));
+        assert!(started.elapsed().as_secs_f64() < 1.0);
+    }
+
+    #[test]
+    fn inner_join_selector_cap_allows_limit_and_refuses_above() {
+        let (mut ok_tree, mut ok_selectors) = build_chain_tree(MAX_INNER_JOIN_SELECTORS);
+        assert!(ok_tree.prepare_query(&mut ok_selectors).is_ok());
+        let (mut over_tree, mut over_selectors) = build_chain_tree(MAX_INNER_JOIN_SELECTORS + 1);
+        let error = over_tree
+            .prepare_query(&mut over_selectors)
+            .expect_err("refused");
+        assert_eq!(error.refusal, Some("R-query-heap"));
+    }
+
+    #[test]
+    fn multi_way_join_preserves_greedy_order_and_ties() {
+        let same_bc = JoinCondition::SameNode {
+            selector1: "b".to_owned(),
+            selector2: "c".to_owned(),
+            selector2_path: ".".to_owned(),
+        };
+        let child = |c: &str, p: &str| JoinCondition::ChildNode {
+            child: c.to_owned(),
+            parent: p.to_owned(),
+        };
+        let mut tree = JoinTree {
+            joins: Vec::new(),
+            root: Source::Selector(0),
+            prepared: None,
+        };
+        let j_ab = tree.push(JoinNode::new(
+            Source::Selector(0),
+            Source::Selector(1),
+            JoinType::Inner,
+            child("b", "a"),
+        ));
+        let j_cd = tree.push(JoinNode::new(
+            Source::Selector(2),
+            Source::Selector(3),
+            JoinType::Inner,
+            child("d", "c"),
+        ));
+        tree.root = tree.push(JoinNode::new(j_ab, j_cd, JoinType::Inner, same_bc.clone()));
+        let mut selectors = StubSelectors::new(&[
+            ("a", 10.0, 10.0),
+            ("b", 10.0, 2.0),
+            ("c", 5.0, 5.0),
+            ("d", 10.0, 2.0),
+        ]);
+        let prepared = tree.prepare_query(&mut selectors).expect("prepared");
+        assert_eq!(prepared.cost.to_bits(), 33.0_f64.to_bits());
+        assert_eq!(
+            format_shape(&tree, &selectors, tree.root),
+            "(((c inner b) inner d) inner a)"
+        );
+        let Source::Join(r) = tree.root else {
+            panic!("join");
+        };
+        let Source::Join(cd) = tree.joins[r].left else {
+            panic!("join");
+        };
+        let Source::Join(cb) = tree.joins[cd].left else {
+            panic!("join");
+        };
+        assert_eq!(tree.joins[cb].condition, same_bc);
+    }
+}
