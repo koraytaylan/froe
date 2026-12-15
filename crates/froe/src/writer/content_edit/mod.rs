@@ -47,8 +47,8 @@ mod system;
 pub(crate) use system::{SessionNamespaces, SessionPath};
 mod tree;
 pub(crate) use tree::{
-    DataStore, ExternalBlobProblem, ExternalSource, external_content, external_source,
-    track_blob_identifiers, uses_external_blob_store,
+    DataStore, ExternalBlobProblem, ExternalSource, VerifiedRecord, external_content,
+    external_source, track_blob_identifiers, uses_external_blob_store,
 };
 mod users;
 mod version;

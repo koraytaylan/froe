@@ -652,3 +652,64 @@ fn existing_record_refuses_symlinks() {
         .expect_err("existing_record must refuse a symlink");
     assert!(error.to_string().contains("follows no link"), "{error}");
 }
+
+#[cfg(unix)]
+#[test]
+fn verified_record_reopen_rejects_swapped_file_and_symlink() {
+    use std::io::Read as _;
+
+    use super::{ExternalSource, external_source};
+
+    let scratch = Scratch::new("verified-record-toctou");
+    let root = scratch.0.join("root");
+    let outside = scratch.0.join("outside");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+
+    let payload = content(20_000);
+    let name = sha256(&payload);
+    let record = record_path(&root, &name);
+    std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+    std::fs::write(&record, &payload).unwrap();
+
+    let store = data_store(&root, 4096, false);
+    let ExternalSource::Record(verified) = external_source(Some(&store), &name).unwrap() else {
+        panic!("expected ExternalSource::Record");
+    };
+    assert_eq!(
+        verified.path(),
+        std::fs::canonicalize(&record).unwrap().as_path()
+    );
+    assert_eq!(verified.len(), payload.len() as u64);
+
+    let mut read_back = Vec::new();
+    verified
+        .open_verified()
+        .expect("untouched record reopens")
+        .read_to_end(&mut read_back)
+        .unwrap();
+    assert_eq!(read_back, payload);
+
+    // 1. Replace the record file with a different regular file at the same path.
+    let replacement = scratch.0.join("replacement.bin");
+    std::fs::write(&replacement, &payload).unwrap();
+    std::fs::rename(&replacement, &record).unwrap();
+    let error = verified
+        .open_verified()
+        .expect_err("reopening a replaced file must fail");
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    assert!(
+        error.to_string().contains("changed identity"),
+        "unexpected error: {error}"
+    );
+
+    // 2. Replace the record path with a symlink to an external file.
+    let external = outside.join("secret.bin");
+    std::fs::write(&external, &payload).unwrap();
+    std::fs::remove_file(&record).unwrap();
+    std::os::unix::fs::symlink(&external, &record).unwrap();
+    let error = verified
+        .open_verified()
+        .expect_err("reopening a symlinked record path must fail");
+    assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+}

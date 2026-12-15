@@ -649,17 +649,103 @@ pub(crate) fn external_content(
     Ok(bytes)
 }
 
+/// A data-store record opened and verified as a regular file, retaining
+/// its byte length and Unix `(dev, ino)` identity so later reopens reject
+/// symlinks and file replacements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct VerifiedRecord {
+    path: PathBuf,
+    len: u64,
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+}
+
+impl VerifiedRecord {
+    fn from_metadata(path: PathBuf, metadata: &std::fs::Metadata) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            Self {
+                path,
+                len: metadata.len(),
+                dev: metadata.dev(),
+                ino: metadata.ino(),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            Self {
+                path,
+                len: metadata.len(),
+            }
+        }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(crate) const fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub(crate) fn matches_metadata(&self, metadata: &std::fs::Metadata) -> bool {
+        if !metadata.file_type().is_file() || metadata.len() != self.len {
+            return false;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            if (metadata.dev(), metadata.ino()) != (self.dev, self.ino) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(crate) fn open_verified(&self) -> std::io::Result<File> {
+        let file = open_nofollow(&self.path)?;
+        let metadata = file.metadata()?;
+        if !metadata.file_type().is_file() {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                format!(
+                    "{} is not a regular file; froe follows no link outside the data store",
+                    self.path.display()
+                ),
+            ));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt as _;
+            if (metadata.dev(), metadata.ino()) != (self.dev, self.ino) {
+                return Err(std::io::Error::new(
+                    ErrorKind::InvalidInput,
+                    format!(
+                        "{} changed identity after verification",
+                        self.path.display()
+                    ),
+                ));
+            }
+        }
+        Ok(file)
+    }
+}
+
 /// Where the content of the existing external binary `identifier` is, for
-/// a reader that seeks: an in-memory `0x` id's bytes, or the path of its
+/// a reader that seeks: an in-memory `0x` id's bytes, or its verified
 /// record in the named data store.
+#[derive(Debug)]
 pub(crate) enum ExternalSource {
     /// An in-memory id's content.
     InMemory(Vec<u8>),
-    /// A data-store record file.
-    Record(PathBuf),
+    /// A verified data-store record file.
+    Record(VerifiedRecord),
 }
 
-/// [`external_content`] without reading a record: its path instead.
+/// [`external_content`] without reading a record: its verified record instead.
 pub(crate) fn external_source(
     data_store: Option<&DataStore>,
     identifier: &str,
@@ -667,8 +753,10 @@ pub(crate) fn external_source(
     if let Some(content) = in_memory_content(identifier) {
         return Ok(ExternalSource::InMemory(content));
     }
-    let (path, _, _) = open_verified_record(data_store, identifier)?;
-    Ok(ExternalSource::Record(path))
+    let (path, _, metadata) = open_verified_record(data_store, identifier)?;
+    Ok(ExternalSource::Record(VerifiedRecord::from_metadata(
+        path, &metadata,
+    )))
 }
 
 /// `DataStoreBlobStore.getBlobLength`: the length a `#length` id carries,

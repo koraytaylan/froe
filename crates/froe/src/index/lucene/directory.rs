@@ -432,7 +432,7 @@ enum Chunk {
     /// An in-memory `0x` id's bytes.
     InMemory(std::sync::Arc<[u8]>),
     /// A record of the named data store.
-    Record(std::path::PathBuf),
+    Record(crate::writer::content_edit::VerifiedRecord),
 }
 
 /// An open chunk.
@@ -536,8 +536,8 @@ impl<'provider> OakIndexFileReader<'provider, '_> {
                 Chunk::InMemory(content) => {
                     ChunkStream::InMemory(io::Cursor::new(std::sync::Arc::clone(content)))
                 }
-                Chunk::Record(path) => {
-                    ChunkStream::Record(std::fs::File::open(path).map_err(io_to_index)?, 0)
+                Chunk::Record(record) => {
+                    ChunkStream::Record(record.open_verified().map_err(io_to_index)?, 0)
                 }
             };
             stream.seek_to(offset_in_chunk).map_err(io_to_index)?;
@@ -711,16 +711,9 @@ fn external_chunk(
             let length = content.len() as u64;
             Ok((Chunk::InMemory(std::sync::Arc::from(content)), length))
         }
-        Ok(ExternalSource::Record(path)) => {
-            let length = std::fs::metadata(&path)
-                .map_err(|error| {
-                    malformed(&format!(
-                        "its record {identifier} cannot be read at {}: {error}",
-                        path.display()
-                    ))
-                })?
-                .len();
-            Ok((Chunk::Record(path), length))
+        Ok(ExternalSource::Record(record)) => {
+            let length = record.len();
+            Ok((Chunk::Record(record), length))
         }
         Err(ExternalBlobProblem::NoDataStore(details)) => Err(IndexError::Refused {
             path: definition_path.to_owned(),
@@ -794,11 +787,11 @@ fn named_external_chunk(
             let length = content.len() as u64;
             Ok((Chunk::InMemory(std::sync::Arc::from(content)), length))
         }
-        Ok(ExternalSource::Record(path)) => {
+        Ok(ExternalSource::Record(record)) => {
             let Some(named) = named else {
                 return Err(refused("and no --data-store is named"));
             };
-            let resolved = match std::fs::canonicalize(&path) {
+            let resolved = match std::fs::canonicalize(record.path()) {
                 Ok(resolved) => resolved,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
                     return Err(refused(&format!(
@@ -809,7 +802,7 @@ fn named_external_chunk(
                 Err(error) => {
                     return Err(malformed(&format!(
                         "its record {identifier} cannot be read at {}: {error}",
-                        path.display()
+                        record.path().display()
                     )));
                 }
             };
@@ -817,7 +810,7 @@ fn named_external_chunk(
                 return Err(malformed(&format!(
                     "its record {identifier} at {} resolves outside the data store {} through \
                      a symbolic link",
-                    path.display(),
+                    record.path().display(),
                     named.root.display()
                 )));
             }
@@ -827,13 +820,14 @@ fn named_external_chunk(
                     resolved.display()
                 ))
             })?;
-            if !metadata.is_file() {
+            if !record.matches_metadata(&metadata) {
                 return Err(malformed(&format!(
-                    "its record {identifier} at {} is not a file",
+                    "its record {identifier} at {} changed or is not a regular file",
                     resolved.display()
                 )));
             }
-            Ok((Chunk::Record(resolved), metadata.len()))
+            let length = record.len();
+            Ok((Chunk::Record(record), length))
         }
         Err(ExternalBlobProblem::NoDataStore(_)) => Err(refused("and no --data-store is named")),
         Err(ExternalBlobProblem::NotFound(_)) => match named {
