@@ -169,6 +169,7 @@ fn internal(buffer: &Rc<[u16]>, begin: i64, end: i64) -> Step<Type> {
 fn scan_arguments(descriptor: &[u16]) -> Step<(i64, Vec<(i64, i64)>)> {
     let mut offset = 1i64;
     let mut spans = Vec::new();
+    let mut no_semicolon = false;
     while char_at(descriptor, offset)? != u16::from(b')') {
         let begin = offset;
         while char_at(descriptor, offset)? == u16::from(b'[') {
@@ -176,16 +177,42 @@ fn scan_arguments(descriptor: &[u16]) -> Step<(i64, Vec<(i64, i64)>)> {
         }
         let kind = char_at(descriptor, offset)?;
         offset += 1;
-        if kind == u16::from(b'L') {
+        if kind == u16::from(b'L') && !no_semicolon {
             // `indexOf(';', offset)`, -1 when absent.
-            let semicolon = descriptor
+            if let Some(position) = descriptor
                 .iter()
                 .skip(offset as usize)
                 .position(|&unit| unit == u16::from(b';'))
-                .map_or(-1, |position| offset + position as i64);
-            offset = offset.max(semicolon + 1);
+            {
+                offset += position as i64 + 1;
+            } else {
+                no_semicolon = true;
+            }
         }
         spans.push((begin, offset));
     }
     Ok((offset, spans))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn unclosed_object_arguments_do_not_scan_quadratically() {
+        let descriptor: Vec<u16> = format!("({})V", "L".repeat(65_532))
+            .encode_utf16()
+            .collect();
+        let start = Instant::now();
+        let ret = Type::return_type(&descriptor).expect("return_type succeeds");
+        assert!(matches!(ret, Type::Primitive("void")));
+        let args = Type::argument_types(&descriptor).expect("argument_types succeeds");
+        assert_eq!(args.len(), 65_532);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "scan_arguments took too long: {:?}",
+            start.elapsed()
+        );
+    }
 }
