@@ -266,7 +266,14 @@ impl WritableRepository {
     /// The generation new, non-compacting writes must use: the head
     /// segment's generation with the compacted flag cleared.
     pub fn writing_generation(&self) -> Result<GarbageCollectionGeneration> {
-        let head = self.head();
+        self.writing_generation_at(self.head())
+    }
+
+    /// The write generation for an operation based on a captured head.
+    pub(in crate::writer) fn writing_generation_at(
+        &self,
+        head: RecordIdentifier,
+    ) -> Result<GarbageCollectionGeneration> {
         let generation = self
             .segment_generation(head.segment)
             .ok_or(Error::SegmentNotFound {

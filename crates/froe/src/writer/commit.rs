@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::content::template::ChildNodeArity;
 use crate::error::{Error, Result};
@@ -343,7 +344,10 @@ pub struct CheckpointDescription {
 
 /// Lists the checkpoints of the store's current head.
 pub fn list_checkpoints(store: &WritableRepository) -> Result<Vec<CheckpointDescription>> {
-    let head = store.head_node();
+    list_checkpoints_at(&store.head_node())
+}
+
+fn list_checkpoints_at(head: &NodeState<'_>) -> Result<Vec<CheckpointDescription>> {
     let Some(checkpoints) = head.child_node("checkpoints")? else {
         return Ok(Vec::new());
     };
@@ -358,10 +362,7 @@ pub fn list_checkpoints(store: &WritableRepository) -> Result<Vec<CheckpointDesc
     Ok(descriptions)
 }
 
-fn read_long_property(
-    node: &crate::content::node::NodeState<'_>,
-    name: &str,
-) -> Result<Option<i64>> {
+fn read_long_property(node: &NodeState<'_>, name: &str) -> Result<Option<i64>> {
     use crate::content::node::PropertyValues;
     use crate::content::property::PropertyValue;
     Ok(node
@@ -393,8 +394,8 @@ pub fn create_checkpoint(
         i64::MAX
     };
 
-    let head = store.head();
     let head_node = store.head_node();
+    let head = head_node.record_identifier();
     let checkpoints_container = head_node.child_node("checkpoints")?;
     let content_root = head_node
         .child_node("root")?
@@ -402,7 +403,7 @@ pub fn create_checkpoint(
             details: "the super-root has no \"root\" child node".to_owned(),
         })?;
 
-    let generation = store.writing_generation()?;
+    let generation = store.writing_generation_at(head)?;
     let mut writer = store.record_writer(generation);
 
     // Purge expired or corrupt checkpoints while assembling the edits.
@@ -477,8 +478,9 @@ pub fn create_checkpoint(
 
 /// Releases (removes) a checkpoint by name. Returns whether it existed.
 pub fn release_checkpoint(store: &WritableRepository, name: &str) -> Result<bool> {
-    Ok(remove_checkpoints_with_head_move_error(
+    Ok(remove_checkpoints_at(
         store,
+        &store.head_node(),
         &[name.to_owned()],
         "the head moved while releasing the checkpoint",
     )? != 0)
@@ -493,15 +495,19 @@ pub fn release_checkpoint(store: &WritableRepository, name: &str) -> Result<bool
 /// not flushed. Otherwise all removals share one rewritten checkpoint
 /// container, one compare-and-set of the head, and one flush.
 pub fn remove_checkpoints(store: &WritableRepository, names: &[String]) -> Result<u64> {
-    remove_checkpoints_with_head_move_error(
+    remove_checkpoints_at(
         store,
+        &store.head_node(),
         names,
-        "the head moved while removing checkpoints",
+        REMOVE_CHECKPOINTS_HEAD_MOVED,
     )
 }
 
-fn remove_checkpoints_with_head_move_error(
+const REMOVE_CHECKPOINTS_HEAD_MOVED: &str = "the head moved while removing checkpoints";
+
+fn remove_checkpoints_at(
     store: &WritableRepository,
+    head_node: &NodeState<'_>,
     names: &[String],
     head_move_error: &str,
 ) -> Result<u64> {
@@ -510,11 +516,7 @@ fn remove_checkpoints_with_head_move_error(
     }
 
     let requested: BTreeSet<&str> = names.iter().map(String::as_str).collect();
-    let head = store.head();
-    // Bind all reads to the head used by the compare-and-set. This keeps
-    // the planned edits internally consistent even if another caller
-    // advances the in-memory head before our CAS (the CAS will then fail).
-    let head_node = crate::content::node::NodeState::new(store, head);
+    let head = head_node.record_identifier();
     let Some(container) = head_node.child_node("checkpoints")? else {
         return Ok(0);
     };
@@ -529,7 +531,7 @@ fn remove_checkpoints_with_head_move_error(
         return Ok(0);
     }
 
-    let generation = store.writing_generation()?;
+    let generation = store.writing_generation_at(head)?;
     let mut writer = store.record_writer(generation);
     let mut edits = ChildEdits::new();
     for name in &existing_names {
@@ -558,23 +560,33 @@ fn remove_checkpoints_with_head_move_error(
 
 /// Removes every checkpoint. Returns how many were removed.
 pub fn remove_all_checkpoints(store: &WritableRepository) -> Result<u64> {
-    let names: Vec<String> = list_checkpoints(store)?
+    let head = store.head_node();
+    let names: Vec<String> = list_checkpoints_at(&head)?
         .into_iter()
         .map(|checkpoint| checkpoint.name)
         .collect();
-    remove_checkpoints(store, &names)
+    remove_checkpoints_at(store, &head, &names, REMOVE_CHECKPOINTS_HEAD_MOVED)
 }
 
 /// Removes every checkpoint not referenced from the asynchronous indexer
 /// state at `/:async`. Conservative: any string property value (or
 /// member of a multi-valued string property) of that node counts as a
 /// reference.
+///
+/// References and checkpoint names come from the same head. A nonempty
+/// removal returns an error if another head is current at publication.
 pub fn remove_unreferenced_checkpoints(store: &WritableRepository) -> Result<u64> {
+    remove_unreferenced_checkpoints_at(store, &store.head_node())
+}
+
+fn remove_unreferenced_checkpoints_at(
+    store: &WritableRepository,
+    head_node: &NodeState<'_>,
+) -> Result<u64> {
     use crate::content::node::PropertyValues;
     use crate::content::property::PropertyValue;
 
     let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
-    let head_node = store.head_node();
     if let Some(content_root) = head_node.child_node("root")?
         && let Some(async_state) = content_root.child_node(":async")?
     {
@@ -595,12 +607,12 @@ pub fn remove_unreferenced_checkpoints(store: &WritableRepository) -> Result<u64
         }
     }
 
-    let names: Vec<String> = list_checkpoints(store)?
+    let names: Vec<String> = list_checkpoints_at(head_node)?
         .into_iter()
         .map(|checkpoint| checkpoint.name)
         .filter(|name| !referenced.contains(name))
         .collect();
-    remove_checkpoints(store, &names)
+    remove_checkpoints_at(store, head_node, &names, REMOVE_CHECKPOINTS_HEAD_MOVED)
 }
 
 /// Replaces the content root (`/root` of the super-root) with an already
@@ -651,6 +663,8 @@ fn random_checkpoint_name() -> String {
 
 #[cfg(test)]
 mod tests {
+    mod concurrent_cleanup;
+
     use super::{
         create_checkpoint, list_checkpoints, release_checkpoint, remove_all_checkpoints,
         remove_checkpoints, remove_unreferenced_checkpoints, replace_content_root,
@@ -881,17 +895,10 @@ mod tests {
         );
     }
 
-    #[test]
-    fn unreferenced_checkpoint_removal_preserves_async_references() {
-        let directory = TestDirectory::new("remove-unreferenced-referenced");
-        let store = WritableRepository::open(&directory.path).expect("bootstrap");
-        let retained = create_checkpoint(&store, 1_000_000, &[]).expect("retained");
-        create_checkpoint(&store, 1_000_000, &[]).expect("unreferenced one");
-        create_checkpoint(&store, 1_000_000, &[]).expect("unreferenced two");
-
+    fn install_async_reference(store: &WritableRepository, name: &str) {
         let generation = store.writing_generation().expect("generation");
         let mut writer = store.record_writer(generation);
-        let checkpoint_value = writer.write_string(&retained).expect("checkpoint value");
+        let checkpoint_value = writer.write_string(name).expect("checkpoint value");
         let async_state = writer
             .write_node(
                 None,
@@ -918,7 +925,17 @@ mod tests {
             )
             .expect("content root");
         writer.finish().expect("finish content root");
-        replace_content_root(&store, content_root).expect("install content root");
+        replace_content_root(store, content_root).expect("install content root");
+    }
+
+    #[test]
+    fn unreferenced_checkpoint_removal_preserves_async_references() {
+        let directory = TestDirectory::new("remove-unreferenced-referenced");
+        let store = WritableRepository::open(&directory.path).expect("bootstrap");
+        let retained = create_checkpoint(&store, 1_000_000, &[]).expect("retained");
+        create_checkpoint(&store, 1_000_000, &[]).expect("unreferenced one");
+        create_checkpoint(&store, 1_000_000, &[]).expect("unreferenced two");
+        install_async_reference(&store, &retained);
 
         let lines_before = journal_line_count(&directory);
         assert_eq!(
