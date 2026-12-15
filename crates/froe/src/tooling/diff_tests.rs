@@ -520,3 +520,35 @@ fn diff_properties_handles_wide_nodes_in_linear_time() {
         )
     }));
 }
+
+#[cfg(unix)]
+#[test]
+fn diff_revisions_rejects_symlinked_archive_and_journal() {
+    let archive_dir = TestDirectory::new("diff-symlink-archive");
+    let revision = write_revision(&archive_dir.path, "only", &[]);
+    let archive_path = archive_dir.path.join("data00000a.tar");
+    let displaced_archive = archive_dir.path.join("outside.tar");
+    std::fs::rename(&archive_path, &displaced_archive).expect("move archive outside");
+    std::os::unix::fs::symlink(&displaced_archive, &archive_path).expect("symlink archive");
+
+    let archive_err = diff_revisions(&archive_dir.path, &revision, &revision, "/content")
+        .expect_err("diff_revisions must reject symlinked archive");
+    assert!(
+        matches!(archive_err, crate::error::Error::InvalidFormat { .. }),
+        "expected InvalidFormat, got {archive_err:?}"
+    );
+
+    let journal_dir = TestDirectory::new("diff-symlink-journal");
+    let revision = write_revision(&journal_dir.path, "only", &[]);
+    let journal_path = journal_dir.path.join("journal.log");
+    let displaced_journal = journal_dir.path.join("outside.journal");
+    std::fs::rename(&journal_path, &displaced_journal).expect("move journal outside");
+    std::os::unix::fs::symlink(&displaced_journal, &journal_path).expect("symlink journal");
+
+    let journal_err = diff_revisions(&journal_dir.path, &revision, "head", "/content")
+        .expect_err("diff_revisions must reject symlinked journal");
+    assert!(
+        matches!(journal_err, crate::error::Error::InvalidFormat { .. }),
+        "expected InvalidFormat, got {journal_err:?}"
+    );
+}

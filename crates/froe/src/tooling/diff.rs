@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::journal::parse_record_identifier_text;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
-use crate::store::{ArchiveSet, open_all_archives_with_progress};
+use crate::store::ArchiveSet;
 
 /// The total node pairs one diff may visit. A depth bound alone cannot
 /// stop corrupt records shaped as a wide DAG, whose distinct paths grow
@@ -120,7 +120,8 @@ pub fn diff_revisions_visiting(
     observer: &mut dyn ProgressObserver,
     emit: &mut dyn FnMut(NodeDifference),
 ) -> Result<()> {
-    let archives = open_all_archives_with_progress(directory, observer)?;
+    let archives =
+        crate::store::open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
 
     let before_head = resolve_revision(directory, before_revision, &provider)?;
@@ -163,7 +164,7 @@ fn resolve_revision(
     provider: &ArchiveSet,
 ) -> Result<RecordIdentifier> {
     if revision.eq_ignore_ascii_case("head") {
-        let entries = crate::journal::read_journal(&directory.join("journal.log"))?;
+        let entries = crate::journal::read_journal_regular_file(&directory.join("journal.log"))?;
         return entries
             .iter()
             .filter_map(crate::journal::JournalEntry::record_identifier)
