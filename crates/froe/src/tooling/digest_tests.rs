@@ -460,3 +460,130 @@ fn exclude_property_skips_decoding_oversized_string_and_counts_excluded() {
          #super-root\n"
     );
 }
+
+#[test]
+fn streaming_digest_writer_matches_compare_digests_across_shapes() {
+    use std::io::{BufReader, Cursor, Write};
+
+    use super::StreamingDigestWriter;
+
+    fn run_streaming(baseline: &str, current: &str, chunk_size: usize) -> super::DigestDifference {
+        let mut teed = Vec::new();
+        let mut writer =
+            StreamingDigestWriter::new(&mut teed, BufReader::new(Cursor::new(baseline)));
+        for chunk in current.as_bytes().chunks(chunk_size.max(1)) {
+            writer.write_all(chunk).expect("write chunk");
+        }
+        let difference = writer.finish().expect("finish streaming comparison");
+        assert_eq!(
+            teed,
+            current.as_bytes(),
+            "streaming writer must tee exact bytes to the inner writer"
+        );
+        difference
+    }
+
+    let cases = [
+        ("both empty", "", ""),
+        ("baseline empty", "", "/\n/a\tp=String:1\n"),
+        ("current empty", "/\n/a\tp=String:1\n", ""),
+        (
+            "identical",
+            "/\n/a\tp=String:1\n/b\tq=Long:2\n#super-root\n",
+            "/\n/a\tp=String:1\n/b\tq=Long:2\n#super-root\n",
+        ),
+        (
+            "inserted",
+            "/\n/a\tp=String:1\n/c\tp=String:3\n",
+            "/\n/a\tp=String:1\n/b\tp=String:2\n/c\tp=String:3\n",
+        ),
+        (
+            "deleted",
+            "/\n/a\tp=String:1\n/b\tp=String:2\n/c\tp=String:3\n",
+            "/\n/a\tp=String:1\n/c\tp=String:3\n",
+        ),
+        (
+            "modified",
+            "/\n/a\tp=String:1\n/b\tq=Long:2\n",
+            "/\n/a\tp=String:1\n/b\tq=Long:9\n",
+        ),
+        (
+            "reordered",
+            "/\n/a\tp=String:1\n/b\tq=Long:2\n/c\tr=Boolean:true\n",
+            "/c\tr=Boolean:true\n/a\tp=String:1\n/\n/b\tq=Long:2\n",
+        ),
+        (
+            "mixed insertions deletions modifications and reordering",
+            "/\n/a\tp=String:1\n/removed1\n/b\tp=String:old\n/same\tx=1\n/removed2\tp=2\n",
+            "/added1\tp=1\n/same\tx=1\n/b\tp=String:new\n/\n/a\tp=String:1\n/added2\n",
+        ),
+        (
+            "no trailing newline and crlf with blank lines",
+            "/\r\n\r\n/a\tp=String:1\r\n/utf8\tname=String:café",
+            "/\n/a\tp=String:1\n\n/utf8\tname=String:café",
+        ),
+        (
+            "no trailing newline differing at eof",
+            "/a\tp=String:1\n/tail\tp=String:old",
+            "/a\tp=String:1\n/tail\tp=String:new",
+        ),
+    ];
+
+    for (label, baseline, current) in cases {
+        let expected = compare_digests(baseline, current);
+        for chunk_size in [1, 3, 17, 1024] {
+            let actual = run_streaming(baseline, current, chunk_size);
+            assert_eq!(
+                actual, expected,
+                "parity mismatch for case `{label}` with chunk size {chunk_size}"
+            );
+        }
+    }
+}
+
+#[test]
+fn streaming_digest_writer_rejects_invalid_utf8_as_invalid_format() {
+    use std::io::{BufReader, Cursor, Write};
+
+    use super::StreamingDigestWriter;
+    use crate::error::Error;
+
+    let mut out = Vec::new();
+    let mut bad_current = StreamingDigestWriter::new(&mut out, BufReader::new(Cursor::new("/\n")));
+    bad_current
+        .write_all(b"/\n/bad\t\xff\n")
+        .expect("tee bytes");
+    let err = bad_current
+        .finish()
+        .expect_err("invalid UTF-8 in current digest must fail");
+    assert!(
+        matches!(err, Error::InvalidFormat { .. }),
+        "unexpected error: {err:?}"
+    );
+
+    let mut bad_current_tail =
+        StreamingDigestWriter::new(Vec::new(), BufReader::new(Cursor::new("")));
+    bad_current_tail
+        .write_all(b"/no-newline-\xff")
+        .expect("tee tail bytes");
+    let tail_err = bad_current_tail
+        .finish()
+        .expect_err("invalid UTF-8 in trailing line without newline must fail");
+    assert!(
+        matches!(tail_err, Error::InvalidFormat { .. }),
+        "unexpected error: {tail_err:?}"
+    );
+
+    let mut bad_baseline = StreamingDigestWriter::new(
+        Vec::new(),
+        BufReader::new(Cursor::new(b"/\n/extra\t\xff\n".as_slice())),
+    );
+    bad_baseline.write_all(b"/\n").expect("tee valid current");
+    let baseline_err = bad_baseline
+        .finish()
+        .expect_err("invalid UTF-8 in trailing baseline must fail");
+    assert!(
+        matches!(baseline_err, Error::InvalidFormat { .. }),
+        "unexpected error: {baseline_err:?}"
+    );
+}

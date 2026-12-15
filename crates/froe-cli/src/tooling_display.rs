@@ -13,7 +13,9 @@ use froe::tooling::archive_debug::{
     ArchiveDebugState, ArchiveGraphReferences, ArchivePathReference, debug_archive,
 };
 use froe::tooling::diff::{NodeDifference, PropertyChange};
-use froe::tooling::digest::{DigestSummary, compare_digests, digest_repository_excluding};
+use froe::tooling::digest::{
+    DigestDifference, DigestSummary, StreamingDigestWriter, digest_repository_excluding,
+};
 use froe::tooling::search::SearchQuery;
 use froe::tooling::{
     BinaryCheck, check_consistency_with_progress, diff_revisions_visiting, dump_segment,
@@ -318,63 +320,66 @@ pub(crate) fn print_digest(
         return Ok(summary.is_clean());
     };
 
-    let mut rendered = Vec::new();
-    let summary = digest_repository_excluding(
-        &repository,
-        exclude_subtrees,
-        exclude_property_prefixes,
-        &mut rendered,
-    )?;
-    let digest = String::from_utf8(rendered).map_err(|error| froe::Error::InvalidFormat {
-        details: format!("the digest is not valid UTF-8: {error}"),
-    })?;
-
-    if let Some(path) = output_path {
-        write_digest_via_temp(repository_path, path, |file| {
-            file.write_all(digest.as_bytes())?;
-            Ok(())
-        })?;
+    let baseline_reader = io::BufReader::new(std::fs::File::open(baseline_path)?);
+    let run = |output: &mut dyn io::Write| -> froe::Result<(DigestSummary, DigestDifference)> {
+        let mut writer = StreamingDigestWriter::new(output, baseline_reader);
+        let summary = digest_repository_excluding(
+            &repository,
+            exclude_subtrees,
+            exclude_property_prefixes,
+            &mut writer,
+        )?;
+        Ok((summary, writer.finish()?))
+    };
+    let result = if let Some(path) = output_path {
+        Some(write_digest_via_temp(repository_path, path, |file| {
+            let mut buffered = io::BufWriter::new(file);
+            run(&mut buffered)
+        })?)
     } else {
         let stdout = io::stdout();
-        let mut locked = stdout.lock();
+        let mut locked = io::BufWriter::new(stdout.lock());
+        let mut outcome = None;
         write_diagnostic_handling_observed_broken_pipe(&mut locked, |output| {
-            output.write_all(digest.as_bytes())?;
+            outcome = Some(run(output)?);
             Ok(())
         })?;
-    }
+        outcome
+    };
+    let Some((summary, difference)) = result else {
+        // The consumer closed the pipe partway through, so there is no
+        // complete digest and no verdict to give.
+        return Ok(true);
+    };
 
     let mut clean = summary.is_clean();
     let mut report = format_digest_summary(&summary);
 
-    {
-        let baseline = std::fs::read_to_string(baseline_path)?;
-        let difference = compare_digests(&baseline, &digest);
-        if difference.is_empty() {
-            report.push_str("content is identical to the baseline\n");
-        } else {
-            clean = false;
-            let _ = writeln!(
-                report,
-                "content differs from the baseline: {} changed, {} removed, {} added",
-                difference.changed.len(),
-                difference.removed.len(),
-                difference.added.len()
-            );
-            for (label, paths) in [
-                ("changed", &difference.changed),
-                ("removed", &difference.removed),
-                ("added", &difference.added),
-            ] {
-                for node_path in paths.iter().take(DIGEST_DIFFERENCE_REPORT_LIMIT) {
-                    let _ = writeln!(report, "  {label} {}", sanitize_terminal_text(node_path));
-                }
-                if paths.len() > DIGEST_DIFFERENCE_REPORT_LIMIT {
-                    let _ = writeln!(
-                        report,
-                        "  ... and {} more {label}",
-                        paths.len() - DIGEST_DIFFERENCE_REPORT_LIMIT
-                    );
-                }
+    if difference.is_empty() {
+        report.push_str("content is identical to the baseline\n");
+    } else {
+        clean = false;
+        let _ = writeln!(
+            report,
+            "content differs from the baseline: {} changed, {} removed, {} added",
+            difference.changed.len(),
+            difference.removed.len(),
+            difference.added.len()
+        );
+        for (label, paths) in [
+            ("changed", &difference.changed),
+            ("removed", &difference.removed),
+            ("added", &difference.added),
+        ] {
+            for node_path in paths.iter().take(DIGEST_DIFFERENCE_REPORT_LIMIT) {
+                let _ = writeln!(report, "  {label} {}", sanitize_terminal_text(node_path));
+            }
+            if paths.len() > DIGEST_DIFFERENCE_REPORT_LIMIT {
+                let _ = writeln!(
+                    report,
+                    "  ... and {} more {label}",
+                    paths.len() - DIGEST_DIFFERENCE_REPORT_LIMIT
+                );
             }
         }
     }

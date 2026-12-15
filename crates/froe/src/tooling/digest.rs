@@ -46,8 +46,8 @@
 //! disagreement is reported. This is the only check here that reads the
 //! bytes an ordinary traversal never touches.
 
-use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::{BufRead, Read, Write};
 
 use crate::cache::{BoundedCache, CacheWeight};
 use crate::checksum::Crc32;
@@ -613,6 +613,214 @@ fn escape(text: &str) -> String {
     escaped
 }
 
+fn split_digest_line(line: &str) -> (&str, &str) {
+    match line.split_once('\t') {
+        Some((path, properties)) => (path, properties),
+        None => (line, ""),
+    }
+}
+
+fn strip_line_ending(line: &str) -> &str {
+    if let Some(without_lf) = line.strip_suffix('\n') {
+        without_lf.strip_suffix('\r').unwrap_or(without_lf)
+    } else {
+        line
+    }
+}
+
+fn read_next_baseline_line<'buf, B: BufRead>(
+    reader: &mut B,
+    scratch: &'buf mut Vec<u8>,
+) -> Result<Option<&'buf str>> {
+    loop {
+        scratch.clear();
+        let read = reader
+            .read_until(b'\n', scratch)
+            .map_err(Error::InputOutput)?;
+        if read == 0 {
+            return Ok(None);
+        }
+        if !matches!(scratch.as_slice(), b"\n" | b"\r\n") {
+            break;
+        }
+    }
+    let line = std::str::from_utf8(scratch).map_err(|error| Error::InvalidFormat {
+        details: format!("the baseline digest is not valid UTF-8: {error}"),
+    })?;
+    Ok(Some(strip_line_ending(line)))
+}
+
+fn record_mismatch_line(
+    line: &str,
+    other_pending: &mut BTreeMap<String, String>,
+    own_pending: &mut BTreeMap<String, String>,
+    changed: &mut Vec<String>,
+) {
+    let (path, properties) = split_digest_line(line);
+    if let Some(other_properties) = other_pending.remove(path) {
+        if other_properties != properties {
+            changed.push(path.to_owned());
+        }
+    } else {
+        own_pending.insert(path.to_owned(), properties.to_owned());
+    }
+}
+
+/// Tees a digest stream to an inner writer while comparing it line-by-line
+/// against a baseline reader in bounded memory.
+///
+/// Identical lines encountered in lockstep are discarded immediately without
+/// retaining either line; only unmatched lines remain in `pending_baseline`
+/// or `pending_current` until the matching path arrives on the other side,
+/// yielding the same sorted [`DigestDifference`] as [`compare_digests`].
+pub struct StreamingDigestWriter<W, B> {
+    inner: W,
+    baseline: B,
+    baseline_scratch: Vec<u8>,
+    current_scratch: Vec<u8>,
+    pending_baseline: BTreeMap<String, String>,
+    pending_current: BTreeMap<String, String>,
+    changed: Vec<String>,
+    deferred_error: Option<Error>,
+}
+
+impl<W: Write, B: BufRead> StreamingDigestWriter<W, B> {
+    /// Creates a streaming comparator that writes current digest bytes to
+    /// `inner` while reading baseline digest lines from `baseline`.
+    #[must_use]
+    pub fn new(inner: W, baseline: B) -> Self {
+        Self {
+            inner,
+            baseline,
+            baseline_scratch: Vec::new(),
+            current_scratch: Vec::new(),
+            pending_baseline: BTreeMap::new(),
+            pending_current: BTreeMap::new(),
+            changed: Vec::new(),
+            deferred_error: None,
+        }
+    }
+
+    /// Processes any final line without a trailing newline, drains remaining
+    /// baseline lines, flushes the inner writer, and returns the sorted
+    /// [`DigestDifference`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::InvalidFormat`] if either stream contains invalid
+    /// UTF-8, or [`Error::InputOutput`] if reading the baseline or flushing
+    /// the inner writer fails.
+    pub fn finish(mut self) -> Result<DigestDifference> {
+        if let Some(error) = self.deferred_error.take() {
+            return Err(error);
+        }
+        if !self.current_scratch.is_empty() {
+            let tail = std::mem::take(&mut self.current_scratch);
+            self.process_current_line_bytes(&tail);
+            if let Some(error) = self.deferred_error.take() {
+                return Err(error);
+            }
+        }
+        while let Some(base_line) =
+            read_next_baseline_line(&mut self.baseline, &mut self.baseline_scratch)?
+        {
+            record_mismatch_line(
+                base_line,
+                &mut self.pending_current,
+                &mut self.pending_baseline,
+                &mut self.changed,
+            );
+        }
+        self.inner.flush().map_err(Error::InputOutput)?;
+        self.changed.sort();
+        Ok(DigestDifference {
+            removed: self.pending_baseline.into_keys().collect(),
+            added: self.pending_current.into_keys().collect(),
+            changed: self.changed,
+        })
+    }
+
+    fn feed_current_bytes(&mut self, bytes: &[u8]) {
+        if self.deferred_error.is_some() {
+            return;
+        }
+        let mut rest = bytes;
+        if !self.current_scratch.is_empty() {
+            if let Some(newline_pos) = rest.iter().position(|&byte| byte == b'\n') {
+                self.current_scratch
+                    .extend_from_slice(&rest[..=newline_pos]);
+                let line_bytes = std::mem::take(&mut self.current_scratch);
+                self.process_current_line_bytes(&line_bytes);
+                self.current_scratch = line_bytes;
+                self.current_scratch.clear();
+                rest = &rest[newline_pos + 1..];
+            } else {
+                self.current_scratch.extend_from_slice(rest);
+                return;
+            }
+        }
+        while !rest.is_empty() && self.deferred_error.is_none() {
+            if let Some(newline_pos) = rest.iter().position(|&byte| byte == b'\n') {
+                self.process_current_line_bytes(&rest[..=newline_pos]);
+                rest = &rest[newline_pos + 1..];
+            } else {
+                self.current_scratch.extend_from_slice(rest);
+                break;
+            }
+        }
+    }
+
+    fn process_current_line_bytes(&mut self, bytes: &[u8]) {
+        let Ok(line) = std::str::from_utf8(bytes) else {
+            self.deferred_error = Some(Error::InvalidFormat {
+                details: "the digest is not valid UTF-8".to_owned(),
+            });
+            return;
+        };
+        let cur_line = strip_line_ending(line);
+        if cur_line.is_empty() {
+            return;
+        }
+        let base_line =
+            match read_next_baseline_line(&mut self.baseline, &mut self.baseline_scratch) {
+                Ok(line) => line,
+                Err(error) => {
+                    self.deferred_error = Some(error);
+                    return;
+                }
+            };
+        if let Some(base_line) = base_line {
+            if cur_line == base_line {
+                return;
+            }
+            record_mismatch_line(
+                base_line,
+                &mut self.pending_current,
+                &mut self.pending_baseline,
+                &mut self.changed,
+            );
+        }
+        record_mismatch_line(
+            cur_line,
+            &mut self.pending_baseline,
+            &mut self.pending_current,
+            &mut self.changed,
+        );
+    }
+}
+
+impl<W: Write, B: BufRead> Write for StreamingDigestWriter<W, B> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.feed_current_bytes(&buf[..written]);
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
 /// Reads a digest back into `path -> line` form, for callers that want to
 /// report *where* two digests differ rather than that they do.
 ///
@@ -624,10 +832,7 @@ pub fn parse_digest(digest: &str) -> HashMap<&str, &str> {
     digest
         .lines()
         .filter(|line| !line.is_empty())
-        .map(|line| match line.split_once('\t') {
-            Some((path, properties)) => (path, properties),
-            None => (line, ""),
-        })
+        .map(split_digest_line)
         .collect()
 }
 
