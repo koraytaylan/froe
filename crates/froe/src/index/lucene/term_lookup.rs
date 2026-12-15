@@ -356,14 +356,15 @@ fn block_failure<Source: Read + Seek>(
 fn find_in_block<Source: Read + Seek>(
     reader: &mut Reader<Source>,
     mut block: u64,
-    prefix_length: usize,
+    mut prefix_length: usize,
     term: &[u8],
     shape: &TermShape,
 ) -> LuceneResult<Option<FoundTerm>> {
-    let mut depth = 0;
+    let max_depth = NAME_BOUND.max(term.len().saturating_mul(2));
+    let mut depth = 0usize;
     loop {
         depth += 1;
-        if depth > NAME_BOUND {
+        if depth > max_depth {
             return Err(block_failure(reader, "the dictionary's blocks do not end"));
         }
         reader.seek(block)?;
@@ -390,7 +391,9 @@ fn find_in_block<Source: Read + Seek>(
                 file_pointer,
                 prefix,
             } => {
-                return find_in_block(reader, file_pointer, prefix, term, shape);
+                block = file_pointer;
+                prefix_length = prefix;
+                continue;
             }
             BlockVerdict::Absent => {}
         }
@@ -433,6 +436,9 @@ fn walk_block(
         let suffix = input.take(length)?;
         if sub_block {
             let delta = u64::try_from(input.variable_long()?).ok()?;
+            if delta == 0 {
+                return None;
+            }
             if rest.starts_with(suffix) && !suffix.is_empty() {
                 return Some(BlockVerdict::SubBlock {
                     file_pointer: block.checked_sub(delta)?,
@@ -635,7 +641,8 @@ mod tests {
     use std::ops::ControlFlow;
 
     use super::{
-        FoundTerm, MAX_DOCUMENT_FREQUENCY, TermShape, decode_term, paths_for_term, visit_documents,
+        FoundTerm, MAX_DOCUMENT_FREQUENCY, TermShape, decode_term, find_in_block, paths_for_term,
+        visit_documents,
     };
     use crate::external_sort::{RunLocation, SortBudget};
     use crate::index::lucene::SegmentEntry;
@@ -913,5 +920,95 @@ mod tests {
         // Asking for all 200 hits reaches the corrupted tail and fails.
         let err = paths_for_term(&leaf, "f", b"shared", 200).expect_err("reaches corrupted tail");
         assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+    }
+
+    fn write_sub_block(out: &mut CodecOutput<Vec<u8>>, suffix: &[u8], delta: u64) -> u64 {
+        let block_offset = out.position();
+        // entry_count = 1, last_in_floor = true -> code = (1 << 1) | 1
+        out.write_vint(3).expect("code");
+        let mut suffixes = CodecOutput::new(Vec::new());
+        // sub_block = true -> (suffix.len() << 1) | 1
+        suffixes
+            .write_vint(((suffix.len() as i32) << 1) | 1)
+            .expect("entry code");
+        suffixes.write_bytes(suffix).expect("suffix");
+        suffixes.write_vlong(delta as i64).expect("delta");
+        let suffix_bytes = suffixes.into_inner();
+        // is_leaf = false -> (suffix_bytes.len() << 1) | 0
+        out.write_vint((suffix_bytes.len() as i32) << 1)
+            .expect("suffix code");
+        out.write_bytes(&suffix_bytes).expect("suffixes");
+        out.write_vint(0).expect("statistics length");
+        out.write_vint(0).expect("metadata length");
+        block_offset
+    }
+
+    #[test]
+    fn find_in_block_resolves_deep_sub_block_chain_iteratively_on_small_stack() {
+        const DEPTH: usize = 5_000;
+        let mut out = CodecOutput::new(Vec::new());
+
+        // Leaf block at offset 0: matches remaining empty suffix after DEPTH bytes.
+        let mut prev_block = out.position();
+        out.write_vint(3).expect("code"); // entry_count = 1, last_in_floor = true
+        // is_leaf = true, 1 byte of suffixes ([0] for length=0 term)
+        out.write_vint((1 << 1) | 1).expect("suffix code");
+        out.write_byte(0).expect("empty suffix");
+        out.write_vint(1).expect("statistics length");
+        out.write_vint(1).expect("document frequency = 1");
+        out.write_vint(2).expect("metadata length");
+        out.write_vlong(42).expect("document_start");
+        out.write_vint(7).expect("singleton");
+
+        // Chain DEPTH sub-blocks, each advancing prefix by 1 byte ('a') and pointing back.
+        for _ in 0..DEPTH {
+            let delta = out.position() - prev_block;
+            prev_block = write_sub_block(&mut out, b"a", delta);
+        }
+
+        let bytes = out.into_inner();
+        let root_block = prev_block;
+
+        let handle = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let term = vec![b'a'; DEPTH];
+                let shape = TermShape {
+                    long_count: 1,
+                    frequencies: false,
+                    positions: false,
+                    offsets: false,
+                };
+                let mut reader = Reader::new(Cursor::new(&bytes), "_0.tim", bytes.len() as u64);
+                let found = find_in_block(&mut reader, root_block, 0, &term, &shape)
+                    .expect("deep sub-block chain resolves")
+                    .expect("term found");
+                assert_eq!(found.document_frequency, 1);
+                assert_eq!(found.document_start, 42);
+                assert_eq!(found.singleton, Some(7));
+            })
+            .expect("spawn 256 KiB stack thread");
+        handle.join().expect("thread finished without stack overflow");
+    }
+
+    #[test]
+    fn walk_block_rejects_zero_sub_block_delta() {
+        let shape = TermShape {
+            long_count: 1,
+            frequencies: false,
+            positions: false,
+            offsets: false,
+        };
+        let mut out = CodecOutput::new(Vec::new());
+        let block = write_sub_block(&mut out, b"a", 0);
+        let bytes = out.into_inner();
+
+        for term in [b"ab".as_slice(), b"zz".as_slice()] {
+            let mut reader = Reader::new(Cursor::new(&bytes), "_0.tim", bytes.len() as u64);
+            let Err(err) = find_in_block(&mut reader, block, 0, term, &shape) else {
+                panic!("delta == 0 must fail for term {term:?}");
+            };
+            assert!(matches!(err, LuceneReadError::Malformed { .. }), "{err}");
+        }
     }
 }
