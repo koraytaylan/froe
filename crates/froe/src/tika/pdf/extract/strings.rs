@@ -2,6 +2,7 @@
 //! `COSString.getString` (`PDFDocEncoding` or a UTF-16 byte order mark),
 //! `COSBase.toString`, `String.trim` and `Float.toString`.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -130,13 +131,13 @@ pub(super) fn cos_to_string(objects: &Objects, object: &Object) -> PdfResult<Str
             format!("COSArray{{[{}]}}", parts.join(", "))
         }
         Object::Dictionary(_) | Object::Stream(_) => {
-            dictionary_string(objects, Some(object), &mut Vec::new(), 0)?
+            dictionary_string(objects, Some(object), &mut HashSet::new(), 0)?
         }
     })
 }
 
 /// A container `getDictionaryString` has entered, by Java identity.
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq, Eq, Hash)]
 enum Seen {
     /// A `COSObject`: one per key in the document's pool.
     Reference(ObjectKey),
@@ -150,7 +151,7 @@ enum Seen {
 fn dictionary_string(
     objects: &Objects,
     base: Option<&Object>,
-    seen: &mut Vec<Seen>,
+    seen: &mut HashSet<Seen>,
     depth: usize,
 ) -> PdfResult<String> {
     if depth >= MAX_DICT_STRING_DEPTH {
@@ -172,13 +173,12 @@ fn dictionary_string(
     let Some(identity) = identity else {
         return cos_to_string(objects, base);
     };
-    if seen.contains(&identity) {
+    if !seen.insert(identity) {
         return Err(PdfError::Undecidable(
             Undecidable::JvmHistory,
             "COSDictionary.toString of an object met twice (its identity hash code)".to_owned(),
         ));
     }
-    seen.push(identity);
     Ok(match base {
         Object::Reference(key) => {
             // A bare `R` the parser never set holds `null`.
@@ -310,6 +310,47 @@ mod tests {
         assert!(
             matches!(err, PdfError::Undecidable(Undecidable::StackDepth, _)),
             "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn dictionary_string_handles_many_distinct_containers() {
+        use crate::tika::pdf::cos::Dictionary;
+
+        let objects = Objects::default();
+        let items: Vec<Object> = (0..50_000)
+            .map(|_| Object::Dictionary(Rc::new(Dictionary::new())))
+            .collect();
+        let mut root = Dictionary::new();
+        root.set("Items", Object::Array(Rc::new(items)));
+        let rendered = cos_to_string(&objects, &Object::Dictionary(Rc::new(root))).unwrap();
+        assert!(rendered.starts_with("COSDictionary{COSName{Items}:COSArray{"));
+        assert_eq!(rendered.matches("COSDictionary{}").count(), 50_000);
+    }
+
+    #[test]
+    fn repeated_container_or_reference_returns_jvm_history_undecidable() {
+        use crate::tika::pdf::cos::Dictionary;
+
+        let objects = Objects::default();
+        let shared = Object::Dictionary(Rc::new(Dictionary::new()));
+        let mut root = Dictionary::new();
+        root.set("First", shared.clone());
+        root.set("Second", shared);
+        let err = cos_to_string(&objects, &Object::Dictionary(Rc::new(root))).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::JvmHistory, _)),
+            "unexpected error for repeated container: {err:?}"
+        );
+
+        let key = ObjectKey::bare();
+        let mut ref_root = Dictionary::new();
+        ref_root.set("First", Object::Reference(key));
+        ref_root.set("Second", Object::Reference(key));
+        let err = cos_to_string(&objects, &Object::Dictionary(Rc::new(ref_root))).unwrap_err();
+        assert!(
+            matches!(err, PdfError::Undecidable(Undecidable::JvmHistory, _)),
+            "unexpected error for repeated reference: {err:?}"
         );
     }
 }
