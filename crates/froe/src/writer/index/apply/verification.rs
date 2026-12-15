@@ -382,27 +382,41 @@ fn verify_counter(
     state_root: RecordIdentifier,
     credited_by_path: &BTreeMap<String, i64>,
 ) -> Result<()> {
-    let definition_node = crate::content::node::NodeState::new(store, definition.rebuilt_record);
+    verify_counter_index(
+        store,
+        definition.rebuilt_record,
+        &definition.path,
+        state_root,
+        credited_by_path,
+    )
+}
+
+fn verify_counter_index(
+    provider: &dyn crate::content::provider::SegmentProvider,
+    definition_record: RecordIdentifier,
+    definition_path: &str,
+    state_root: RecordIdentifier,
+    credited_by_path: &BTreeMap<String, i64>,
+) -> Result<()> {
+    let definition_node = crate::content::node::NodeState::new(provider, definition_record);
     let Some(index) = definition_node.child_node(crate::index::INDEX_CONTENT_NODE_NAME)? else {
         // No `:index` is a real outcome, not an empty tree: nothing hit.
         return Ok(());
     };
-    let state_root = crate::content::node::NodeState::new(store, state_root);
+    let state_root = crate::content::node::NodeState::new(provider, state_root);
     let mut seen = 0usize;
-    verify_counter_node(
-        &index,
-        &state_root,
-        "",
+    verify_counter_iterative(
+        index,
+        state_root,
         credited_by_path,
-        &definition.path,
+        definition_path,
         &mut seen,
     )?;
     if seen != credited_by_path.len() {
         return Err(Error::InvalidFormat {
             details: format!(
-                "the counter just rebuilt at {} holds {seen} counted nodes where the \
-                 build credited {}",
-                definition.path,
+                "the counter just rebuilt at {definition_path} holds {seen} counted nodes where \
+                 the build credited {}",
                 credited_by_path.len(),
             ),
         });
@@ -410,65 +424,137 @@ fn verify_counter(
     Ok(())
 }
 
-/// One counter node and its descendants, counting the nodes it visits.
-fn verify_counter_node(
-    node: &crate::content::node::NodeState<'_>,
-    state_root: &crate::content::node::NodeState<'_>,
-    path: &str,
+struct CounterFrame<'store> {
+    record: RecordIdentifier,
+    path: String,
+    absolute: String,
+    own: i64,
+    children_total: i64,
+    state_node: crate::content::node::NodeState<'store>,
+    children: std::vec::IntoIter<(String, crate::content::node::NodeState<'store>)>,
+}
+
+fn enter_counter_frame<'store>(
+    node: crate::content::node::NodeState<'store>,
+    state_node: Option<crate::content::node::NodeState<'store>>,
+    path: String,
     credited_by_path: &BTreeMap<String, i64>,
     definition_path: &str,
     seen: &mut usize,
-) -> Result<()> {
-    let absolute = if path.is_empty() { "/" } else { path };
-    *seen += 1;
-    if resolve(state_root, path)?.is_none() {
+    ancestors: &mut std::collections::HashSet<RecordIdentifier>,
+) -> Result<CounterFrame<'store>> {
+    let record = node.record_identifier();
+    let absolute = if path.is_empty() {
+        "/".to_owned()
+    } else {
+        path.clone()
+    };
+    if !ancestors.insert(record) {
         return Err(Error::InvalidFormat {
             details: format!(
-                "the counter just rebuilt at {definition_path} counts {absolute}, \
-                 which is not a node of the state it counted"
+                "the counter just rebuilt at {definition_path} contains a record cycle at \
+                 {absolute} ({record})"
             ),
         });
     }
-
-    let own = counter_value(node, absolute, definition_path)?;
-    let Some(credited) = credited_by_path.get(absolute).copied() else {
+    *seen += 1;
+    let Some(state_node) = state_node else {
         return Err(Error::InvalidFormat {
             details: format!(
-                "the counter just rebuilt at {definition_path} counts {absolute}, \
-                 which the build credited nothing"
+                "the counter just rebuilt at {definition_path} counts {absolute}, which is not a \
+                 node of the state it counted"
+            ),
+        });
+    };
+    let own = counter_value(&node, &absolute, definition_path)?;
+    let Some(credited) = credited_by_path.get(&absolute).copied() else {
+        return Err(Error::InvalidFormat {
+            details: format!(
+                "the counter just rebuilt at {definition_path} counts {absolute}, which the build \
+                 credited nothing"
             ),
         });
     };
     if own != credited {
         return Err(Error::InvalidFormat {
             details: format!(
-                "the counter just rebuilt at {definition_path} holds {own} at \
-                 {absolute} where the build credited it {credited}"
+                "the counter just rebuilt at {definition_path} holds {own} at {absolute} where \
+                 the build credited it {credited}"
             ),
         });
     }
+    let children = node.child_node_entries()?.into_iter();
+    Ok(CounterFrame {
+        record,
+        path,
+        absolute,
+        own,
+        children_total: 0,
+        state_node,
+        children,
+    })
+}
 
-    let mut children_total = 0i64;
-    for (name, child) in node.child_node_entries()? {
-        let child_path = format!("{path}/{name}");
-        children_total += counter_value(&child, &child_path, definition_path)?;
-        verify_counter_node(
-            &child,
-            state_root,
-            &child_path,
-            credited_by_path,
-            definition_path,
-            seen,
-        )?;
-    }
-    if own < children_total {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "the counter just rebuilt at {definition_path} holds {own} at \
-                 {absolute} where its children hold {children_total}, which a credit \
-                 that reaches every ancestor cannot produce"
-            ),
-        });
+/// Walks the counter mirror iteratively with O(1) per-hop state child
+/// resolution, verifying every node's `:cnt` and parent/child sum invariant.
+fn verify_counter_iterative<'store>(
+    root_counter: crate::content::node::NodeState<'store>,
+    state_root: crate::content::node::NodeState<'store>,
+    credited_by_path: &BTreeMap<String, i64>,
+    definition_path: &str,
+    seen: &mut usize,
+) -> Result<()> {
+    let mut ancestors = std::collections::HashSet::new();
+    let root_frame = enter_counter_frame(
+        root_counter,
+        Some(state_root),
+        String::new(),
+        credited_by_path,
+        definition_path,
+        seen,
+        &mut ancestors,
+    )?;
+    let mut stack = vec![root_frame];
+    while let Some(frame) = stack.last_mut() {
+        if let Some((name, child)) = frame.children.next() {
+            let child_path = format!("{}/{name}", frame.path);
+            let child_state = frame.state_node.child_node(&name)?;
+            let child_frame = enter_counter_frame(
+                child,
+                child_state,
+                child_path,
+                credited_by_path,
+                definition_path,
+                seen,
+                &mut ancestors,
+            )?;
+            stack.push(child_frame);
+            continue;
+        }
+        let finished = stack.pop().expect("stack is non-empty");
+        ancestors.remove(&finished.record);
+        if finished.own < finished.children_total {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "the counter just rebuilt at {definition_path} holds {} at {} where its \
+                     children hold {}, which a credit that reaches every ancestor cannot produce",
+                    finished.own, finished.absolute, finished.children_total
+                ),
+            });
+        }
+        if let Some(parent) = stack.last_mut() {
+            parent.children_total =
+                parent
+                    .children_total
+                    .checked_add(finished.own)
+                    .ok_or_else(|| Error::InvalidFormat {
+                        details: format!(
+                            "the counter just rebuilt at {definition_path} overflowed child count \
+                         total at {}",
+                            parent.absolute
+                        ),
+                    })?;
+        }
     }
     Ok(())
 }
@@ -492,21 +578,6 @@ fn counter_value(
         });
     };
     Ok(value)
-}
-
-/// A path resolved against a state root, where the empty path is the root.
-fn resolve<'store>(
-    state_root: &crate::content::node::NodeState<'store>,
-    path: &str,
-) -> Result<Option<crate::content::node::NodeState<'store>>> {
-    let mut node = *state_root;
-    for element in path.split('/').filter(|element| !element.is_empty()) {
-        let Some(child) = node.child_node(element)? else {
-            return Ok(None);
-        };
-        node = child;
-    }
-    Ok(Some(node))
 }
 
 /// The same verification after a fresh reopen, plus the head identity, the
@@ -605,6 +676,180 @@ mod tests {
         assert_eq!(
             super::stream_drain_byte_count(reader).expect("drain >64 KiB stream"),
             expected_bytes as u64
+        );
+    }
+
+    fn write_counter_chain(
+        depth: usize,
+        root_cnt_override: Option<i64>,
+        deep_cnt_override: Option<i64>,
+    ) -> (
+        crate::writer::memory_segments::MemorySegments,
+        super::RecordIdentifier,
+        super::RecordIdentifier,
+        super::BTreeMap<String, i64>,
+    ) {
+        use std::fmt::Write as _;
+
+        use super::{
+            BTreeMap, ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, RecordIdentifier,
+        };
+
+        let mut writer = crate::writer::content_edit::fixture::writer();
+        let mut credited = BTreeMap::new();
+        let mut paths = Vec::with_capacity(depth + 1);
+        let mut current = String::new();
+        paths.push("/".to_owned());
+        for level in 0..depth {
+            let _ = write!(current, "/n{level}");
+            paths.push(current.clone());
+        }
+
+        let mut counter_child: Option<(String, RecordIdentifier)> = None;
+        let mut state_child: Option<(String, RecordIdentifier)> = None;
+        for (idx, path) in paths.iter().enumerate().rev() {
+            let cnt = if idx == 0 {
+                root_cnt_override.unwrap_or(10)
+            } else if idx == depth {
+                deep_cnt_override.unwrap_or(5)
+            } else {
+                10
+            };
+            credited.insert(path.clone(), cnt);
+            let cnt_value = writer.write_string(&cnt.to_string()).unwrap();
+            let counter_children = match counter_child.take() {
+                Some((name, node)) => ChildNodesToWrite::One { name, node },
+                None => ChildNodesToWrite::Zero,
+            };
+            let counter_node = writer
+                .write_node(
+                    None,
+                    &[],
+                    &counter_children,
+                    &[PropertyToWrite {
+                        name: ":cnt".to_owned(),
+                        property_type: crate::PropertyType::Long,
+                        values: PropertyValuesToWrite::Single(cnt_value),
+                    }],
+                )
+                .unwrap();
+            let state_children = match state_child.take() {
+                Some((name, node)) => ChildNodesToWrite::One { name, node },
+                None => ChildNodesToWrite::Zero,
+            };
+            let state_node = writer.write_node(None, &[], &state_children, &[]).unwrap();
+
+            if idx > 0 {
+                let name = format!("n{}", idx - 1);
+                counter_child = Some((name.clone(), counter_node));
+                state_child = Some((name, state_node));
+            } else {
+                let definition_record = writer
+                    .write_node(
+                        None,
+                        &[],
+                        &ChildNodesToWrite::One {
+                            name: crate::index::INDEX_CONTENT_NODE_NAME.to_owned(),
+                            node: counter_node,
+                        },
+                        &[],
+                    )
+                    .unwrap();
+                let segments = writer.finish().unwrap();
+                return (segments, definition_record, state_node, credited);
+            }
+        }
+        unreachable!("depth >= 0 always visits idx == 0")
+    }
+
+    #[test]
+    fn verify_counter_handles_deep_tree_and_catches_mismatches_sum_violations_and_cycles() {
+        const DEPTH: usize = 4_000;
+
+        // 1. Deep counter tree verifies cleanly on a constrained 256 KiB stack.
+        let (segments, def_record, state_root, credited) = write_counter_chain(DEPTH, None, None);
+        let handle = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                super::verify_counter_index(
+                    &segments,
+                    def_record,
+                    "/oak:index/counter",
+                    state_root,
+                    &credited,
+                )
+            })
+            .expect("spawn constrained-stack thread");
+        handle
+            .join()
+            .expect("deep counter verification must not overflow the stack")
+            .expect("deep counter tree should verify cleanly");
+
+        // 2. Credited-map mismatch on a deep node is caught.
+        let (segments, def_record, state_root, mut credited) =
+            write_counter_chain(200, None, Some(5));
+        let mut deepest_path = String::new();
+        for level in 0..200 {
+            use std::fmt::Write as _;
+            let _ = write!(deepest_path, "/n{level}");
+        }
+        credited.insert(deepest_path, 6);
+        let mismatch_err = super::verify_counter_index(
+            &segments,
+            def_record,
+            "/oak:index/counter",
+            state_root,
+            &credited,
+        )
+        .expect_err("mismatch must fail");
+        assert!(
+            mismatch_err
+                .to_string()
+                .contains("where the build credited it"),
+            "unexpected error: {mismatch_err}"
+        );
+
+        // 3. Parent/child sum violation (own < children_total) is caught.
+        let (segments, def_record, state_root, credited) = write_counter_chain(10, Some(5), None);
+        let sum_err = super::verify_counter_index(
+            &segments,
+            def_record,
+            "/oak:index/counter",
+            state_root,
+            &credited,
+        )
+        .expect_err("sum violation must fail");
+        assert!(
+            sum_err
+                .to_string()
+                .contains("which a credit that reaches every ancestor cannot produce"),
+            "unexpected error: {sum_err}"
+        );
+
+        // 4. Ancestor RecordIdentifier cycle is rejected cleanly.
+        let (segments, def_record, state_root, credited) = write_counter_chain(1, None, None);
+        let def_node = crate::content::node::NodeState::new(&segments, def_record);
+        let index_node = def_node
+            .child_node(crate::index::INDEX_CONTENT_NODE_NAME)
+            .unwrap()
+            .unwrap();
+        let mut seen = 0usize;
+        let mut ancestors = std::collections::HashSet::new();
+        ancestors.insert(index_node.record_identifier());
+        let cycle_err = super::enter_counter_frame(
+            index_node,
+            Some(crate::content::node::NodeState::new(&segments, state_root)),
+            String::new(),
+            &credited,
+            "/oak:index/counter",
+            &mut seen,
+            &mut ancestors,
+        )
+        .err()
+        .expect("ancestor cycle must be rejected");
+        assert!(
+            cycle_err.to_string().contains("record cycle"),
+            "unexpected error: {cycle_err}"
         );
     }
 }
