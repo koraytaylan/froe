@@ -4,6 +4,7 @@
 //! `org/apache/lucene/store/CompoundFileDirectory.java`. The `.cfs` holds
 //! the bytes; the `.cfe` beside it says where each sub-file starts.
 
+use std::collections::HashSet;
 use std::io::{Read, Seek};
 
 use crate::index::lucene::codec_header::read_codec_header;
@@ -108,7 +109,10 @@ pub fn read_table_of_contents<Source: Read + Seek>(
         });
     }
 
+    let file_name = reader.file_name().to_owned();
+    let segment = file_name.split('.').next().unwrap_or_default();
     let mut entries: Vec<CompoundEntry> = Vec::with_capacity(count as usize);
+    let mut seen: HashSet<String> = HashSet::with_capacity(count as usize);
     for _ in 0..count {
         let name_offset = reader.position()?;
         let name = reader.read_string(NAME_BOUND)?;
@@ -118,18 +122,13 @@ pub fn read_table_of_contents<Source: Read + Seek>(
         // directory address the same bytes under two names. A stripped
         // name may still begin with `_`: a per-field format's segment
         // suffix, as `Lucene46Codec`'s `_Lucene41_0.doc`.
-        let segment = reader
-            .file_name()
-            .split('.')
-            .next()
-            .unwrap_or_default()
-            .to_owned();
         if !segment.is_empty()
-            && (name.starts_with(&format!("{segment}."))
-                || name.starts_with(&format!("{segment}_")))
+            && name
+                .strip_prefix(segment)
+                .is_some_and(|rest| rest.starts_with('.') || rest.starts_with('_'))
         {
             return Err(LuceneReadError::Malformed {
-                file: reader.file_name().to_owned(),
+                file: file_name,
                 offset: name_offset,
                 details: format!(
                     "entry name {name:?} carries a segment prefix; Lucene's own writer \
@@ -137,9 +136,9 @@ pub fn read_table_of_contents<Source: Read + Seek>(
                 ),
             });
         }
-        if entries.iter().any(|entry| entry.name == name) {
+        if !seen.insert(name.clone()) {
             return Err(LuceneReadError::Malformed {
-                file: reader.file_name().to_owned(),
+                file: file_name,
                 offset: name_offset,
                 details: format!("duplicate entry {name:?}"),
             });
@@ -150,7 +149,7 @@ pub fn read_table_of_contents<Source: Read + Seek>(
         let length = reader.read_long()?;
         if offset < 0 || length < 0 || offset.saturating_add(length) > data_length {
             return Err(LuceneReadError::Malformed {
-                file: reader.file_name().to_owned(),
+                file: file_name,
                 offset: bounds_offset,
                 details: format!(
                     "entry {name:?} spans {offset}..{} of a compound file {data_length} \
@@ -180,4 +179,91 @@ pub fn read_compound_data_header<Source: Read + Seek>(
         COMPOUND_VERSION,
     )
     .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use super::{
+        COMPOUND_ENTRY_CODEC_NAME, COMPOUND_VERSION, read_table_of_contents, strip_segment_name,
+    };
+    use crate::index::lucene::codec::data_output::CodecOutput;
+    use crate::index::lucene::read::{LuceneReadError, Reader};
+
+    fn encode_toc(entries: &[(&str, i64, i64)]) -> Vec<u8> {
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header(COMPOUND_ENTRY_CODEC_NAME, COMPOUND_VERSION)
+            .expect("header");
+        out.write_vint(entries.len() as i32).expect("count");
+        for &(name, offset, length) in entries {
+            out.write_string(name).expect("name");
+            out.write_long(offset).expect("offset");
+            out.write_long(length).expect("length");
+        }
+        out.into_inner()
+    }
+
+    #[test]
+    fn rejects_segment_prefix_dot_and_underscore() {
+        for prefixed in ["_0.fdt", "_0_Lucene41_0.doc"] {
+            let bytes = encode_toc(&[(prefixed, 0, 10)]);
+            let mut reader = Reader::new(Cursor::new(&bytes), "_0.cfe", bytes.len() as u64);
+            let err = read_table_of_contents(&mut reader, 100)
+                .expect_err("entry carrying its segment prefix must be rejected");
+            assert!(
+                matches!(err, LuceneReadError::Malformed { .. }),
+                "unexpected error: {err:?}"
+            );
+            assert!(
+                err.to_string().contains("carries a segment prefix"),
+                "unexpected error: {err}"
+            );
+        }
+
+        // A stripped per-field entry starting with `_` (not `_0_`) is valid.
+        let bytes = encode_toc(&[("_Lucene41_0.doc", 0, 10), (".fdt", 10, 10)]);
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.cfe", bytes.len() as u64);
+        let toc = read_table_of_contents(&mut reader, 100).expect("valid stripped entries");
+        assert_eq!(toc.entries.len(), 2);
+        assert_eq!(strip_segment_name("_0_Lucene41_0.doc"), "_Lucene41_0.doc");
+        assert!(toc.entry("_0_Lucene41_0.doc").is_some());
+    }
+
+    #[test]
+    fn rejects_duplicate_entry() {
+        let bytes = encode_toc(&[(".fdt", 0, 10), (".fdx", 10, 10), (".fdt", 20, 10)]);
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.cfe", bytes.len() as u64);
+        let err = read_table_of_contents(&mut reader, 100)
+            .expect_err("duplicate entry must be rejected");
+        assert!(
+            matches!(err, LuceneReadError::Malformed { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            err.to_string().contains("duplicate entry"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn reads_large_table_of_contents_quickly() {
+        let count = 20_000usize;
+        let names: Vec<String> = (0..count).map(|index| format!(".f{index}")).collect();
+        let mut out = CodecOutput::new(Vec::new());
+        out.write_header(COMPOUND_ENTRY_CODEC_NAME, COMPOUND_VERSION)
+            .expect("header");
+        out.write_vint(count as i32).expect("count");
+        for (index, name) in names.iter().enumerate() {
+            out.write_string(name).expect("name");
+            out.write_long((index as i64) * 8).expect("offset");
+            out.write_long(8).expect("length");
+        }
+        let bytes = out.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.cfe", bytes.len() as u64);
+        let toc = read_table_of_contents(&mut reader, (count as i64) * 8)
+            .expect("large unique TOC must parse");
+        assert_eq!(toc.entries.len(), count);
+        assert_eq!(toc.entry("_0.f19999").map(|e| e.offset), Some(19_999 * 8));
+    }
 }
