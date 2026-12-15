@@ -246,6 +246,7 @@ dependencies = [
  "froe",
  "froe-export",
  "libc",
+ "windows-sys",
 ]
 
 [[package]]

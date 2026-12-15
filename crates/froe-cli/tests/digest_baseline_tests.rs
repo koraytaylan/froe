@@ -177,3 +177,31 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
         "{diff_stderr}"
     );
 }
+
+#[test]
+fn a_comparison_never_replaces_its_baseline_or_a_hard_link() {
+    let directory = TestDirectory::new("alias");
+    let store = directory.path.join("store");
+    std::fs::create_dir(&store).unwrap();
+    commit_revision(&store, "new", &[]);
+    let baseline = directory.path.join("before");
+    let alias = directory.path.join("alias");
+    let original = b"#froe-digest\t2\n/\n/old\n#super-root\n";
+    std::fs::write(&baseline, original).unwrap();
+    std::fs::hard_link(&baseline, &alias).unwrap();
+    for path in [&baseline, &alias] {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .arg("digest")
+            .arg(&store)
+            .arg("--baseline")
+            .arg(&baseline)
+            .arg("--output")
+            .arg(path)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("same file"));
+        assert_eq!(std::fs::read(path).unwrap(), original);
+        assert_eq!(std::fs::read(&baseline).unwrap(), original);
+    }
+}

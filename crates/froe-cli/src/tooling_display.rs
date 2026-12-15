@@ -320,7 +320,8 @@ pub(crate) fn print_digest(
         return Ok(summary.is_clean());
     };
 
-    let baseline_reader = io::BufReader::new(std::fs::File::open(baseline_path)?);
+    let baseline = std::fs::File::open(baseline_path)?;
+    let baseline_reader = io::BufReader::new(&baseline);
     let run = |output: &mut dyn io::Write| -> froe::Result<(DigestSummary, DigestDifference)> {
         let mut writer = StreamingDigestWriter::new(output, baseline_reader);
         let summary = digest_repository_excluding(
@@ -332,10 +333,15 @@ pub(crate) fn print_digest(
         Ok((summary, writer.finish()?))
     };
     let result = if let Some(path) = output_path {
-        Some(write_digest_via_temp(repository_path, path, |file| {
-            let mut buffered = io::BufWriter::new(file);
-            run(&mut buffered)
-        })?)
+        Some(write_digest_via_temp(
+            repository_path,
+            path,
+            Some(&baseline),
+            |file| {
+                let mut buffered = io::BufWriter::new(file);
+                run(&mut buffered)
+            },
+        )?)
     } else {
         let stdout = io::stdout();
         let mut locked = io::BufWriter::new(stdout.lock());
@@ -388,102 +394,9 @@ pub(crate) fn print_digest(
     Ok(clean)
 }
 
-struct TempFileGuard {
-    path: std::path::PathBuf,
-    armed: bool,
-}
+mod digest_output;
 
-impl Drop for TempFileGuard {
-    fn drop(&mut self) {
-        if self.armed {
-            let _ = std::fs::remove_file(&self.path);
-        }
-    }
-}
-
-fn validate_digest_output_path(repository_path: &Path, output_path: &Path) -> froe::Result<()> {
-    froe::tooling::output_directory::refuse_output_inside_repository(repository_path, output_path)?;
-    if output_path.file_name().is_none() {
-        return Err(froe::Error::InvalidFormat {
-            details: format!(
-                "output file {} must include a file name",
-                output_path.display()
-            ),
-        });
-    }
-    match std::fs::symlink_metadata(output_path) {
-        Ok(metadata) => {
-            if metadata.file_type().is_symlink() {
-                return Err(froe::Error::InvalidFormat {
-                    details: format!(
-                        "output file {} is a symlink; refusing to follow or replace it",
-                        output_path.display()
-                    ),
-                });
-            }
-            if metadata.is_dir() {
-                return Err(froe::Error::InvalidFormat {
-                    details: format!("output file {} is a directory", output_path.display()),
-                });
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(froe::Error::InputOutput(error)),
-    }
-    Ok(())
-}
-
-fn create_digest_temp_file(output_path: &Path) -> froe::Result<(std::fs::File, TempFileGuard)> {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let parent = match output_path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => parent,
-        _ => Path::new("."),
-    };
-    let file_name = output_path
-        .file_name()
-        .ok_or_else(|| froe::Error::InvalidFormat {
-            details: format!(
-                "output file {} must include a file name",
-                output_path.display()
-            ),
-        })?;
-    let sequence = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut temp_name = std::ffi::OsString::from(".");
-    temp_name.push(file_name);
-    temp_name.push(format!(".{}.{sequence}.tmp", std::process::id()));
-    let temp_path = parent.join(temp_name);
-
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options.open(&temp_path)?;
-    Ok((
-        file,
-        TempFileGuard {
-            path: temp_path,
-            armed: true,
-        },
-    ))
-}
-
-fn write_digest_via_temp<T>(
-    repository_path: &Path,
-    output_path: &Path,
-    write: impl FnOnce(&mut std::fs::File) -> froe::Result<T>,
-) -> froe::Result<T> {
-    validate_digest_output_path(repository_path, output_path)?;
-    let (mut file, mut guard) = create_digest_temp_file(output_path)?;
-    let value = write(&mut file)?;
-    file.flush()?;
-    drop(file);
-    std::fs::rename(&guard.path, output_path)?;
-    guard.armed = false;
-    Ok(value)
-}
+use digest_output::{validate_digest_output_path, write_digest_via_temp};
 
 /// Renders the digest straight to its destination, returning the summary,
 /// or `None` when a downstream consumer closed the pipe first.
@@ -494,7 +407,7 @@ fn stream_digest(
     exclude_property_prefixes: &[String],
 ) -> froe::Result<Option<DigestSummary>> {
     if let Some(path) = output_path {
-        let summary = write_digest_via_temp(repository.directory(), path, |file| {
+        let summary = write_digest_via_temp(repository.directory(), path, None, |file| {
             let mut buffered = io::BufWriter::new(file);
             let summary = digest_repository_excluding(
                 repository,

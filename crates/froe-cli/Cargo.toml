@@ -30,6 +30,11 @@ clap = { version = "4.5", features = ["derive"] }
 # Already in the dependency graph through memmap2.
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# File identity for digest baseline protection, including hard links.
+# Already in the Windows dependency tree through clap.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
 [features]
 # End-to-end interop tests against a real Apache Sling / Jackrabbit Oak
 # TarMK store. Gated because they require podman and the apache/sling:14
