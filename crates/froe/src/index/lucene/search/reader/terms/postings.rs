@@ -23,6 +23,19 @@ fn corrupt(details: String) -> SearchError {
     SearchError::Corrupt(details)
 }
 
+fn next_position_checked(position: i32, delta: i32, doc: i32) -> Result<i32, SearchError> {
+    if delta < 0 {
+        return Err(corrupt(format!(
+            "negative position delta {delta} in document {doc}"
+        )));
+    }
+    position.checked_add(delta).ok_or_else(|| {
+        corrupt(format!(
+            "position overflow adding delta {delta} to {position} in document {doc}"
+        ))
+    })
+}
+
 /// `ForUtil`'s table (§6.1), read and decoded by the decoder every
 /// `Lucene41` reader of froe shares.
 #[derive(Clone, Debug)]
@@ -442,7 +455,7 @@ impl Postings for SegmentPostings<'_> {
         let (delta, start, length) = stream.next()?;
         self.pending -= 1;
         self.left_in_document -= 1;
-        self.position = self.position.wrapping_add(delta);
+        self.position = next_position_checked(self.position, delta, self.doc)?;
         if self.want_offsets {
             self.last_start_offset = self.last_start_offset.wrapping_add(start);
             self.start_offset = self.last_start_offset;
@@ -470,7 +483,7 @@ impl Postings for SegmentPostings<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::read_length;
+    use super::{next_position_checked, read_length};
     use crate::index::lucene::read::Reader;
     use crate::index::lucene::search::api::SearchError;
     use crate::index::lucene::search::reader::segment::{FileReader, ReadSeek};
@@ -491,6 +504,23 @@ mod tests {
         ));
         assert!(matches!(
             read_length(&mut over(&[0xff, 0xff, 0xff, 0xff, 0x0f])),
+            Err(SearchError::Corrupt(_))
+        ));
+    }
+
+    #[test]
+    fn negative_and_overflowing_position_deltas_are_corrupt() {
+        assert_eq!(next_position_checked(5, 0, 0).expect("zero delta"), 5);
+        assert_eq!(
+            next_position_checked(2_147_480_000, 1, 0).expect("in range"),
+            2_147_480_001
+        );
+        assert!(matches!(
+            next_position_checked(0, -1, 0),
+            Err(SearchError::Corrupt(_))
+        ));
+        assert!(matches!(
+            next_position_checked(i32::MAX, 1, 0),
             Err(SearchError::Corrupt(_))
         ));
     }

@@ -503,16 +503,16 @@ impl<'a> ExactPhraseScorer<'a> {
         &mut self,
         t: usize,
         stage: Stage,
-        chunk_start: i32,
-        chunk_end: i32,
+        chunk_start: i64,
+        chunk_end: i64,
         end: &mut bool,
     ) -> Result<bool, SearchError> {
         let mut any = false;
         let chunk = &mut self.chunk_states[t];
-        while chunk.pos < chunk_end {
+        while i64::from(chunk.pos) < chunk_end {
             if chunk.pos > chunk.last_pos {
                 chunk.last_pos = chunk.pos;
-                let index = chunk.pos.wrapping_sub(chunk_start);
+                let index = i64::from(chunk.pos) - chunk_start;
                 match stage {
                     Stage::First => {
                         let index = usize::try_from(index)
@@ -554,10 +554,13 @@ impl<'a> ExactPhraseScorer<'a> {
             state.pos_upto = 1;
             state.last_pos = -1;
         }
-        let mut chunk_start = 0_i32;
-        let mut chunk_end = CHUNK;
+        let mut chunk_start = 0_i64;
+        let mut chunk_end = i64::from(CHUNK);
         let mut end = false;
         while !end {
+            if chunk_start > i64::from(i32::MAX) {
+                break;
+            }
             self.generation = self.generation.wrapping_add(1);
             if self.generation == 0 {
                 // Wrapped around.
@@ -576,8 +579,8 @@ impl<'a> ExactPhraseScorer<'a> {
                 let last = self.end_minus_1;
                 self.walk(last, Stage::Last, chunk_start, chunk_end, &mut end)?;
             }
-            chunk_start = chunk_start.wrapping_add(CHUNK);
-            chunk_end = chunk_end.wrapping_add(CHUNK);
+            chunk_start += i64::from(CHUNK);
+            chunk_end += i64::from(CHUNK);
         }
         Ok(self.freq)
     }
@@ -824,5 +827,106 @@ impl Postings for UnionPostings<'_> {
 
     fn end_offset(&self) -> i32 {
         -1
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+
+    struct FixedPostings {
+        doc: i32,
+        positions: Vec<i32>,
+        next_pos: usize,
+    }
+
+    impl FixedPostings {
+        fn new(positions: Vec<i32>) -> Self {
+            Self {
+                doc: -1,
+                positions,
+                next_pos: 0,
+            }
+        }
+    }
+
+    impl DocIdSetIterator for FixedPostings {
+        fn doc_id(&self) -> i32 {
+            self.doc
+        }
+
+        fn next_doc(&mut self) -> Result<i32, SearchError> {
+            if self.doc < 0 {
+                self.doc = 0;
+                self.next_pos = 0;
+            } else {
+                self.doc = NO_MORE_DOCS;
+            }
+            Ok(self.doc)
+        }
+
+        fn advance(&mut self, target: i32) -> Result<i32, SearchError> {
+            if self.doc < 0 && target <= 0 {
+                self.next_doc()
+            } else {
+                self.doc = NO_MORE_DOCS;
+                Ok(NO_MORE_DOCS)
+            }
+        }
+
+        fn cost(&self) -> i64 {
+            1
+        }
+    }
+
+    impl Postings for FixedPostings {
+        fn freq(&self) -> i32 {
+            i32::try_from(self.positions.len()).unwrap_or(i32::MAX)
+        }
+
+        fn next_position(&mut self) -> Result<i32, SearchError> {
+            let pos = self.positions[self.next_pos];
+            self.next_pos += 1;
+            Ok(pos)
+        }
+
+        fn start_offset(&self) -> i32 {
+            -1
+        }
+
+        fn end_offset(&self) -> i32 {
+            -1
+        }
+    }
+
+    #[test]
+    fn exact_phrase_scorer_terminates_and_counts_near_i32_max() {
+        let p1 = PostingsAndFreq::new(
+            Box::new(FixedPostings::new(vec![2_147_480_000, 2_147_483_646])),
+            1,
+            0,
+            &[],
+        );
+        let p2 = PostingsAndFreq::new(
+            Box::new(FixedPostings::new(vec![2_147_480_001, 2_147_483_647])),
+            1,
+            1,
+            &[],
+        );
+        let sim = SimScorer::new(&IdfStats::new(1.0, 1.0), None);
+        let mut scorer = ExactPhraseScorer::new(vec![p1, p2], sim)
+            .expect("constructs")
+            .expect("has second term doc");
+
+        let start = Instant::now();
+        assert_eq!(scorer.next_doc().expect("scores"), 0);
+        assert_eq!(scorer.freq, 2);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "phrase_freq near i32::MAX took {:?}",
+            start.elapsed()
+        );
     }
 }
