@@ -105,7 +105,7 @@ pub(crate) fn alternative(
     on_sized_thread(move || {
         let mut conversion = Conversion::new(settings);
         let members = match conversion.convert(constraint) {
-            Err(TooManyUnion) | Ok(Members::Empty) => return Ok(None),
+            Err(TooManyUnion) | Ok(Members::NoOr | Members::Empty) => return Ok(None),
             Ok(Members::Oversized) => {
                 return Err(QueryError::refused(
                     STACK_DEPTH,
@@ -379,7 +379,9 @@ struct TooManyUnion;
 
 /// A conversion's set.
 enum Members<'a> {
-    /// No union (empty conversion).
+    /// No union and no OR reachable by flattening ANDs.
+    NoOr,
+    /// No union, but a parent AND can still pull an OR from this subtree.
     Empty,
     /// A `HashSet` from `OrImpl`, kept directly so a parent `OrImpl` can
     /// reuse it without quadratic copying.
@@ -723,6 +725,8 @@ struct Conversion<'s, 'a> {
     settings: &'s Settings,
     /// The parsed constraints' hashes, by address.
     hashes: HashMap<*const Constraint, i32>,
+    #[cfg(test)]
+    flattened_nodes: usize,
     /// Shared `Constraint::In` signatures and cumulative work counter.
     shared: Rc<ConversionShared<'a>>,
 }
@@ -732,6 +736,8 @@ impl<'s, 'a> Conversion<'s, 'a> {
         Self {
             settings,
             hashes: HashMap::new(),
+            #[cfg(test)]
+            flattened_nodes: 0,
             shared: Rc::new(ConversionShared::new()),
         }
     }
@@ -791,7 +797,7 @@ impl<'s, 'a> Conversion<'s, 'a> {
         match constraint {
             Constraint::Or(children) => self.convert_or(children),
             Constraint::And(children) => self.convert_and(constraint, children),
-            _ => Ok(Members::Empty),
+            _ => Ok(Members::NoOr),
         }
     }
 
@@ -838,7 +844,7 @@ impl<'s, 'a> Conversion<'s, 'a> {
         result: &mut Option<GenericJavaHashSet<Key<'a>>>,
     ) -> bool {
         match converted {
-            Members::Empty => self.insert_or_child(child, result),
+            Members::NoOr | Members::Empty => self.insert_or_child(child, result),
             Members::Set(set) if set.is_empty() => self.insert_or_child(child, result),
             Members::Set(set) => {
                 let Some(target) = result else {
@@ -914,6 +920,7 @@ impl<'s, 'a> Conversion<'s, 'a> {
         if self.shared.is_over_budget() {
             return Ok(Members::Oversized);
         }
+        let mut has_or = false;
         let mut union = JavaLinkedHashSet::new();
         // `nonUnion`: only whether it holds exactly one element matters.
         let mut non_union: Vec<Key<'a>> = Vec::new();
@@ -925,8 +932,9 @@ impl<'s, 'a> Conversion<'s, 'a> {
             if self.shared.is_over_budget() {
                 return Ok(Members::Oversized);
             }
+            has_or |= !matches!(converted, Members::NoOr);
             match converted {
-                Members::Empty => self.push_non_union(child, &mut non_union),
+                Members::NoOr | Members::Empty => self.push_non_union(child, &mut non_union),
                 Members::Set(set) if set.is_empty() => {
                     self.push_non_union(child, &mut non_union);
                 }
@@ -941,6 +949,11 @@ impl<'s, 'a> Conversion<'s, 'a> {
             if self.shared.is_over_budget() {
                 return Ok(Members::Oversized);
             }
+        }
+        // With no OR to pull, addToUnionList would only add this AND.
+        // Propagate that fact instead of flattening every prefix again.
+        if !has_or {
+            return Ok(Members::NoOr);
         }
         if !union.is_empty() && non_union.len() == 1 {
             let right = non_union.pop().expect("one element").node;
@@ -1071,6 +1084,10 @@ impl<'s, 'a> Conversion<'s, 'a> {
         let mut all = Vec::new();
         let mut pending: Vec<Node<'a>> = items.into_iter().rev().collect();
         while let Some(node) = pending.pop() {
+            #[cfg(test)]
+            {
+                self.flattened_nodes += 1;
+            }
             match node.and_items() {
                 Some(nested) => pending.extend(nested.into_iter().rev()),
                 None => all.push(node),
@@ -1166,6 +1183,37 @@ mod tests {
             "flat union expansion took {:?}",
             start.elapsed()
         );
+    }
+
+    #[test]
+    fn pure_and_spine_skips_flattening_every_prefix() {
+        on_sized_thread(|| {
+            let terms: Vec<_> = (0..4_000).map(|i| format!("[p{i}] = 1")).collect();
+            let parsed = parse_query(&format!(
+                "select * from [nt:base] where {}",
+                terms.join(" and ")
+            ));
+            let mut conversion = Conversion::new(&Settings::IMAGE);
+            let members = conversion
+                .convert(parsed.constraint.as_ref().unwrap())
+                .unwrap();
+            assert!(matches!(members, Members::NoOr));
+            assert_eq!(conversion.flattened_nodes, 0);
+            Ok(())
+        })
+        .expect("sized thread succeeds");
+    }
+
+    #[test]
+    fn collapsed_union_still_exposes_or_to_parent_and() {
+        let parsed = parse_query(
+            "select * from [nt:base] where ([a] = 1 or [a] = 1) and ([b] = 1 or [b] = 1) and [c] = 1",
+        );
+        let mut conversion = Conversion::new(&Settings::IMAGE);
+        let result = conversion
+            .convert(parsed.constraint.as_ref().unwrap())
+            .unwrap();
+        assert!(matches!(result, Members::Empty));
     }
 
     #[test]
