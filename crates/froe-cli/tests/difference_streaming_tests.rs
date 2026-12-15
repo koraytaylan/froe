@@ -1,0 +1,220 @@
+//! CLI regression tests for streaming `froe difference` output.
+
+#[cfg(unix)]
+use std::os::unix::process::ExitStatusExt;
+
+use froe::PropertyType;
+use froe::writer::record_writer::{
+    ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite, sort_properties_for_template,
+};
+use froe::writer::store_writer::WritableRepository;
+
+struct TestDirectory {
+    path: std::path::PathBuf,
+}
+
+impl TestDirectory {
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "froe-cli-difference-streaming-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("create test directory");
+        Self { path }
+    }
+}
+
+impl Drop for TestDirectory {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(unix)]
+fn closed_pipe_stdout() -> std::process::Stdio {
+    let (read_end, write_end) = std::io::pipe().expect("create closed-stdout test pipe");
+    drop(read_end);
+    std::process::Stdio::from(write_end)
+}
+
+fn commit_revision(
+    store_path: &std::path::Path,
+    child_name: &str,
+    shared_properties: &[(&str, PropertyType, &str)],
+) -> String {
+    let store = WritableRepository::open(store_path).expect("open store");
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+
+    let child = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+        .expect("child");
+    let mut properties = Vec::with_capacity(shared_properties.len());
+    for &(name, property_type, value) in shared_properties {
+        let value_id = writer.write_string(value).expect("property value");
+        properties.push(PropertyToWrite {
+            name: name.to_owned(),
+            property_type,
+            values: PropertyValuesToWrite::Single(value_id),
+        });
+    }
+    sort_properties_for_template(&mut properties);
+    let shared = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &properties)
+        .expect("shared");
+
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                (child_name.to_owned(), child),
+                ("shared".to_owned(), shared),
+            ]),
+            &[],
+        )
+        .expect("root");
+    let super_root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super root");
+    writer.finish().expect("finish");
+    let prev = store.head();
+    assert!(store.compare_and_set_head(prev, super_root));
+    store.close().expect("close");
+    format!("{}:{}", super_root.segment, super_root.record_number as i32)
+}
+
+fn write_two_revisions(store_path: &std::path::Path) -> (String, String) {
+    let rev1 = commit_revision(
+        store_path,
+        "removed",
+        &[
+            ("removed", PropertyType::String, "old"),
+            ("changed", PropertyType::String, "v1"),
+            ("retyped", PropertyType::String, "1"),
+        ],
+    );
+    let rev2 = commit_revision(
+        store_path,
+        "added",
+        &[
+            ("added", PropertyType::String, "new"),
+            ("changed", PropertyType::String, "v2"),
+            ("retyped", PropertyType::Long, "1"),
+        ],
+    );
+    (rev1, rev2)
+}
+
+#[test]
+fn difference_prints_no_differences_for_identical_revisions() {
+    let directory = TestDirectory::new("empty");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+    let (rev1, _) = write_two_revisions(&store_path);
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "difference",
+            "--silent",
+            store_path.to_str().expect("store path"),
+            &rev1,
+            &rev1,
+        ])
+        .output()
+        .expect("run difference");
+    assert!(
+        run.status.success(),
+        "difference failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(run.stdout).expect("utf8"),
+        "no differences\n"
+    );
+}
+
+#[test]
+fn difference_streams_node_and_property_changes() {
+    let directory = TestDirectory::new("changes");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+    let (rev1, rev2) = write_two_revisions(&store_path);
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "difference",
+            "--silent",
+            store_path.to_str().expect("store path"),
+            &rev1,
+            &rev2,
+        ])
+        .output()
+        .expect("run difference");
+    assert!(
+        run.status.success(),
+        "difference failed: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8(run.stdout).expect("utf8");
+    assert!(stdout.contains("+ /added\n"), "missing + /added:\n{stdout}");
+    assert!(
+        stdout.contains("- /removed\n"),
+        "missing - /removed:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("  + /shared/added = \"new\"\n"),
+        "missing added property:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("  - /shared/removed = \"old\"\n"),
+        "missing removed property:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("  ^ /shared/changed\n      - \"v1\"\n      + \"v2\"\n"),
+        "missing changed property:\n{stdout}"
+    );
+    assert!(
+        stdout.contains("  ^ /shared/retyped\n      - String \"1\"\n      + Long 1\n"),
+        "missing type-changed property:\n{stdout}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn difference_handles_closed_stdout_pipe_cleanly() {
+    let directory = TestDirectory::new("closed-pipe");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+    let (rev1, rev2) = write_two_revisions(&store_path);
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args([
+            "difference",
+            "--silent",
+            store_path.to_str().expect("store path"),
+            &rev1,
+            &rev2,
+        ])
+        .stdout(closed_pipe_stdout())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .expect("run difference with preclosed stdout");
+    assert_eq!(
+        run.status.signal(),
+        Some(libc::SIGPIPE),
+        "difference must terminate via SIGPIPE on closed pipe; status {:?}, stderr {}",
+        run.status,
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(run.stderr, b"");
+}

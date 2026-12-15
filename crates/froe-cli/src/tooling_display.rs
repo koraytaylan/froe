@@ -16,7 +16,7 @@ use froe::tooling::diff::{NodeDifference, PropertyChange};
 use froe::tooling::digest::{DigestSummary, compare_digests, digest_repository_excluding};
 use froe::tooling::search::SearchQuery;
 use froe::tooling::{
-    BinaryCheck, check_consistency_with_progress, diff_revisions_with_progress, dump_segment,
+    BinaryCheck, check_consistency_with_progress, diff_revisions_visiting, dump_segment,
     node_history_with_progress, search_nodes_visiting,
 };
 
@@ -596,70 +596,102 @@ pub(crate) fn print_difference(
     path: &str,
     reporter: &Reporter,
 ) -> froe::Result<()> {
-    let differences =
-        diff_revisions_with_progress(repository, before, after, path, &mut reporter.clone())?;
-    if differences.is_empty() {
-        println!("no differences");
-        return Ok(());
-    }
-    for difference in &differences {
-        match difference {
-            NodeDifference::NodeAdded { path } => {
-                println!("+ {}", sanitize_terminal_text(path));
-            }
-            NodeDifference::NodeRemoved { path } => {
-                println!("- {}", sanitize_terminal_text(path));
-            }
-            NodeDifference::PropertyChanged { path, change } => {
-                print_property_change(path, change);
-            }
+    let stdout = io::stdout();
+    let mut locked = stdout.lock();
+    write_diagnostic_handling_observed_broken_pipe(&mut locked, |output| {
+        let mut saw_difference = false;
+        let mut write_error: Option<io::Error> = None;
+        let mut progress = reporter.clone();
+        diff_revisions_visiting(
+            repository,
+            before,
+            after,
+            path,
+            &mut progress,
+            &mut |difference| {
+                saw_difference = true;
+                if write_error.is_some() {
+                    return;
+                }
+                if let Err(error) =
+                    reporter.while_suspended(|| write_node_difference(output, &difference))
+                {
+                    write_error = Some(error);
+                }
+            },
+        )?;
+        reporter.finish();
+        if let Some(error) = write_error {
+            return Err(error.into());
         }
-    }
-    Ok(())
+        if !saw_difference {
+            writeln!(output, "no differences")?;
+        }
+        output.flush()?;
+        Ok(())
+    })
 }
 
-fn print_property_change(path: &str, change: &PropertyChange) {
+fn write_node_difference(
+    output: &mut dyn io::Write,
+    difference: &NodeDifference,
+) -> io::Result<()> {
+    match difference {
+        NodeDifference::NodeAdded { path } => {
+            writeln!(output, "+ {}", sanitize_terminal_text(path))
+        }
+        NodeDifference::NodeRemoved { path } => {
+            writeln!(output, "- {}", sanitize_terminal_text(path))
+        }
+        NodeDifference::PropertyChanged { path, change } => {
+            write_property_change(output, path, change)
+        }
+    }
+}
+
+fn write_property_change(
+    output: &mut dyn io::Write,
+    path: &str,
+    change: &PropertyChange,
+) -> io::Result<()> {
     let prefix = if path == "/" { "" } else { path };
     match change {
-        PropertyChange::Added(property) => {
-            println!(
-                "  + {}/{} = {}",
+        PropertyChange::Added(property) | PropertyChange::Removed(property) => {
+            let sign = if matches!(change, PropertyChange::Added(_)) {
+                '+'
+            } else {
+                '-'
+            };
+            writeln!(
+                output,
+                "  {sign} {}/{} = {}",
                 sanitize_terminal_text(prefix),
                 sanitize_terminal_text(&property.name),
                 render(&property.values)
-            );
-        }
-        PropertyChange::Removed(property) => {
-            println!(
-                "  - {}/{} = {}",
-                sanitize_terminal_text(prefix),
-                sanitize_terminal_text(&property.name),
-                render(&property.values)
-            );
+            )
         }
         PropertyChange::Changed { before, after } => {
-            println!(
+            writeln!(
+                output,
                 "  ^ {}/{}",
                 sanitize_terminal_text(prefix),
                 sanitize_terminal_text(&before.name)
-            );
-            if before.property_type == after.property_type {
-                println!("      - {}", render(&before.values));
-                println!("      + {}", render(&after.values));
-            } else {
-                // A type-only change would otherwise print two
-                // identical lines.
-                println!(
-                    "      - {} {}",
-                    before.property_type.jcr_name(),
-                    render(&before.values)
-                );
-                println!(
-                    "      + {} {}",
-                    after.property_type.jcr_name(),
-                    render(&after.values)
-                );
+            )?;
+            // A type-only change would otherwise print two identical lines.
+            let type_changed = before.property_type != after.property_type;
+            for (sign, property) in [('-', before), ('+', after)] {
+                if type_changed {
+                    writeln!(
+                        output,
+                        "      {sign} {} {}",
+                        property.property_type.jcr_name(),
+                        render(&property.values)
+                    )?;
+                } else {
+                    writeln!(output, "      {sign} {}", render(&property.values))?;
+                }
             }
+            Ok(())
         }
     }
 }
