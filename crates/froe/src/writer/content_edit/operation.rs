@@ -252,7 +252,7 @@ pub fn plan_edit(
     let options = &options.clone().with_clock_read();
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
-    let repository = Repository::open(&directory)?;
+    let repository = Repository::open_regular(&directory)?;
     let data_store = open_data_store(&repository, options)?;
     plan_over(
         &directory,
@@ -314,7 +314,7 @@ impl PreparedEdit {
         validate_apply_identity(&directory)?;
         repository_lock.validate_path_identity(&directory)?;
 
-        let repository = Repository::open(&directory)?;
+        let repository = Repository::open_regular(&directory)?;
         let data_store = open_data_store(&repository, &options)?;
         let plan = plan_over(
             &directory,
@@ -428,7 +428,7 @@ impl PreparedEdit {
                     .to_owned(),
             }));
         }
-        let repository = Repository::open(&self.directory)?;
+        let repository = Repository::open_regular(&self.directory)?;
         let head = repository.head_record_identifier();
         if let Ok(root) = crate::writer::content_edit::system::content_root(&repository, head) {
             let _tracked = track_blob_identifiers(
@@ -580,7 +580,8 @@ fn verify_after_reopen(
     staged: &StagedBatch,
     journal_lines_before: usize,
 ) -> EditResult<()> {
-    let journal_lines = crate::journal::read_journal(&directory.join("journal.log"))?.len();
+    let journal_lines =
+        crate::journal::read_journal_regular_file(&directory.join("journal.log"))?.len();
     if journal_lines != journal_lines_before + 1 {
         return Err(EditError::Store(Error::InvalidFormat {
             details: format!(
@@ -589,7 +590,7 @@ fn verify_after_reopen(
             ),
         }));
     }
-    let repository = Repository::open(directory)?;
+    let repository = Repository::open_regular(directory)?;
     if repository.head_record_identifier() != head {
         return Err(EditError::Store(Error::InvalidFormat {
             details: format!(

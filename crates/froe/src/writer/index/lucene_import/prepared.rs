@@ -63,7 +63,7 @@ impl PreparedLuceneImport {
 
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
-        let repository = Repository::open(&directory)?;
+        let repository = Repository::open_regular(&directory)?;
         let data_store =
             crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
         let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;

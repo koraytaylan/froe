@@ -67,7 +67,7 @@ pub fn plan_reindex_with_progress(
 ) -> Result<ReindexPlan> {
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
-    let repository = Repository::open(&directory)?;
+    let repository = Repository::open_regular(&directory)?;
     let data_store = lucene_data_store::open(&repository, options.data_store())?;
     build_plan(
         &directory,
@@ -438,7 +438,7 @@ impl PreparedReindex {
 
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
-        let repository = Repository::open(&directory)?;
+        let repository = Repository::open_regular(&directory)?;
         let data_store = lucene_data_store::open(&repository, options.data_store())?;
         let plan = build_plan(
             &directory,
@@ -695,5 +695,54 @@ mod tests {
         first.remove();
         second.remove();
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_reindex_and_empty_apply_reject_symlinked_archive_and_journal() {
+        use super::{PreparedReindex, ReindexOptions, plan_reindex};
+
+        let directory = TestDirectory::repository("reindex-symlink-tar");
+        let outside = TestDirectory::repository("reindex-symlink-outside");
+
+        // Empty-plan apply path: prepare on a healthy store, then swap journal.log to a symlink.
+        let prepared = PreparedReindex::prepare(&directory.path, ReindexOptions::new())
+            .expect("prepare empty reindex");
+        assert!(prepared.plan().is_empty());
+        let external_journal = outside.path.join("journal.log");
+        std::fs::copy(directory.path.join("journal.log"), &external_journal).expect("copy journal");
+        std::fs::remove_file(directory.path.join("journal.log")).expect("remove journal");
+        std::os::unix::fs::symlink(&external_journal, directory.path.join("journal.log"))
+            .expect("symlink journal");
+
+        let error = prepared
+            .apply()
+            .expect_err("empty-plan reindex apply must reject symlinked journal.log");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
+        );
+
+        let error = plan_reindex(&directory.path, &ReindexOptions::new())
+            .expect_err("plan_reindex must reject symlinked journal.log");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
+        );
+
+        // Also verify symlinked data00000a.tar is rejected on plan_reindex.
+        let directory_tar = TestDirectory::repository("reindex-symlink-data-tar");
+        let external_tar = outside.path.join("data00000a.tar");
+        std::fs::copy(directory_tar.path.join("data00000a.tar"), &external_tar).expect("copy tar");
+        std::fs::remove_file(directory_tar.path.join("data00000a.tar")).expect("remove tar");
+        std::os::unix::fs::symlink(&external_tar, directory_tar.path.join("data00000a.tar"))
+            .expect("symlink tar");
+
+        let error = plan_reindex(&directory_tar.path, &ReindexOptions::new())
+            .expect_err("plan_reindex must reject symlinked data*.tar");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
+        );
     }
 }

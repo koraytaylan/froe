@@ -142,7 +142,7 @@ pub(crate) fn apply_prepared(
     observer: &mut dyn ProgressObserver,
 ) -> Result<LuceneImportOutcome> {
     if prepared.plan.is_empty() {
-        let repository = crate::store::Repository::open(&prepared.directory)?;
+        let repository = crate::store::Repository::open_regular(&prepared.directory)?;
         let head = repository.head_record_identifier();
         return Ok(LuceneImportOutcome {
             indexes: Vec::new(),
@@ -736,7 +736,7 @@ fn verify_after_reopen(
     published: RecordIdentifier,
     records: &BTreeMap<String, RecordIdentifier>,
 ) -> Result<()> {
-    let repository = crate::store::Repository::open(directory)?;
+    let repository = crate::store::Repository::open_regular(directory)?;
     if repository.head_record_identifier() != published {
         return Err(Error::InvalidFormat {
             details: format!(

@@ -132,3 +132,42 @@ fn a_reopen_finding_other_than_one_new_journal_line_fails_verification() {
         "verification wrote into the store"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn plan_edit_and_verify_after_reopen_reject_symlinked_archive_or_journal() {
+    use crate::writer::content_edit::plan_edit;
+
+    let scratch = Scratch::new("plan-edit-symlink-tar");
+    write_edit_fixture(&scratch.0);
+    let outside = Scratch::new("plan-edit-symlink-outside");
+    let external_tar = outside.0.join("data00000a.tar");
+    std::fs::copy(scratch.0.join("data00000a.tar"), &external_tar).unwrap();
+    std::fs::remove_file(scratch.0.join("data00000a.tar")).unwrap();
+    std::os::unix::fs::symlink(&external_tar, scratch.0.join("data00000a.tar")).unwrap();
+
+    let error = plan_edit(
+        &scratch.0,
+        &operations(&[SET_TITLE]),
+        &EditOptions::default(),
+    )
+    .expect_err("plan_edit must reject symlinked data*.tar");
+    assert!(
+        error.to_string().contains("not a regular file"),
+        "unexpected error: {error}"
+    );
+
+    let (applied_scratch, staged, journal_lines) = applied("reopen-symlink-journal");
+    let head_after = staged.head_after.unwrap();
+    let external_journal = outside.0.join("journal.log");
+    std::fs::copy(applied_scratch.0.join("journal.log"), &external_journal).unwrap();
+    std::fs::remove_file(applied_scratch.0.join("journal.log")).unwrap();
+    std::os::unix::fs::symlink(&external_journal, applied_scratch.0.join("journal.log")).unwrap();
+
+    let error = verify_after_reopen(&applied_scratch.0, head_after, &staged, journal_lines - 1)
+        .expect_err("verify_after_reopen must reject symlinked journal.log");
+    assert!(
+        error.to_string().contains("not a regular file"),
+        "unexpected error: {error}"
+    );
+}

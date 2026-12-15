@@ -214,7 +214,7 @@ pub(crate) fn apply_prepared(
 ) -> Result<ReindexOutcome> {
     // A plan with no work never opens the store and never moves the head.
     if prepared.plan.is_empty() {
-        let repository = crate::store::Repository::open(&prepared.directory)?;
+        let repository = crate::store::Repository::open_regular(&prepared.directory)?;
         let head = repository.head_record_identifier();
         return Ok(ReindexOutcome {
             definitions: prepared

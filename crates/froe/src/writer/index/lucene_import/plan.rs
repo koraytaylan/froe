@@ -148,7 +148,7 @@ pub fn plan_lucene_import(
     options: &LuceneImportOptions,
 ) -> Result<LuceneImportPlan> {
     let directory = crate::writer::maintenance::canonical_repository_directory(directory)?;
-    let repository = Repository::open(&directory)?;
+    let repository = Repository::open_regular(&directory)?;
     let data_store =
         crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
     let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;
@@ -707,6 +707,60 @@ mod tests {
         assert!(
             error.to_string().contains("not a regular directory"),
             "{error}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn plan_lucene_import_rejects_symlinked_archive_and_journal() {
+        use super::{LuceneImportOptions, plan_lucene_import};
+        use crate::writer::store_writer::WritableRepository;
+
+        let root = std::env::temp_dir().join(format!(
+            "froe-import-plan-store-symlink-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = root.join("store");
+        let outside = root.join("outside");
+        let input = root.join("input");
+        std::fs::create_dir_all(&store).expect("create store");
+        std::fs::create_dir_all(&outside).expect("create outside");
+        std::fs::create_dir_all(&input).expect("create input");
+        WritableRepository::open(&store)
+            .expect("bootstrap")
+            .close()
+            .expect("close");
+
+        let external_tar = outside.join("data00000a.tar");
+        std::fs::copy(store.join("data00000a.tar"), &external_tar).expect("copy tar");
+        std::fs::remove_file(store.join("data00000a.tar")).expect("remove tar");
+        std::os::unix::fs::symlink(&external_tar, store.join("data00000a.tar"))
+            .expect("symlink tar");
+
+        let error = plan_lucene_import(&store, &LuceneImportOptions::new(input.clone()))
+            .expect_err("plan_lucene_import must reject symlinked data*.tar");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
+        );
+
+        std::fs::remove_file(store.join("data00000a.tar")).expect("remove symlink");
+        std::fs::copy(&external_tar, store.join("data00000a.tar")).expect("restore tar");
+        let external_journal = outside.join("journal.log");
+        std::fs::copy(store.join("journal.log"), &external_journal).expect("copy journal");
+        std::fs::remove_file(store.join("journal.log")).expect("remove journal");
+        std::os::unix::fs::symlink(&external_journal, store.join("journal.log"))
+            .expect("symlink journal");
+
+        let error = plan_lucene_import(&store, &LuceneImportOptions::new(input))
+            .expect_err("plan_lucene_import must reject symlinked journal.log");
+        assert!(
+            error.to_string().contains("not a regular file"),
+            "unexpected error: {error}"
         );
 
         let _ = std::fs::remove_dir_all(&root);
