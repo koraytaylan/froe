@@ -38,6 +38,7 @@ const SORTED_SET_SINGLE_VALUED_SORTED: i32 = 1;
 
 const MAX_BLOCK_SIZE: usize = 1 << 20;
 const MAX_DICTIONARY_BYTES: usize = 128 << 20;
+const MAX_DECODED_BYTES: usize = MAX_DICTIONARY_BYTES;
 const MAX_PACKED_VALUES: usize = 16 << 20;
 
 /// A numeric entry of `.dvm`.
@@ -120,6 +121,7 @@ impl SegmentFiles {
         let mut input = ByteInput::new(data.0, data.1);
         input.header("Lucene45DocValuesData", 0, 1)?;
         let documents = usize::try_from(self.document_count).unwrap_or(0);
+        let mut decoded_bytes: usize = 0;
         loop {
             let number = metadata.vint()?;
             if number == -1 {
@@ -139,18 +141,21 @@ impl SegmentFiles {
                 SORTED => {
                     let dictionary = read_dictionary(&mut metadata, &mut input, number, documents)?;
                     let ordinals = read_ordinals(&mut metadata, &mut input, number, documents)?;
-                    DecodedDocValues::Sorted(
-                        ordinals
-                            .into_iter()
-                            .map(|ordinal| {
-                                usize::try_from(ordinal)
-                                    .ok()
-                                    .and_then(|at| dictionary.get(at).cloned())
-                            })
-                            .collect(),
-                    )
+                    let decoded = ordinals
+                        .into_iter()
+                        .map(|ordinal| {
+                            take_dictionary_value(&input, &dictionary, ordinal, &mut decoded_bytes)
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    DecodedDocValues::Sorted(decoded)
                 }
-                SORTED_SET => read_sorted_set(&mut metadata, &mut input, number, documents)?,
+                SORTED_SET => read_sorted_set(
+                    &mut metadata,
+                    &mut input,
+                    number,
+                    documents,
+                    &mut decoded_bytes,
+                )?,
                 BINARY => {
                     return Err(metadata
                         .malformed("a BINARY doc-values field, which no Oak document carries"));
@@ -169,23 +174,20 @@ fn read_sorted_set(
     input: &mut ByteInput<'_>,
     number: i32,
     documents: usize,
+    decoded_bytes: &mut usize,
 ) -> Result<DecodedDocValues> {
     let layout = metadata.vint()?;
     if layout == SORTED_SET_SINGLE_VALUED_SORTED {
         let dictionary = read_dictionary(metadata, input, number, documents)?;
         let ordinals = read_ordinals(metadata, input, number, documents)?;
-        return Ok(DecodedDocValues::SortedSet(
-            ordinals
-                .into_iter()
-                .map(|ordinal| {
-                    usize::try_from(ordinal)
-                        .ok()
-                        .and_then(|at| dictionary.get(at).cloned())
-                        .into_iter()
-                        .collect()
-                })
-                .collect(),
-        ));
+        let sets = ordinals
+            .into_iter()
+            .map(|ordinal| {
+                take_dictionary_value(input, &dictionary, ordinal, decoded_bytes)
+                    .map(|value| value.into_iter().collect())
+            })
+            .collect::<Result<Vec<Vec<Vec<u8>>>>>()?;
+        return Ok(DecodedDocValues::SortedSet(sets));
     }
     if layout != SORTED_SET_WITH_ADDRESSES {
         return Err(metadata.malformed(format!("sorted-set layout {layout}")));
@@ -206,21 +208,44 @@ fn read_sorted_set(
     let mut sets = Vec::with_capacity(documents.min(1 << 20));
     let mut start = 0usize;
     for end in addresses {
-        let end = usize::try_from(end).unwrap_or(0);
-        let set = ordinals
+        let end =
+            usize::try_from(end).map_err(|_| input.malformed("negative sorted-set address"))?;
+        let slice = ordinals
             .get(start..end)
-            .ok_or_else(|| input.malformed("a sorted-set address past its ordinals"))?
-            .iter()
-            .filter_map(|ordinal| {
-                usize::try_from(*ordinal)
-                    .ok()
-                    .and_then(|at| dictionary.get(at).cloned())
-            })
-            .collect();
+            .ok_or_else(|| input.malformed("a sorted-set address past its ordinals"))?;
+        let mut set = Vec::with_capacity(slice.len());
+        for &ordinal in slice {
+            if let Some(value) =
+                take_dictionary_value(input, &dictionary, ordinal, decoded_bytes)?
+            {
+                set.push(value);
+            }
+        }
         sets.push(set);
         start = end;
     }
     Ok(DecodedDocValues::SortedSet(sets))
+}
+
+/// Resolves one ordinal against `dictionary` while bounding cumulative decoded bytes.
+fn take_dictionary_value(
+    input: &ByteInput<'_>,
+    dictionary: &[Vec<u8>],
+    ordinal: i64,
+    decoded_bytes: &mut usize,
+) -> Result<Option<Vec<u8>>> {
+    let Some(bytes) = usize::try_from(ordinal)
+        .ok()
+        .and_then(|at| dictionary.get(at))
+    else {
+        return Ok(None);
+    };
+    let updated = decoded_bytes
+        .checked_add(bytes.len())
+        .filter(|&total| total <= MAX_DECODED_BYTES)
+        .ok_or_else(|| input.malformed("decoded doc-values dictionary bytes exceed limit"))?;
+    *decoded_bytes = updated;
+    Ok(Some(bytes.clone()))
 }
 
 /// The next entry must be `number`'s of type `kind`.
@@ -554,3 +579,222 @@ fn monotonic(input: &mut ByteInput<'_>, count: usize, block_size: usize) -> Resu
 #[cfg(test)]
 #[path = "values_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod decoded_bytes_tests {
+    use std::collections::BTreeMap;
+
+    use super::{
+        BINARY, BINARY_FIXED_UNCOMPRESSED, DELTA_COMPRESSED, NUMERIC, SORTED, SORTED_SET,
+        SORTED_SET_SINGLE_VALUED_SORTED, SORTED_SET_WITH_ADDRESSES, SegmentFiles,
+    };
+    use crate::error::Error;
+    use crate::index::lucene::codec::data_output::CodecOutput;
+
+    fn build_segment(
+        document_count: i32,
+        write: impl FnOnce(&mut CodecOutput<Vec<u8>>, &mut CodecOutput<Vec<u8>>),
+    ) -> SegmentFiles {
+        let mut data = CodecOutput::new(Vec::new());
+        data.write_header("Lucene45DocValuesData", 0)
+            .expect("header");
+        let mut meta = CodecOutput::new(Vec::new());
+        meta.write_header("Lucene45ValuesMetadata", 0)
+            .expect("header");
+        write(&mut meta, &mut data);
+        meta.write_vint(-1).expect("end");
+
+        SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count,
+            files: BTreeMap::from([
+                ("_0.dvm".to_owned(), meta.into_inner()),
+                ("_0.dvd".to_owned(), data.into_inner()),
+            ]),
+            live: None,
+        }
+    }
+
+    fn write_single_term_fixed_dictionary(
+        meta: &mut CodecOutput<Vec<u8>>,
+        data: &mut CodecOutput<Vec<u8>>,
+        field: i32,
+        term_len: usize,
+    ) {
+        let dict_offset = data.position() as i64;
+        data.write_bytes(&vec![b'a'; term_len])
+            .expect("dictionary bytes");
+        meta.write_vint(field).expect("field");
+        meta.write_byte(BINARY).expect("binary");
+        meta.write_vint(BINARY_FIXED_UNCOMPRESSED).expect("fixed");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(term_len as i32).expect("min len");
+        meta.write_vint(term_len as i32).expect("max len");
+        meta.write_vlong(1).expect("dict count");
+        meta.write_long(dict_offset).expect("dict offset");
+    }
+
+    fn write_zero_ordinals(
+        meta: &mut CodecOutput<Vec<u8>>,
+        data: &mut CodecOutput<Vec<u8>>,
+        field: i32,
+        count: i64,
+    ) {
+        let ordinals_offset = data.position() as i64;
+        data.write_byte(1).expect("bits=0, min=0");
+        meta.write_vint(field).expect("field");
+        meta.write_byte(NUMERIC).expect("numeric");
+        meta.write_vint(DELTA_COMPRESSED).expect("delta");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(1).expect("packed version");
+        meta.write_long(ordinals_offset).expect("ordinals offset");
+        meta.write_vlong(count).expect("ordinals count");
+        meta.write_vint(64).expect("block size");
+    }
+
+    fn write_monotonic_addresses(
+        meta: &mut CodecOutput<Vec<u8>>,
+        data: &mut CodecOutput<Vec<u8>>,
+        field: i32,
+        count: i64,
+        minimum: i64,
+        average: f32,
+    ) {
+        let addresses_offset = data.position() as i64;
+        data.write_vlong(minimum).expect("min");
+        data.write_int(average.to_bits() as i32).expect("avg");
+        data.write_vint(0).expect("bits=0");
+        meta.write_vint(field).expect("field");
+        meta.write_byte(NUMERIC).expect("numeric");
+        meta.write_vint(DELTA_COMPRESSED).expect("delta");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(1).expect("packed version");
+        meta.write_long(addresses_offset).expect("addresses offset");
+        meta.write_vlong(count).expect("count");
+        meta.write_vint(64).expect("block size");
+    }
+
+    #[test]
+    fn rejects_sorted_repeated_dictionary_references_past_limit() {
+        let documents = 33i32;
+        let term_len = 4 << 20;
+        let segment = build_segment(documents, |meta, data| {
+            meta.write_vint(0).expect("field");
+            meta.write_byte(SORTED).expect("kind");
+            write_single_term_fixed_dictionary(meta, data, 0, term_len);
+            write_zero_ordinals(meta, data, 0, i64::from(documents));
+        });
+        let err = segment
+            .doc_values()
+            .expect_err("repeated dictionary references in SORTED must fail");
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            format!("{err}").contains("decoded doc-values dictionary bytes exceed limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn rejects_sorted_set_single_valued_repeated_dictionary_references_past_limit() {
+        let documents = 33i32;
+        let term_len = 4 << 20;
+        let segment = build_segment(documents, |meta, data| {
+            meta.write_vint(0).expect("field");
+            meta.write_byte(SORTED_SET).expect("kind");
+            meta.write_vint(SORTED_SET_SINGLE_VALUED_SORTED)
+                .expect("layout");
+            write_single_term_fixed_dictionary(meta, data, 0, term_len);
+            write_zero_ordinals(meta, data, 0, i64::from(documents));
+        });
+        let err = segment.doc_values().expect_err(
+            "repeated dictionary references in SORTED_SET_SINGLE_VALUED_SORTED must fail",
+        );
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            format!("{err}").contains("decoded doc-values dictionary bytes exceed limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn rejects_sorted_set_with_addresses_repeated_dictionary_references_past_limit() {
+        let documents = 33i32;
+        let term_len = 4 << 20;
+        let segment = build_segment(documents, |meta, data| {
+            meta.write_vint(0).expect("field");
+            meta.write_byte(SORTED_SET).expect("kind");
+            meta.write_vint(SORTED_SET_WITH_ADDRESSES).expect("layout");
+            write_single_term_fixed_dictionary(meta, data, 0, term_len);
+            write_zero_ordinals(meta, data, 0, i64::from(documents));
+            write_monotonic_addresses(meta, data, 0, i64::from(documents), 1, 1.0);
+        });
+        let err = segment
+            .doc_values()
+            .expect_err("repeated dictionary references in SORTED_SET_WITH_ADDRESSES must fail");
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            format!("{err}").contains("decoded doc-values dictionary bytes exceed limit"),
+            "unexpected error: {err}"
+        );
+    }
+
+    #[test]
+    fn rejects_cumulative_decoded_bytes_across_fields() {
+        let documents = 17i32;
+        let term_len = 4 << 20;
+        let segment = build_segment(documents, |meta, data| {
+            // Field 0: 17 * 4 MiB = 68 MiB (under 128 MiB limit)
+            meta.write_vint(0).expect("field");
+            meta.write_byte(SORTED).expect("kind");
+            write_single_term_fixed_dictionary(meta, data, 0, term_len);
+            write_zero_ordinals(meta, data, 0, i64::from(documents));
+
+            // Field 1: 17 * 4 MiB = 68 MiB -> cumulative 136 MiB > 128 MiB limit
+            meta.write_vint(1).expect("field");
+            meta.write_byte(SORTED).expect("kind");
+            write_single_term_fixed_dictionary(meta, data, 1, term_len);
+            write_zero_ordinals(meta, data, 1, i64::from(documents));
+        });
+        let err = segment
+            .doc_values()
+            .expect_err("cumulative decoded bytes across fields must fail");
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn rejects_sorted_set_with_addresses_negative_end() {
+        let segment = build_segment(2, |meta, data| {
+            meta.write_vint(0).expect("field");
+            meta.write_byte(SORTED_SET).expect("kind");
+            meta.write_vint(SORTED_SET_WITH_ADDRESSES).expect("layout");
+            write_single_term_fixed_dictionary(meta, data, 0, 1);
+            write_zero_ordinals(meta, data, 0, 2);
+            // Produces addresses [0, -1]: minimum = 0, average = -1.0, bits = 0.
+            write_monotonic_addresses(meta, data, 0, 2, 0, -1.0);
+        });
+        let err = segment
+            .doc_values()
+            .expect_err("negative sorted-set address must fail");
+        assert!(
+            matches!(err, Error::InvalidFormat { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(
+            format!("{err}").contains("negative sorted-set address"),
+            "unexpected error: {err}"
+        );
+    }
+}
