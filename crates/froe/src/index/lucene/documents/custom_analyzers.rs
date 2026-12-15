@@ -9,6 +9,8 @@
 //! the indexing path. The analyzer itself is `crate::index::lucene::
 //! analysis::custom`; this module turns the node state into its input.
 
+use std::collections::HashSet;
+
 use crate::content::BinaryValue;
 use crate::content::node::{NodeState, PropertyValues};
 use crate::content::property::{PropertyType, PropertyValue};
@@ -16,9 +18,13 @@ use crate::index::lucene::analysis::custom::{
     self, AnalysisError, AnalyzerNode, CustomAnalyzer, PropertyValue as AnalyzerValue,
 };
 use crate::index::{IndexError, IndexResult};
+use crate::segment::record::RecordIdentifier;
 
 /// `FulltextIndexConstants.ANALYZERS`.
 pub const ANALYZERS: &str = "analyzers";
+
+/// The deepest `analyzers` subtree [`read_analyzers`] walks.
+const MAX_ANALYZER_TREE_DEPTH: usize = 128;
 
 /// The `analyzers` node of a definition that declares at least one
 /// analyzer, read whole; `None` when it has no child.
@@ -36,7 +42,8 @@ pub fn read_analyzers(
     if analyzers.child_node_entries()?.is_empty() {
         return Ok(None);
     }
-    analyzer_node(&analyzers, definition_path).map(Some)
+    let mut ancestors = HashSet::new();
+    analyzer_node(&analyzers, definition_path, 0, &mut ancestors).map(Some)
 }
 
 /// `collectAnalyzers` over `node`: every child built, the `default` one
@@ -75,7 +82,38 @@ pub fn build_default(
 }
 
 /// One node, properties and children in node-state order.
-fn analyzer_node(node: &NodeState<'_>, definition_path: &str) -> IndexResult<AnalyzerNode> {
+fn analyzer_node(
+    node: &NodeState<'_>,
+    definition_path: &str,
+    depth: usize,
+    ancestors: &mut HashSet<RecordIdentifier>,
+) -> IndexResult<AnalyzerNode> {
+    if depth > MAX_ANALYZER_TREE_DEPTH {
+        return Err(IndexError::Record(crate::Error::InvalidFormat {
+            details: format!(
+                "analyzers subtree at {definition_path} exceeds maximum depth of {MAX_ANALYZER_TREE_DEPTH}"
+            ),
+        }));
+    }
+    let record_id = node.record_identifier();
+    if !ancestors.insert(record_id) {
+        return Err(IndexError::Record(crate::Error::InvalidFormat {
+            details: format!(
+                "cycle in analyzers subtree at {definition_path} (record {record_id})"
+            ),
+        }));
+    }
+    let result = read_analyzer_node_inner(node, definition_path, depth, ancestors);
+    ancestors.remove(&record_id);
+    result
+}
+
+fn read_analyzer_node_inner(
+    node: &NodeState<'_>,
+    definition_path: &str,
+    depth: usize,
+    ancestors: &mut HashSet<RecordIdentifier>,
+) -> IndexResult<AnalyzerNode> {
     let mut properties = Vec::new();
     for property in node.properties()? {
         let value = match &property.values {
@@ -100,7 +138,10 @@ fn analyzer_node(node: &NodeState<'_>, definition_path: &str) -> IndexResult<Ana
     }
     let mut children = Vec::new();
     for (name, child) in node.child_node_entries()? {
-        children.push((name, analyzer_node(&child, definition_path)?));
+        children.push((
+            name,
+            analyzer_node(&child, definition_path, depth + 1, ancestors)?,
+        ));
     }
     Ok(AnalyzerNode {
         properties,
@@ -201,5 +242,115 @@ const fn type_name(property_type: PropertyType) -> &'static str {
         PropertyType::WeakReference => "WEAKREFERENCE",
         PropertyType::Uri => "URI",
         PropertyType::Decimal => "DECIMAL",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_ANALYZER_TREE_DEPTH, read_analyzers};
+    use crate::content::node::NodeState;
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::content::template::tests::{TemplateArity, template_record};
+    use crate::index::IndexError;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+    use crate::writer::content_edit::fixture::{self, Node};
+
+    fn small_string_record(text: &str) -> Vec<u8> {
+        let mut bytes = vec![text.len() as u8];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn node_record(own_record_number: u32, template_record_number: u32, child: u32) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&identifier_bytes(own_record_number));
+        bytes.extend_from_slice(&identifier_bytes(template_record_number));
+        bytes.extend_from_slice(&identifier_bytes(child));
+        bytes
+    }
+
+    #[test]
+    fn read_analyzers_rejects_cyclic_subtree_with_invalid_format() {
+        let segment = data_segment_identifier(1);
+        let records = vec![
+            (1, 4, small_string_record("analyzers")),
+            (2, 4, small_string_record("default")),
+            (3, 4, small_string_record("cycle")),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), None, &[]),
+            ),
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::One(2), None, &[]),
+            ),
+            (
+                22,
+                6,
+                template_record(None, &[], &TemplateArity::One(3), None, &[]),
+            ),
+            // definition (30) -> "analyzers" (31) -> "default" (32) -> "cycle" (31)
+            (30, 7, node_record(30, 20, 31)),
+            (31, 7, node_record(31, 21, 32)),
+            (32, 7, node_record(32, 22, 31)),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let definition = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let err = read_analyzers(&definition, "/oak:index/lucene")
+            .expect_err("cyclic analyzers subtree must fail");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn read_analyzers_rejects_overly_deep_subtree_with_invalid_format() {
+        let mut deepest = Node::default();
+        for depth in (0..=MAX_ANALYZER_TREE_DEPTH).rev() {
+            deepest = Node::default().child(&format!("n{depth}"), deepest);
+        }
+        let definition = Node::default().child("analyzers", deepest);
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, &definition);
+        let store = writer.finish().expect("segments");
+        let root = NodeState::new(&store, record);
+
+        let err = read_analyzers(&root, "/oak:index/lucene")
+            .expect_err("overly deep analyzers subtree must fail");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn read_analyzers_accepts_subtree_at_depth_limit() {
+        let mut node = Node::default();
+        for depth in (0..MAX_ANALYZER_TREE_DEPTH).rev() {
+            node = Node::default().child(&format!("n{depth}"), node);
+        }
+        let definition = Node::default().child("analyzers", node);
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, &definition);
+        let store = writer.finish().expect("segments");
+        let root = NodeState::new(&store, record);
+
+        assert!(
+            read_analyzers(&root, "/oak:index/lucene")
+                .expect("at-limit analyzers subtree succeeds")
+                .is_some()
+        );
     }
 }
