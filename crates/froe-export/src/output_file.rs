@@ -252,6 +252,14 @@ pub fn lock_export_directory(directory: &Path) -> froe::Result<ExportDirectoryLo
 /// synced after the rename. Ownership and ACLs cannot carry over
 /// portably; off Unix the file sync is what exists.
 pub fn replace_export_output(temporary: &Path, target: &Path) -> froe::Result<()> {
+    // Windows `FlushFileBuffers` (`sync_all`) requires write access on the handle,
+    // whereas Unix `fsync` and `fchmod` work on a read-only descriptor.
+    #[cfg(windows)]
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(temporary)?;
+    #[cfg(not(windows))]
     let file = std::fs::File::open(temporary)?;
     preserve_permissions(&file, target)?;
     file.sync_all()?;
