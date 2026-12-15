@@ -10,6 +10,7 @@ use crate::index::lucene::codec_header::{
     CODEC_MAGIC, read_codec_header, read_codec_header_without_magic,
 };
 use crate::index::lucene::read::{LuceneReadError, LuceneResult, Reader};
+use crate::index::lucene::segment_reader::MAX_DOCUMENT_COUNT;
 
 /// `SegmentInfos.FORMAT_SEGMENTS_GEN_CURRENT`.
 pub const SEGMENTS_GEN_FORMAT: i32 = -2;
@@ -258,6 +259,15 @@ pub fn read_segment_info<Source: Read + Seek>(
             details: format!("document count {document_count} is negative"),
         });
     }
+    if document_count > MAX_DOCUMENT_COUNT {
+        return Err(LuceneReadError::Malformed {
+            file: reader.file_name().to_owned(),
+            offset,
+            details: format!(
+                "document count {document_count} exceeds limit of {MAX_DOCUMENT_COUNT}"
+            ),
+        });
+    }
     let compound = reader.read_byte()? == 1;
     let diagnostics = reader.read_string_map(STRING_BOUND)?;
     let files = reader.read_string_set(STRING_BOUND)?;
@@ -472,5 +482,29 @@ mod tests {
                 "open_info must not be called for invalid segment name {bad_name:?}"
             );
         }
+    }
+
+    #[test]
+    fn read_segment_info_rejects_excessive_document_count() {
+        let mut si = Vec::new();
+        si.extend_from_slice(&CODEC_MAGIC.to_be_bytes());
+        si.push(u8::try_from(SEGMENT_INFO_CODEC_NAME.len()).expect("codec name len"));
+        si.extend_from_slice(SEGMENT_INFO_CODEC_NAME.as_bytes());
+        si.extend_from_slice(&SEGMENT_INFO_VERSION.to_be_bytes());
+        si.push(5);
+        si.extend_from_slice(b"4.7.2");
+        si.extend_from_slice(&i32::MAX.to_be_bytes());
+        si.push(1);
+        si.push(0);
+        si.push(0);
+        let len = si.len() as u64;
+        let mut reader = Reader::new(Cursor::new(si), "_0.si", len);
+        let err = read_segment_info(&mut reader)
+            .expect_err("i32::MAX document_count in .si must be rejected");
+        assert!(
+            matches!(err, LuceneReadError::Malformed { .. }),
+            "unexpected error: {err:?}"
+        );
+        assert!(err.to_string().contains("exceeds limit"), "{err}");
     }
 }

@@ -529,11 +529,10 @@ fn apply_to_existing(
     let reader = SegmentFiles::open(files, &entry)?;
     let fields = reader.field_infos()?;
     let terms = reader.terms(&fields, PATH_FIELD)?;
-    let flags = segment.deleted.get_or_insert_with(|| {
-        (0..reader.document_count)
-            .map(|document| !reader.is_live(document))
-            .collect()
-    });
+    let flags = match &mut segment.deleted {
+        Some(flags) => flags,
+        None => segment.deleted.insert(reader.deletion_flags()?),
+    };
     let mut newly = 0usize;
     for (delete, _) in reaching {
         match delete {

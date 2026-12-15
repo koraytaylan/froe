@@ -333,9 +333,7 @@ fn open_readers(
         let reader = SegmentFiles::open(&session, &entry_of(segment))?;
         let gone = match &segment.deleted {
             Some(flags) => flags.clone(),
-            None => (0..segment.document_count)
-                .map(|document| !reader.is_live(document))
-                .collect(),
+            None => reader.deletion_flags()?,
         };
         let mut infos = reader.field_infos()?;
         infos.sort_by_key(|field| field.info.number);

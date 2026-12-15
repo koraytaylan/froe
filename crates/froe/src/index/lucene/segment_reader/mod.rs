@@ -95,6 +95,14 @@ impl SegmentFiles {
     ///
     /// A file that is missing or malformed.
     pub fn open(files: &dyn IndexFiles, entry: &SegmentEntry) -> Result<Self> {
+        if entry.info.document_count < 0 || entry.info.document_count > MAX_DOCUMENT_COUNT {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "segment {} document count {} is outside 0..={MAX_DOCUMENT_COUNT}",
+                    entry.name, entry.info.document_count
+                ),
+            });
+        }
         let contents = if entry.info.compound {
             let table_name = format!("{}.cfe", entry.name);
             let table = files.read_file(&table_name)?;
@@ -163,6 +171,26 @@ impl SegmentFiles {
     #[must_use]
     pub fn live_documents(&self) -> Option<&[bool]> {
         self.live.as_deref()
+    }
+
+    /// Deletion flags per document (`true` when deleted), validating
+    /// `document_count` before allocating.
+    ///
+    /// # Errors
+    ///
+    /// An out-of-range `document_count`.
+    pub(crate) fn deletion_flags(&self) -> Result<Vec<bool>> {
+        if self.document_count < 0 || self.document_count > MAX_DOCUMENT_COUNT {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "segment {} document count {} is outside 0..={MAX_DOCUMENT_COUNT}",
+                    self.name, self.document_count
+                ),
+            });
+        }
+        Ok((0..self.document_count)
+            .map(|document| !self.is_live(document))
+            .collect())
     }
 
     /// `.fnm`, in file order — which is field-number order.
@@ -420,13 +448,15 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{
-        MAX_DOCUMENT_COUNT, ReadFieldInfo, SegmentFiles, read_compound_entries, read_live_bits,
-        read_live_documents,
+        IndexFiles, MAX_DOCUMENT_COUNT, ReadFieldInfo, SegmentFiles, read_compound_entries,
+        read_live_bits, read_live_documents,
     };
+    use crate::error::{Error, Result};
     use crate::index::lucene::CODEC_MAGIC;
     use crate::index::lucene::codec::data_output::CodecOutput;
     use crate::index::lucene::codec::field_infos::FieldInfo;
     use crate::index::lucene::codec::postings::IndexOptions;
+    use crate::index::lucene::segments::{SegmentEntry, SegmentInfo};
 
     /// A `.del` file: `-2`, `CodecUtil.writeHeader("BitVector", version)`
     /// and `body`; or, for `None`, the header-less `VERSION_PRE` `body`.
@@ -762,5 +792,60 @@ mod tests {
             ]),
         );
         assert!(segment_pos_bomb.terms(&fields_with_positions, "f").is_err());
+    }
+
+    #[test]
+    fn segment_open_and_deletion_flags_reject_unbounded_document_count_without_del() {
+        struct UnreachableFiles;
+        impl IndexFiles for UnreachableFiles {
+            fn read_file(&self, name: &str) -> Result<Vec<u8>> {
+                Err(Error::InvalidFormat {
+                    details: format!("unexpected file read for {name}"),
+                })
+            }
+        }
+
+        let entry = SegmentEntry {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            deletion_generation: -1,
+            deletion_count: 0,
+            field_infos_generation: -1,
+            info: SegmentInfo {
+                lucene_version: "4.7.2".to_owned(),
+                document_count: i32::MAX,
+                compound: false,
+                diagnostics: Vec::new(),
+                files: Vec::new(),
+            },
+        };
+        let Err(err) = SegmentFiles::open(&UnreachableFiles, &entry) else {
+            panic!("i32::MAX document_count without .del must be rejected");
+        };
+        assert!(
+            format!("{err}").contains("document count"),
+            "unexpected error: {err}"
+        );
+
+        let synthetic = SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count: i32::MAX,
+            files: BTreeMap::new(),
+            live: None,
+        };
+        assert!(synthetic.deletion_flags().is_err());
+
+        let valid = SegmentFiles {
+            name: "_0".to_owned(),
+            codec_name: "Lucene46".to_owned(),
+            document_count: 3,
+            files: BTreeMap::new(),
+            live: Some(vec![true, false, true]),
+        };
+        assert_eq!(
+            valid.deletion_flags().expect("flags"),
+            vec![false, true, false]
+        );
     }
 }
