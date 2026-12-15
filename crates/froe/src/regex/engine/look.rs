@@ -44,60 +44,54 @@ impl<'a> Search<'a> {
 
     /// Whether the body ends exactly at `at` from one of the window's
     /// starts, tried nearest first.
+    ///
+    /// For `by_code_point` (probe family `lbx`), each bound is turned into
+    /// units by walking its negation in code points: back from `at` (to at
+    /// most the start) when negative, forward (to at most the end) when it
+    /// wrapped positive, and not at all for `i32::MIN`, whose negation is
+    /// itself. So a maximum that wrapped below 0 reaches back as far as the
+    /// rest of the input is long: `(?<=b{2,3}E*)`, with `E` a supplementary
+    /// character, matches in `bbbbcc` at 4 but not in `bbbbc`.
     fn look_behind_matches(&mut self, behind: &'a Behind, at: usize) -> Result<bool, Abort> {
-        let starts: Vec<usize> = if behind.by_code_point {
-            self.code_point_starts(at, behind.minimum, behind.maximum)
-        } else {
-            // Java's `int` arithmetic: the window's ends wrap, and the
-            // farthest start is bounded below by 0 (spec §6.6).
-            let position = at as i32;
-            let nearest = position.wrapping_sub(behind.minimum).min(position);
-            let farthest = position.wrapping_sub(behind.maximum).max(0);
-            if nearest < farthest {
-                Vec::new()
-            } else {
-                (farthest..=nearest)
-                    .rev()
-                    .filter_map(|start| usize::try_from(start).ok().filter(|&start| start <= at))
-                    .collect()
+        if behind.by_code_point {
+            let nearest =
+                at as i64 - self.code_point_units(at, behind.minimum.wrapping_neg()) as i64;
+            let farthest = (at as i64
+                - self.code_point_units(at, behind.maximum.wrapping_neg()) as i64)
+                .max(0);
+            let mut position = at;
+            loop {
+                if (position as i64) < farthest {
+                    return Ok(false);
+                }
+                if position as i64 <= nearest
+                    && self.run(&behind.body, position, &mut |_, end| Ok(end == at))?
+                {
+                    return Ok(true);
+                }
+                if position == 0 {
+                    return Ok(false);
+                }
+                position -= code_point_before(self.text(), position).1;
             }
-        };
-        for start in starts {
-            let matched = self.run(&behind.body, start, &mut |_, end| Ok(end == at))?;
-            if matched {
+        }
+        // Java's `int` arithmetic: the window's ends wrap, and the
+        // farthest start is bounded below by 0 (spec §6.6).
+        let position = at as i32;
+        let nearest = position.wrapping_sub(behind.minimum).min(position);
+        let farthest = position.wrapping_sub(behind.maximum).max(0);
+        if nearest < farthest {
+            return Ok(false);
+        }
+        for start in (farthest..=nearest)
+            .rev()
+            .filter_map(|start| usize::try_from(start).ok().filter(|&start| start <= at))
+        {
+            if self.run(&behind.body, start, &mut |_, end| Ok(end == at))? {
                 return Ok(true);
             }
         }
         Ok(false)
-    }
-
-    /// The starts `minimum` to `maximum` code points before `at`, nearest
-    /// first, as Java's `int`s give them (probe family `lbx`). Each bound
-    /// is turned into units by walking its negation in code points: back
-    /// from `at` (to at most the start) when negative, forward (to at most
-    /// the end) when it wrapped positive, and not at all for `i32::MIN`,
-    /// whose negation is itself. So a maximum that wrapped below 0 reaches
-    /// back as far as the rest of the input is long: `(?<=b{2,3}E*)`, with
-    /// `E` a supplementary character, matches in `bbbbcc` at 4 but not in
-    /// `bbbbc`.
-    fn code_point_starts(&self, at: usize, minimum: i32, maximum: i32) -> Vec<usize> {
-        let nearest = at as i64 - self.code_point_units(at, minimum.wrapping_neg()) as i64;
-        let farthest =
-            (at as i64 - self.code_point_units(at, maximum.wrapping_neg()) as i64).max(0);
-        let mut starts = Vec::new();
-        let mut position = at;
-        loop {
-            if (position as i64) < farthest {
-                return starts;
-            }
-            if position as i64 <= nearest {
-                starts.push(position);
-            }
-            if position == 0 {
-                return starts;
-            }
-            position -= code_point_before(self.text(), position).1;
-        }
     }
 
     /// The units `count` code points span from `at`: forward when `count`
@@ -123,5 +117,19 @@ impl<'a> Search<'a> {
             }
             at - position
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::regex::Pattern;
+
+    #[test]
+    fn nested_lookbehinds_stream_starts_without_large_allocation() {
+        let depth = 95;
+        let source = format!("${}(?<=b){}", "(?<=".repeat(depth), "a*)".repeat(depth));
+        let pattern = Pattern::compile(&source).expect("compiles");
+        let input = format!("b{}", "a".repeat(200_000));
+        assert_eq!(pattern.find(&input), Ok(true));
     }
 }
