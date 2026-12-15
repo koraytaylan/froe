@@ -102,13 +102,21 @@ impl WritableRepository {
     }
 
     /// Publishes a new head only if the in-memory head still equals
-    /// `expected`. Returns `Ok(false)` on conflict. A successful publication
-    /// is durable before another caller can move or observe the new head.
+    /// `expected`. Returns `Ok(false)` on conflict and an error if the
+    /// candidate is not a super-root with a readable `root` child. A
+    /// successful publication is durable before another caller can move
+    /// or observe the new head.
     pub fn compare_and_flush_head(
         &self,
         expected: RecordIdentifier,
         new_head: RecordIdentifier,
     ) -> Result<bool> {
+        if self.head() != expected {
+            return Ok(false);
+        }
+        // A cache miss can take the write lock to read the open archive.
+        // Validate outside it, then recheck the CAS in publish_if_current.
+        validate_head(NodeState::new(self, new_head))?;
         self.publish_if_current(expected, new_head, None)
     }
 

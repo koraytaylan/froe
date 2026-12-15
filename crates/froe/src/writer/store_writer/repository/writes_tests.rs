@@ -228,6 +228,73 @@ fn flush_does_not_write_separator_when_pre_write_recertify_fails_on_substituted_
 }
 
 #[test]
+fn conditional_publication_rejects_invalid_heads_without_shadowing_the_durable_head() {
+    let directory = TestDirectory::new("conditional-invalid-head");
+    let store = WritableRepository::open(&directory.path).unwrap();
+    store.flush().unwrap();
+    let durable = store.head();
+    let journal = directory.path.join("journal.log");
+    let before = std::fs::read(&journal).unwrap();
+    let missing = RecordIdentifier::new(durable.segment, 999_999);
+    let segment_info = RecordIdentifier::new(durable.segment, 0);
+    let ordinary_node = store
+        .head_node()
+        .child_node("root")
+        .unwrap()
+        .unwrap()
+        .record_identifier();
+    let mut writer = store.record_writer(store.writing_generation().unwrap());
+    let dangling_root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: missing,
+            },
+            &[],
+        )
+        .unwrap();
+    writer.finish().unwrap();
+
+    // A stale expectation takes precedence even for a bad candidate.
+    assert!(
+        !store
+            .compare_and_flush_head(ordinary_node, missing)
+            .unwrap()
+    );
+    for candidate in [missing, segment_info, ordinary_node, dangling_root] {
+        store
+            .compare_and_flush_head(durable, candidate)
+            .unwrap_err();
+        assert_eq!(store.head(), durable);
+        assert_eq!(store.lock_write_state().persisted_head, Some(durable));
+        assert_eq!(std::fs::read(&journal).unwrap(), before);
+    }
+    store.close().unwrap();
+    assert_eq!(std::fs::read(&journal).unwrap(), before);
+    let reopened = Repository::open_regular(&directory.path).unwrap();
+    assert_eq!(reopened.head_record_identifier(), durable);
+    reopened.content_root().unwrap().template().unwrap();
+}
+
+#[test]
+fn conditional_publication_reads_a_valid_head_from_the_open_archive_on_cache_miss() {
+    let directory = TestDirectory::new("conditional-cold-head");
+    let store = WritableRepository::open(&directory.path).unwrap();
+    store.flush().unwrap();
+    let previous = store.head();
+    let candidate = write_empty_child_head(&store, "published");
+    store.session_segment_cache.write().unwrap().clear();
+    assert!(store.compare_and_flush_head(previous, candidate).unwrap());
+    assert_eq!(store.head(), candidate);
+    store.close().unwrap();
+    let reopened = Repository::open_regular(&directory.path).unwrap();
+    assert_eq!(reopened.head_record_identifier(), candidate);
+    assert!(reopened.node_at_path("/published").unwrap().is_some());
+}
+
+#[test]
 fn conditional_publication_does_not_roll_back_someone_elses_pending_head() {
     let directory = TestDirectory::new("conditional-flush");
     let store = WritableRepository::open(&directory.path).unwrap();

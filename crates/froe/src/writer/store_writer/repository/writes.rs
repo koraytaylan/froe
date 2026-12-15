@@ -182,26 +182,28 @@ impl WritableRepository {
         &self,
         segment_identifier: SegmentIdentifier,
     ) -> Result<SegmentView<'_>> {
-        let bytes = {
-            let session_archives = self
-                .session_archives
+        let read_rotated = || {
+            self.session_archives
                 .read()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let rotated = session_archives
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .iter()
                 .find_map(|archive| archive.segment_data(segment_identifier))
-                .map(<[u8]>::to_vec);
-            if let Some(bytes) = rotated {
-                bytes
-            } else {
-                let state = self.lock_write_state();
-                let open = state
-                    .tar_writer
-                    .as_ref()
-                    .and_then(|writer| writer.read_segment(segment_identifier).transpose())
-                    .transpose()?;
-                open.ok_or(Error::SegmentNotFound { segment_identifier })?
-            }
+                .map(<[u8]>::to_vec)
+        };
+        let bytes = if let Some(bytes) = read_rotated() {
+            bytes
+        } else {
+            // Rotation takes write_state before session_archives. Release
+            // the archive guard before locking the writer, then account for
+            // an archive that rotated between the two lookups.
+            let state = self.lock_write_state();
+            let open = state
+                .tar_writer
+                .as_ref()
+                .and_then(|writer| writer.read_segment(segment_identifier).transpose())
+                .transpose()?;
+            open.or_else(read_rotated)
+                .ok_or(Error::SegmentNotFound { segment_identifier })?
         };
         let structure = Arc::new(ParsedSegment::parse(segment_identifier, &bytes)?);
         let shared = (structure, Arc::new(bytes));

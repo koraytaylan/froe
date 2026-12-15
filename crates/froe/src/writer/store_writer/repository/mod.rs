@@ -546,14 +546,32 @@ impl WritableRepository {
 
 fn validate_existing_content_root(directory: &Path) -> Result<()> {
     let repository = crate::store::Repository::open_regular(directory)?;
-    let root = repository.content_root()?;
-    let identifier = root.record_identifier();
-    let segment = repository.segment(identifier.segment)?;
-    if segment.structure.record_type(identifier.record_number) != Some(RecordType::Node) {
-        return Err(Error::InvalidFormat {
-            details: format!("content root {identifier} does not resolve to a node record"),
-        });
-    }
+    validate_head(repository.head())
+}
+
+// NodeState is lazy. Check both record types and resolve both templates
+// before trusting the head, without walking the content tree.
+fn validate_head(head: NodeState<'_>) -> Result<()> {
+    let require_node = |node: NodeState<'_>, role: &str| -> Result<()> {
+        let identifier = node.record_identifier();
+        let segment = node.provider().segment(identifier.segment)?;
+        if segment.structure.record_type(identifier.record_number) != Some(RecordType::Node) {
+            return Err(Error::InvalidFormat {
+                details: format!("{role} {identifier} does not resolve to a node record"),
+            });
+        }
+        Ok(())
+    };
+    require_node(head, "super-root")?;
+    let root = head
+        .child_node("root")?
+        .ok_or_else(|| Error::InvalidFormat {
+            details: format!(
+                "super-root {} has no \"root\" child node",
+                head.record_identifier()
+            ),
+        })?;
+    require_node(root, "content root")?;
     root.template()?;
     Ok(())
 }
