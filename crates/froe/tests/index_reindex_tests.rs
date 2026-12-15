@@ -86,8 +86,8 @@ fn the_bookkeeping_is_done_and_every_other_property_survives() {
         // The identity-preservation guard's wiring proof: a rewrite that
         // rebuilt the node from a model rather than preserving its slots
         // would drop or reorder exactly these.
-        "includedPaths=String[]:/content",
-        "declaringNodeTypes=Name[]:nt:unstructured",
+        "includedPaths=String[1]:/content",
+        "declaringNodeTypes=Name[1]:nt:unstructured",
     ] {
         assert!(
             first.contains(expected),

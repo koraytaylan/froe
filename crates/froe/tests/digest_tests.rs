@@ -220,8 +220,24 @@ fn write_content_node<Sink: froe::writer::record_writer::SegmentSink>(
         )
         .expect("write the zebra node");
 
+    let empty = writer.write_string("").expect("empty tag");
+    let strings = |name: &str, values| PropertyToWrite {
+        name: name.to_owned(),
+        property_type: PropertyType::String,
+        values: PropertyValuesToWrite::Multiple(values),
+    };
     let middle = writer
-        .write_node(Some("nt:folder"), &[], &ChildNodesToWrite::Zero, &[])
+        .write_node(
+            Some("nt:folder"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[
+                strings("none", vec![]),
+                strings("one", vec![empty]),
+                strings("two", vec![empty, empty]),
+                strings("mixed", vec![empty, first_tag, empty]),
+            ],
+        )
         .expect("write the middle node");
 
     writer
@@ -266,12 +282,21 @@ fn the_digest_renders_types_and_arity_so_a_comparison_can_see_them() {
     build_repository(&directory.path, None);
     let (digest, summary) = digest_of(&directory.path);
 
+    let middle = line_for(&digest, "/content/middle");
+    for field in [
+        "none=String[0]:",
+        "one=String[1]:",
+        "two=String[2]:\u{1f}",
+        "mixed=String[3]:\u{1f}one\u{1f}",
+    ] {
+        assert!(middle.split('\t').any(|actual| actual == field), "{middle}");
+    }
     let alpha = line_for(&digest, "/content/alpha");
     // Arity is the whole point: a single-valued and a multi-valued
     // property of the same type and value must not render alike, because
     // a template mix-up changes exactly that and nothing else.
     assert!(
-        alpha.contains("tags=String[]:one\u{1F}two"),
+        alpha.contains("tags=String[2]:one\u{1F}two"),
         "multi-valued properties carry their arity and every value: {alpha}"
     );
     assert!(
@@ -287,7 +312,7 @@ fn the_digest_renders_types_and_arity_so_a_comparison_can_see_them() {
         "{alpha}"
     );
     assert!(
-        alpha.contains("jcr:mixinTypes=Name[]:mix:versionable"),
+        alpha.contains("jcr:mixinTypes=Name[1]:mix:versionable"),
         "mixins render as the multi-valued name property Oak presents: {alpha}"
     );
 
@@ -609,8 +634,8 @@ fn the_property_exclusion_header_names_the_prefixes_and_parses_as_a_line() {
     let prefixes = vec![":count_".to_owned(), ":stat_".to_owned()];
     let (digest, _) = digest_excluding_properties(&directory.path, &prefixes);
     assert!(
-        digest.starts_with("#excluded-properties\t:count_\t:stat_\n"),
-        "sorted, tab-separated, first line — {digest}"
+        digest.starts_with("#froe-digest\t2\n#excluded-properties\t:count_\t:stat_\n"),
+        "sorted, tab-separated, after the version — {digest}"
     );
     let parsed = parse_digest(&digest);
     assert_eq!(

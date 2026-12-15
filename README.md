@@ -196,6 +196,10 @@ $ froe compact /path/to/segmentstore --yes
 $ froe digest /path/to/segmentstore --baseline before.digest --output after.digest
 ```
 
+Digest format 2 starts with a `#froe-digest` line and records each array's
+length. For example, `String[0]:` is empty and `String[1]:` holds one empty
+string. Regenerate older baselines from the original store before maintenance.
+
 It exits non-zero if anything differs and names the paths. Roughly 0.3 s over
 a 51,000-node store, and it also verifies every child and property is
 reachable by *lookup* rather than only by enumeration — a mis-ordered map leaf

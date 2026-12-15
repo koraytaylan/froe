@@ -158,7 +158,7 @@ pub(crate) fn digest_excludes_exactly_the_named_subtree() {
     let excluded = String::from_utf8_lossy(&excluded.stdout).into_owned();
 
     assert!(
-        excluded.starts_with(&format!("#excluded\t{excluded_path}\n")),
+        excluded.starts_with(&format!("#froe-digest\t2\n#excluded\t{excluded_path}\n")),
         "the exclusion is declared in the output itself:\n{excluded}"
     );
     assert!(
@@ -227,13 +227,15 @@ pub(crate) fn digest_excludes_properties_by_prefix_and_says_how_many() {
     let report = String::from_utf8_lossy(&excluded.stderr).into_owned();
 
     assert!(
-        excluded_digest.starts_with(&format!("#excluded-properties\t{excluded_prefix}\n")),
+        excluded_digest.starts_with(&format!(
+            "#froe-digest\t2\n#excluded-properties\t{excluded_prefix}\n"
+        )),
         "the exclusion is declared in the output itself:\n{excluded_digest}"
     );
     assert!(
         excluded_digest
             .lines()
-            .skip(1)
+            .skip(2)
             .all(|line| !line.contains(excluded_prefix)),
         "no property under the exclusion survives:\n{excluded_digest}"
     );

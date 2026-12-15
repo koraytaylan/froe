@@ -19,7 +19,7 @@
 //!   stable identifiers are all absent, because compaction legitimately
 //!   changes every one of them. What survives compaction is exactly what
 //!   this renders.
-//! * **It includes arity and type.** `tags=String[]:a` and `tags=String:a`
+//! * **It includes arity and type.** `tags=String[1]:a` and `tags=String:a`
 //!   are different lines. Arity in particular is invisible to a check that
 //!   only resolves records, and getting it wrong silently changes what an
 //!   application reads back.
@@ -178,7 +178,7 @@ pub fn digest_repository<Output: Write + ?Sized>(
 /// rendering** — content, super-root and every checkpoint — because a
 /// counter property appears wherever the index node it annotates does.
 ///
-/// A digest with exclusions opens by naming them: `#excluded`, a tab and
+/// After the format line, a digest with exclusions names them: `#excluded`, a tab and
 /// each subtree prefix, then `#excluded-properties`, a tab and each
 /// property prefix. Two digests are therefore never compared blind — the
 /// comparison helpers treat those headers as lines like any other, which
@@ -203,6 +203,7 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
         binary_checksums: BoundedCache::new(BINARY_CHECKSUM_CACHE_BUDGET_BYTES),
         excluded_property_prefixes,
     };
+    output.write_all(b"#froe-digest\t2\n")?;
     for (label, prefixes) in [
         ("#excluded", normalized_excluded_content.as_slice()),
         ("#excluded-properties", excluded_property_prefixes),
@@ -479,12 +480,17 @@ impl Renderer<'_> {
             line.push('\t');
             line.push_str(&escape(&property.name));
             line.push('=');
-            let (values, arity) = match &property.values {
-                PropertyValues::Single(value) => (std::slice::from_ref(value), ""),
-                PropertyValues::Multiple(values) => (values.as_slice(), "[]"),
-            };
             line.push_str(property.property_type.jcr_name());
-            line.push_str(arity);
+            let values = match &property.values {
+                PropertyValues::Single(value) => std::slice::from_ref(value),
+                PropertyValues::Multiple(values) => {
+                    // A separator alone cannot distinguish [] from [""].
+                    line.push('[');
+                    line.push_str(&values.len().to_string());
+                    line.push(']');
+                    values.as_slice()
+                }
+            };
             line.push(':');
             for (index, value) in values.iter().enumerate() {
                 if index > 0 {

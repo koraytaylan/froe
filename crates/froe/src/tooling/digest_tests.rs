@@ -50,7 +50,7 @@ fn arity_alone_is_a_difference() {
     // the wrong arity is otherwise identical, so a digest that omitted
     // arity would call these two stores the same.
     let single = "/a\ttags=String:alpha\n";
-    let multiple = "/a\ttags=String[]:alpha\n";
+    let multiple = "/a\ttags=String[1]:alpha\n";
     assert_eq!(compare_digests(single, multiple).changed, vec!["/a"]);
 }
 
@@ -206,7 +206,10 @@ fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
 
     assert!(summary.is_clean());
     let text = String::from_utf8(rendered).expect("utf-8 digest");
-    assert!(text.starts_with("#excluded\t/foo\\\\bar\n"), "{text}");
+    assert!(
+        text.starts_with("#froe-digest\t2\n#excluded\t/foo\\\\bar\n"),
+        "{text}"
+    );
     assert!(text.contains("\n/keep\t"), "{text}");
     assert!(!text.contains("\n/foo\\\\bar\t"), "{text}");
     assert!(!text.contains("secret"), "{text}");
@@ -296,7 +299,7 @@ fn exclude_subtree_normalizes_prefixes_deduplicates_header_and_supports_root_exc
     assert!(summary.is_clean());
     let text = String::from_utf8(rendered).expect("utf-8 digest");
     assert!(
-        text.starts_with("#excluded\t/foo\\\\bar\t/oak:index\n"),
+        text.starts_with("#froe-digest\t2\n#excluded\t/foo\\\\bar\t/oak:index\n"),
         "normalized, sorted, deduplicated header expected: {text}"
     );
     assert!(text.contains("\n/keep\t"), "{text}");
@@ -312,7 +315,10 @@ fn exclude_subtree_normalizes_prefixes_deduplicates_header_and_supports_root_exc
     let _ = std::fs::remove_dir_all(&path);
     assert!(root_summary.is_clean());
     let root_text = String::from_utf8(root_excluded).expect("utf-8 digest");
-    assert!(root_text.starts_with("#excluded\t/\n"), "{root_text}");
+    assert!(
+        root_text.starts_with("#froe-digest\t2\n#excluded\t/\n"),
+        "{root_text}"
+    );
     assert!(root_text.contains("#super-root"), "{root_text}");
     assert!(!root_text.contains("\n/\n"), "{root_text}");
     assert!(!root_text.contains("\n/keep"), "{root_text}");
@@ -432,9 +438,9 @@ fn exclude_property_skips_decoding_oversized_string_and_counts_excluded() {
     let text = String::from_utf8(excluded_out).expect("utf-8 digest");
     assert_eq!(
         text,
-        "#excluded-properties\t:count_\t:huge\n\
+        "#froe-digest\t2\n#excluded-properties\t:count_\t:huge\n\
          /\n\
-         /content\tjcr:mixinTypes=Name[]:mix:referenceable\tjcr:primaryType=Name:nt:unstructured\tkeep=String:still-here\n\
+         /content\tjcr:mixinTypes=Name[1]:mix:referenceable\tjcr:primaryType=Name:nt:unstructured\tkeep=String:still-here\n\
          #super-root\n"
     );
 
@@ -454,7 +460,7 @@ fn exclude_property_skips_decoding_oversized_string_and_counts_excluded() {
     let jcr_text = String::from_utf8(jcr_excluded_out).expect("utf-8 digest");
     assert_eq!(
         jcr_text,
-        "#excluded-properties\t:\tjcr:\n\
+        "#froe-digest\t2\n#excluded-properties\t:\tjcr:\n\
          /\n\
          /content\tkeep=String:still-here\n\
          #super-root\n"
