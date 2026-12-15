@@ -89,6 +89,10 @@ pub(super) struct Search<'a> {
     memo: Vec<Vec<u32>>,
     memo_cells: usize,
     attempt: u32,
+    /// `(lo, hi, base)`: cached `has_base` verdict for marks in `lo..=hi`.
+    mark_base_cache: Option<(usize, usize, bool)>,
+    /// `(start, end, all_extend)`: cached `grapheme::cluster_end` for `start`.
+    grapheme_end_cache: Option<(usize, usize, bool)>,
 }
 
 /// Runs a search, first on the caller's thread with a shallow bound and,
@@ -132,6 +136,8 @@ fn search_bounded(
         memo: vec![Vec::new(); program.memo_slots],
         memo_cells: 0,
         attempt: 0,
+        mark_base_cache: None,
+        grapheme_end_cache: None,
     };
     // The groups are cleared once per search, not per start position:
     // a capture a failed attempt left behind (inside a repetition that
@@ -240,7 +246,7 @@ impl<'a> Search<'a> {
                 if at >= self.text.len() {
                     return Ok(false);
                 }
-                let end = super::grapheme::cluster_end(self.text, at);
+                let end = self.cluster_end(at);
                 next(self, end)
             }
             Node::Anchor(anchor) => {
@@ -337,6 +343,17 @@ impl<'a> Search<'a> {
         }
         stamps[at] = self.attempt;
     }
+
+    pub(super) fn cluster_end(&mut self, at: usize) -> usize {
+        if let Some((start, end, all_extend)) = self.grapheme_end_cache
+            && (at == start || (all_extend && start <= at && at < end))
+        {
+            return end;
+        }
+        let (end, all_extend) = super::grapheme::cluster_end_all_extend(self.text, at);
+        self.grapheme_end_cache = Some((at, end, all_extend));
+        end
+    }
 }
 
 #[cfg(test)]
@@ -385,6 +402,8 @@ mod tests {
             memo: vec![Vec::new(); pattern.program().memo_slots],
             memo_cells: 0,
             attempt: 0,
+            mark_base_cache: None,
+            grapheme_end_cache: None,
         };
         assert_eq!(search.attempt_at(0, true), Ok(None));
         assert!(search.memo_cells <= MAX_MEMO_CELLS);

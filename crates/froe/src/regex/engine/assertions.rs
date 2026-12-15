@@ -7,7 +7,6 @@ use crate::java::unicode::character::{self, category};
 
 use super::super::IndexRead;
 use super::super::charset::is_unicode_word;
-use super::super::grapheme;
 use super::super::syntax::tree::Anchor;
 use super::atoms::{code_point_at, code_point_before};
 use super::{Abort, Search};
@@ -37,7 +36,7 @@ impl Search<'_> {
             }
             Anchor::WordBoundary { negated, unicode } => {
                 let boundary =
-                    word_side_before(text, at, unicode) != word_side_after(text, at, unicode);
+                    self.word_side_before(at, unicode) != self.word_side_after(at, unicode);
                 boundary != negated
             }
             Anchor::GraphemeBoundary => self.grapheme_boundary(at)?,
@@ -46,7 +45,7 @@ impl Search<'_> {
 
     /// `\b{g}` as Java 21 answers it: measured from the end of the most
     /// recent sub-match, not from `at` (spec §6.9).
-    fn grapheme_boundary(&self, at: usize) -> Result<bool, Abort> {
+    fn grapheme_boundary(&mut self, at: usize) -> Result<bool, Abort> {
         let text = self.text;
         if at == 0 || at == text.len() {
             return Ok(true);
@@ -61,7 +60,58 @@ impl Search<'_> {
             let length = text.len() as i64;
             return Err(Abort::Read(IndexRead::new(anchor as i64, length)));
         }
-        Ok(grapheme::cluster_end(text, anchor) <= at)
+        Ok(self.cluster_end(anchor) <= at)
+    }
+
+    /// Whether the non-spacing mark starting at `mark` follows a letter or
+    /// digit, scanning back one unit at a time over marks.
+    fn has_base(&mut self, mark: usize) -> bool {
+        if let Some((lo, hi, base)) = self.mark_base_cache {
+            if lo <= mark && mark <= hi {
+                return base;
+            }
+            if mark == hi + 1
+                && character::general_category(u32::from(self.text[mark - 1]))
+                    == category::NON_SPACING_MARK
+            {
+                self.mark_base_cache = Some((lo, mark, base));
+                return base;
+            }
+        }
+        let mut at = mark;
+        let base = loop {
+            if at == 0 {
+                break false;
+            }
+            at -= 1;
+            let unit = u32::from(self.text[at]);
+            if character::general_category(unit) != category::NON_SPACING_MARK {
+                at += 1;
+                break character::is_letter_or_digit(unit);
+            }
+        };
+        self.mark_base_cache = Some((at, mark, base));
+        base
+    }
+
+    fn word_side_before(&mut self, at: usize, unicode: bool) -> bool {
+        if at == 0 {
+            return false;
+        }
+        let (point, length) = code_point_before(self.text, at);
+        is_word(point, unicode)
+            || (character::general_category(point) == category::NON_SPACING_MARK
+                && self.has_base(at - length))
+    }
+
+    fn word_side_after(&mut self, at: usize, unicode: bool) -> bool {
+        if at >= self.text.len() {
+            return false;
+        }
+        let (point, _) = code_point_at(self.text, at);
+        is_word(point, unicode)
+            || (character::general_category(point) == category::NON_SPACING_MARK
+                && self.has_base(at))
     }
 }
 
@@ -118,35 +168,27 @@ fn is_word(point: u32, unicode: bool) -> bool {
     }
 }
 
-/// Whether the non-spacing mark starting at `mark` follows a letter or
-/// digit, scanning back one unit at a time over marks.
-fn has_base(text: &[u16], mark: usize) -> bool {
-    let mut at = mark;
-    while at > 0 {
-        at -= 1;
-        let unit = u32::from(text[at]);
-        if character::general_category(unit) != category::NON_SPACING_MARK {
-            return character::is_letter_or_digit(unit);
-        }
-    }
-    false
-}
+#[cfg(test)]
+mod tests {
+    use crate::regex::Pattern;
 
-fn word_side_before(text: &[u16], at: usize, unicode: bool) -> bool {
-    if at == 0 {
-        return false;
+    #[test]
+    fn word_boundary_over_long_combining_mark_run_completes_quickly() {
+        let marks = "\u{0301}".repeat(100_000);
+        let pattern = Pattern::compile(r"\bx").expect("compiles");
+        assert_eq!(pattern.find(&marks), Ok(false));
+        assert_eq!(pattern.find(&format!("a{marks} x")), Ok(true));
     }
-    let (point, length) = code_point_before(text, at);
-    is_word(point, unicode)
-        || (character::general_category(point) == category::NON_SPACING_MARK
-            && has_base(text, at - length))
-}
 
-fn word_side_after(text: &[u16], at: usize, unicode: bool) -> bool {
-    if at >= text.len() {
-        return false;
+    #[test]
+    fn grapheme_cluster_and_boundary_over_long_combining_mark_run_complete_quickly() {
+        let marks = "\u{0301}".repeat(100_000);
+        let cluster = Pattern::compile(r"\Xx").expect("compiles");
+        assert_eq!(cluster.find(&marks), Ok(false));
+        assert_eq!(cluster.find(&format!("{marks}x")), Ok(true));
+
+        let boundary = Pattern::compile(r"\b{g}x").expect("compiles");
+        assert_eq!(boundary.find(&marks), Ok(false));
+        assert_eq!(boundary.find(&format!("{marks}x")), Ok(true));
     }
-    let (point, _) = code_point_at(text, at);
-    is_word(point, unicode)
-        || (character::general_category(point) == category::NON_SPACING_MARK && has_base(text, at))
 }

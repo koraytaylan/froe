@@ -115,7 +115,11 @@ struct ClusterState {
     regional_indicators: usize,
 }
 
-fn walk_cluster(text: &[u16], start: usize, mut on_point: impl FnMut(u32, usize) -> bool) -> usize {
+fn walk_cluster(
+    text: &[u16],
+    start: usize,
+    mut on_point: impl FnMut(u32, usize, bool) -> bool,
+) -> usize {
     let (point, length) = code_point_at(text, start);
     let first = class_of(point);
     let mut cluster = ClusterState {
@@ -124,7 +128,7 @@ fn walk_cluster(text: &[u16], start: usize, mut on_point: impl FnMut(u32, usize)
     };
     let mut before = first;
     let mut at = start + length;
-    if !on_point(point, at) {
+    if !on_point(point, at, first == Class::Extend) {
         return at;
     }
     while at < text.len() {
@@ -138,7 +142,7 @@ fn walk_cluster(text: &[u16], start: usize, mut on_point: impl FnMut(u32, usize)
         }
         before = after;
         at += length;
-        if !on_point(point, at) {
+        if !on_point(point, at, after == Class::Extend) {
             return at;
         }
     }
@@ -147,8 +151,21 @@ fn walk_cluster(text: &[u16], start: usize, mut on_point: impl FnMut(u32, usize)
 
 /// The end of the extended grapheme cluster that starts at `start`
 /// (`start < text.len()`).
+#[cfg(test)]
 pub(super) fn cluster_end(text: &[u16], start: usize) -> usize {
-    walk_cluster(text, start, |_, _| true)
+    walk_cluster(text, start, |_, _, _| true)
+}
+
+/// The end of the extended grapheme cluster starting at `start`
+/// (`start < text.len()`), together with whether every code point in
+/// `start..end` is `Class::Extend`.
+pub(super) fn cluster_end_all_extend(text: &[u16], start: usize) -> (usize, bool) {
+    let mut all_extend = true;
+    let end = walk_cluster(text, start, |_, _, is_extend| {
+        all_extend &= is_extend;
+        true
+    });
+    (end, all_extend)
 }
 
 /// Collects up to `max_points` code points and their UTF-16 end offsets from
@@ -163,7 +180,7 @@ pub(super) fn cluster_prefix(
     if max_points == 0 {
         return (points, ends);
     }
-    walk_cluster(text, start, |point, end| {
+    walk_cluster(text, start, |point, end, _| {
         points.push(point);
         ends.push(end);
         points.len() < max_points
