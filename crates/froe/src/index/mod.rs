@@ -795,7 +795,22 @@ mod tests {
     }
 
     #[test]
-    fn children_in_tree_order_handles_50k_reversed_in_linear_time() {
+    fn children_in_tree_order_handles_50k_reversed() {
+        check_reversed_child_order(|_| {});
+    }
+
+    #[test]
+    #[ignore = "wall-clock benchmark, run alone with --ignored --test-threads=1"]
+    fn reversed_child_order_timing() {
+        check_reversed_child_order(|elapsed| {
+            assert!(
+                elapsed < std::time::Duration::from_secs(1),
+                "children_in_tree_order took {elapsed:?} for 50,000 children"
+            );
+        });
+    }
+
+    fn check_reversed_child_order(check_time: impl FnOnce(std::time::Duration)) {
         const COUNT: usize = 50_000;
         let names: Vec<String> = (0..COUNT).map(|i| format!("c{i}")).collect();
         let reversed: Vec<String> = names.iter().rev().cloned().collect();
@@ -810,10 +825,7 @@ mod tests {
             let elapsed = start.elapsed();
             let ordered_names = entry_names(ordered);
             assert_eq!(ordered_names, reversed);
-            assert!(
-                elapsed < std::time::Duration::from_secs(1),
-                "children_in_tree_order took {elapsed:?} for {COUNT} children"
-            );
+            check_time(elapsed);
         });
     }
 }
