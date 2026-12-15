@@ -8,6 +8,61 @@
 use super::*;
 use crate::writer::store_writer::file_identity::{FileAccess, open_regular_file_no_follow};
 
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FlushRecertifyHookPoint {
+    BeforeJournalWrite,
+    AfterJournalSync,
+}
+
+#[cfg(test)]
+type FlushRecertifyHook = Box<dyn FnMut()>;
+
+#[cfg(test)]
+std::thread_local! {
+    static FLUSH_RECERTIFY_HOOK: std::cell::RefCell<Option<(FlushRecertifyHookPoint, FlushRecertifyHook)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn invoke_flush_recertify_hook(point: FlushRecertifyHookPoint) {
+    let hook = FLUSH_RECERTIFY_HOOK.with(|slot| {
+        let mut guard = slot.borrow_mut();
+        if guard.as_ref().is_some_and(|(armed, _)| *armed == point) {
+            guard.take().map(|(_, callback)| callback)
+        } else {
+            None
+        }
+    });
+    if let Some(mut callback) = hook {
+        callback();
+    }
+}
+
+fn append_journal_entry(
+    journal_file: &mut File,
+    entry_bytes: &[u8],
+    certificate: Option<&FinalizedSessionCertificate>,
+) -> Result<()> {
+    journal_file.write_all(entry_bytes)?;
+    journal_file.sync_data()?;
+    #[cfg(test)]
+    invoke_flush_recertify_hook(FlushRecertifyHookPoint::AfterJournalSync);
+    if let Some(certificate) = certificate {
+        certificate.recertify()?;
+    }
+    Ok(())
+}
+
+fn rollback_journal_append(journal_file: &mut File, len_before: u64) -> std::io::Result<()> {
+    use std::io::{Seek as _, SeekFrom};
+
+    journal_file.set_len(len_before)?;
+    journal_file.seek(SeekFrom::End(0))?;
+    journal_file.sync_data()?;
+    Ok(())
+}
+
 /// Walks every archive this session wrote and proves each of its segments
 /// is exactly what the session recorded: right archive, right position,
 /// right payload, right generation, and trailers that agree.
@@ -367,9 +422,6 @@ impl WritableRepository {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |duration| duration.as_millis());
         let head = state.head;
-        if let Some(certificate) = &finalized_session_certificate {
-            certificate.recertify()?;
-        }
         let line = format!(
             "{}:{} root {timestamp}\n",
             head.segment, head.record_number as i32
@@ -378,19 +430,28 @@ impl WritableRepository {
         // terminator. Appending the next head directly would concatenate the
         // two revisions and make the newly committed head invisible to every
         // Oak-compatible reader. Segment bytes are already durable above, so
-        // inserting a separator here preserves the write-order contract; a
-        // crash after the separator merely turns the torn tail into a line
-        // the tolerant reader skips.
-        if journal_needs_separator(&self.directory.join("journal.log"))? {
-            state.journal_file.write_all(b"\n")?;
-        }
+        // assembling the separator and entry before mutating the journal
+        // ensures no bytes reach disk if pre-write certification fails.
+        let entry_bytes = if journal_needs_separator(&self.directory.join("journal.log"))? {
+            format!("\n{line}")
+        } else {
+            line
+        };
+        let journal_len_before = state.journal_file.metadata()?.len();
+        #[cfg(test)]
+        invoke_flush_recertify_hook(FlushRecertifyHookPoint::BeforeJournalWrite);
         if let Some(certificate) = &finalized_session_certificate {
             certificate.recertify()?;
         }
-        state.journal_file.write_all(line.as_bytes())?;
-        state.journal_file.sync_data()?;
-        if let Some(certificate) = &finalized_session_certificate {
-            certificate.recertify()?;
+        if let Err(error) = append_journal_entry(
+            &mut state.journal_file,
+            entry_bytes.as_bytes(),
+            finalized_session_certificate.as_ref(),
+        ) {
+            if rollback_journal_append(&mut state.journal_file, journal_len_before).is_err() {
+                state.persisted_head = None;
+            }
+            return Err(error);
         }
         state.persisted_head = Some(head);
         Ok(())
@@ -800,3 +861,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "writes_tests.rs"]
+mod writes_tests;

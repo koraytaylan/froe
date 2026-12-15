@@ -1,0 +1,173 @@
+use super::{FLUSH_RECERTIFY_HOOK, FlushRecertifyHookPoint};
+use crate::segment::record::RecordIdentifier;
+use crate::store::Repository;
+use crate::writer::record_writer::ChildNodesToWrite;
+use crate::writer::repository_lock::RepositoryLock;
+use crate::writer::store_writer::repository::WritableRepository;
+use crate::writer::store_writer::test_support::{TestDirectory, open_prepared_store};
+use std::sync::Arc;
+
+struct ArmedFlushHook;
+
+impl ArmedFlushHook {
+    fn arm(point: FlushRecertifyHookPoint, callback: impl FnMut() + 'static) -> Self {
+        FLUSH_RECERTIFY_HOOK.with(|slot| {
+            *slot.borrow_mut() = Some((point, Box::new(callback)));
+        });
+        Self
+    }
+}
+
+impl Drop for ArmedFlushHook {
+    fn drop(&mut self) {
+        FLUSH_RECERTIFY_HOOK.with(|slot| {
+            *slot.borrow_mut() = None;
+        });
+    }
+}
+
+fn write_empty_child_head(store: &WritableRepository, name: &str) -> RecordIdentifier {
+    let generation = store.writing_generation().expect("generation");
+    let mut writer = store.record_writer(generation);
+    let child = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+        .expect("child");
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: name.to_owned(),
+                node: child,
+            },
+            &[],
+        )
+        .expect("root");
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super root");
+    writer.finish().expect("finish");
+    head
+}
+
+#[test]
+fn flush_rolls_back_journal_when_post_write_recertify_fails_on_substituted_archive() {
+    let directory = TestDirectory::new("flush-recertify-rollback");
+    {
+        let store = WritableRepository::open(&directory.path).expect("bootstrap");
+        store.close().expect("close");
+    }
+    let journal_path = directory.path.join("journal.log");
+    let journal_before = std::fs::read(&journal_path).expect("read initial journal");
+
+    let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+    let store = open_prepared_store(&directory.path, Arc::clone(&lock));
+    let old_head = store.head();
+    let new_head = write_empty_child_head(&store, "post-write-substitute");
+    assert!(store.compare_and_set_head(old_head, new_head));
+
+    let archive_path = directory.path.join("data00001a.tar");
+    let displaced_path = directory.path.join("data00001a.tar.substituted");
+    let _hook = ArmedFlushHook::arm(FlushRecertifyHookPoint::AfterJournalSync, move || {
+        std::fs::rename(&archive_path, &displaced_path).expect("displace certified archive");
+        std::fs::write(&archive_path, b"substituted archive\n").expect("write substituted archive");
+    });
+
+    let error = store
+        .flush()
+        .expect_err("flush must fail when post-write recertify sees a substituted archive");
+    assert!(
+        matches!(error, crate::error::Error::InvalidFormat { .. }),
+        "expected InvalidFormat from recertify, got {error:?}"
+    );
+
+    let journal_after_flush =
+        std::fs::read_to_string(&journal_path).expect("read journal after flush rollback");
+    assert_eq!(
+        journal_after_flush.as_bytes(),
+        journal_before.as_slice(),
+        "journal must roll back byte-for-byte on post-write recertify failure"
+    );
+    assert!(
+        !journal_after_flush.contains(&new_head.segment.to_string()),
+        "rolled-back journal must not contain new_head"
+    );
+
+    let close_error = store
+        .close()
+        .expect_err("close must fail after substituted archive rollback");
+    assert!(
+        matches!(close_error, crate::error::Error::InvalidFormat { .. }),
+        "expected InvalidFormat from close, got {close_error:?}"
+    );
+
+    let journal_after_close =
+        std::fs::read_to_string(&journal_path).expect("read journal after close");
+    assert_eq!(
+        journal_after_close.as_bytes(),
+        journal_before.as_slice(),
+        "journal must still exclude new_head after close"
+    );
+    assert!(
+        !journal_after_close.contains(&new_head.segment.to_string()),
+        "journal must not contain new_head after close"
+    );
+
+    std::fs::remove_file(directory.path.join("data00001a.tar")).expect("remove placeholder");
+    let reopened = Repository::open_regular(&directory.path).expect("reopen at old head");
+    assert_eq!(reopened.head().record_identifier(), old_head);
+}
+
+#[test]
+fn flush_does_not_write_separator_when_pre_write_recertify_fails_on_substituted_archive() {
+    let directory = TestDirectory::new("flush-prewrite-recertify");
+    {
+        let store = WritableRepository::open(&directory.path).expect("bootstrap");
+        store.close().expect("close");
+    }
+    let journal_path = directory.path.join("journal.log");
+    let mut journal_without_newline = std::fs::read(&journal_path).expect("read journal");
+    assert_eq!(journal_without_newline.pop(), Some(b'\n'));
+    std::fs::write(&journal_path, &journal_without_newline)
+        .expect("rewrite journal without trailing newline");
+
+    let lock = Arc::new(RepositoryLock::acquire(&directory.path).expect("acquire lock"));
+    let store = open_prepared_store(&directory.path, Arc::clone(&lock));
+    let old_head = store.head();
+    let new_head = write_empty_child_head(&store, "pre-write-substitute");
+    assert!(store.compare_and_set_head(old_head, new_head));
+
+    let archive_path = directory.path.join("data00001a.tar");
+    let displaced_path = directory.path.join("data00001a.tar.substituted");
+    let _hook = ArmedFlushHook::arm(FlushRecertifyHookPoint::BeforeJournalWrite, move || {
+        std::fs::rename(&archive_path, &displaced_path).expect("displace certified archive");
+        std::fs::write(&archive_path, b"substituted archive\n").expect("write substituted archive");
+    });
+
+    let error = store
+        .flush()
+        .expect_err("flush must fail when pre-write recertify sees a substituted archive");
+    assert!(
+        matches!(error, crate::error::Error::InvalidFormat { .. }),
+        "expected InvalidFormat from recertify, got {error:?}"
+    );
+    assert_eq!(
+        std::fs::read(&journal_path).expect("read journal after failed pre-write recertify"),
+        journal_without_newline,
+        "separator byte must not be written before pre-write recertify passes"
+    );
+    let _ = store.close();
+    assert_eq!(
+        std::fs::read(&journal_path).expect("read journal after close"),
+        journal_without_newline,
+        "journal must remain untouched after close"
+    );
+}
