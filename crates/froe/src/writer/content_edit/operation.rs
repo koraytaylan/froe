@@ -380,6 +380,11 @@ impl PreparedEdit {
             self.certified_archive_number,
         )?;
         let head_before = store.head();
+        // The pipeline can write intermediate super-roots before the
+        // final record number is known. Reserve five decimal digits: even
+        // the nine-byte table entries alone limit a 256 KiB segment to
+        // fewer than 30,000 sequential records.
+        store.check_journal_capacity(RecordIdentifier::new(head_before.segment, 99_999))?;
         let journal_lines_before =
             crate::journal::read_journal_regular_file(&self.directory.join("journal.log"))?.len();
         let published = self.write_and_publish(&store, head_before);

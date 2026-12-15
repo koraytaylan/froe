@@ -12,6 +12,18 @@ impl JournalAppend {
         self.original_len.saturating_add(self.bytes.len() as u64) <= MAX_JOURNAL_BYTES
     }
 
+    fn require_space(&self) -> Result<()> {
+        if self.fits() {
+            Ok(())
+        } else {
+            Err(Error::InvalidFormat {
+                details: format!(
+                    "appending to journal.log would exceed maximum size of {MAX_JOURNAL_BYTES} bytes"
+                ),
+            })
+        }
+    }
+
     fn line(&self) -> &[u8] {
         self.bytes
             .strip_prefix('\n')
@@ -39,6 +51,14 @@ impl WritableRepository {
             ),
             original_len: state.journal_file.metadata()?.len(),
         })
+    }
+
+    /// Single-writer operations which need to read back the staged head
+    /// before publication check capacity before writing that head. The
+    /// actual append is still checked under the write lock.
+    pub(in crate::writer) fn check_journal_capacity(&self, head: RecordIdentifier) -> Result<()> {
+        self.journal_append(&self.lock_write_state(), head)?
+            .require_space()
     }
 
     /// For compaction only, the journal can retire its old revisions as
@@ -89,17 +109,52 @@ impl WritableRepository {
         expected: RecordIdentifier,
         new_head: RecordIdentifier,
     ) -> Result<bool> {
+        self.publish_if_current(expected, new_head, None)
+    }
+
+    /// Consume the writer whose final record is the super-root. Earlier
+    /// segments may already be on disk, but the recovery candidate stays
+    /// in memory until both the CAS and exact journal capacity check pass.
+    pub(in crate::writer) fn finish_commit(
+        &self,
+        expected: RecordIdentifier,
+        new_head: RecordIdentifier,
+        writer: RecordWriter<StoreSink<'_>>,
+    ) -> Result<bool> {
+        if !std::ptr::eq(writer.sink().store, self)
+            || writer.current.identifier() != new_head.segment
+        {
+            return Err(Error::InvalidFormat {
+                details: "the new super-root must be in this session's pending segment".to_owned(),
+            });
+        }
+        self.publish_if_current(expected, new_head, Some(writer.current.finish()))
+    }
+
+    fn publish_if_current(
+        &self,
+        expected: RecordIdentifier,
+        new_head: RecordIdentifier,
+        pending: Option<BuiltSegment>,
+    ) -> Result<bool> {
         let mut state = self.lock_write_state();
         if state.head != expected {
             return Ok(false);
         }
-        state.head = new_head;
-        if let Err(error) = self.flush_locked(&mut state) {
-            // The expected head may itself be a pending low-level write.
-            // Never discard that earlier caller's work on our failure.
-            state.head = expected;
-            return Err(error);
+        if state.persisted_head == Some(new_head) {
+            self.prepare_segments(&mut state, None)?;
+        } else {
+            let entry = self.journal_append(&state, new_head)?;
+            entry.require_space()?;
+            if let Some(segment) = pending {
+                let parsed = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
+                self.persist_locked(&mut state, segment, parsed)?;
+            }
+            let certificate = self.prepare_segments(&mut state, Some(new_head))?;
+            Self::append_locked(&mut state, &entry, certificate.as_ref())?;
+            state.persisted_head = Some(new_head);
         }
+        state.head = new_head;
         Ok(true)
     }
 
@@ -122,15 +177,11 @@ impl WritableRepository {
             return Ok(());
         }
         let entry = self.journal_append(state, head)?;
-        if !entry.fits() {
+        if let Err(error) = entry.require_space() {
             if let Some(persisted_head) = state.persisted_head {
                 state.head = persisted_head;
             }
-            return Err(Error::InvalidFormat {
-                details: format!(
-                    "appending to journal.log would exceed maximum size of {MAX_JOURNAL_BYTES} bytes"
-                ),
-            });
+            return Err(error);
         }
         Self::append_locked(state, &entry, certificate.as_ref())?;
         state.persisted_head = Some(head);

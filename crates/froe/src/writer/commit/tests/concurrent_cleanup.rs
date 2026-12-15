@@ -55,3 +55,39 @@ fn cleanup_refuses_to_remove_a_checkpoint_referenced_after_head_capture() {
     assert_eq!(remaining.len(), 1);
     assert_eq!(remaining[0].0, checkpoint);
 }
+
+#[test]
+fn recovery_cannot_select_a_capacity_rejected_checkpoint_change() {
+    use crate::journal::MAX_JOURNAL_BYTES;
+    use crate::writer::{recover_journal, remove_all_checkpoints};
+
+    let directory = TestDirectory::new("capacity-recovery");
+    let store = WritableRepository::open(&directory.path).unwrap();
+    let retained = create_checkpoint(&store, 1_000_000, &[]).unwrap();
+    let committed = store.head();
+    let path = directory.path.join("journal.log");
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(MAX_JOURNAL_BYTES)
+        .unwrap();
+
+    for result in [
+        create_checkpoint(&store, 1_000_000, &[]).map(|_| ()),
+        remove_all_checkpoints(&store).map(|_| ()),
+    ] {
+        assert!(
+            matches!(result, Err(Error::InvalidFormat { details }) if details.contains("maximum size"))
+        );
+        assert_eq!(store.head(), committed);
+    }
+    store.close().unwrap();
+    let recovered = recover_journal(&directory.path).unwrap();
+    assert_eq!(recovered.candidates_examined, 1);
+    assert_eq!(recovered.recovered_head, committed);
+    let repo = Repository::open(&directory.path).unwrap();
+    let checkpoints = repo.checkpoints().unwrap();
+    assert_eq!(checkpoints.len(), 1);
+    assert_eq!(checkpoints[0].0, retained);
+}

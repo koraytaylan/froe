@@ -143,6 +143,7 @@ pub(crate) fn copy_head_between(
     writer_identifier: &str,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
+    let expected = target.head();
     let generation = source_head_generation(source, source_head)?;
     let mut writer = target.record_writer_with_identifier(generation, writer_identifier);
     let (new_head, _) = crate::progress::observe(
@@ -152,9 +153,12 @@ pub(crate) fn copy_head_between(
             deep_copy_tree_across_stores_with_progress(source, &mut writer, source_head, observer)
         },
     )?;
-    writer.finish()?;
-    target.replace_head(new_head);
-    target.flush()
+    if !target.finish_commit(expected, new_head, writer)? {
+        return Err(Error::InvalidFormat {
+            details: "the target head moved while copying the repository".to_owned(),
+        });
+    }
+    Ok(())
 }
 
 /// The garbage collection generation triple of the source head's segment,

@@ -45,6 +45,14 @@ for more than 65,536 shorter lines. Ordinary reads skip lines without a
 space. Maintenance counts every physical line because its plan accounts
 for each removed line, including blank lines. CRLF counts as one ending.
 
+Checkpoint commits check the exact journal entry size, including any
+missing separator, before writing their super-root segment. A capacity
+refusal therefore leaves no rejected checkpoint revision for
+`recover-journal` to select. Recovery scans physical segments, so an I/O
+failure or crash after a segment write but before the journal sync can
+still leave an unpublished revision eligible for recovery. Keep a copy of
+the store and verify the recovered head and checkpoints before use.
+
 ## 2. Archive layout
 
 An archive is a standard tar file (512-byte blocks, two zero blocks at

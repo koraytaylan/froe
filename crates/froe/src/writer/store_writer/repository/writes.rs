@@ -292,7 +292,15 @@ impl WritableRepository {
     pub fn persist_segment(&self, segment: BuiltSegment) -> Result<()> {
         let structure = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
 
-        let mut state = self.lock_write_state();
+        self.persist_locked(&mut self.lock_write_state(), segment, structure)
+    }
+
+    fn persist_locked(
+        &self,
+        state: &mut WriteState,
+        segment: BuiltSegment,
+        structure: Arc<ParsedSegment>,
+    ) -> Result<()> {
         if self
             .session_segments
             .read()
@@ -381,7 +389,6 @@ impl WritableRepository {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(segment.identifier, (structure, Arc::new(segment.bytes)));
         self.record_session_write(&archive_file_name, segment.identifier);
-        drop(state);
         Ok(())
     }
 

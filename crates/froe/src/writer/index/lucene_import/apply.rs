@@ -249,6 +249,7 @@ fn write_every_index(
         verify_before_publication(store, prepared, &rewritten, observer)
     })?;
 
+    store.check_journal_capacity(head_after)?;
     writer.finish()?;
     probe(BEFORE_HEAD_PUBLISH)?;
     if !store.compare_and_set_head(head_before, head_after) {

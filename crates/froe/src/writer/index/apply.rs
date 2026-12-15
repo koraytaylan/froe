@@ -452,6 +452,7 @@ fn build_and_publish(
         verification::verify_before_publication(store, &rebuilt, observer)
     })?;
 
+    store.check_journal_capacity(super_root)?;
     writer.finish()?;
     crate::writer::index::lucene_data_store::track_reindex(&prepared.directory, store, &rebuilt)?;
 
