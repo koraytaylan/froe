@@ -33,7 +33,7 @@ const MAX_INNER_JOIN_SELECTORS: usize = 64;
 
 /// The most total selectors [`JoinTree::prepare_query`] accepts across inner
 /// and outer joins before refusing (`R-query-heap`).
-const MAX_JOIN_SELECTORS: usize = MAX_INNER_JOIN_SELECTORS;
+pub(crate) const MAX_JOIN_SELECTORS: usize = MAX_INNER_JOIN_SELECTORS;
 
 /// The helpful `NullPointerException` of `QueryImpl.prepare` when no join
 /// condition links the next source (QE §8.4: `a INNER JOIN b LEFT OUTER

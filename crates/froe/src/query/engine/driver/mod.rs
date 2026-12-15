@@ -44,6 +44,7 @@ mod validator;
 mod tests;
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::query::engine::evaluate::{StoreBinaries, StoreMapper};
@@ -461,14 +462,15 @@ impl<'e, 'a> QueryRun<'e, 'a> {
         let (tree, names) = JoinTree::from_ast(&query.source);
         let mut found = Vec::new();
         source_selectors(&query.source, &mut found);
+        let mut by_name: HashMap<String, Selector> = HashMap::with_capacity(found.len());
+        for selector in found {
+            by_name
+                .entry(selector.selector_name.clone())
+                .or_insert(selector);
+        }
         let selectors: Vec<Selector> = names
             .iter()
-            .filter_map(|name| {
-                found
-                    .iter()
-                    .find(|selector| &selector.selector_name == name)
-                    .cloned()
-            })
+            .filter_map(|name| by_name.get(name).cloned())
             .collect();
         let columns = row_columns(&query.columns);
         let parts = QueryParts {

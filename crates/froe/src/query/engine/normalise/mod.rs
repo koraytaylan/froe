@@ -29,6 +29,7 @@ mod union_conversion;
 pub(crate) use union_conversion::alternative;
 
 use std::cell::OnceCell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use crate::java_hash::{GenericJavaHashMap, GenericJavaHashSet, JavaHashed, JavaLinkedHashSet};
@@ -200,9 +201,11 @@ fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
     if let Some(constraint) = query.constraint.take() {
         query.constraint = Some(simplify(constraint));
     }
+    let all_selectors = collect_selector_names(&query.source);
     let mut binder = Binder {
-        source: &query.source,
+        all_selectors,
         selector_names: Vec::new(),
+        seen_selectors: HashSet::new(),
         bind_variables: GenericJavaHashSet::new(),
     };
     binder.source(&query.source)?;
@@ -238,29 +241,42 @@ fn init_query(query: &mut Query) -> Result<Initialised, QueryError> {
     })
 }
 
+/// Collects all selector names in `source` iteratively so
+/// [`Binder::selector`] can check `getExistingSelector` semantics in O(1).
+fn collect_selector_names(source: &Source) -> HashSet<&str> {
+    let mut names = HashSet::new();
+    let mut pending = vec![source];
+    while let Some(current) = pending.pop() {
+        match current {
+            Source::Selector(selector) => {
+                names.insert(selector.selector_name.as_str());
+            }
+            Source::Join(join) => {
+                pending.push(&join.right);
+                pending.push(&join.left);
+            }
+        }
+    }
+    names
+}
+
 /// The visitor of `QueryImpl.init` (`AstVisitorBase` order).
 struct Binder<'q> {
-    /// The query's source, which `bindSelector` searches.
-    source: &'q Source,
+    /// Every selector name in the query's root `source`, for O(1) lookup.
+    all_selectors: HashSet<&'q str>,
     selector_names: Vec<String>,
+    /// Duplicate-selector lookup alongside `selector_names` to preserve order.
+    seen_selectors: HashSet<String>,
     /// `bindVariableMap`'s keys.
     bind_variables: GenericJavaHashSet<String>,
 }
 
 impl Binder<'_> {
-    /// `SourceImpl.getExistingSelector(name)`: a join searches its left
-    /// side, then its right.
+    /// `SourceImpl.getExistingSelector(name)`: any selector in the query's
+    /// source tree.
     fn selector(&self, name: &str) -> Result<(), QueryError> {
-        let mut pending = vec![self.source];
-        while let Some(source) = pending.pop() {
-            match source {
-                Source::Selector(selector) if selector.selector_name == name => return Ok(()),
-                Source::Selector(_) => {}
-                Source::Join(join) => {
-                    pending.push(&join.right);
-                    pending.push(&join.left);
-                }
-            }
+        if self.all_selectors.contains(name) {
+            return Ok(());
         }
         Err(QueryError::new(
             ILLEGAL_ARGUMENT,
@@ -274,7 +290,7 @@ impl Binder<'_> {
         match source {
             Source::Selector(selector) => {
                 let name = &selector.selector_name;
-                if self.selector_names.contains(name) {
+                if !self.seen_selectors.insert(name.clone()) {
                     return Err(QueryError::new(
                         ILLEGAL_ARGUMENT,
                         format!("Two selectors with the same name: {name}"),
@@ -979,3 +995,107 @@ mod normalise_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod r14_1_tests {
+    use std::time::Instant;
+
+    use super::*;
+    use crate::query::model::ast::{Column, Join, JoinType, QueryOptions, Selector};
+
+    fn make_selector(name: &str) -> Source {
+        Source::Selector(Selector {
+            node_type: "nt:base".to_owned(),
+            node_type_name: Some("nt:base".to_owned()),
+            selector_name: name.to_owned(),
+            matches_all_types: true,
+            is_mixin: false,
+            supertypes: GenericJavaHashSet::new(),
+            primary_types: GenericJavaHashSet::new(),
+            mixin_types: GenericJavaHashSet::new(),
+        })
+    }
+
+    fn make_chain_query(names: &[String], last_condition_selector: Option<&str>) -> Statement {
+        let mut source = make_selector(&names[0]);
+        for i in 1..names.len() {
+            let parent = if i + 1 == names.len()
+                && let Some(override_name) = last_condition_selector
+            {
+                override_name.to_owned()
+            } else {
+                names[i - 1].clone()
+            };
+            source = Source::Join(Box::new(Join {
+                left: source,
+                right: make_selector(&names[i]),
+                join_type: JoinType::Inner,
+                condition: JoinCondition::ChildNode {
+                    child: names[i].clone(),
+                    parent,
+                },
+            }));
+        }
+        Statement::Query(Query {
+            columns: vec![Column {
+                selector_name: names[names.len() - 1].clone(),
+                property_name: JavaText::from("jcr:path"),
+                column_name: JavaText::from("jcr:path"),
+                facet: false,
+            }],
+            source,
+            constraint: Some(Constraint::Comparison {
+                operand1: DynamicOperand::PropertyValue {
+                    selector_name: names[names.len() - 1].clone(),
+                    property_name: JavaText::from("p"),
+                    property_type: None,
+                },
+                operator: Operator::Equal,
+                operand2: StaticOperand::BindVariable("v".to_owned()),
+            }),
+            orderings: Vec::new(),
+            distinct: false,
+            explain: false,
+            measure: false,
+            internal: false,
+            options: QueryOptions::default(),
+            statement: JavaText::from("select * from [nt:base]"),
+            limit: None,
+            offset: None,
+        })
+    }
+
+    #[test]
+    fn init_binds_2000_selector_source_linearly_and_preserves_selector_errors() {
+        on_sized_thread(|| {
+            let names: Vec<String> = (0..2_000).map(|i| format!("s{i}")).collect();
+            let mut statement = make_chain_query(&names, None);
+            let started = Instant::now();
+            let done = init(&mut statement).expect("2000 selectors bind");
+            assert!(
+                started.elapsed().as_secs_f64() < 1.0,
+                "2000-selector init took {:?}",
+                started.elapsed()
+            );
+            assert_eq!(done[0].selector_names, names);
+            assert_eq!(done[0].bind_variable_names, vec!["v".to_owned()]);
+
+            let mut dup_names = names.clone();
+            dup_names[1_999] = "s0".to_owned();
+            let mut dup_stmt = make_chain_query(&dup_names, None);
+            let dup_err = init(&mut dup_stmt).expect_err("duplicate selector must fail");
+            assert_eq!(dup_err.java_class, ILLEGAL_ARGUMENT);
+            assert_eq!(
+                dup_err.message.lossy(),
+                "Two selectors with the same name: s0"
+            );
+
+            let mut unknown_stmt = make_chain_query(&names, Some("missing"));
+            let unknown_err = init(&mut unknown_stmt).expect_err("unknown selector must fail");
+            assert_eq!(unknown_err.java_class, ILLEGAL_ARGUMENT);
+            assert_eq!(unknown_err.message.lossy(), "Unknown selector: missing");
+            Ok(())
+        })
+        .expect("test thread");
+    }
+}
