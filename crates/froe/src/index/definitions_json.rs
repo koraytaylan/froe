@@ -34,6 +34,7 @@
 //! a crate that depends on this one. Oak's rule is implemented here rather
 //! than shared, because the two are answering different questions.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use crate::content::node::{NodeState, PropertyState};
@@ -41,6 +42,7 @@ use crate::content::property::{PropertyType, PropertyValue, double_to_text};
 use crate::content::value::BinaryValue;
 use crate::content::{PropertyValues, SegmentProvider, read_binary_stream};
 use crate::index::{IndexError, IndexResult, children_in_tree_order};
+use crate::segment::record::RecordIdentifier;
 
 /// `oak.serializer.maxBlobSize`, the default limit Oak's blob serializer
 /// refuses **at or above**: the test is `blob.length() < maxSize`.
@@ -131,6 +133,20 @@ pub fn render(
     Ok(rendered)
 }
 
+enum RenderFrame<'provider> {
+    Enter {
+        node: NodeState<'provider>,
+    },
+    Child {
+        name: String,
+        node: NodeState<'provider>,
+        needs_comma: bool,
+    },
+    Close {
+        record: RecordIdentifier,
+    },
+}
+
 /// One node, with its properties in stored order and then its children.
 fn append_node(
     provider: &dyn SegmentProvider,
@@ -139,6 +155,66 @@ fn append_node(
     indent: &mut String,
     options: RenderOptions,
 ) -> IndexResult<()> {
+    let mut ancestors = HashSet::new();
+    let mut stack = vec![RenderFrame::Enter { node: *node }];
+
+    while let Some(frame) = stack.pop() {
+        match frame {
+            RenderFrame::Enter { node } => {
+                enter_node(
+                    provider,
+                    rendered,
+                    &node,
+                    indent,
+                    options,
+                    &mut ancestors,
+                    &mut stack,
+                )?;
+            }
+            RenderFrame::Child {
+                name,
+                node,
+                needs_comma,
+            } => {
+                if needs_comma {
+                    rendered.push_str(",\n");
+                }
+                rendered.push_str(indent);
+                append_string(rendered, &name);
+                rendered.push_str(": ");
+                stack.push(RenderFrame::Enter { node });
+            }
+            RenderFrame::Close { record } => {
+                ancestors.remove(&record);
+                indent.truncate(indent.len().saturating_sub(INDENT.len()));
+                rendered.push('\n');
+                rendered.push_str(indent);
+                rendered.push('}');
+            }
+        }
+    }
+
+    Ok(())
+}
+
+fn enter_node<'provider>(
+    provider: &dyn SegmentProvider,
+    rendered: &mut String,
+    node: &NodeState<'provider>,
+    indent: &mut String,
+    options: RenderOptions,
+    ancestors: &mut HashSet<RecordIdentifier>,
+    stack: &mut Vec<RenderFrame<'provider>>,
+) -> IndexResult<()> {
+    let record = node.record_identifier();
+    if !ancestors.insert(record) {
+        return Err(IndexError::Record(crate::Error::InvalidFormat {
+            details: format!(
+                "index definition rendering encountered a cycle at node record {record}"
+            ),
+        }));
+    }
+
     let properties: Vec<PropertyState> = node
         .properties()?
         .into_iter()
@@ -147,6 +223,7 @@ fn append_node(
     let children = ordered_children(node, options)?;
 
     if properties.is_empty() && children.is_empty() {
+        ancestors.remove(&record);
         rendered.push_str("{}");
         return Ok(());
     }
@@ -160,16 +237,14 @@ fn append_node(
         rendered.push_str(": ");
         append_property(provider, rendered, property, options)?;
     }
-    for (name, child) in &children {
-        append_member_separator(rendered, indent, &mut first);
-        append_string(rendered, name);
-        rendered.push_str(": ");
-        append_node(provider, rendered, child, indent, options)?;
+    stack.push(RenderFrame::Close { record });
+    for (index, (name, child)) in children.into_iter().enumerate().rev() {
+        stack.push(RenderFrame::Child {
+            name,
+            node: child,
+            needs_comma: !first || index > 0,
+        });
     }
-    indent.truncate(indent.len() - INDENT.len());
-    rendered.push('\n');
-    rendered.push_str(indent);
-    rendered.push('}');
     Ok(())
 }
 
@@ -497,5 +572,228 @@ mod tests {
         assert_eq!(encoded.len(), 136);
         assert!(!encoded.contains('\n'));
         assert!(encoded.starts_with("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwd"));
+    }
+
+    #[test]
+    fn render_rejects_cyclic_subtree_with_invalid_format() {
+        use crate::content::node::NodeState;
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::index::IndexError;
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::segment::record::RecordIdentifier;
+
+        let segment = data_segment_identifier(1);
+        let small = |text: &str| {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let id = |rec: u32| {
+            let mut b = [0u8; 6];
+            b[2..6].copy_from_slice(&rec.to_be_bytes());
+            b
+        };
+        let node_rec = |own: u32, tmpl: u32, extra: u32| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&id(own));
+            b.extend_from_slice(&id(tmpl));
+            b.extend_from_slice(&id(extra));
+            b
+        };
+        let records = vec![
+            (1, 4, small("child")),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), None, &[]),
+            ),
+            (30, 7, node_rec(30, 20, 31)),
+            (31, 7, node_rec(31, 20, 30)),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let root = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let err = super::render(
+            &provider,
+            &[("/oak:index/cyclic".to_owned(), root)],
+            super::RenderOptions::default(),
+        )
+        .expect_err("cyclic subtree must be rejected");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn render_allows_sibling_dag_sharing_and_preserves_json_layout() {
+        use crate::content::node::NodeState;
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::hashing::map_entry_hash;
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::segment::record::RecordIdentifier;
+
+        let segment = data_segment_identifier(2);
+        let small = |text: &str| {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let id = |rec: u32| {
+            let mut b = [0u8; 6];
+            b[2..6].copy_from_slice(&rec.to_be_bytes());
+            b
+        };
+        let node_rec = |own: u32, tmpl: u32, extra: &[u32]| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&id(own));
+            b.extend_from_slice(&id(tmpl));
+            for slot in extra {
+                b.extend_from_slice(&id(*slot));
+            }
+            b
+        };
+        let leaf_map = |entries: &[(&str, u32, u32)]| {
+            let mut bytes = (entries.len() as u32).to_be_bytes().to_vec();
+            for (name, _, _) in entries {
+                bytes.extend_from_slice(&map_entry_hash(name).to_be_bytes());
+            }
+            for (_, key_rec, val_rec) in entries {
+                bytes.extend_from_slice(&id(*key_rec));
+                bytes.extend_from_slice(&id(*val_rec));
+            }
+            bytes
+        };
+        let mut records = vec![
+            (1, 4, small("flag")),
+            (2, 4, small("true")),
+            (3, 4, small("alpha")),
+            (4, 4, small("beta")),
+            // Shared leaf with property flag = true (Boolean = 6).
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(1), &[6]),
+            ),
+            (30, 7, node_rec(30, 20, &[2])),
+            // Root with Many children and no properties.
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::Many, None, &[]),
+            ),
+        ];
+        let mut map_entries = [("alpha", 3, 30), ("beta", 4, 30)];
+        map_entries.sort_by_key(|(name, _, _)| map_entry_hash(name));
+        records.push((10, 1, leaf_map(&map_entries)));
+        records.push((31, 7, node_rec(31, 21, &[10])));
+        records.sort_by_key(|(record_number, _, _)| *record_number);
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let root = NodeState::new(&provider, RecordIdentifier::new(segment, 31));
+        let json = super::render(
+            &provider,
+            &[("/oak:index/dag".to_owned(), root)],
+            super::RenderOptions::default(),
+        )
+        .expect("sibling DAG sharing must succeed");
+
+        let mut expected_children = Vec::new();
+        for (name, _, _) in &map_entries {
+            expected_children.push(format!("    \"{name}\": {{\n      \"flag\": true\n    }}"));
+        }
+        let expected = format!(
+            "{{\n  \"/oak:index/dag\": {{\n{}\n  }}\n}}",
+            expected_children.join(",\n")
+        );
+        assert_eq!(json, expected);
+    }
+
+    #[test]
+    fn render_handles_deep_chain_on_256k_stack() {
+        use crate::PropertyType;
+        use crate::content::node::NodeState;
+        use crate::segment::record::RecordIdentifier;
+        use crate::writer::content_edit::fixture;
+        use crate::writer::record_writer::{
+            ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite,
+        };
+
+        const DEPTH: usize = 2_048;
+
+        let mut writer = fixture::writer();
+        let leaf_val = writer.write_string("deep").unwrap();
+        let mut child: Option<RecordIdentifier> = None;
+        for level in (0..DEPTH).rev() {
+            let children = match child.take() {
+                Some(node) => ChildNodesToWrite::One {
+                    name: format!("n{}", level + 1),
+                    node,
+                },
+                None => ChildNodesToWrite::Zero,
+            };
+            let props = if level == DEPTH - 1 {
+                vec![PropertyToWrite {
+                    name: "leaf".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Single(leaf_val),
+                }]
+            } else {
+                Vec::new()
+            };
+            child = Some(writer.write_node(None, &[], &children, &props).unwrap());
+        }
+        let root_record = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "n0".to_owned(),
+                    node: child.unwrap(),
+                },
+                &[],
+            )
+            .unwrap();
+        let segments = writer.finish().unwrap();
+
+        let handle = std::thread::Builder::new()
+            .name("deep-definitions-json-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let root = NodeState::new(&segments, root_record);
+                super::render(
+                    &segments,
+                    &[("/oak:index/deep".to_owned(), root)],
+                    super::RenderOptions::default(),
+                )
+            })
+            .expect("spawn constrained-stack thread");
+
+        let json = handle
+            .join()
+            .expect("deep definitions_json::render must not overflow 256 KiB stack")
+            .expect("deep definitions_json::render should succeed");
+        assert!(json.starts_with("{\n  \"/oak:index/deep\": {\n    \"n0\": {"));
+        assert!(json.contains("\"leaf\": \"deep\""));
+        assert!(json.ends_with("\n  }\n}"));
+        let parsed = crate::index::definitions_json_reader::parse(&json);
+        assert!(
+            matches!(
+                parsed,
+                Err(crate::index::IndexError::Record(
+                    crate::Error::InvalidFormat { .. }
+                ))
+            ),
+            "expected reader nesting bound on 2048+ deep JSON, got {parsed:?}"
+        );
     }
 }
