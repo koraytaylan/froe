@@ -56,7 +56,7 @@ use crate::query::engine::results::{
 use crate::query::engine::selection::explain::{
     EXPLAIN_COLUMNS, Measure, PlanIndexes, explain_query, explain_union, query_plan, union_plan,
 };
-use crate::query::engine::selection::join::{JoinTree, Prepared};
+use crate::query::engine::selection::join::{JoinTree, MAX_JOIN_PREPARE_STEPS, Prepared};
 use crate::query::engine::selection::{can_sort_by_index, verify_not_potentially_slow};
 use crate::query::language::sql2::{self, PARSE_EXCEPTION};
 use crate::query::model::ast::{JavaString, Ordering, Query, Selector, Source, Statement};
@@ -82,6 +82,9 @@ const UNBOUND_VARIABLE: &str =
 /// `QueryConstants.REP_FACET + "("`, the start of a facet column's name
 /// (`FacetMerger.hasFacets`).
 const FACET_COLUMN_PREFIX: &str = "rep:facet(";
+/// Maximum cumulative selector prepare calls across all plans and union
+/// branches in [`prepare_and_select`] (`R-query-heap`).
+const MAX_TOTAL_PREPARE_STEPS: usize = 50_000;
 
 /// Answers `request` over the store of `cx` with the offered `indexes`
 /// (in the index provider's order), as `QueryManager.createQuery(…)
@@ -317,13 +320,13 @@ impl<'e, 'a> Plan<'e, 'a> {
         }
     }
 
-    /// `prepare()`.
-    fn prepare(&mut self) -> Result<(), QueryError> {
+    /// `prepare()`, bounded by a shared cumulative selector-prepare budget.
+    fn prepare_with_budget(&mut self, budget: &mut usize) -> Result<(), QueryError> {
         match self {
-            Self::Query(run) => run.prepare(),
+            Self::Query(run) => run.prepare_with_budget(budget),
             Self::Union(union) => {
-                union.left.prepare()?;
-                union.right.prepare()
+                union.left.prepare_with_budget(budget)?;
+                union.right.prepare_with_budget(budget)
             }
         }
     }
@@ -504,10 +507,24 @@ impl<'e, 'a> QueryRun<'e, 'a> {
     /// `QueryImpl.prepare()`: the source's plan once, then whether the
     /// index sorts the rows.
     fn prepare(&mut self) -> Result<(), QueryError> {
+        let mut budget = MAX_JOIN_PREPARE_STEPS;
+        self.prepare_with_budget(&mut budget)
+    }
+
+    /// `QueryImpl.prepare()` bounded by a shared cumulative selector-prepare
+    /// budget (`budget` decremented by the actual steps spent).
+    fn prepare_with_budget(&mut self, budget: &mut usize) -> Result<(), QueryError> {
         if self.prepared.is_some() {
             return Ok(());
         }
-        let prepared = self.tree.prepare_query(&mut self.selectors)?;
+        let allowed = (*budget).min(MAX_JOIN_PREPARE_STEPS);
+        let mut query_budget = allowed;
+        let result = self
+            .tree
+            .prepare_query_with_budget(&mut self.selectors, &mut query_budget);
+        let spent = allowed - query_budget;
+        *budget = budget.saturating_sub(spent);
+        let prepared = result?;
         self.prepared = Some(prepared);
         self.sorted_by_index = match self.selectors.plan(0) {
             Some(plan) if self.selectors.names.len() == 1 => can_sort_by_index(
@@ -658,9 +675,10 @@ fn prepare_and_select<'e, 'a>(
     env: &Env<'_, '_>,
     mut plans: Vec<Plan<'e, 'a>>,
 ) -> Result<Plan<'e, 'a>, QueryError> {
+    let mut budget = MAX_TOTAL_PREPARE_STEPS;
     if plans.len() == 1 {
         let mut plan = plans.remove(0);
-        plan.prepare()?;
+        plan.prepare_with_budget(&mut budget)?;
         plan.verify(env)?;
         return Ok(plan);
     }
@@ -668,7 +686,7 @@ fn prepare_and_select<'e, 'a>(
     let mut best_cost = f64::INFINITY;
     let mut potentially_slow = true;
     for (at, plan) in plans.iter_mut().enumerate() {
-        plan.prepare()?;
+        plan.prepare_with_budget(&mut budget)?;
         if !plan.potentially_slow() {
             potentially_slow = false;
         }
@@ -925,4 +943,90 @@ fn deliver<'e, 'a>(
 /// The sink's own failure, which stops the run.
 fn sink_failure(error: &std::io::Error) -> QueryError {
     QueryError::new(IO_EXCEPTION, error.to_string()).while_iterating()
+}
+
+#[cfg(test)]
+mod r14_3_tests {
+    use std::fmt::Write as _;
+    use std::time::Instant;
+
+    use crate::content::NodeState;
+    use crate::query::indexes::type_registry::TypeRegistry;
+    use crate::query::model::settings::Settings;
+    use crate::query::{Language, QueryColumns, QueryOutcome, QueryRow};
+    use crate::writer::content_edit::fixture::{standard_types, store};
+
+    use super::*;
+
+    struct NoopSink;
+
+    impl RowSink for NoopSink {
+        fn columns(&mut self, _: &QueryColumns) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn row(&mut self, _: &QueryRow) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn multi_selector_star_join_times_wide_or_union_refuses_within_max_total_prepare_steps() {
+        // 20-selector star join: each union branch requires ~1,400 prepare steps
+        // (well within MAX_JOIN_PREPARE_STEPS = 16,384), while 120 OR branches
+        // exceed MAX_TOTAL_PREPARE_STEPS = 50,000 in prepare_and_select.
+        let mut sql = String::from("SELECT s0.[jcr:path] FROM [nt:base] AS s0");
+        for i in 1..20 {
+            write!(sql, " INNER JOIN [nt:base] AS s{i} ON ISCHILDNODE(s{i}, s0)")
+                .expect("string write");
+        }
+        sql.push_str(" WHERE ");
+        for i in 0..120 {
+            if i > 0 {
+                sql.push_str(" OR ");
+            }
+            write!(sql, "s0.[p{i}] = 1").expect("string write");
+        }
+
+        let outcome: Result<QueryOutcome, QueryError> = std::thread::Builder::new()
+            .stack_size(crate::query::STACK_SIZE)
+            .spawn(move || {
+                let (segments, head) = store(&standard_types(), vec![]);
+                let super_root = NodeState::new(&segments, head);
+                let root = super_root.child_node("root").unwrap().unwrap();
+                let registry = TypeRegistry::new(&root).unwrap();
+                let settings = Settings::IMAGE;
+                let cx = QueryContext {
+                    provider: &segments,
+                    root,
+                    settings: &settings,
+                    node_types: &registry,
+                    data_store: None,
+                };
+                let request = QueryRequest {
+                    statement: sql,
+                    language: Language::Sql2,
+                    no_literals: false,
+                    limit: None,
+                    offset: None,
+                    bindings: Vec::new(),
+                    data_store: None,
+                };
+                let mut sink = NoopSink;
+                let started = Instant::now();
+                let res = execute(&cx, &[], &request, &mut sink);
+                assert!(
+                    started.elapsed().as_secs_f64() < 15.0,
+                    "multi-selector join * wide OR took {:?}",
+                    started.elapsed()
+                );
+                res
+            })
+            .expect("spawn")
+            .join()
+            .expect("join");
+
+        let err = outcome.expect_err("must refuse within MAX_TOTAL_PREPARE_STEPS");
+        assert_eq!(err.refusal, Some("R-query-heap"));
+    }
 }

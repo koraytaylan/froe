@@ -35,6 +35,10 @@ const MAX_INNER_JOIN_SELECTORS: usize = 64;
 /// and outer joins before refusing (`R-query-heap`).
 pub(crate) const MAX_JOIN_SELECTORS: usize = MAX_INNER_JOIN_SELECTORS;
 
+/// Maximum cumulative selector prepare calls permitted within one
+/// [`JoinTree::prepare_query`] call before refusing (`R-query-heap`).
+pub(crate) const MAX_JOIN_PREPARE_STEPS: usize = 16_384;
+
 /// The helpful `NullPointerException` of `QueryImpl.prepare` when no join
 /// condition links the next source (QE §8.4: `a INNER JOIN b LEFT OUTER
 /// JOIN c`).
@@ -319,9 +323,21 @@ impl JoinTree {
     /// selector count exceeds [`MAX_INNER_JOIN_SELECTORS`] /
     /// [`MAX_JOIN_SELECTORS`], or the `NullPointerException` Oak throws when no
     /// join condition links a remaining source (QE §8.4).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn prepare_query(
         &mut self,
         selectors: &mut dyn Selectors,
+    ) -> Result<Prepared, QueryError> {
+        let mut budget = MAX_JOIN_PREPARE_STEPS;
+        self.prepare_query_with_budget(selectors, &mut budget)
+    }
+
+    /// [`Self::prepare_query`] bounded by a caller-supplied selector-prepare
+    /// `budget` (`R-query-heap` when exhausted).
+    pub(crate) fn prepare_query_with_budget(
+        &mut self,
+        selectors: &mut dyn Selectors,
+        budget: &mut usize,
     ) -> Result<Prepared, QueryError> {
         if let Some(prepared) = self.prepared {
             return Ok(prepared);
@@ -344,7 +360,7 @@ impl JoinTree {
             ));
         }
         if sources.len() <= 1 {
-            let cost = self.prepare(self.root, selectors)?.cost();
+            let cost = self.prepare(self.root, selectors, budget)?.cost();
             let prepared = Prepared {
                 cost,
                 potentially_slow: selectors.potentially_slow(),
@@ -376,6 +392,7 @@ impl JoinTree {
                 &conditions_by_selector,
                 selectors,
                 &mut potentially_slow_join,
+                budget,
             )?;
             let chosen = sources.remove(best_index);
             joined_selectors.push(chosen);
@@ -383,7 +400,7 @@ impl JoinTree {
             self.prepare_with(best, &best_plan, selectors)?;
         }
         let result = result.unwrap_or_else(|| unreachable!("two sources or more were joined"));
-        let cost = self.prepare(result, selectors)?.cost();
+        let cost = self.prepare(result, selectors, budget)?.cost();
         self.root = result;
         let prepared = Prepared {
             cost,
@@ -407,6 +424,7 @@ impl JoinTree {
         conditions_by_selector: &HashMap<&str, Vec<usize>>,
         selectors: &mut dyn Selectors,
         potentially_slow_join: &mut bool,
+        budget: &mut usize,
     ) -> Result<(usize, Source, ExecutionPlan), QueryError> {
         let mut best_index = 0;
         let mut best_cost = f64::INFINITY;
@@ -423,7 +441,7 @@ impl JoinTree {
             ) else {
                 continue;
             };
-            let test_plan = self.prepare(test, selectors)?;
+            let test_plan = self.prepare(test, selectors, budget)?;
             let cost = test_plan.cost();
             if best.is_none() || cost < best_cost {
                 best = Some((test, test_plan));
@@ -488,9 +506,17 @@ impl JoinTree {
         &mut self,
         source: Source,
         selectors: &mut dyn Selectors,
+        budget: &mut usize,
     ) -> Result<ExecutionPlan, QueryError> {
         let join = match source {
             Source::Selector(selector) => {
+                if *budget == 0 {
+                    return Err(QueryError::refused(
+                        "R-query-heap",
+                        "join planning exceeded selector prepare budget",
+                    ));
+                }
+                *budget -= 1;
                 return Ok(ExecutionPlan::Selector(selectors.prepare(selector)?));
             }
             Source::Join(join) => join,
@@ -500,8 +526,8 @@ impl JoinTree {
         }
         self.apply_join_conditions(join, selectors);
         let (left, right) = (self.joins[join].left, self.joins[join].right);
-        let left = self.prepare(left, selectors)?;
-        let right = self.prepare(right, selectors)?;
+        let left = self.prepare(left, selectors, budget)?;
+        let right = self.prepare(right, selectors, budget)?;
         let cost = left.cost() + 2.0 * right.cost();
         let plan = Rc::new(JoinPlan {
             join,
@@ -820,6 +846,7 @@ mod regression_tests {
         costs: Vec<(f64, f64)>,
         plans: Vec<Option<Rc<SelectorExecutionPlan>>>,
         conditions: Vec<Vec<JoinCondition>>,
+        prepare_calls: usize,
     }
 
     impl StubSelectors {
@@ -830,6 +857,7 @@ mod regression_tests {
                 costs: items.iter().map(|(_, b, j)| (*b, *j)).collect(),
                 plans: vec![None; len],
                 conditions: vec![Vec::new(); len],
+                prepare_calls: 0,
             }
         }
     }
@@ -839,6 +867,7 @@ mod regression_tests {
             &self.names[selector]
         }
         fn prepare(&mut self, selector: usize) -> Result<Rc<SelectorExecutionPlan>, QueryError> {
+            self.prepare_calls += 1;
             if let Some(plan) = &self.plans[selector] {
                 return Ok(Rc::clone(plan));
             }
@@ -1024,5 +1053,43 @@ mod regression_tests {
             panic!("join");
         };
         assert_eq!(tree.joins[cb].condition, same_bc);
+    }
+
+    #[test]
+    fn sixty_four_selector_star_join_refuses_within_max_join_prepare_steps() {
+        let names: Vec<String> = (0..MAX_JOIN_SELECTORS).map(|i| format!("s{i}")).collect();
+        let items: Vec<(&str, f64, f64)> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.as_str(), if i == 0 { 1.0 } else { 10.0 }, 1.0))
+            .collect();
+        let mut selectors = StubSelectors::new(&items);
+        let mut tree = JoinTree {
+            joins: Vec::with_capacity(MAX_JOIN_SELECTORS - 1),
+            root: Source::Selector(0),
+            prepared: None,
+        };
+        let mut root = Source::Selector(0);
+        for i in 1..MAX_JOIN_SELECTORS {
+            let cond = JoinCondition::ChildNode {
+                child: names[i].clone(),
+                parent: names[0].clone(),
+            };
+            root = tree.push(JoinNode::new(
+                root,
+                Source::Selector(i),
+                JoinType::Inner,
+                cond,
+            ));
+        }
+        tree.root = root;
+
+        let started = Instant::now();
+        let error = tree
+            .prepare_query(&mut selectors)
+            .expect_err("64-selector star join must refuse");
+        assert_eq!(error.refusal, Some("R-query-heap"));
+        assert_eq!(selectors.prepare_calls, MAX_JOIN_PREPARE_STEPS);
+        assert!(started.elapsed().as_secs_f64() < 1.0);
     }
 }
