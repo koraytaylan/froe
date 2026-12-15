@@ -365,16 +365,16 @@ fn entries_of_one_name_pair_by_record_then_in_order() {
     let store = writer.finish().unwrap();
     let before = NodeState::new(&store, before);
     let after = NodeState::new(&store, after);
-    let pairs = child_pairs_to_visit(&before, &after, "", false)
+    let pairs = child_pairs_to_visit(&before, &after, "", false, None)
         .unwrap()
         .unwrap();
     assert!(
-        child_pairs_to_visit(&before, &after, "", true)
+        child_pairs_to_visit(&before, &after, "", true, None)
             .unwrap()
             .is_none()
     );
     assert!(
-        child_pairs_to_visit(&before, &before, "", true)
+        child_pairs_to_visit(&before, &before, "", true, None)
             .unwrap()
             .is_some()
     );
@@ -385,6 +385,7 @@ fn entries_of_one_name_pair_by_record_then_in_order() {
                 before,
                 after,
                 path,
+                ..
             } => (
                 before.map(|node| node.record_identifier()),
                 after.map(|node| node.record_identifier()),

@@ -168,7 +168,10 @@ pub fn diff_revisions_visiting_with_head(
         directory,
         before_revision,
         after_revision,
-        filter_path,
+        DiffScope {
+            path: filter_path,
+            depth_limit: None,
+        },
         observer,
         &mut DiffVisitor::Nodes(emit),
     )
@@ -188,11 +191,38 @@ pub fn diff_revisions_visiting_paths(
     observer: &mut dyn ProgressObserver,
     emit: &mut dyn FnMut(PathDifference),
 ) -> Result<()> {
-    visit_revision_differences(
+    diff_revisions_visiting_paths_with_depth_limit(
         directory,
         before_revision,
         after_revision,
         filter_path,
+        None,
+        observer,
+        emit,
+    )
+}
+
+/// Streams path differences within `depth_limit` levels of `filter_path`.
+/// `Some(0)` compares the selected node alone, and `None` is unlimited.
+/// At the limit, the walk compares properties without reading child maps.
+/// An added node still represents the new subtree within the same limit.
+pub fn diff_revisions_visiting_paths_with_depth_limit(
+    directory: &std::path::Path,
+    before_revision: &str,
+    after_revision: &str,
+    filter_path: &str,
+    depth_limit: Option<usize>,
+    observer: &mut dyn ProgressObserver,
+    emit: &mut dyn FnMut(PathDifference),
+) -> Result<()> {
+    visit_revision_differences(
+        directory,
+        before_revision,
+        after_revision,
+        DiffScope {
+            path: filter_path,
+            depth_limit,
+        },
         observer,
         &mut DiffVisitor::Paths(emit),
     )?;
@@ -213,11 +243,17 @@ impl DiffVisitor<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct DiffScope<'path> {
+    path: &'path str,
+    depth_limit: Option<usize>,
+}
+
 fn visit_revision_differences(
     directory: &std::path::Path,
     before_revision: &str,
     after_revision: &str,
-    filter_path: &str,
+    scope: DiffScope<'_>,
     observer: &mut dyn ProgressObserver,
     visitor: &mut DiffVisitor<'_>,
 ) -> Result<Option<ResolvedHead>> {
@@ -229,10 +265,10 @@ fn visit_revision_differences(
     let before_head = resolve_revision(directory, before_revision, &provider, &mut journal_head)?;
     let after_head = resolve_revision(directory, after_revision, &provider, &mut journal_head)?;
 
-    let before_node = content_node_at(&provider, before_head, filter_path)?;
-    let after_node = content_node_at(&provider, after_head, filter_path)?;
+    let before_node = content_node_at(&provider, before_head, scope.path)?;
+    let after_node = content_node_at(&provider, after_head, scope.path)?;
 
-    let base_path = normalized_filter_path(filter_path);
+    let base_path = normalized_filter_path(scope.path);
     let mut visits = 0u64;
     crate::progress::observe(
         observer,
@@ -242,7 +278,10 @@ fn visit_revision_differences(
                 &provider,
                 before_node.as_ref(),
                 after_node.as_ref(),
-                &base_path,
+                DiffScope {
+                    path: &base_path,
+                    depth_limit: scope.depth_limit,
+                },
                 visitor,
                 &mut visits,
                 observer,
@@ -333,6 +372,7 @@ enum DiffWork<'provider> {
         before: Option<NodeState<'provider>>,
         after: Option<NodeState<'provider>>,
         path: String,
+        remaining_depth: Option<usize>,
     },
     /// The pair's subtree finished; take it off the ancestor set.
     Leave(PairOnPath),
@@ -340,15 +380,14 @@ enum DiffWork<'provider> {
 
 /// Diffs two node states, passing differences to the visitor.
 ///
-/// The walk carries its own stack on the heap and imposes no depth limit:
-/// depth is a property of the repositories being compared, not something
-/// this code may choose. Two mutually recursive frames per level used to
-/// exhaust an ordinary thread stack long before any bound could refuse.
+/// The walk carries its own stack on the heap so repository depth is
+/// independent of the thread's call stack. A caller can choose a depth
+/// limit to compare a projection of each revision.
 fn diff_nodes<'provider>(
     provider: &'provider dyn SegmentProvider,
     before: Option<&NodeState<'provider>>,
     after: Option<&NodeState<'provider>>,
-    path: &str,
+    scope: DiffScope<'_>,
     visitor: &mut DiffVisitor<'_>,
     visits: &mut u64,
     observer: &mut dyn ProgressObserver,
@@ -357,11 +396,12 @@ fn diff_nodes<'provider>(
     let mut stack = vec![DiffWork::Visit {
         before: before.copied(),
         after: after.copied(),
-        path: path.to_owned(),
+        path: scope.path.to_owned(),
+        remaining_depth: scope.depth_limit,
     }];
 
     while let Some(work) = stack.pop() {
-        let (before, after, path) = match work {
+        let (before, after, path, remaining_depth) = match work {
             DiffWork::Leave(pair) => {
                 ancestors.remove(&pair);
                 continue;
@@ -370,7 +410,8 @@ fn diff_nodes<'provider>(
                 before,
                 after,
                 path,
-            } => (before, after, path),
+                remaining_depth,
+            } => (before, after, path, remaining_depth),
         };
         // Reported before the increment: the pairs behind this one are the
         // ones actually compared, and this one has not been yet.
@@ -423,11 +464,15 @@ fn diff_nodes<'provider>(
                     &mut |difference| visitor.emit_node(difference),
                 )?;
                 stack.push(DiffWork::Leave(pair));
+                if remaining_depth == Some(0) {
+                    continue;
+                }
                 match child_pairs_to_visit(
                     &before_node,
                     &after_node,
                     &path,
                     matches!(visitor, DiffVisitor::Paths(_)),
+                    remaining_depth.map(|depth| depth - 1),
                 )? {
                     Some(children) => {
                         // Push in reverse so they are visited in storage order.
@@ -462,6 +507,7 @@ fn child_pairs_to_visit<'provider>(
     after: &NodeState<'provider>,
     path: &str,
     require_unique_paths: bool,
+    remaining_depth: Option<usize>,
 ) -> Result<Option<Vec<DiffWork<'provider>>>> {
     let before_children = before.child_node_entries()?;
     let after_children = after.child_node_entries()?;
@@ -530,6 +576,7 @@ fn child_pairs_to_visit<'provider>(
             before,
             after: Some(*after_child),
             path: format!("{path}/{name}"),
+            remaining_depth,
         });
     }
     let kept: std::collections::HashSet<usize> = paired.into_iter().flatten().collect();
@@ -542,6 +589,7 @@ fn child_pairs_to_visit<'provider>(
                 before: Some(*before_child),
                 after: None,
                 path: format!("{path}/{name}"),
+                remaining_depth,
             });
         }
     }

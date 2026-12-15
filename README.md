@@ -393,10 +393,10 @@ Re-running a Parquet export into the same directory does not start
 over. Froe checks each table's schema in its footer before reusing it.
 Swapped tables or unexpected columns require an explicit `--full` rebuild.
 The tables carry the head revision they were built from, so froe
-diffs that revision against the current head and decodes only the
-changed subtrees — a kept export stays queryable at Parquet speed for
-the price of the delta. Each file is written out completely, forced to
-disk, and swapped in atomically, keeping the previous file's Unix
+diffs that revision against the current head within the exported path
+and depth. The diff skips unchanged subtrees and stops before reading
+children below the export depth. Each file is written out completely,
+forced to disk, and swapped in atomically, keeping the previous file's Unix
 permission bits, and a lock file serializes concurrent exports into
 the same directory. The two files are swapped one after the other — a
 completed run always leaves their stamps agreeing, but a crash or a

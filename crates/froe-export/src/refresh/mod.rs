@@ -19,11 +19,10 @@
 //!    scope) or must wait for an explicit rebuild.
 //! 3. **Diff.** The store's head is pinned once
 //!    ([`Repository::head_record_identifier`]), so a live repository
-//!    cannot tear the refresh, and [`diff_revisions_visiting_paths`] between
-//!    the stamped and the pinned revision yields the changed paths. The
-//!    diff prunes unchanged subtrees by record identifier, so this
-//!    walks only the divergent spine, and each difference is folded into
-//!    a dirty range as it arrives rather than collected first.
+//!    cannot tear the refresh. The [revision diff](diff_revisions_visiting_paths_with_depth_limit)
+//!    yields changed paths within the stamped depth limit. It prunes unchanged
+//!    subtrees by record identifier and folds each difference into a dirty
+//!    range as it arrives.
 //! 4. **Delta.** Changed paths become *dirty ranges*: an added node
 //!    re-exports its whole subtree, a removed node excises its subtree's
 //!    rows, a property change re-exports just that node's rows. When
@@ -65,7 +64,9 @@ use froe::content::node::NodeState;
 use froe::progress::DiscardedProgress;
 use froe::segment::record::RecordIdentifier;
 use froe::store::Repository;
-use froe::tooling::diff::{NodeDifference, PathDifference, diff_revisions_visiting_paths};
+use froe::tooling::diff::{
+    NodeDifference, PathDifference, diff_revisions_visiting_paths_with_depth_limit,
+};
 
 use crate::export::{ExportSink, ExportedNode, export_node};
 use crate::output_file::{
@@ -187,11 +188,12 @@ pub fn refresh_parquet_export(
     // the larger of the two representations alongside the smaller.
     let mut ranges = Vec::new();
     let mut root_removed = false;
-    match diff_revisions_visiting_paths(
+    match diff_revisions_visiting_paths_with_depth_limit(
         repository.directory(),
         provenance.revision(),
         &revision_text,
         provenance.root_path(),
+        depth,
         &mut DiscardedProgress,
         &mut |difference| {
             // A removed export root is the full export's missing-path
@@ -556,6 +558,67 @@ mod tests {
                 .all(|row| row.depth <= 1),
             "nothing below the limit appears"
         );
+    }
+
+    #[test]
+    fn depth_zero_refresh_skips_the_export_roots_child_map() {
+        assert_refresh_stops_at_depth(0);
+    }
+
+    #[test]
+    fn depth_limited_refresh_skips_child_maps_at_the_boundary() {
+        assert_refresh_stops_at_depth(2);
+    }
+
+    fn assert_refresh_stops_at_depth(depth: usize) {
+        use froe::segment::identifier::SegmentIdentifier;
+        use froe::tooling::diff::diff_revisions_visiting_paths;
+
+        let directory = TestDirectory::new(&format!("unreadable-child-map-at-depth-{depth}"));
+        let store = directory.store();
+        let output = directory.export();
+        let write = |title, children| {
+            revise(&store, |writer| {
+                let property = writer.property("title", PropertyType::String, title);
+                let mut node = writer.node(&[property], &children);
+                for _ in 0..depth {
+                    node = writer.child("inside", node, &[]);
+                }
+                writer.child("content", node, &[])
+            });
+        };
+        write("before", ChildNodesToWrite::Zero);
+        let previous = full_export(&store, "/content", Some(depth), &output, None);
+
+        let missing_segment = SegmentIdentifier::new(1, 0xA000_0000_0000_0000);
+        let missing_map = RecordIdentifier::new(missing_segment, 1);
+        write("after", ChildNodesToWrite::ManyExistingMap(missing_map));
+        let current = head_revision(&store);
+        let unlimited = diff_revisions_visiting_paths(
+            &store,
+            &previous,
+            &current,
+            "/content",
+            &mut DiscardedProgress,
+            &mut |_| {},
+        );
+        assert!(matches!(
+            unlimited,
+            Err(froe::Error::SegmentNotFound { segment_identifier }) if segment_identifier == missing_segment
+        ));
+
+        assert_eq!(
+            refresh(&store, "/content", Some(depth), &output),
+            ParquetRefresh::Refreshed {
+                revision: current,
+                ranges: 1,
+                nodes: 1,
+            }
+        );
+        let reference = directory.path.join("reference");
+        full_export(&store, "/content", Some(depth), &reference, None);
+        assert_eq!(node_rows(&output), node_rows(&reference));
+        assert_eq!(property_rows(&output), property_rows(&reference));
     }
 
     #[test]
