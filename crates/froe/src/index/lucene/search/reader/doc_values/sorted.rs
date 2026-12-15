@@ -18,6 +18,10 @@ use crate::index::lucene::search::api::{
 use crate::index::lucene::search::reader::segment::from_record;
 use crate::index::lucene::segment_reader::ByteInput;
 
+/// Maximum ordinals accepted for `SORTED_SET_WITH_ADDRESSES` (matching
+/// `MAX_PACKED_VALUES`).
+const MAX_SORTED_SET_ORDINALS: i64 = 16 << 20;
+
 /// `Lucene45DocValuesConsumer.BINARY_FIXED_UNCOMPRESSED`.
 const BINARY_FIXED_UNCOMPRESSED: i32 = 0;
 /// `BINARY_VARIABLE_UNCOMPRESSED`.
@@ -415,6 +419,7 @@ pub(crate) enum SortedSetDocValues<'a> {
         data: Bytes<'a>,
         binary: Binary,
         value_count: i64,
+        ord_count: i64,
         ordinals: LongValues,
         index: Monotonic,
         offset: i64,
@@ -440,7 +445,26 @@ impl<'a> SortedSetDocValues<'a> {
         ords: &NumericEntry,
         index: &NumericEntry,
     ) -> Result<Self, SearchError> {
+        if binary.count < 0 || ords.count < 0 || index.count < 0 {
+            return Err(data.corrupt(format!(
+                "negative sorted-set count (binary {}, ordinals {}, index {})",
+                binary.count, ords.count, index.count
+            )));
+        }
+        if ords.count > MAX_SORTED_SET_ORDINALS {
+            return Err(data.corrupt(format!(
+                "sorted-set ordinal count {} exceeds bound {MAX_SORTED_SET_ORDINALS}",
+                ords.count
+            )));
+        }
+        if i128::from(ords.count) > i128::from(index.count) * i128::from(binary.count) {
+            return Err(data.corrupt(format!(
+                "sorted-set ordinal count {} exceeds {} * {}",
+                ords.count, index.count, binary.count
+            )));
+        }
         let value_count = binary.count;
+        let ord_count = ords.count;
         let dictionary = Binary::open(data, binary)?;
         let ordinals = super::numeric::numeric_values(data, ords)?;
         let index = Monotonic::read(
@@ -454,6 +478,7 @@ impl<'a> SortedSetDocValues<'a> {
             data,
             binary: dictionary,
             value_count,
+            ord_count,
             ordinals,
             index,
             offset: 0,
@@ -472,17 +497,48 @@ impl SortedSetValues for SortedSetDocValues<'_> {
             Self::Addresses {
                 data,
                 index,
+                ord_count,
                 offset,
                 end,
                 ..
             } => {
+                if doc < 0 {
+                    *offset = 0;
+                    *end = 0;
+                    return Err(data.corrupt(format!("negative document {doc}")));
+                }
+                let doc_i64 = i64::from(doc);
                 // `docID == 0 ? 0 : ordIndex.get(docID-1)`.
-                *offset = if doc == 0 {
+                let start = if doc == 0 {
                     0
                 } else {
-                    index.get(*data, i64::from(doc.wrapping_sub(1)))?
+                    match index.get(*data, doc_i64 - 1) {
+                        Ok(start) => start,
+                        Err(err) => {
+                            *offset = 0;
+                            *end = 0;
+                            return Err(err);
+                        }
+                    }
                 };
-                *end = index.get(*data, i64::from(doc))?;
+                let stop = match index.get(*data, doc_i64) {
+                    Ok(stop) => stop,
+                    Err(err) => {
+                        *offset = 0;
+                        *end = 0;
+                        return Err(err);
+                    }
+                };
+                if !(0 <= start && start <= stop && stop <= *ord_count) {
+                    *offset = 0;
+                    *end = 0;
+                    return Err(data.corrupt(format!(
+                        "sorted-set ordinal range [{start}, {stop}) out of bounds for \
+                         {ord_count} ordinals"
+                    )));
+                }
+                *offset = start;
+                *end = stop;
             }
         }
         Ok(())
@@ -505,7 +561,7 @@ impl SortedSetValues for SortedSetDocValues<'_> {
                 end,
                 ..
             } => {
-                if offset == end {
+                if *offset >= *end {
                     return Ok(NO_MORE_ORDS);
                 }
                 let ord = ordinals.get(*data, *offset)?;
@@ -566,9 +622,14 @@ impl SortedSetDocValues<'_> {
 
 #[cfg(test)]
 mod tests {
+    use super::MAX_SORTED_SET_ORDINALS;
+    use crate::index::lucene::codec::data_output::CodecOutput;
     use crate::index::lucene::codec::doc_values::MISSING_ORD;
     use crate::index::lucene::codec::field_infos::DocValuesType;
-    use crate::index::lucene::search::api::{BinaryValues, SortedSetValues, SortedValues};
+    use crate::index::lucene::search::api::{
+        BinaryValues, NO_MORE_ORDS, SearchError, SortedSetValues, SortedValues,
+    };
+    use crate::index::lucene::search::reader::doc_values::Lucene45Producer;
     use crate::index::lucene::search::reader::doc_values::tests::{
         dictionary, expected_lookup, ordinals, ords_of, probe_keys, produce, set_ordinals,
     };
@@ -743,5 +804,148 @@ mod tests {
                 assert_eq!(with.get(doc as i32).expect("a bit"), !expected.is_empty());
             }
         }
+    }
+
+    fn build_sorted_set_with_addresses(
+        binary_count: i64,
+        ords_count: i64,
+        ords_block_size: i32,
+        ords_blocks: &[u8],
+        index_count: i64,
+        index_values: &[i64],
+    ) -> Lucene45Producer {
+        let mut data = CodecOutput::new(Vec::new());
+        data.write_header("Lucene45DocValuesData", 1)
+            .expect("data header");
+        let binary_offset = data.position() as i64;
+        data.write_bytes(&vec![b'a'; binary_count.max(0) as usize])
+            .expect("binary values");
+        let ords_offset = data.position() as i64;
+        data.write_bytes(ords_blocks).expect("ords blocks");
+        let index_offset = data.position() as i64;
+        // One monotonic block (block_size = 64): minimum = 0, average = 0.0, bits = 64.
+        // Only write a block when index_values is non-empty.
+        if !index_values.is_empty() {
+            data.write_vlong(0).expect("minimum");
+            data.write_int(0).expect("average 0.0");
+            data.write_vint(64).expect("bits");
+            for &value in index_values {
+                let zigzag = ((value << 1) ^ (value >> 63)) as u64;
+                data.write_bytes(&zigzag.to_be_bytes())
+                    .expect("monotonic value");
+            }
+        }
+
+        let mut meta = CodecOutput::new(Vec::new());
+        meta.write_header("Lucene45ValuesMetadata", 1)
+            .expect("meta header");
+        meta.write_vint(0).expect("field");
+        meta.write_byte(3).expect("SORTED_SET");
+        meta.write_vint(0).expect("SORTED_SET_WITH_ADDRESSES");
+
+        // Binary entry (fixed 1-byte entries).
+        meta.write_vint(0).expect("field");
+        meta.write_byte(1).expect("BINARY");
+        meta.write_vint(0).expect("BINARY_FIXED_UNCOMPRESSED");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(1).expect("min len");
+        meta.write_vint(1).expect("max len");
+        meta.write_vlong_signed(binary_count).expect("binary count");
+        meta.write_long(binary_offset).expect("binary offset");
+
+        // Flat ordinals entry.
+        meta.write_vint(0).expect("field");
+        meta.write_byte(0).expect("NUMERIC");
+        meta.write_vint(0).expect("DELTA_COMPRESSED");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(1).expect("packed version");
+        meta.write_long(ords_offset).expect("ords offset");
+        meta.write_vlong_signed(ords_count).expect("ords count");
+        meta.write_vint(ords_block_size).expect("ords block size");
+
+        // Per-document monotonic address index entry.
+        meta.write_vint(0).expect("field");
+        meta.write_byte(0).expect("NUMERIC");
+        meta.write_vint(0).expect("DELTA_COMPRESSED");
+        meta.write_long(-1).expect("missing");
+        meta.write_vint(1).expect("packed version");
+        meta.write_long(index_offset).expect("index offset");
+        meta.write_vlong_signed(index_count).expect("index count");
+        meta.write_vint(64).expect("index block size");
+
+        meta.write_vint(-1).expect("end of fields");
+
+        let max_doc = i32::try_from(index_count.max(1)).unwrap_or(1);
+        Lucene45Producer::read(
+            "_0.dvm",
+            &meta.into_inner(),
+            "_0.dvd".to_owned(),
+            data.into_inner(),
+            max_doc,
+        )
+        .expect("producer opens")
+    }
+
+    #[test]
+    fn sorted_set_rejects_oversized_ords_count_in_tiny_blocks() {
+        // One 1-byte bits=0 block with max block size (1 << 27) claims > MAX_SORTED_SET_ORDINALS
+        // ordinals while satisfying ords.count <= index.count * binary.count.
+        let oversized = MAX_SORTED_SET_ORDINALS + 1;
+        let producer = build_sorted_set_with_addresses(
+            1_000,
+            oversized,
+            1 << 27,
+            &[1u8],
+            100_000,
+            &[],
+        );
+        let err = producer
+            .sorted_set(0)
+            .err()
+            .expect("oversized ords.count must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+
+        // Also reject ords.count > index.count * binary.count even below MAX_SORTED_SET_ORDINALS.
+        let producer = build_sorted_set_with_addresses(2, 5, 64, &[1u8], 2, &[2, 4]);
+        let err = producer
+            .sorted_set(0)
+            .err()
+            .expect("ords.count > index.count * binary.count must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+    }
+
+    #[test]
+    fn sorted_set_rejects_non_monotonic_negative_and_out_of_bounds_addresses() {
+        // Non-monotonic addresses: doc 0 -> [0, 3), doc 1 -> [3, 1) (offset > end).
+        let producer = build_sorted_set_with_addresses(4, 4, 64, &[1u8], 2, &[3, 1]);
+        let mut set = producer.sorted_set(0).expect("opens");
+        set.set_document(0).expect("valid doc 0");
+        let err = set.set_document(1).expect_err("offset > end must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+        assert_eq!(set.next_ord().expect("reset after error"), NO_MORE_ORDS);
+
+        // Negative offset: doc 0 -> [0, -2) fails, and doc 1 -> [-2, 1) has negative start.
+        let producer = build_sorted_set_with_addresses(4, 4, 64, &[1u8], 2, &[-2, 1]);
+        let mut set = producer.sorted_set(0).expect("opens");
+        let err = set.set_document(0).expect_err("negative stop must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+        assert_eq!(set.next_ord().expect("reset after error"), NO_MORE_ORDS);
+        let err = set.set_document(1).expect_err("negative offset must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+        assert_eq!(set.next_ord().expect("reset after error"), NO_MORE_ORDS);
+
+        // end > ord_count: ord_count = 3, doc 0 -> [0, 2) valid, doc 1 -> [2, 5) out of bounds.
+        let producer = build_sorted_set_with_addresses(4, 3, 64, &[1u8], 2, &[2, 5]);
+        let mut set = producer.sorted_set(0).expect("opens");
+        set.set_document(0).expect("valid doc 0");
+        let err = set.set_document(1).expect_err("end > ord_count must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+        assert_eq!(set.next_ord().expect("reset after error"), NO_MORE_ORDS);
+
+        // Negative doc id must also fail and reset range.
+        set.set_document(0).expect("valid doc 0");
+        let err = set.set_document(-1).expect_err("negative doc must fail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+        assert_eq!(set.next_ord().expect("reset after error"), NO_MORE_ORDS);
     }
 }
