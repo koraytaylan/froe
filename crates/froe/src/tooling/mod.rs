@@ -32,8 +32,8 @@ pub use check::{
 };
 pub(crate) use check::{DiscardedVerifiedContent, VerifiedContentObserver};
 pub use diff::{
-    NodeDifference, PropertyChange, diff_revisions, diff_revisions_visiting,
-    diff_revisions_with_progress,
+    NodeDifference, PathDifference, PropertyChange, diff_revisions, diff_revisions_visiting,
+    diff_revisions_visiting_paths, diff_revisions_with_progress,
 };
 pub use digest::{
     DigestDifference, DigestSummary, compare_digests, digest_repository, parse_digest,

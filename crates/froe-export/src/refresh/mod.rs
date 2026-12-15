@@ -1,7 +1,7 @@
 //! Refreshing an existing Parquet export in place.
 //!
-//! A full export decodes the whole content tree; a refresh decodes only
-//! what changed since the export was taken. The mechanism:
+//! A full export decodes the whole content tree; a refresh decodes the
+//! affected nodes or subtrees since the export was taken. The mechanism:
 //!
 //! 1. **Lock.** The output directory's advisory lock
 //!    ([`lock_export_directory`]) serializes concurrent froe exports,
@@ -19,16 +19,17 @@
 //!    scope) or must wait for an explicit rebuild.
 //! 3. **Diff.** The store's head is pinned once
 //!    ([`Repository::head_record_identifier`]), so a live repository
-//!    cannot tear the refresh, and [`diff_revisions_visiting`] between
+//!    cannot tear the refresh, and [`diff_revisions_visiting_paths`] between
 //!    the stamped and the pinned revision yields the changed paths. The
 //!    diff prunes unchanged subtrees by record identifier, so this
 //!    walks only the divergent spine, and each difference is folded into
 //!    a dirty range as it arrives rather than collected first.
 //! 4. **Delta.** Changed paths become *dirty ranges*: an added node
 //!    re-exports its whole subtree, a removed node excises its subtree's
-//!    rows, a property change re-exports just that node's rows. The
-//!    replacements are exported — at the pinned revision — into
-//!    temporary delta files.
+//!    rows, a property change re-exports just that node's rows. When
+//!    same-name entries change, their parent is re-exported so traversal
+//!    includes every entry. The replacements are exported — at the pinned
+//!    revision — into temporary delta files.
 //! 5. **Merge.** Old rows and delta rows merge into fresh files: old
 //!    rows inside a dirty range are dropped, the range's replacement
 //!    rows are written in their place. The base files' stamps are
@@ -64,7 +65,7 @@ use froe::content::node::NodeState;
 use froe::progress::DiscardedProgress;
 use froe::segment::record::RecordIdentifier;
 use froe::store::Repository;
-use froe::tooling::diff::{NodeDifference, diff_revisions_visiting};
+use froe::tooling::diff::{NodeDifference, PathDifference, diff_revisions_visiting_paths};
 
 use crate::export::{ExportSink, ExportedNode, export_node};
 use crate::output_file::{
@@ -77,6 +78,8 @@ use crate::parquet::{
 
 mod assessment;
 mod delta;
+#[cfg(test)]
+mod duplicate_tests;
 mod merge;
 mod ranges;
 #[cfg(test)]
@@ -140,7 +143,7 @@ pub enum ParquetRefresh {
 }
 
 /// Refreshes the Parquet export in `output_directory` to the
-/// repository's current head, decoding only what changed since the
+/// repository's current head, decoding the affected nodes or subtrees since the
 /// export was taken. `root_path` and `depth` must match the original
 /// export's, or the export is [`ParquetRefresh::NotReusable`].
 /// `on_node` receives the running count of re-exported nodes as the
@@ -184,7 +187,7 @@ pub fn refresh_parquet_export(
     // the larger of the two representations alongside the smaller.
     let mut ranges = Vec::new();
     let mut root_removed = false;
-    match diff_revisions_visiting(
+    match diff_revisions_visiting_paths(
         repository.directory(),
         provenance.revision(),
         &revision_text,
@@ -196,11 +199,12 @@ pub fn refresh_parquet_export(
             // existing tables stay untouched.
             if matches!(
                 &difference,
-                NodeDifference::NodeRemoved { path } if path == provenance.root_path()
+                PathDifference::Node(NodeDifference::NodeRemoved { path })
+                    if path == provenance.root_path()
             ) {
                 root_removed = true;
             }
-            if let Some(range) = dirty_range_for(&difference, provenance.root_path(), depth) {
+            if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
                 ranges.push(range);
             }
         },

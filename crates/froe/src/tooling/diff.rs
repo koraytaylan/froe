@@ -64,6 +64,20 @@ pub enum NodeDifference {
     },
 }
 
+/// A difference for consumers whose rows are identified by content path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PathDifference {
+    /// A change at an unambiguous path.
+    Node(NodeDifference),
+    /// A changed group of same-name children. The path is their parent,
+    /// whose whole subtree must be treated as changed. Node differences
+    /// on the parent itself can precede this event.
+    SubtreeChanged {
+        /// The unambiguous path of the parent.
+        path: String,
+    },
+}
+
 /// Computes the differences between two revisions of the content tree
 /// under `filter_path`. The revisions are record identifier strings in
 /// either journal form (`<uuid>:<decimal>`) or diagnostic form
@@ -120,6 +134,62 @@ pub fn diff_revisions_visiting(
     observer: &mut dyn ProgressObserver,
     emit: &mut dyn FnMut(NodeDifference),
 ) -> Result<()> {
+    visit_revision_differences(
+        directory,
+        before_revision,
+        after_revision,
+        filter_path,
+        observer,
+        &mut DiffVisitor::Nodes(emit),
+    )
+}
+
+/// Compares two revisions for a consumer that resolves changes by path.
+///
+/// If a group of same-name children has different records in the two
+/// revisions, this reports their parent as a subtree change and skips
+/// differences beneath it. One lookup of a shared path cannot retrieve
+/// every stored entry that a full traversal would visit.
+pub fn diff_revisions_visiting_paths(
+    directory: &std::path::Path,
+    before_revision: &str,
+    after_revision: &str,
+    filter_path: &str,
+    observer: &mut dyn ProgressObserver,
+    emit: &mut dyn FnMut(PathDifference),
+) -> Result<()> {
+    visit_revision_differences(
+        directory,
+        before_revision,
+        after_revision,
+        filter_path,
+        observer,
+        &mut DiffVisitor::Paths(emit),
+    )
+}
+
+enum DiffVisitor<'emit> {
+    Nodes(&'emit mut dyn FnMut(NodeDifference)),
+    Paths(&'emit mut dyn FnMut(PathDifference)),
+}
+
+impl DiffVisitor<'_> {
+    fn emit_node(&mut self, difference: NodeDifference) {
+        match self {
+            Self::Nodes(emit) => emit(difference),
+            Self::Paths(emit) => emit(PathDifference::Node(difference)),
+        }
+    }
+}
+
+fn visit_revision_differences(
+    directory: &std::path::Path,
+    before_revision: &str,
+    after_revision: &str,
+    filter_path: &str,
+    observer: &mut dyn ProgressObserver,
+    visitor: &mut DiffVisitor<'_>,
+) -> Result<()> {
     let archives =
         crate::store::open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
@@ -141,7 +211,7 @@ pub fn diff_revisions_visiting(
                 before_node.as_ref(),
                 after_node.as_ref(),
                 &base_path,
-                emit,
+                visitor,
                 &mut visits,
                 observer,
             );
@@ -226,7 +296,7 @@ enum DiffWork<'provider> {
     Leave(PairOnPath),
 }
 
-/// Diffs two node states, handing each difference to `emit`.
+/// Diffs two node states, passing differences to the visitor.
 ///
 /// The walk carries its own stack on the heap and imposes no depth limit:
 /// depth is a property of the repositories being compared, not something
@@ -237,7 +307,7 @@ fn diff_nodes<'provider>(
     before: Option<&NodeState<'provider>>,
     after: Option<&NodeState<'provider>>,
     path: &str,
-    emit: &mut dyn FnMut(NodeDifference),
+    visitor: &mut DiffVisitor<'_>,
     visits: &mut u64,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
@@ -276,10 +346,10 @@ fn diff_nodes<'provider>(
         }
         match (before, after) {
             (None, None) => {}
-            (None, Some(_)) => emit(NodeDifference::NodeAdded {
+            (None, Some(_)) => visitor.emit_node(NodeDifference::NodeAdded {
                 path: display_path(&path),
             }),
-            (Some(_), None) => emit(NodeDifference::NodeRemoved {
+            (Some(_), None) => visitor.emit_node(NodeDifference::NodeRemoved {
                 path: display_path(&path),
             }),
             (Some(before_node), Some(after_node)) => {
@@ -303,15 +373,31 @@ fn diff_nodes<'provider>(
                         ),
                     });
                 }
-                diff_properties(provider, &before_node, &after_node, &path, emit)?;
+                diff_properties(
+                    provider,
+                    &before_node,
+                    &after_node,
+                    &path,
+                    &mut |difference| visitor.emit_node(difference),
+                )?;
                 stack.push(DiffWork::Leave(pair));
-                // Pushed in reverse so they pop in the order the recursive
-                // walk visited them, keeping the emitted sequence identical.
-                for child in child_pairs_to_visit(&before_node, &after_node, &path)?
-                    .into_iter()
-                    .rev()
-                {
-                    stack.push(child);
+                match child_pairs_to_visit(
+                    &before_node,
+                    &after_node,
+                    &path,
+                    matches!(visitor, DiffVisitor::Paths(_)),
+                )? {
+                    Some(children) => {
+                        // Push in reverse so they are visited in storage order.
+                        stack.extend(children.into_iter().rev());
+                    }
+                    None => {
+                        if let DiffVisitor::Paths(emit) = visitor {
+                            emit(PathDifference::SubtreeChanged {
+                                path: display_path(&path),
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -327,11 +413,14 @@ fn diff_nodes<'provider>(
 /// beside its namesake): each entry is its own child. Entries of one name
 /// pair first with the entry of the same record, then in storage order,
 /// and a `before` entry no `after` entry pairs with is removed.
+/// When `require_unique_paths` is set, a changed pair with the same name
+/// as another pair returns `None` so the caller can replace the parent.
 fn child_pairs_to_visit<'provider>(
     before: &NodeState<'provider>,
     after: &NodeState<'provider>,
     path: &str,
-) -> Result<Vec<DiffWork<'provider>>> {
+    require_unique_paths: bool,
+) -> Result<Option<Vec<DiffWork<'provider>>>> {
     let before_children = before.child_node_entries()?;
     let after_children = after.child_node_entries()?;
     let mut before_by_name: std::collections::HashMap<&str, Vec<usize>> =
@@ -367,10 +456,36 @@ fn child_pairs_to_visit<'provider>(
         }
     }
 
+    let check_duplicates =
+        require_unique_paths && (before_children.len() > 1 || after_children.len() > 1);
+    let mut names = check_duplicates.then(std::collections::HashMap::new);
+    let mut ambiguous_change = |name, changed| {
+        use std::collections::hash_map::Entry;
+        let Some(names) = &mut names else {
+            return false;
+        };
+        match names.entry(name) {
+            Entry::Occupied(previous) => changed || *previous.get(),
+            Entry::Vacant(entry) => {
+                entry.insert(changed);
+                false
+            }
+        }
+    };
     let mut pairs = Vec::with_capacity(after_children.len());
     for ((name, after_child), before_position) in after_children.iter().zip(&paired) {
+        let before = before_position.map(|position| before_children[position].1);
+        if check_duplicates
+            && ambiguous_change(
+                name.as_str(),
+                before
+                    .is_none_or(|node| node.record_identifier() != after_child.record_identifier()),
+            )
+        {
+            return Ok(None);
+        }
         pairs.push(DiffWork::Visit {
-            before: before_position.map(|position| before_children[position].1),
+            before,
             after: Some(*after_child),
             path: format!("{path}/{name}"),
         });
@@ -378,6 +493,9 @@ fn child_pairs_to_visit<'provider>(
     let kept: std::collections::HashSet<usize> = paired.into_iter().flatten().collect();
     for (position, (name, before_child)) in before_children.iter().enumerate() {
         if !kept.contains(&position) {
+            if ambiguous_change(name.as_str(), true) {
+                return Ok(None);
+            }
             pairs.push(DiffWork::Visit {
                 before: Some(*before_child),
                 after: None,
@@ -385,7 +503,7 @@ fn child_pairs_to_visit<'provider>(
             });
         }
     }
-    Ok(pairs)
+    Ok(Some(pairs))
 }
 
 /// Diffs the properties of two nodes.

@@ -363,12 +363,21 @@ fn entries_of_one_name_pair_by_record_then_in_order() {
         )
         .unwrap();
     let store = writer.finish().unwrap();
-    let pairs = child_pairs_to_visit(
-        &NodeState::new(&store, before),
-        &NodeState::new(&store, after),
-        "",
-    )
-    .unwrap();
+    let before = NodeState::new(&store, before);
+    let after = NodeState::new(&store, after);
+    let pairs = child_pairs_to_visit(&before, &after, "", false)
+        .unwrap()
+        .unwrap();
+    assert!(
+        child_pairs_to_visit(&before, &after, "", true)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        child_pairs_to_visit(&before, &before, "", true)
+            .unwrap()
+            .is_some()
+    );
     let shown: Vec<(Option<_>, Option<_>, String)> = pairs
         .into_iter()
         .map(|pair| match pair {

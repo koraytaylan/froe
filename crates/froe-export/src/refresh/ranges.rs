@@ -4,16 +4,15 @@
 
 use std::collections::HashMap;
 
-use super::{HashSet, NodeDifference};
+use super::{HashSet, NodeDifference, PathDifference};
 
 /// One dirty path range: the old rows it replaces and the replacement
 /// to re-export, if any.
 pub(crate) struct DirtyRange {
     /// The range's root path.
     pub(crate) path: String,
-    /// Whether the range covers the whole subtree below `path` (`true`,
-    /// for added and removed nodes) or only the node's own rows
-    /// (`false`, for property changes).
+    /// Whether the range covers the whole subtree below `path` or only
+    /// the node's own rows.
     pub(crate) subtree: bool,
     /// What replaces the range's old rows.
     pub(crate) replacement: Replacement,
@@ -50,7 +49,10 @@ pub(crate) fn dirty_ranges(
 ) -> Vec<DirtyRange> {
     let mut ranges: Vec<DirtyRange> = differences
         .iter()
-        .filter_map(|difference| dirty_range_for(difference, root_path, depth_limit))
+        .cloned()
+        .filter_map(|difference| {
+            dirty_range_for(PathDifference::Node(difference), root_path, depth_limit)
+        })
         .collect();
     normalize_dirty_ranges(&mut ranges);
     ranges
@@ -65,60 +67,59 @@ pub(crate) fn dirty_ranges(
 /// far the larger of the two — every entry carries full before and after
 /// property state.
 pub(crate) fn dirty_range_for(
-    difference: &NodeDifference,
+    difference: PathDifference,
     root_path: &str,
     depth_limit: Option<usize>,
 ) -> Option<DirtyRange> {
-    let root_depth = path_depth(root_path);
-    {
-        let (path, subtree, replacement) = match difference {
-            NodeDifference::NodeAdded { path } => {
-                (path, true, Replacement::ReExport { depth: None })
-            }
-            NodeDifference::NodeRemoved { path } => (path, true, Replacement::Excise),
-            NodeDifference::PropertyChanged { path, .. } => {
-                (path, false, Replacement::ReExport { depth: Some(0) })
-            }
-        };
-        let range_depth = path_depth(path).saturating_sub(root_depth);
-        // Rows beyond the export's depth limit exist in neither the old
-        // file nor a full re-export, whatever the change — dropping the
-        // range here keeps a deep removal from rewriting both tables
-        // for zero effect.
-        if depth_limit.is_some_and(|limit| range_depth > limit) {
-            return None;
+    let same_name_children = matches!(&difference, PathDifference::SubtreeChanged { .. });
+    let (path, subtree, replacement) = match difference {
+        PathDifference::Node(NodeDifference::NodeAdded { path })
+        | PathDifference::SubtreeChanged { path } => {
+            (path, true, Replacement::ReExport { depth: None })
         }
-        let replacement = match (replacement, depth_limit) {
-            (Replacement::Excise, _) => Replacement::Excise,
-            (Replacement::ReExport { depth: None }, Some(limit)) => Replacement::ReExport {
-                depth: Some(limit - range_depth),
-            },
-            (reexport @ Replacement::ReExport { .. }, _) => reexport,
-        };
-        Some(DirtyRange {
-            path: path.clone(),
-            subtree,
-            replacement,
-        })
+        PathDifference::Node(NodeDifference::NodeRemoved { path }) => {
+            (path, true, Replacement::Excise)
+        }
+        PathDifference::Node(NodeDifference::PropertyChanged { path, .. }) => {
+            (path, false, Replacement::ReExport { depth: Some(0) })
+        }
+    };
+    let range_depth = path_depth(&path).saturating_sub(path_depth(root_path));
+    // A subtree change for same-name children only affects rows below
+    // the parent. Its own property changes are reported separately.
+    let change_depth = range_depth + usize::from(same_name_children);
+    if depth_limit.is_some_and(|limit| change_depth > limit) {
+        return None;
     }
+    let replacement = match (replacement, depth_limit) {
+        (Replacement::ReExport { depth: None }, Some(limit)) => Replacement::ReExport {
+            depth: Some(limit - range_depth),
+        },
+        (replacement, _) => replacement,
+    };
+    Some(DirtyRange {
+        path,
+        subtree,
+        replacement,
+    })
 }
 
 /// Sorts and folds dirty ranges into the canonical set the refresh applies.
 pub(crate) fn normalize_dirty_ranges(ranges: &mut Vec<DirtyRange>) {
     ranges.sort_by(|first, second| first.path.cmp(&second.path));
-    // The diff never reports nested or duplicated ranges, but the merge
-    // relies on it: fold any duplicate defensively — the subtree shape
-    // and a present replacement win. `dedup_by` passes the later
-    // element first and removes it when the closure returns true, so
-    // the retained earlier element accumulates the folded facts.
+    // A parent re-export for same-name children also covers its own
+    // property changes. The diff skips changes below these parents, so
+    // only ranges with the same path need to be folded.
     ranges.dedup_by(|later, retained| {
         if later.path != retained.path {
             return false;
         }
-        retained.subtree |= later.subtree;
-        if retained.replacement == Replacement::Excise {
+        if retained.replacement == Replacement::Excise
+            || (later.subtree && matches!(later.replacement, Replacement::ReExport { .. }))
+        {
             retained.replacement = later.replacement;
         }
+        retained.subtree |= later.subtree;
         true
     });
 }
