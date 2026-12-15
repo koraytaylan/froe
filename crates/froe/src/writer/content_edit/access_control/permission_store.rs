@@ -17,7 +17,7 @@
 //! node this hook promoted, in the Java `HashMap` order of the children it
 //! re-attached.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
@@ -289,10 +289,11 @@ fn put_deleted(collected: &mut Collected, key: String, editor: Editor) {
 /// children than that — every other child in enumeration order.
 fn ordered_child_names(acl: &NodeState<'_>) -> EditResult<Vec<String>> {
     let mut names: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     if let Some(order) = acl.property(crate::writer::content_edit::tree::CHILD_ORDER)? {
         for value in crate::writer::content_edit::snapshot::typed_property(order).values() {
             if let Some(name) = super::value_text(value)
-                && !names.contains(&name)
+                && seen.insert(name.clone())
             {
                 names.push(name);
             }
@@ -301,7 +302,7 @@ fn ordered_child_names(acl: &NodeState<'_>) -> EditResult<Vec<String>> {
     let children = acl.child_node_entries()?;
     if children.len() > names.len() {
         for (name, _) in children {
-            if !names.contains(&name) {
+            if seen.insert(name.clone()) {
                 names.push(name);
             }
         }
@@ -630,4 +631,65 @@ impl Store<'_, '_> {
 
 fn string(text: &str) -> TypedProperty {
     TypedProperty::single(TypedValue::String(text.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+    use std::time::Instant;
+
+    use crate::writer::content_edit::fixture::{Node, node, standard_types, store};
+
+    use super::ordered_child_names;
+
+    #[test]
+    fn ordered_child_names_deduplicates_order_and_appends_unlisted_wide_node() {
+        let mut acl_node = Node::typed("nt:unstructured");
+        for i in 0..20_000 {
+            acl_node = acl_node.child(&format!("c{i:05}"), Node::typed("nt:folder"));
+        }
+        let mut listed: Vec<String> = (0..15_000).rev().map(|i| format!("c{i:05}")).collect();
+        // Inject duplicates in :childOrder to verify first-seen deduplication.
+        listed.push("c00000".to_owned());
+        listed.push("c14999".to_owned());
+        let listed_refs: Vec<&str> = listed.iter().map(String::as_str).collect();
+        acl_node = acl_node.names(":childOrder", &listed_refs);
+
+        let (segments, head) = store(&standard_types(), vec![("acl", acl_node)]);
+        let acl = node(&segments, head, "/acl").unwrap();
+
+        let listed_set: HashSet<String> = (0..15_000).map(|i| format!("c{i:05}")).collect();
+        let mut expected: Vec<String> = (0..15_000).rev().map(|i| format!("c{i:05}")).collect();
+        let expected_unlisted: Vec<String> = acl
+            .child_node_entries()
+            .unwrap()
+            .into_iter()
+            .map(|(name, _)| name)
+            .filter(|name| !listed_set.contains(name))
+            .collect();
+        expected.extend(expected_unlisted);
+
+        let start = Instant::now();
+        let actual = ordered_child_names(&acl).unwrap();
+        let elapsed = start.elapsed();
+
+        assert_eq!(actual, expected);
+        assert_eq!(actual.len(), 20_000);
+        assert!(
+            elapsed.as_secs_f64() < 2.0,
+            "20_000-entry permission_store::ordered_child_names took too long: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn ordered_child_names_skips_child_scan_when_listed_count_reaches_child_count() {
+        let acl_node = Node::typed("nt:unstructured")
+            .child("a", Node::typed("nt:folder"))
+            .child("b", Node::typed("nt:folder"))
+            .names(":childOrder", &["b", "b", "stale"]);
+        let (segments, head) = store(&standard_types(), vec![("acl", acl_node)]);
+        let acl = node(&segments, head, "/acl").unwrap();
+
+        assert_eq!(ordered_child_names(&acl).unwrap(), ["b", "stale"]);
+    }
 }

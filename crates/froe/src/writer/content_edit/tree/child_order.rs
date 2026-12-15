@@ -11,7 +11,7 @@
 //! it, so the order depends on the batch's exact call sequence, which the
 //! operations replay into the model as Oak's session layer would.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
@@ -207,15 +207,27 @@ pub(crate) fn start_child_order(
 /// `all`, in list order and each once, then the rest of `all` in its
 /// order.
 pub(crate) fn ordered_child_names(order: &[String], all: Vec<String>) -> Vec<String> {
+    let mut head: HashMap<&str, usize> = HashMap::with_capacity(all.len());
+    let mut next = vec![usize::MAX; all.len()];
+    for (index, name) in all.iter().enumerate().rev() {
+        if let Some(previous) = head.insert(name.as_str(), index) {
+            next[index] = previous;
+        }
+    }
+    let mut picked = Vec::with_capacity(all.len().min(order.len()));
+    for listed in order {
+        if let Some(slot) = head.get_mut(listed.as_str()) {
+            let index = *slot;
+            if index != usize::MAX {
+                picked.push(index);
+                *slot = next[index];
+            }
+        }
+    }
     let mut remaining: Vec<Option<String>> = all.into_iter().map(Some).collect();
     let mut names = Vec::with_capacity(remaining.len());
-    for listed in order {
-        if let Some(slot) = remaining
-            .iter_mut()
-            .find(|slot| slot.as_deref() == Some(listed.as_str()))
-        {
-            names.extend(slot.take());
-        }
+    for index in picked {
+        names.extend(remaining[index].take());
     }
     names.extend(remaining.into_iter().flatten());
     names
@@ -317,5 +329,66 @@ impl EditTree<'_> {
         let node = self.existing_node_mut(path)?;
         set_child_order(provider, node, names)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::ordered_child_names;
+
+    #[test]
+    fn ordered_child_names_preserves_duplicates_and_unlisted_order() {
+        let all = vec![
+            "a".to_owned(),
+            "b".to_owned(),
+            "a".to_owned(),
+            "c".to_owned(),
+        ];
+        let order = vec![
+            "a".to_owned(),
+            "missing".to_owned(),
+            "c".to_owned(),
+            "a".to_owned(),
+            "a".to_owned(),
+        ];
+        assert_eq!(ordered_child_names(&order, all), ["a", "c", "a", "b"]);
+
+        let empty_order: Vec<String> = Vec::new();
+        assert_eq!(
+            ordered_child_names(&empty_order, vec!["x".to_owned(), "y".to_owned()]),
+            ["x", "y"]
+        );
+        assert_eq!(ordered_child_names(&order, Vec::new()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn ordered_child_names_handles_wide_node_in_linear_time() {
+        let all: Vec<String> = (0..20_000).map(|i| format!("n{i:05}")).collect();
+        let mut order: Vec<String> = (0..20_000)
+            .step_by(2)
+            .rev()
+            .map(|i| format!("n{i:05}"))
+            .collect();
+        order.push("n00000".to_owned());
+        order.push("missing".to_owned());
+
+        let mut expected: Vec<String> = (0..20_000)
+            .step_by(2)
+            .rev()
+            .map(|i| format!("n{i:05}"))
+            .collect();
+        expected.extend((1..20_000).step_by(2).map(|i| format!("n{i:05}")));
+
+        let start = Instant::now();
+        let actual = ordered_child_names(&order, all);
+        let elapsed = start.elapsed();
+
+        assert_eq!(actual, expected);
+        assert!(
+            elapsed.as_secs_f64() < 2.0,
+            "20_000-entry ordered_child_names took too long: {elapsed:?}"
+        );
     }
 }

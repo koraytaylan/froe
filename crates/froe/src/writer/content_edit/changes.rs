@@ -12,7 +12,7 @@
 //! Hidden children are walked too: `NameValidator` sees them. Consumers
 //! that Oak wraps in `VisibleEditor` skip them by path.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
@@ -175,12 +175,19 @@ fn walk<'provider, E: From<Error>>(
             Some(node) => node.child_node_entries()?,
             None => Vec::new(),
         };
-        let mut children = Vec::new();
+        let mut after_by_name: HashMap<&str, NodeState<'provider>> =
+            HashMap::with_capacity(after_children.len());
+        for (name, child) in &after_children {
+            // Preserve `iter().find(...)` first-match semantics if duplicate names exist.
+            after_by_name.entry(name.as_str()).or_insert(*child);
+        }
+        let before_names: HashSet<&str> = before_children
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect();
+        let mut children = Vec::with_capacity(before_children.len());
         for (name, child) in &before_children {
-            let other = after_children
-                .iter()
-                .find(|(other, _)| other == name)
-                .map(|(_, node)| *node);
+            let other = after_by_name.get(name.as_str()).copied();
             children.push(Step::Visit {
                 path: path.stored_child(name),
                 before: Some(*child),
@@ -190,7 +197,7 @@ fn walk<'provider, E: From<Error>>(
             });
         }
         for (name, child) in &after_children {
-            if !before_children.iter().any(|(other, _)| other == name) {
+            if !before_names.contains(name.as_str()) {
                 children.push(Step::Visit {
                     path: path.stored_child(name),
                     before: None,
@@ -272,6 +279,76 @@ mod tests {
                 ("/content/moved/b".to_owned(), false, true, false),
                 ("/content/moved/b/:hidden".to_owned(), false, true, true),
             ]
+        );
+    }
+
+    #[test]
+    fn wide_node_subtree_walk_matches_20000_children_in_exact_order() {
+        use std::time::Instant;
+
+        use crate::writer::content_edit::fixture::{node, path};
+        use crate::writer::content_edit::tree::{ChangeScope, ContentChange};
+
+        let mut wide = Node::typed("nt:folder");
+        for i in 0..20_000 {
+            wide = wide.child(&format!("n{i:05}"), Node::typed("nt:folder"));
+        }
+        let (mut segments, head) = store(
+            &standard_types(),
+            vec![("content", Node::typed("nt:folder").child("wide", wide))],
+        );
+        let written = apply(
+            &mut segments,
+            head,
+            &[
+                r#"{"op":"remove-node","path":"/content/wide/n00000"}"#,
+                r#"{"op":"set","path":"/content/wide/n10000","property":"p","value":{"type":"String","value":"v"}}"#,
+                r#"{"op":"add-node","path":"/content/wide/n20000","primaryType":"nt:folder"}"#,
+            ],
+        )
+        .unwrap()
+        .unwrap();
+
+        let wide_path = path("/content/wide");
+        let before_wide = node(&segments, head, "/content/wide").unwrap();
+        let after_wide = node(&segments, written.head, "/content/wide").unwrap();
+        let expected_before_order: Vec<(String, bool, bool)> = before_wide
+            .child_node_entries()
+            .unwrap()
+            .into_iter()
+            .filter_map(|(name, _)| match name.as_str() {
+                "n00000" => Some((format!("/content/wide/{name}"), true, false)),
+                "n10000" => Some((format!("/content/wide/{name}"), true, true)),
+                _ => None,
+            })
+            .collect();
+
+        let changes = [ContentChange {
+            path: wide_path,
+            before: Some(before_wide.record_identifier()),
+            after: Some(after_wide.record_identifier()),
+            scope: ChangeScope::Subtree,
+        }];
+        let start = Instant::now();
+        let mut seen = Vec::new();
+        for_each_node_change::<crate::error::Error>(&segments, &changes, |change| {
+            seen.push((
+                change.path.as_str().to_owned(),
+                change.before.is_some(),
+                change.after.is_some(),
+            ));
+            Ok(())
+        })
+        .unwrap();
+        let elapsed = start.elapsed();
+
+        let mut expected = vec![("/content/wide".to_owned(), true, true)];
+        expected.extend(expected_before_order);
+        expected.push(("/content/wide/n20000".to_owned(), false, true));
+        assert_eq!(seen, expected);
+        assert!(
+            elapsed.as_secs_f64() < 5.0,
+            "20_000-child walk took too long: {elapsed:?}"
         );
     }
 }
