@@ -49,6 +49,8 @@ const TRACKER_DIRECTORY: &str = "blobids";
 /// `ClusterRepositoryInfo.CLUSTER_CONFIG_NODE` and `CLUSTER_ID_PROP`.
 const CLUSTER_CONFIG: &str = ":clusterConfig";
 const CLUSTER_IDENTIFIER: &str = ":clusterId";
+/// Maximum generation timestamp probes before giving up.
+const MAX_GENERATION_ATTEMPTS: usize = 10_000;
 
 /// Writes `identifiers` (the `0x` ones skipped) as a closed generation of
 /// the tracker of the segment store at `segment_store`, whose content root
@@ -158,7 +160,7 @@ fn place_generation(
     file.sync_all()?;
     drop(file);
     let mut millis = now;
-    loop {
+    for _ in 0..MAX_GENERATION_ATTEMPTS {
         let target = directory.join(format!("blob-{repository}.{millis}.gen"));
         match std::fs::hard_link(temporary, &target) {
             Ok(()) => return Ok(target),
@@ -170,6 +172,141 @@ fn place_generation(
             Err(error) if error.kind() == ErrorKind::Unsupported => {}
             Err(error) => return Err(error),
         }
-        millis = millis.saturating_add(1);
+        let Some(next) = millis.checked_add(1) else {
+            return Err(std::io::Error::new(
+                ErrorKind::AlreadyExists,
+                format!("blob generation timestamp overflowed from {now}"),
+            ));
+        };
+        millis = next;
+    }
+    Err(std::io::Error::new(
+        ErrorKind::AlreadyExists,
+        format!("exceeded {MAX_GENERATION_ATTEMPTS} blob generation attempts from {now}"),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::ErrorKind;
+    use std::path::{Path, PathBuf};
+
+    use crate::content::node::NodeState;
+    use crate::error::Error;
+    use crate::writer::content_edit::fixture::{Node, standard_types, store};
+
+    use super::{MAX_GENERATION_ATTEMPTS, track_blob_identifiers, write_generation};
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(label: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "froe-blob-tracker-{label}-{}-{}",
+                std::process::id(),
+                crate::writer::identifier_generator::random_u32()
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn has_temp_files(directory: &Path) -> bool {
+        std::fs::read_dir(directory)
+            .unwrap()
+            .filter_map(std::result::Result::ok)
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with("froe-"))
+                    && entry
+                        .path()
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("tmp"))
+            })
+    }
+
+    #[test]
+    fn track_blob_identifiers_at_i64_max_fails_promptly_and_cleans_temporary_file() {
+        let home = TempDir::new("i64-max");
+        let segment_store = home.path().join("segmentstore");
+        let blobids = home.path().join("blobids");
+        std::fs::create_dir_all(&segment_store).unwrap();
+        std::fs::create_dir_all(&blobids).unwrap();
+
+        let existing = blobids.join("blob-repo-1.9223372036854775807.gen");
+        std::fs::write(&existing, b"existing\n").unwrap();
+
+        let (segments, head) = store(
+            &standard_types(),
+            vec![(
+                ":clusterConfig",
+                Node::typed("nt:unstructured").string(":clusterId", "repo-1"),
+            )],
+        );
+        let content_root = NodeState::new(&segments, head)
+            .child_node("root")
+            .unwrap()
+            .unwrap();
+
+        let result = track_blob_identifiers(&segment_store, &content_root, ["blob-1"], i64::MAX);
+        match result {
+            Err(Error::InputOutput(error)) => assert_eq!(error.kind(), ErrorKind::AlreadyExists),
+            other => panic!("expected InputOutput(AlreadyExists), got {other:?}"),
+        }
+        assert!(
+            !has_temp_files(&blobids),
+            "temporary file was left behind after failure"
+        );
+        assert_eq!(std::fs::read(&existing).unwrap(), b"existing\n");
+    }
+
+    #[test]
+    fn write_generation_stops_after_max_attempts_and_cleans_temporary_file() {
+        let dir = TempDir::new("max-attempts");
+        for offset in 0..MAX_GENERATION_ATTEMPTS {
+            let file = dir.path().join(format!("blob-repo-1.{offset}.gen"));
+            std::fs::File::create(file).unwrap();
+        }
+
+        let result = write_generation(dir.path(), "repo-1", 0, b"blob-1\n");
+        match result {
+            Err(Error::InputOutput(error)) => {
+                assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+                assert!(
+                    error
+                        .to_string()
+                        .contains(&format!("exceeded {MAX_GENERATION_ATTEMPTS}")),
+                    "unexpected error message: {error}"
+                );
+            }
+            other => panic!("expected InputOutput(AlreadyExists), got {other:?}"),
+        }
+        assert!(
+            !has_temp_files(dir.path()),
+            "temporary file was left behind after exhausting attempts"
+        );
+    }
+
+    #[test]
+    fn write_generation_advances_past_existing_generation() {
+        let dir = TempDir::new("advance");
+        std::fs::write(dir.path().join("blob-repo-1.100.gen"), b"old\n").unwrap();
+
+        let written = write_generation(dir.path(), "repo-1", 100, b"new-blob\n").unwrap();
+        assert_eq!(written, dir.path().join("blob-repo-1.101.gen"));
+        assert_eq!(std::fs::read(&written).unwrap(), b"new-blob\n");
+        assert!(!has_temp_files(dir.path()));
     }
 }
