@@ -406,10 +406,11 @@ pub(crate) fn print_index_definitions(
     // definitions file is an artifact an operator keeps and re-imports,
     // which is why this refuses where `froe digest --output` truncates.
     if let Some(path) = output_path {
-        let mut file = froe_export::output_file::create_export_output(repository_path, path)?;
-        file.write_all(rendered.as_bytes())?;
-        file.flush()?;
-        return Ok(());
+        let file = froe_export::output_file::create_export_output(repository_path, path)?;
+        let guard = file.try_clone()?;
+        return write_guarded_output(path, file, &guard, |output| {
+            output.write_all(rendered.as_bytes())
+        });
     }
     let stdout = std::io::stdout();
     let mut locked = stdout.lock();
@@ -878,4 +879,116 @@ pub(crate) fn print_index_dump(
         (None, None) => {}
     }
     Ok(())
+}
+
+/// Writes and flushes `writer` to `path`, dropping `writer` and unlinking
+/// `path` on error only when `path` still names `guard`.
+fn write_guarded_output<W: std::io::Write>(
+    path: &Path,
+    mut writer: W,
+    guard: &std::fs::File,
+    write: impl FnOnce(&mut W) -> std::io::Result<()>,
+) -> froe::Result<()> {
+    let outcome = write(&mut writer).and_then(|()| writer.flush());
+    if let Err(error) = outcome {
+        drop(writer);
+        if froe_export::path_still_names(path, guard) {
+            let _ = std::fs::remove_file(path);
+        }
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::write_guarded_output;
+    use std::io::Write as _;
+
+    struct TestDirectory(std::path::PathBuf);
+
+    impl TestDirectory {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("froe-cli-index-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create test directory");
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn fresh_file(path: &std::path::Path) -> (std::fs::File, std::fs::File) {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .expect("create test file");
+        let guard = file.try_clone().expect("clone guard");
+        (file, guard)
+    }
+
+    #[test]
+    fn definitions_output_cleans_up_partial_file_on_write_or_flush_failure() {
+        struct FlushFails(std::fs::File);
+        impl std::io::Write for FlushFails {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.write(bytes)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Err(std::io::Error::other("simulated flush failure"))
+            }
+        }
+
+        let directory = TestDirectory::new("cleanup");
+        let write_path = directory.0.join("write-fail.json");
+        let (file, guard) = fresh_file(&write_path);
+        let error = write_guarded_output(&write_path, file, &guard, |output| {
+            output.write_all(b"{\"partial\":")?;
+            Err(std::io::Error::other("simulated write failure"))
+        })
+        .expect_err("write failure must propagate");
+        assert!(matches!(error, froe::Error::InputOutput(_)));
+        assert!(!write_path.exists());
+
+        let flush_path = directory.0.join("flush-fail.json");
+        let (file, guard) = fresh_file(&flush_path);
+        let error = write_guarded_output(&flush_path, FlushFails(file), &guard, |output| {
+            output.write_all(b"{\"unflushed\":true}")
+        })
+        .expect_err("flush failure must propagate");
+        assert!(matches!(error, froe::Error::InputOutput(_)));
+        assert!(!flush_path.exists());
+    }
+
+    #[test]
+    fn definitions_output_preserves_replaced_path_and_keeps_successful_write() {
+        let directory = TestDirectory::new("guard");
+        let replaced_path = directory.0.join("replaced.json");
+        let (file, guard) = fresh_file(&replaced_path);
+        let error = write_guarded_output(&replaced_path, file, &guard, |output| {
+            output.write_all(b"partial")?;
+            std::fs::remove_file(&replaced_path)?;
+            std::fs::write(&replaced_path, b"replacement")?;
+            Err(std::io::Error::other("simulated write failure"))
+        })
+        .expect_err("write failure must propagate");
+        assert!(matches!(error, froe::Error::InputOutput(_)));
+        assert_eq!(
+            std::fs::read(&replaced_path).expect("read replacement"),
+            b"replacement"
+        );
+
+        let ok_path = directory.0.join("ok.json");
+        let (file, guard) = fresh_file(&ok_path);
+        write_guarded_output(&ok_path, file, &guard, |output| output.write_all(b"{}"))
+            .expect("write should succeed");
+        assert_eq!(std::fs::read(&ok_path).expect("read output"), b"{}");
+    }
 }
