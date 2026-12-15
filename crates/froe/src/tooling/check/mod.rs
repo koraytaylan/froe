@@ -20,11 +20,11 @@ use std::collections::HashSet;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
-use crate::journal::read_journal;
+use crate::journal::read_journal_regular_file;
 use crate::packed_records::PackedRecordSet;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, StrideCounter, WorkUnit};
 use crate::segment::record::RecordIdentifier;
-use crate::store::{ArchiveSet, open_all_archives_with_progress};
+use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
 
 mod path;
 mod subtree;
@@ -143,10 +143,10 @@ pub fn check_consistency_with_progress(
     revision_limit: usize,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ConsistencyReport> {
-    let archives = open_all_archives_with_progress(directory, observer)?;
+    let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, exactly like Java's check.
-    let journal_entries = read_journal(&directory.join("journal.log"))?;
+    let journal_entries = read_journal_regular_file(&directory.join("journal.log"))?;
 
     let base_paths: Vec<String> = if filter_paths.is_empty() {
         vec!["/".to_owned()]
@@ -467,6 +467,38 @@ mod tests {
         assert!(
             report.overall_revision.is_some(),
             "every path verified, so an overall revision exists"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn check_consistency_rejects_symlinked_archive_and_journal() {
+        let archive_dir = TestDirectory::new("check-symlink-archive");
+        write_content_revision(&archive_dir.path, "content");
+        let archive_path = archive_dir.path.join("data00000a.tar");
+        let displaced_archive = archive_dir.path.join("outside.tar");
+        std::fs::rename(&archive_path, &displaced_archive).expect("move archive outside");
+        std::os::unix::fs::symlink(&displaced_archive, &archive_path).expect("symlink archive");
+
+        let archive_err = check_consistency(&archive_dir.path, &[], BinaryCheck::RecordsOnly, 10)
+            .expect_err("check_consistency must reject symlinked archive");
+        assert!(
+            matches!(archive_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {archive_err:?}"
+        );
+
+        let journal_dir = TestDirectory::new("check-symlink-journal");
+        write_content_revision(&journal_dir.path, "content");
+        let journal_path = journal_dir.path.join("journal.log");
+        let displaced_journal = journal_dir.path.join("outside.journal");
+        std::fs::rename(&journal_path, &displaced_journal).expect("move journal outside");
+        std::os::unix::fs::symlink(&displaced_journal, &journal_path).expect("symlink journal");
+
+        let journal_err = check_consistency(&journal_dir.path, &[], BinaryCheck::RecordsOnly, 10)
+            .expect_err("check_consistency must reject symlinked journal");
+        assert!(
+            matches!(journal_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {journal_err:?}"
         );
     }
 }

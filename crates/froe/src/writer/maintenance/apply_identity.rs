@@ -189,7 +189,10 @@ pub(super) fn planned_metadata_sources(
         // A rewrite stays at the same archive number and copies its source
         // metadata onto the replacement, so its source is the exact preflight
         // representative and terminates the candidate prefix.
-        for archive in crate::store::open_all_archives(directory)? {
+        for archive in crate::store::open_regular_archives_no_follow_with_progress(
+            directory,
+            &mut crate::progress::DiscardedProgress,
+        )? {
             let file_name = archive.file_name().to_owned();
             metadata_sources.insert(file_name.clone());
             if !matches!(
@@ -273,9 +276,12 @@ pub(super) fn validate_metadata_source_apply_identity_for_credentials(
     }
     // The first active archive, which is what `open_prepared` reads its
     // metadata from. A store with no archive has no archive metadata source.
-    if let Some(archive) = crate::store::open_all_archives(directory)?
-        .into_iter()
-        .next()
+    if let Some(archive) = crate::store::open_regular_archives_no_follow_with_progress(
+        directory,
+        &mut crate::progress::DiscardedProgress,
+    )?
+    .into_iter()
+    .next()
     {
         let path = directory.join(archive.file_name());
         let metadata = std::fs::symlink_metadata(&path)?;
@@ -972,3 +978,7 @@ mod tests {
         assert!(v1_error.to_string().contains("manifest"), "{v1_error}");
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "apply_identity_tests.rs"]
+mod apply_identity_tests;

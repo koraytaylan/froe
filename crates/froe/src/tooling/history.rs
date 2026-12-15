@@ -9,10 +9,10 @@
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
-use crate::journal::read_journal;
+use crate::journal::read_journal_regular_file;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
-use crate::store::{ArchiveSet, open_all_archives_with_progress};
+use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
 
 /// One revision's view of a node.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,10 +40,10 @@ pub fn node_history_with_progress(
     path: &str,
     observer: &mut dyn ProgressObserver,
 ) -> Result<Vec<NodeHistoryEntry>> {
-    let archives = open_all_archives_with_progress(directory, observer)?;
+    let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, not an empty history.
-    let journal_entries = read_journal(&directory.join("journal.log"))?;
+    let journal_entries = read_journal_regular_file(&directory.join("journal.log"))?;
 
     let mut history = Vec::new();
     observer.step_began(
@@ -207,5 +207,37 @@ mod tests {
         write_revision(&directory.path, "only");
         let history = node_history(&directory.path, "/does-not-exist").expect("history");
         assert!(history.iter().all(|entry| entry.record.is_none()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn node_history_rejects_symlinked_archive_and_journal() {
+        let archive_dir = TestDirectory::new("history-symlink-archive");
+        write_revision(&archive_dir.path, "only");
+        let archive_path = archive_dir.path.join("data00000a.tar");
+        let displaced_archive = archive_dir.path.join("outside.tar");
+        std::fs::rename(&archive_path, &displaced_archive).expect("move archive outside");
+        std::os::unix::fs::symlink(&displaced_archive, &archive_path).expect("symlink archive");
+
+        let archive_err = node_history(&archive_dir.path, "/content")
+            .expect_err("node_history must reject symlinked archive");
+        assert!(
+            matches!(archive_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {archive_err:?}"
+        );
+
+        let journal_dir = TestDirectory::new("history-symlink-journal");
+        write_revision(&journal_dir.path, "only");
+        let journal_path = journal_dir.path.join("journal.log");
+        let displaced_journal = journal_dir.path.join("outside.journal");
+        std::fs::rename(&journal_path, &displaced_journal).expect("move journal outside");
+        std::os::unix::fs::symlink(&displaced_journal, &journal_path).expect("symlink journal");
+
+        let journal_err = node_history(&journal_dir.path, "/content")
+            .expect_err("node_history must reject symlinked journal");
+        assert!(
+            matches!(journal_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {journal_err:?}"
+        );
     }
 }

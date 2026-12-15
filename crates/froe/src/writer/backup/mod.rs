@@ -104,7 +104,7 @@ fn copy_repository_head(
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
     ensure_distinct_directories(source_directory, target_directory)?;
-    let source = Repository::open_with_progress(source_directory, observer)?;
+    let source = Repository::open_regular_with_progress(source_directory, observer)?;
     let target = WritableRepository::open_with_progress(target_directory, observer)?;
     let head_before = target.head();
     let copied = copy_head_between(
@@ -478,5 +478,39 @@ mod tests {
         );
         assert_cleanly_openable_without_indexless_archives(&existing_target.path);
         assert_content(&existing_target.path, "Backup Source");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_rejects_symlinked_source_archive_and_journal() {
+        let source_archive = TestDirectory::new("backup-symlink-archive-source");
+        populate(&source_archive.path);
+        let archive_path = source_archive.path.join("data00000a.tar");
+        let displaced_archive = source_archive.path.join("outside.tar");
+        std::fs::rename(&archive_path, &displaced_archive).expect("move archive outside");
+        std::os::unix::fs::symlink(&displaced_archive, &archive_path).expect("symlink archive");
+
+        let target_archive = TestDirectory::new("backup-symlink-archive-target");
+        let archive_err = super::backup(&source_archive.path, &target_archive.path)
+            .expect_err("backup must reject symlinked source archive");
+        assert!(
+            matches!(archive_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {archive_err:?}"
+        );
+
+        let source_journal = TestDirectory::new("backup-symlink-journal-source");
+        populate(&source_journal.path);
+        let journal_path = source_journal.path.join("journal.log");
+        let displaced_journal = source_journal.path.join("outside.journal");
+        std::fs::rename(&journal_path, &displaced_journal).expect("move journal outside");
+        std::os::unix::fs::symlink(&displaced_journal, &journal_path).expect("symlink journal");
+
+        let target_journal = TestDirectory::new("backup-symlink-journal-target");
+        let journal_err = super::backup(&source_journal.path, &target_journal.path)
+            .expect_err("backup must reject symlinked source journal");
+        assert!(
+            matches!(journal_err, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {journal_err:?}"
+        );
     }
 }

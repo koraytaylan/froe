@@ -293,7 +293,10 @@ pub(crate) fn planned_unavailable_segments(
         .filter(|archive| archive.changes_disk())
         .map(PlannedArchiveSweep::file_name)
         .collect();
-    let archives = crate::store::open_all_archives(directory)?;
+    let archives = crate::store::open_regular_archives_no_follow_with_progress(
+        directory,
+        &mut crate::progress::DiscardedProgress,
+    )?;
     let mut unavailable = std::collections::HashSet::new();
     for archive in archives {
         if !actionable.contains(archive.file_name()) {
@@ -459,5 +462,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn planned_unavailable_segments_rejects_symlinked_archive() {
+        let (directory, _) = reclaimable_base_fixture("sweep-plan-symlink");
+        let archive_path = directory.path.join("data00000a.tar");
+        let displaced = directory.path.join("outside.tar");
+        std::fs::rename(&archive_path, &displaced).expect("move archive outside");
+        std::os::unix::fs::symlink(&displaced, &archive_path).expect("plant symlink");
+
+        let plan = StandaloneSegmentCompactionPlan {
+            archives: vec![PlannedArchiveSweep::Remove {
+                file_name: "data00000a.tar".to_owned(),
+                segment_count: 1,
+                file_bytes: 1,
+            }],
+            marked_segments: 1,
+            reclaimable: HashSet::new(),
+        };
+        let error = planned_unavailable_segments(&directory.path, &plan)
+            .expect_err("planned_unavailable_segments must reject symlinked archive");
+        assert!(
+            matches!(error, Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
     }
 }

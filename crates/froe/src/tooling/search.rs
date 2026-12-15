@@ -21,7 +21,7 @@ use crate::error::Result;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::record::{RecordIdentifier, RecordType};
-use crate::store::{ArchiveSet, open_all_archives_with_progress};
+use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
 
 /// The predicates a node must satisfy to match.
 #[derive(Debug, Clone, Default)]
@@ -122,7 +122,7 @@ pub fn search_nodes_visiting(
     observer: &mut dyn ProgressObserver,
     visit: &mut dyn FnMut(NodeMatch) -> std::ops::ControlFlow<()>,
 ) -> Result<u64> {
-    let archives = open_all_archives_with_progress(directory, observer)?;
+    let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let identifiers: Vec<SegmentIdentifier> = provider.distinct_segment_identifiers().collect();
     let mut unreadable_nodes = 0u64;
@@ -675,5 +675,26 @@ mod tests {
         .expect("combined query");
         assert_eq!(by_combined.matches.len(), 1);
         assert_eq!(by_combined.unreadable_nodes, 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn search_nodes_rejects_symlinked_archive() {
+        let directory = TestDirectory::new("search-symlink-archive");
+        {
+            let store = WritableRepository::open(&directory.path).expect("bootstrap");
+            store.close().expect("close");
+        }
+        let archive_path = directory.path.join("data00000a.tar");
+        let displaced = directory.path.join("outside.tar");
+        std::fs::rename(&archive_path, &displaced).expect("move archive outside");
+        std::os::unix::fs::symlink(&displaced, &archive_path).expect("symlink archive");
+
+        let error = search_nodes(&directory.path, &SearchQuery::default(), 0)
+            .expect_err("search_nodes must reject symlinked archive");
+        assert!(
+            matches!(error, crate::error::Error::InvalidFormat { .. }),
+            "expected InvalidFormat, got {error:?}"
+        );
     }
 }
