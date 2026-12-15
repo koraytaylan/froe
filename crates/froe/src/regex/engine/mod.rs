@@ -33,6 +33,9 @@ const SHALLOW_LIMIT: usize = 96;
 /// The stack of the thread a deep match runs on.
 const DEEP_STACK_BYTES: usize = 512 << 20;
 
+/// Cap total backtracking memo cells across all slots in a search (~16 MiB).
+const MAX_MEMO_CELLS: usize = 4 * 1024 * 1024;
+
 /// Why a match stopped without a verdict.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Abort {
@@ -84,6 +87,7 @@ pub(super) struct Search<'a> {
     depth_limit: usize,
     /// Per memo slot, the attempt stamp of each position it failed from.
     memo: Vec<Vec<u32>>,
+    memo_cells: usize,
     attempt: u32,
 }
 
@@ -126,6 +130,7 @@ fn search_bounded(
         depth: 0,
         depth_limit,
         memo: vec![Vec::new(); program.memo_slots],
+        memo_cells: 0,
         attempt: 0,
     };
     // The groups are cleared once per search, not per start position:
@@ -322,8 +327,13 @@ impl<'a> Search<'a> {
 
     pub(super) fn memo_record(&mut self, slot: usize, at: usize) {
         let stamps = &mut self.memo[slot];
-        if stamps.len() <= at {
-            stamps.resize(self.text.len() + 1, 0);
+        if stamps.is_empty() {
+            let needed = self.text.len() + 1;
+            if self.memo_cells.saturating_add(needed) > MAX_MEMO_CELLS {
+                return;
+            }
+            self.memo_cells += needed;
+            stamps.resize(needed, 0);
         }
         stamps[at] = self.attempt;
     }
@@ -352,5 +362,35 @@ mod tests {
         let pattern = Pattern::compile("(?<=a{1100000000,}a{1100000000,}|b)").expect("compiles");
         let input: Vec<u16> = "b".encode_utf16().collect();
         assert_eq!(pattern.matcher(&input).find(), Ok(true));
+    }
+
+    #[test]
+    fn memo_allocation_is_capped_across_many_slots() {
+        use super::{Carried, DEPTH_LIMIT, MAX_MEMO_CELLS, Search};
+
+        let branches = vec!["(?:a|b)*z"; 10_000].join("|");
+        let pattern = Pattern::compile(&branches).expect("compiles");
+        assert_eq!(pattern.program().memo_slots, 10_000);
+        let input = "c".repeat(1_000_000);
+        assert_eq!(pattern.matches(&input), Ok(false));
+
+        let units: Vec<u16> = input.encode_utf16().collect();
+        let mut search = Search {
+            program: pattern.program(),
+            text: &units,
+            groups: vec![None; pattern.program().group_count + 1],
+            carried: Carried::default(),
+            depth: 0,
+            depth_limit: DEPTH_LIMIT,
+            memo: vec![Vec::new(); pattern.program().memo_slots],
+            memo_cells: 0,
+            attempt: 0,
+        };
+        assert_eq!(search.attempt_at(0, true), Ok(None));
+        assert!(search.memo_cells <= MAX_MEMO_CELLS);
+        assert_eq!(
+            search.memo.iter().filter(|slot| !slot.is_empty()).count(),
+            4
+        );
     }
 }
