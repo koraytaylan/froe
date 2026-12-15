@@ -469,17 +469,12 @@ fn check_covered_node_half(
     };
     let indexed = indexed_keys_by_path(definition_node, definition, &storage)?;
 
-    let mut visited = 0u64;
-    let mut records_on_path = HashSet::new();
-    walk_covered(
+    let visited = walk_covered(
         state_root,
-        "/",
         definition,
         predicate.as_ref(),
         &indexed,
         budget,
-        &mut visited,
-        &mut records_on_path,
         report,
     )?;
     report.nodes_visited = Some(visited);
@@ -521,74 +516,92 @@ fn indexed_keys_by_path(
     Ok(indexed)
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the walk's state is a stack frame rather than a configuration: every \
-              argument is either the position in the tree or a per-walk accumulator, \
-              and grouping them into a struct would hide that the recursion owns them"
-)]
+enum CoveredFrame<'provider> {
+    Visit {
+        node: NodeState<'provider>,
+        path: String,
+    },
+    Leave(RecordIdentifier),
+}
+
 fn walk_covered(
-    node: &NodeState<'_>,
-    path: &str,
+    state_root: &NodeState<'_>,
     definition: &IndexDefinition,
     predicate: Option<&TypePredicate>,
     indexed: &BTreeSet<(String, String)>,
     budget: NodeCheckBudget,
-    visited: &mut u64,
-    records_on_path: &mut HashSet<RecordIdentifier>,
     report: &mut PropertyIndexReport,
-) -> IndexResult<()> {
-    let record = node.record_identifier();
-    if !records_on_path.insert(record) {
-        return Err(IndexError::Record(crate::Error::InvalidFormat {
-            details: format!(
-                "the content at {path} contains node record {record} in its own subtree; \
-                 the node records form a cycle"
-            ),
-        }));
-    }
-    *visited += 1;
-    if let Some(maximum) = budget.maximum_nodes()
-        && *visited > maximum
-    {
-        return Err(IndexError::Record(crate::Error::InvalidFormat {
-            details: format!(
-                "checking {} would visit more than {maximum} content nodes",
-                definition.path
-            ),
-        }));
-    }
+) -> IndexResult<u64> {
+    let mut visited = 0u64;
+    let mut records_on_path = HashSet::new();
+    let mut stack = vec![CoveredFrame::Visit {
+        node: *state_root,
+        path: "/".to_owned(),
+    }];
 
-    let verdict = definition.path_filter.filter(path);
-    if verdict == PathVerdict::Include {
-        check_covered_node(node, path, definition, predicate, indexed, report)?;
-    }
-    if verdict != PathVerdict::Exclude {
-        for (name, child) in node.child_node_entries()? {
-            // Hidden content is invisible to indexing, because every index
-            // update Oak drives is wrapped in the visible-editor filter.
-            if name.starts_with(':') {
-                continue;
+    while let Some(frame) = stack.pop() {
+        match frame {
+            CoveredFrame::Leave(record) => {
+                records_on_path.remove(&record);
             }
-            let child_path = if path == "/" {
-                format!("/{name}")
-            } else {
-                format!("{path}/{name}")
-            };
-            walk_covered(
-                &child,
-                &child_path,
-                definition,
-                predicate,
-                indexed,
-                budget,
-                visited,
-                records_on_path,
-                report,
-            )?;
+            CoveredFrame::Visit { node, path } => {
+                let record = node.record_identifier();
+                if !records_on_path.insert(record) {
+                    return Err(IndexError::Record(crate::Error::InvalidFormat {
+                        details: format!(
+                            "the content at {path} contains node record {record} in its own \
+                             subtree; the node records form a cycle"
+                        ),
+                    }));
+                }
+                visited += 1;
+                if let Some(maximum) = budget.maximum_nodes()
+                    && visited > maximum
+                {
+                    return Err(IndexError::Record(crate::Error::InvalidFormat {
+                        details: format!(
+                            "checking {} would visit more than {maximum} content nodes",
+                            definition.path
+                        ),
+                    }));
+                }
+                stack.push(CoveredFrame::Leave(record));
+
+                let verdict = definition.path_filter.filter(&path);
+                if verdict == PathVerdict::Include {
+                    check_covered_node(&node, &path, definition, predicate, indexed, report)?;
+                }
+                if verdict != PathVerdict::Exclude {
+                    queue_covered_children(&node, &path, &mut stack)?;
+                }
+            }
         }
     }
-    records_on_path.remove(&record);
+
+    Ok(visited)
+}
+
+fn queue_covered_children<'provider>(
+    node: &NodeState<'provider>,
+    path: &str,
+    stack: &mut Vec<CoveredFrame<'provider>>,
+) -> IndexResult<()> {
+    for (name, child) in node.child_node_entries()?.into_iter().rev() {
+        // Hidden content is invisible to indexing, because every index
+        // update Oak drives is wrapped in the visible-editor filter.
+        if name.starts_with(':') {
+            continue;
+        }
+        let child_path = if path == "/" {
+            format!("/{name}")
+        } else {
+            format!("{path}/{name}")
+        };
+        stack.push(CoveredFrame::Visit {
+            node: child,
+            path: child_path,
+        });
+    }
     Ok(())
 }
 
@@ -639,4 +652,281 @@ fn resolve<'provider>(
         }
     }
     Ok(Some(current))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EntryCheckBudget, MissingEntry, NodeCheckBudget, check};
+    use crate::PropertyType;
+    use crate::content::node::NodeState;
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::content::template::tests::{TemplateArity, template_record};
+    use crate::index::IndexError;
+    use crate::index::definition::IndexDefinition;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+    use crate::writer::content_edit::fixture;
+    use crate::writer::memory_segments::MemorySegments;
+    use crate::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
+
+    fn build_deep_consistency_fixture(
+        depth: usize,
+    ) -> (MemorySegments, RecordIdentifier, RecordIdentifier, String) {
+        let mut writer = fixture::writer();
+        let prop_type = writer.write_string("property").unwrap();
+        let foo_name = writer.write_string("foo").unwrap();
+        let indexed_val = writer.write_string("indexed").unwrap();
+        let missing_val = writer.write_string("missing").unwrap();
+        let true_val = writer.write_string("true").unwrap();
+
+        let mut mid_path = String::new();
+        let mut acc = String::new();
+        for level in 0..depth {
+            use std::fmt::Write as _;
+            let _ = write!(acc, "/n{level}");
+            if level == 1_000 {
+                mid_path = acc.clone();
+            }
+        }
+
+        let mut content_child: Option<RecordIdentifier> = None;
+        let mut mirror_child: Option<RecordIdentifier> = None;
+        for level in (0..depth).rev() {
+            let child_name = format!("n{}", level + 1);
+            let content_children = content_child
+                .take()
+                .map_or(ChildNodesToWrite::Zero, |node| ChildNodesToWrite::One {
+                    name: child_name.clone(),
+                    node,
+                });
+            let mirror_children = mirror_child.take().map_or(ChildNodesToWrite::Zero, |node| {
+                ChildNodesToWrite::One {
+                    name: child_name,
+                    node,
+                }
+            });
+            let (content_props, mirror_props) =
+                deep_consistency_props(level, depth, indexed_val, missing_val, true_val);
+            content_child = Some(
+                writer
+                    .write_node(None, &[], &content_children, &content_props)
+                    .unwrap(),
+            );
+            mirror_child = Some(
+                writer
+                    .write_node(None, &[], &mirror_children, &mirror_props)
+                    .unwrap(),
+            );
+        }
+
+        let state_root_rec = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "n0".to_owned(),
+                    node: content_child.unwrap(),
+                },
+                &[],
+            )
+            .unwrap();
+        let key_node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "n0".to_owned(),
+                    node: mirror_child.unwrap(),
+                },
+                &[],
+            )
+            .unwrap();
+        let index_node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "indexed".to_owned(),
+                    node: key_node,
+                },
+                &[],
+            )
+            .unwrap();
+        let def_rec = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: ":index".to_owned(),
+                    node: index_node,
+                },
+                &[
+                    PropertyToWrite {
+                        name: "propertyNames".to_owned(),
+                        property_type: PropertyType::Name,
+                        values: PropertyValuesToWrite::Multiple(vec![foo_name]),
+                    },
+                    PropertyToWrite {
+                        name: "type".to_owned(),
+                        property_type: PropertyType::String,
+                        values: PropertyValuesToWrite::Single(prop_type),
+                    },
+                ],
+            )
+            .unwrap();
+        (writer.finish().unwrap(), def_rec, state_root_rec, mid_path)
+    }
+
+    fn deep_consistency_props(
+        level: usize,
+        depth: usize,
+        indexed_val: RecordIdentifier,
+        missing_val: RecordIdentifier,
+        true_val: RecordIdentifier,
+    ) -> (Vec<PropertyToWrite>, Vec<PropertyToWrite>) {
+        let content_props = if level == depth - 1 {
+            vec![PropertyToWrite {
+                name: "foo".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(indexed_val),
+            }]
+        } else if level == 1_000 {
+            vec![PropertyToWrite {
+                name: "foo".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(missing_val),
+            }]
+        } else {
+            Vec::new()
+        };
+        let mirror_props = if level == depth - 1 {
+            vec![PropertyToWrite {
+                name: "match".to_owned(),
+                property_type: PropertyType::Boolean,
+                values: PropertyValuesToWrite::Single(true_val),
+            }]
+        } else {
+            Vec::new()
+        };
+        (content_props, mirror_props)
+    }
+
+    #[test]
+    fn check_handles_deep_chain_on_256k_stack() {
+        const DEPTH: usize = 2_048;
+        let (segments, def_rec, state_root_rec, mid_path) = build_deep_consistency_fixture(DEPTH);
+
+        let handle = std::thread::Builder::new()
+            .name("deep-consistency-check-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let def_node = NodeState::new(&segments, def_rec);
+                let state_root = NodeState::new(&segments, state_root_rec);
+                let definition = IndexDefinition::read(&def_node, "/oak:index/prop")?;
+                check(
+                    &def_node,
+                    &definition,
+                    &state_root,
+                    EntryCheckBudget::of_entries(10),
+                    NodeCheckBudget::of_nodes(3_000),
+                )
+            })
+            .expect("spawn constrained-stack thread");
+
+        let report = handle
+            .join()
+            .expect("deep consistency::check must not overflow 256 KiB stack")
+            .expect("deep consistency::check should succeed");
+        assert_eq!(report.entries_checked, 1);
+        assert_eq!(
+            report.nodes_visited,
+            Some(u64::try_from(DEPTH + 1).unwrap())
+        );
+        assert_eq!(report.stale_entries, Vec::new());
+        assert_eq!(report.mismatched_entries, Vec::new());
+        assert_eq!(
+            report.missing_entries,
+            vec![MissingEntry {
+                key: "missing".to_owned(),
+                path: mid_path,
+            }]
+        );
+    }
+
+    #[test]
+    fn check_rejects_cyclic_content_tree_with_invalid_format() {
+        let segment = data_segment_identifier(1);
+        let small = |text: &str| {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let id = |rec: u32| {
+            let mut b = [0u8; 6];
+            b[2..6].copy_from_slice(&rec.to_be_bytes());
+            b
+        };
+        let node_rec = |own: u32, tmpl: u32, extra: &[u32]| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&id(own));
+            b.extend_from_slice(&id(tmpl));
+            for slot in extra {
+                b.extend_from_slice(&id(*slot));
+            }
+            b
+        };
+        let records = vec![
+            (1, 4, small("child")),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), None, &[]),
+            ),
+            // Cyclic content tree: 30 -> "child" = 31 -> "child" = 30.
+            (30, 7, node_rec(30, 20, &[31])),
+            (31, 7, node_rec(31, 20, &[30])),
+        ];
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let mut writer = fixture::writer();
+        let prop_type = writer.write_string("property").unwrap();
+        let foo_name = writer.write_string("foo").unwrap();
+        let def_rec = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[
+                    PropertyToWrite {
+                        name: "propertyNames".to_owned(),
+                        property_type: PropertyType::Name,
+                        values: PropertyValuesToWrite::Multiple(vec![foo_name]),
+                    },
+                    PropertyToWrite {
+                        name: "type".to_owned(),
+                        property_type: PropertyType::String,
+                        values: PropertyValuesToWrite::Single(prop_type),
+                    },
+                ],
+            )
+            .unwrap();
+        let def_segments = writer.finish().unwrap();
+
+        let state_root = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let def_node = NodeState::new(&def_segments, def_rec);
+        let definition = IndexDefinition::read(&def_node, "/oak:index/prop").expect("read def");
+        let err = check(
+            &def_node,
+            &definition,
+            &state_root,
+            EntryCheckBudget::of_entries(10),
+            NodeCheckBudget::unlimited(),
+        )
+        .expect_err("cyclic content tree must be rejected");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+    }
 }

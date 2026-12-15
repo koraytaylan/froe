@@ -107,8 +107,7 @@ impl<'provider> MirrorIndex<'provider> {
         mut visit: impl FnMut(&MirrorEntry) -> IndexResult<()>,
     ) -> IndexResult<()> {
         for (key, key_node) in sorted_children(&self.entries_node)? {
-            let mut records_on_path = HashSet::new();
-            self.walk_key(&key, &key_node, "", &mut records_on_path, &mut visit)?;
+            self.walk_key(&key, &key_node, &mut visit)?;
         }
         Ok(())
     }
@@ -135,8 +134,7 @@ impl<'provider> MirrorIndex<'provider> {
             return Ok(0);
         };
         let mut count = 0u64;
-        let mut records_on_path = HashSet::new();
-        self.walk_key(key, &key_node, "", &mut records_on_path, &mut |_| {
+        self.walk_key(key, &key_node, &mut |_| {
             count += 1;
             Ok(())
         })?;
@@ -173,43 +171,61 @@ impl<'provider> MirrorIndex<'provider> {
         &self,
         key: &str,
         key_node: &NodeState<'provider>,
-        path: &str,
-        records_on_path: &mut HashSet<RecordIdentifier>,
         visit: &mut impl FnMut(&MirrorEntry) -> IndexResult<()>,
     ) -> IndexResult<()> {
-        let record = key_node.record_identifier();
-        if !records_on_path.insert(record) {
-            return Err(IndexError::Record(crate::Error::InvalidFormat {
-                details: format!(
-                    "the index storage of {} at {}/{key} contains node record {record} in its \
-                     own subtree; the node records form a cycle",
-                    self.definition_path, self.child_name
-                ),
-            }));
-        }
-        if strict_boolean(key_node.property("match")?.as_ref()) {
-            visit(&MirrorEntry {
-                key: key.to_owned(),
-                path: path.to_owned(),
-            })?;
-        }
-        for (name, child) in sorted_children(key_node)? {
-            // Below the key level the names are content path elements, and
-            // Oak's visible editor never indexed a hidden one.
-            if name.starts_with(':') {
-                continue;
+        let mut records_on_path = HashSet::new();
+        let mut stack = vec![MirrorWalkFrame::Visit {
+            node: *key_node,
+            path: String::new(),
+        }];
+
+        while let Some(frame) = stack.pop() {
+            match frame {
+                MirrorWalkFrame::Leave(record) => {
+                    records_on_path.remove(&record);
+                }
+                MirrorWalkFrame::Visit { node, path } => {
+                    let record = node.record_identifier();
+                    if !records_on_path.insert(record) {
+                        return Err(IndexError::Record(crate::Error::InvalidFormat {
+                            details: format!(
+                                "the index storage of {} at {}/{key} contains node record \
+                                 {record} in its own subtree; the node records form a cycle",
+                                self.definition_path, self.child_name
+                            ),
+                        }));
+                    }
+                    stack.push(MirrorWalkFrame::Leave(record));
+                    if strict_boolean(node.property("match")?.as_ref()) {
+                        visit(&MirrorEntry {
+                            key: key.to_owned(),
+                            path: path.clone(),
+                        })?;
+                    }
+                    for (name, child) in sorted_children(&node)?.into_iter().rev() {
+                        // Below the key level the names are content path elements, and
+                        // Oak's visible editor never indexed a hidden one.
+                        if name.starts_with(':') {
+                            continue;
+                        }
+                        stack.push(MirrorWalkFrame::Visit {
+                            node: child,
+                            path: format!("{path}/{name}"),
+                        });
+                    }
+                }
             }
-            self.walk_key(
-                key,
-                &child,
-                &format!("{path}/{name}"),
-                records_on_path,
-                visit,
-            )?;
         }
-        records_on_path.remove(&record);
         Ok(())
     }
+}
+
+enum MirrorWalkFrame<'provider> {
+    Visit {
+        node: NodeState<'provider>,
+        path: String,
+    },
+    Leave(RecordIdentifier),
 }
 
 /// A node's children sorted by name as byte strings, which is what makes the
@@ -232,4 +248,238 @@ pub fn approximate_counters(node: &NodeState<'_>) -> IndexResult<Vec<String>> {
         .collect();
     names.sort();
     Ok(names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MirrorIndex;
+    use crate::PropertyType;
+    use crate::content::node::NodeState;
+    use crate::content::provider::tests::MemorySegmentProvider;
+    use crate::content::template::tests::{TemplateArity, template_record};
+    use crate::hashing::map_entry_hash;
+    use crate::index::IndexError;
+    use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
+    use crate::segment::record::RecordIdentifier;
+    use crate::writer::content_edit::fixture;
+    use crate::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
+
+    fn small_string_record(text: &str) -> Vec<u8> {
+        let mut bytes = vec![text.len() as u8];
+        bytes.extend_from_slice(text.as_bytes());
+        bytes
+    }
+
+    fn identifier_bytes(record_number: u32) -> [u8; 6] {
+        let mut bytes = [0u8; 6];
+        bytes[2..6].copy_from_slice(&record_number.to_be_bytes());
+        bytes
+    }
+
+    fn node_record(
+        own_record_number: u32,
+        template_record_number: u32,
+        extra_slots: &[u32],
+    ) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&identifier_bytes(own_record_number));
+        bytes.extend_from_slice(&identifier_bytes(template_record_number));
+        for slot in extra_slots {
+            bytes.extend_from_slice(&identifier_bytes(*slot));
+        }
+        bytes
+    }
+
+    fn leaf_map_record(entries: &[(&str, u32, u32)]) -> Vec<u8> {
+        let mut bytes = (entries.len() as u32).to_be_bytes().to_vec();
+        for (name, _, _) in entries {
+            bytes.extend_from_slice(&map_entry_hash(name).to_be_bytes());
+        }
+        for (_, key_rec, val_rec) in entries {
+            bytes.extend_from_slice(&identifier_bytes(*key_rec));
+            bytes.extend_from_slice(&identifier_bytes(*val_rec));
+        }
+        bytes
+    }
+
+    #[test]
+    fn for_each_entry_handles_deep_chain_on_256k_stack() {
+        const DEPTH: usize = 2_048;
+
+        let mut writer = fixture::writer();
+        let true_val = writer.write_string("true").unwrap();
+        let mut child: Option<RecordIdentifier> = None;
+        let mut mid_path = String::new();
+        let mut deep_path = String::new();
+        for level in 0..DEPTH {
+            use std::fmt::Write as _;
+            let _ = write!(deep_path, "/n{level}");
+            if level == 1_000 {
+                mid_path = deep_path.clone();
+            }
+        }
+
+        for level in (0..DEPTH).rev() {
+            let children =
+                child
+                    .take()
+                    .map_or(ChildNodesToWrite::Zero, |node| ChildNodesToWrite::One {
+                        name: format!("n{}", level + 1),
+                        node,
+                    });
+            let props = if level == 0 || level == 1_000 || level == DEPTH - 1 {
+                vec![PropertyToWrite {
+                    name: "match".to_owned(),
+                    property_type: PropertyType::Boolean,
+                    values: PropertyValuesToWrite::Single(true_val),
+                }]
+            } else {
+                Vec::new()
+            };
+            child = Some(writer.write_node(None, &[], &children, &props).unwrap());
+        }
+        let key_node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "n0".to_owned(),
+                    node: child.unwrap(),
+                },
+                &[],
+            )
+            .unwrap();
+        let entries_node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "k1".to_owned(),
+                    node: key_node,
+                },
+                &[],
+            )
+            .unwrap();
+        let def_record = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: ":index".to_owned(),
+                    node: entries_node,
+                },
+                &[],
+            )
+            .unwrap();
+        let segments = writer.finish().unwrap();
+
+        let handle = std::thread::Builder::new()
+            .name("deep-mirror-walk-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let def = NodeState::new(&segments, def_record);
+                let index = MirrorIndex::open(&def, "/oak:index/prop", ":index")?.expect(":index");
+                let mut paths = Vec::new();
+                index.for_each_entry(|entry| {
+                    paths.push((entry.key.clone(), entry.path.clone()));
+                    Ok(())
+                })?;
+                Ok::<_, IndexError>(paths)
+            })
+            .expect("spawn constrained-stack thread");
+
+        let paths = handle
+            .join()
+            .expect("deep mirror walk must not overflow 256 KiB stack")
+            .expect("deep mirror walk should succeed");
+        assert_eq!(
+            paths,
+            [
+                ("k1".to_owned(), "/n0".to_owned()),
+                ("k1".to_owned(), mid_path),
+                ("k1".to_owned(), deep_path),
+            ]
+        );
+    }
+
+    #[test]
+    fn for_each_entry_rejects_cycle_and_allows_sibling_dag_sharing() {
+        let segment = data_segment_identifier(1);
+        let mut records = vec![
+            (1, 4, small_string_record(":index")),
+            (2, 4, small_string_record("k")),
+            (3, 4, small_string_record("match")),
+            (4, 4, small_string_record("true")),
+            (5, 4, small_string_record("left")),
+            (6, 4, small_string_record("right")),
+            (7, 4, small_string_record("a")),
+            // Template with One child ":index" (record 1).
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), None, &[]),
+            ),
+            // Template with One child "k" (record 2).
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::One(2), None, &[]),
+            ),
+            // Template with One child "a" (record 7).
+            (
+                22,
+                6,
+                template_record(None, &[], &TemplateArity::One(7), None, &[]),
+            ),
+            // Shared leaf carrying match = true (Boolean = 6).
+            (
+                23,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(3), &[6]),
+            ),
+            // Root template with Many children.
+            (
+                24,
+                6,
+                template_record(None, &[], &TemplateArity::Many, None, &[]),
+            ),
+            // Cyclic: 30 -> "a" = 31 -> "a" = 30.
+            (30, 7, node_record(30, 22, &[31])),
+            (31, 7, node_record(31, 22, &[30])),
+            (32, 7, node_record(32, 21, &[30])),
+            (33, 7, node_record(33, 20, &[32])),
+            // Shared leaf node (match = true).
+            (40, 7, node_record(40, 23, &[4])),
+        ];
+        let mut dag_entries = [("left", 5, 40), ("right", 6, 40)];
+        dag_entries.sort_by_key(|(name, _, _)| map_entry_hash(name));
+        records.push((10, 1, leaf_map_record(&dag_entries)));
+        records.push((41, 7, node_record(41, 24, &[10])));
+        records.push((42, 7, node_record(42, 21, &[41])));
+        records.push((43, 7, node_record(43, 20, &[42])));
+        records.sort_by_key(|(record_number, _, _)| *record_number);
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+
+        let cyclic_def = NodeState::new(&provider, RecordIdentifier::new(segment, 33));
+        let cyclic_index = MirrorIndex::open(&cyclic_def, "/oak:index/cyclic", ":index")
+            .expect("open")
+            .expect(":index");
+        let err = cyclic_index
+            .for_each_entry(|_| Ok(()))
+            .expect_err("cyclic mirror subtree must be rejected");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+
+        let dag_def = NodeState::new(&provider, RecordIdentifier::new(segment, 43));
+        let dag_index = MirrorIndex::open(&dag_def, "/oak:index/dag", ":index")
+            .expect("open")
+            .expect(":index");
+        let entries = dag_index.entries().expect("sibling DAG must succeed");
+        let paths: Vec<String> = entries.into_iter().map(|e| e.path).collect();
+        assert_eq!(paths, ["/left", "/right"]);
+    }
 }

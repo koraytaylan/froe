@@ -158,8 +158,7 @@ impl<'provider> CounterIndex<'provider> {
             if !is_data_node_name(&name) {
                 continue;
             }
-            let mut records_on_path = HashSet::new();
-            self.walk(&data_node, "/", &mut records_on_path, &mut entries)?;
+            self.walk(&data_node, &mut entries)?;
         }
         entries.sort();
         Ok(entries)
@@ -167,34 +166,50 @@ impl<'provider> CounterIndex<'provider> {
 
     fn walk(
         &self,
-        node: &NodeState<'provider>,
-        path: &str,
-        records_on_path: &mut HashSet<RecordIdentifier>,
+        root: &NodeState<'provider>,
         entries: &mut Vec<CounterEntry>,
     ) -> IndexResult<()> {
-        let record = node.record_identifier();
-        if !records_on_path.insert(record) {
-            return Err(IndexError::Record(crate::Error::InvalidFormat {
-                details: format!(
-                    "the counter storage of {} contains node record {record} in its own \
-                     subtree; the node records form a cycle",
-                    self.definition_path
-                ),
-            }));
+        let mut records_on_path = HashSet::new();
+        let mut stack = vec![CounterWalkFrame::Visit {
+            node: *root,
+            path: "/".to_owned(),
+        }];
+
+        while let Some(frame) = stack.pop() {
+            match frame {
+                CounterWalkFrame::Leave(record) => {
+                    records_on_path.remove(&record);
+                }
+                CounterWalkFrame::Visit { node, path } => {
+                    let record = node.record_identifier();
+                    if !records_on_path.insert(record) {
+                        return Err(IndexError::Record(crate::Error::InvalidFormat {
+                            details: format!(
+                                "the counter storage of {} contains node record {record} in its \
+                                 own subtree; the node records form a cycle",
+                                self.definition_path
+                            ),
+                        }));
+                    }
+                    stack.push(CounterWalkFrame::Leave(record));
+                    entries.push(CounterEntry {
+                        path: path.clone(),
+                        count: combined_count(&node)?,
+                    });
+                    for (name, child) in node.child_node_entries()?.into_iter().rev() {
+                        let child_path = if path == "/" {
+                            format!("/{name}")
+                        } else {
+                            format!("{path}/{name}")
+                        };
+                        stack.push(CounterWalkFrame::Visit {
+                            node: child,
+                            path: child_path,
+                        });
+                    }
+                }
+            }
         }
-        entries.push(CounterEntry {
-            path: path.to_owned(),
-            count: combined_count(node)?,
-        });
-        for (name, child) in node.child_node_entries()? {
-            let child_path = if path == "/" {
-                format!("/{name}")
-            } else {
-                format!("{path}/{name}")
-            };
-            self.walk(&child, &child_path, records_on_path, entries)?;
-        }
-        records_on_path.remove(&record);
         Ok(())
     }
 
@@ -207,6 +222,14 @@ impl<'provider> CounterIndex<'provider> {
             .iter()
             .any(|(name, _)| is_data_node_name(name)))
     }
+}
+
+enum CounterWalkFrame<'provider> {
+    Visit {
+        node: NodeState<'provider>,
+        path: String,
+    },
+    Leave(RecordIdentifier),
 }
 
 /// The estimated number of nodes below `path`, following
@@ -554,5 +577,257 @@ mod tests {
         assert_eq!(narrowed_seed(1), 1);
         assert_eq!(narrowed_seed(-1), -1);
         assert_eq!(narrowed_seed(i64::from(i32::MIN) - 1), i64::from(i32::MAX));
+    }
+
+    fn build_deep_counter_fixture(
+        depth: usize,
+    ) -> (
+        crate::writer::memory_segments::MemorySegments,
+        crate::segment::record::RecordIdentifier,
+        String,
+        String,
+    ) {
+        use crate::segment::record::RecordIdentifier;
+        use crate::writer::record_writer::{
+            ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite,
+        };
+
+        let mut writer = fixture::writer();
+        let root_cnt = writer.write_string("2048").unwrap();
+        let mid_cnt = writer.write_string("1048").unwrap();
+        let leaf_cnt = writer.write_string("1").unwrap();
+
+        let mut mid_path = String::new();
+        let mut leaf_path = String::new();
+        for level in 0..depth {
+            use std::fmt::Write as _;
+            let _ = write!(leaf_path, "/n{level}");
+            if level == 1_000 {
+                mid_path = leaf_path.clone();
+            }
+        }
+
+        let mut child: Option<RecordIdentifier> = None;
+        for level in (0..depth).rev() {
+            let children =
+                child
+                    .take()
+                    .map_or(ChildNodesToWrite::Zero, |node| ChildNodesToWrite::One {
+                        name: format!("n{}", level + 1),
+                        node,
+                    });
+            let props = if level == 1_000 {
+                vec![PropertyToWrite {
+                    name: ":cnt".to_owned(),
+                    property_type: PropertyType::Long,
+                    values: PropertyValuesToWrite::Single(mid_cnt),
+                }]
+            } else if level == depth - 1 {
+                vec![PropertyToWrite {
+                    name: ":cnt".to_owned(),
+                    property_type: PropertyType::Long,
+                    values: PropertyValuesToWrite::Single(leaf_cnt),
+                }]
+            } else {
+                Vec::new()
+            };
+            child = Some(writer.write_node(None, &[], &children, &props).unwrap());
+        }
+        let data_node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "n0".to_owned(),
+                    node: child.unwrap(),
+                },
+                &[PropertyToWrite {
+                    name: ":cnt".to_owned(),
+                    property_type: PropertyType::Long,
+                    values: PropertyValuesToWrite::Single(root_cnt),
+                }],
+            )
+            .unwrap();
+        let def_rec = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: ":index".to_owned(),
+                    node: data_node,
+                },
+                &[],
+            )
+            .unwrap();
+        (writer.finish().unwrap(), def_rec, mid_path, leaf_path)
+    }
+
+    #[test]
+    fn entries_handles_deep_chain_on_256k_stack() {
+        use super::{CounterEntry, CounterIndex};
+        use crate::index::definition::IndexDefinition;
+
+        const DEPTH: usize = 2_048;
+        let (segments, def_rec, mid_path, leaf_path) = build_deep_counter_fixture(DEPTH);
+
+        let handle = std::thread::Builder::new()
+            .name("deep-counter-entries-256k".to_owned())
+            .stack_size(256 * 1024)
+            .spawn(move || {
+                let def_node = NodeState::new(&segments, def_rec);
+                let def = IndexDefinition::read(&def_node, "/oak:index/counter")?;
+                CounterIndex::open(def_node, &def).entries()
+            })
+            .expect("spawn constrained-stack thread");
+
+        let entries = handle
+            .join()
+            .expect("deep CounterIndex::entries must not overflow 256 KiB stack")
+            .expect("deep CounterIndex::entries should succeed");
+        assert_eq!(entries.len(), DEPTH + 1);
+        assert_eq!(
+            entries[0],
+            CounterEntry {
+                path: "/".to_owned(),
+                count: Some(2048),
+            }
+        );
+        assert!(entries.contains(&CounterEntry {
+            path: mid_path,
+            count: Some(1048),
+        }));
+        assert!(entries.contains(&CounterEntry {
+            path: leaf_path,
+            count: Some(1),
+        }));
+    }
+
+    fn build_counter_cycle_and_dag_provider() -> (
+        crate::content::provider::tests::MemorySegmentProvider,
+        crate::segment::SegmentIdentifier,
+    ) {
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::content::template::tests::{TemplateArity, template_record};
+        use crate::hashing::map_entry_hash;
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+
+        let segment = data_segment_identifier(1);
+        let small = |text: &str| {
+            let mut bytes = vec![text.len() as u8];
+            bytes.extend_from_slice(text.as_bytes());
+            bytes
+        };
+        let id = |rec: u32| {
+            let mut b = [0u8; 6];
+            b[2..6].copy_from_slice(&rec.to_be_bytes());
+            b
+        };
+        let node_rec = |own: u32, tmpl: u32, extra: &[u32]| {
+            let mut b = Vec::new();
+            b.extend_from_slice(&id(own));
+            b.extend_from_slice(&id(tmpl));
+            for slot in extra {
+                b.extend_from_slice(&id(*slot));
+            }
+            b
+        };
+        let leaf_map = |entries: &[(&str, u32, u32)]| {
+            let mut bytes = (entries.len() as u32).to_be_bytes().to_vec();
+            for (name, _, _) in entries {
+                bytes.extend_from_slice(&map_entry_hash(name).to_be_bytes());
+            }
+            for (_, key_rec, val_rec) in entries {
+                bytes.extend_from_slice(&id(*key_rec));
+                bytes.extend_from_slice(&id(*val_rec));
+            }
+            bytes
+        };
+        let mut records = vec![
+            (1, 4, small(":index")),
+            (2, 4, small("a")),
+            (3, 4, small(":cnt")),
+            (4, 4, small("10")),
+            (5, 4, small("left")),
+            (6, 4, small("right")),
+            (
+                20,
+                6,
+                template_record(None, &[], &TemplateArity::One(1), None, &[]),
+            ),
+            (
+                21,
+                6,
+                template_record(None, &[], &TemplateArity::One(2), None, &[]),
+            ),
+            (
+                22,
+                6,
+                template_record(None, &[], &TemplateArity::Zero, Some(3), &[3]),
+            ),
+            (
+                23,
+                6,
+                template_record(None, &[], &TemplateArity::Many, None, &[]),
+            ),
+            // Cyclic :index = 30 -> "a" = 31 -> "a" = 30.
+            (30, 7, node_rec(30, 21, &[31])),
+            (31, 7, node_rec(31, 21, &[30])),
+            (32, 7, node_rec(32, 20, &[30])),
+            // Shared leaf node (record 40).
+            (40, 7, node_rec(40, 22, &[4])),
+        ];
+        let mut dag_entries = [("left", 5, 40), ("right", 6, 40)];
+        dag_entries.sort_by_key(|(name, _, _)| map_entry_hash(name));
+        records.push((10, 1, leaf_map(&dag_entries)));
+        records.push((41, 7, node_rec(41, 23, &[10])));
+        records.push((42, 7, node_rec(42, 20, &[41])));
+        records.sort_by_key(|(record_number, _, _)| *record_number);
+
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(segment, synthetic_data_segment(&[], &records));
+        (provider, segment)
+    }
+
+    #[test]
+    fn entries_rejects_cycle_and_allows_sibling_dag_sharing() {
+        use super::{CounterEntry, CounterIndex};
+        use crate::index::IndexError;
+        use crate::index::definition::IndexDefinition;
+        use crate::segment::record::RecordIdentifier;
+
+        let (provider, segment) = build_counter_cycle_and_dag_provider();
+        let cyclic_def = NodeState::new(&provider, RecordIdentifier::new(segment, 32));
+        let def = IndexDefinition::read(&cyclic_def, "/oak:index/counter").expect("read def");
+        let err = CounterIndex::open(cyclic_def, &def)
+            .entries()
+            .expect_err("cyclic counter subtree must be rejected");
+        assert!(
+            matches!(err, IndexError::Record(crate::Error::InvalidFormat { .. })),
+            "expected InvalidFormat, got {err:?}"
+        );
+
+        let dag_def = NodeState::new(&provider, RecordIdentifier::new(segment, 42));
+        let entries = CounterIndex::open(dag_def, &def)
+            .entries()
+            .expect("sibling DAG sharing must succeed");
+        assert_eq!(
+            entries,
+            vec![
+                CounterEntry {
+                    path: "/".to_owned(),
+                    count: None,
+                },
+                CounterEntry {
+                    path: "/left".to_owned(),
+                    count: Some(10),
+                },
+                CounterEntry {
+                    path: "/right".to_owned(),
+                    count: Some(10),
+                },
+            ]
+        );
     }
 }
