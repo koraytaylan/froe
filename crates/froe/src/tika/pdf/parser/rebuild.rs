@@ -4,7 +4,7 @@
 
 use super::KeyedHashMap;
 use super::document::CosParser;
-use super::dynamic::object_key;
+use super::dynamic::{MAX_OBJECT_STREAM_DECODED_BYTES, object_key};
 use super::lexer::Lexer;
 use super::resolver::dictionary_int;
 use super::source::{InputStreamSource, SequentialSource};
@@ -326,6 +326,15 @@ impl CosParser<'_> {
             stream = security.decrypt_stream_object(key, &stream, &self.pool)?;
         }
         let decoded = decode_stream(&stream, &self.pool)?;
+        self.object_stream_decoded_bytes = self
+            .object_stream_decoded_bytes
+            .saturating_add(decoded.len() as u64);
+        if self.object_stream_decoded_bytes > MAX_OBJECT_STREAM_DECODED_BYTES {
+            return Err(PdfError::Undecidable(
+                crate::tika::Undecidable::Heap,
+                format!("decoded object streams beyond {MAX_OBJECT_STREAM_DECODED_BYTES} bytes"),
+            ));
+        }
         for (name, value) in [("N", "/N"), ("First", "/First")] {
             let number = dictionary_int(&self.pool, &stream.dictionary, name, -1)?;
             if number == -1 {
@@ -340,11 +349,76 @@ impl CosParser<'_> {
             }
         }
         let mut lexer = Lexer::new(InputStreamSource::new(vec![&decoded]), true, false);
+        let first_position = i64::from(first) - 1;
         let mut numbers = Vec::new();
         for _ in 0..count.max(0) {
+            if lexer.source.position() >= first_position {
+                break;
+            }
             numbers.push(lexer.read_object_number()?);
             lexer.read_long()?;
         }
         Ok(Some(numbers))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn setup_parser(pdf: &[u8]) -> CosParser<'_> {
+        let mut parser = CosParser::new(pdf);
+        parser.bf_search_for_objects().unwrap();
+        parser.resolver.next_xref_object(0);
+        parser.resolver.set_startxref(0, &parser.pool).unwrap();
+        parser
+    }
+
+    #[test]
+    fn first_bounds_object_number_parsing_in_rebuild() {
+        let header_and_body = b"10 0 20 0 30 0 \n";
+        let pdf = format!(
+            "%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /N 1000000 /First 5 /Length {} >>\nstream\n10 0 20 0 30 0 \nendstream\nendobj\n",
+            header_and_body.len()
+        );
+        let mut parser = setup_parser(pdf.as_bytes());
+        parser.bf_search_for_object_streams().unwrap();
+
+        let found = parser.bf_objects.as_ref().unwrap();
+        assert_eq!(found.get(&object_key(10, 0)), Some(&-1));
+        assert_eq!(found.get(&object_key(20, 0)), None);
+        assert_eq!(found.get(&object_key(30, 0)), None);
+    }
+
+    #[test]
+    fn first_zero_with_huge_count_breaks_immediately_in_rebuild() {
+        let pdf = b"%PDF-1.4\n1 0 obj\n<< /Type /ObjStm /N 1000000 /First 0 /Length 0 >>\nstream\n\nendstream\nendobj\n";
+        let mut parser = setup_parser(pdf);
+        parser.bf_search_for_object_streams().unwrap();
+        assert!(parser.resolver.table().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cumulative_objstm_decoded_bytes_exceeding_budget_returns_heap_undecidable() {
+        let stream_body = b"100 0 0\n";
+        let pdf = format!(
+            "%PDF-1.4\n\
+             10 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Length {} >>\nstream\n100 0 0\nendstream\nendobj\n\
+             20 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Length {} >>\nstream\n100 0 0\nendstream\nendobj\n",
+            stream_body.len(),
+            stream_body.len()
+        );
+        let mut parser = setup_parser(pdf.as_bytes());
+        parser.object_stream_decoded_bytes = MAX_OBJECT_STREAM_DECODED_BYTES - 10;
+
+        let err = parser.bf_search_for_object_streams().unwrap_err();
+        assert!(
+            matches!(
+                err,
+                PdfError::Undecidable(crate::tika::Undecidable::Heap, _)
+            ),
+            "unexpected error: {err:?}"
+        );
+        assert!(parser.object_stream_decoded_bytes > MAX_OBJECT_STREAM_DECODED_BYTES);
     }
 }

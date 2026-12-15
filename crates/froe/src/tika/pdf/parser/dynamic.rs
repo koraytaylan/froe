@@ -19,7 +19,8 @@ const LARGEST_XREF_STREAM_ROWS: u64 = 2_000_000;
 /// Maximum times a single object stream may be re-read across one xref table.
 const MAX_OBJECT_STREAM_REREADS: usize = 64;
 /// Maximum cumulative decoded bytes across all object stream reads (512 MiB).
-const MAX_OBJECT_STREAM_DECODED_BYTES: u64 = (crate::tika::pdf::filter::MAXIMUM_DECODED as u64) * 2;
+pub(super) const MAX_OBJECT_STREAM_DECODED_BYTES: u64 =
+    (crate::tika::pdf::filter::MAXIMUM_DECODED as u64) * 2;
 /// The image's `MaxHeapSize` (JDK 21 ergonomics: a quarter of its 8 GiB
 /// container, measured): no larger array can be allocated. A smaller one
 /// is assumed to fit (a fresh JVM allocated 2,071,986,160 bytes); only a
