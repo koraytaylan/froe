@@ -177,6 +177,18 @@ impl CacheWeight for Arc<crate::content::template::Template> {
     }
 }
 
+impl CacheWeight for crate::content::template::CachedTemplate {
+    fn cache_weight(&self) -> usize {
+        self.template
+            .cache_weight()
+            .saturating_add(std::mem::size_of_val(&self.property_slots_by_name))
+            .saturating_add(self.property_slots_by_name.as_deref().map_or(0, |slots| {
+                // The shared slice owns its slot array and the Arc reference counts.
+                std::mem::size_of_val(slots).saturating_add(2 * std::mem::size_of::<usize>())
+            }))
+    }
+}
+
 /// A record identifier value in a writer dedup cache is fixed-size; the key
 /// carries the weight, and `BoundedCache` charges its per-entry overhead.
 /// (`RecordIdentifier` already implements `CacheWeight` above.)
@@ -369,7 +381,11 @@ mod long_lived_state_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{BoundedCache, CacheWeight};
+    use std::sync::Arc;
+
+    use super::{BoundedCache, CacheWeight, ENTRY_OVERHEAD_BYTES};
+    use crate::content::property::PropertyType;
+    use crate::content::template::{CachedTemplate, ChildNodeArity, PropertyTemplate, Template};
 
     #[derive(Clone)]
     struct Weighed(usize);
@@ -408,6 +424,36 @@ mod tests {
         // displaced is gone even though the cache holds only two entries.
         assert_eq!(cache.len(), 1);
         assert!(cache.get(&1).is_some());
+    }
+
+    #[test]
+    fn wide_templates_are_charged_for_their_property_slots_index() {
+        let property_count = 64;
+        let cached = CachedTemplate::new(Template {
+            primary_type: None,
+            mixin_types: Vec::new(),
+            has_mixin_types: false,
+            child_arity: ChildNodeArity::Zero,
+            properties: (0..property_count)
+                .map(|slot| PropertyTemplate {
+                    name: format!("p-{slot}"),
+                    property_type: PropertyType::String,
+                    is_multiple: false,
+                })
+                .collect(),
+        });
+        let exact_budget = cached.template.cache_weight()
+            + size_of::<Option<Arc<[usize]>>>()
+            + (property_count + 2) * size_of::<usize>()
+            + ENTRY_OVERHEAD_BYTES;
+
+        let mut exact_cache = BoundedCache::new(exact_budget);
+        exact_cache.insert(0, cached.clone());
+        assert_eq!(exact_cache.used_bytes(), exact_budget);
+
+        let mut short_cache = BoundedCache::new(exact_budget - 1);
+        short_cache.insert(0, cached);
+        assert!(short_cache.is_empty());
     }
 
     #[test]

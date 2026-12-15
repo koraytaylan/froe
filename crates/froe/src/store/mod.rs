@@ -26,7 +26,7 @@ use std::sync::{Arc, RwLock};
 use crate::cache::{BoundedCache, CacheWeight};
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
-use crate::content::template::{Template, read_template};
+use crate::content::template::{CachedTemplate, Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
 use crate::journal::{JournalEntry, read_journal, read_journal_regular_file};
@@ -73,7 +73,7 @@ pub struct Repository {
     pub(crate) head_record_identifier: RecordIdentifier,
     pub(crate) parsed_segment_cache: RwLock<BoundedCache<SegmentIdentifier, Arc<ParsedSegment>>>,
     pub(crate) string_cache: RwLock<BoundedCache<RecordIdentifier, Arc<str>>>,
-    pub(crate) template_cache: RwLock<BoundedCache<RecordIdentifier, Arc<Template>>>,
+    pub(crate) template_cache: RwLock<BoundedCache<RecordIdentifier, CachedTemplate>>,
 }
 
 impl Repository {
@@ -294,6 +294,12 @@ impl Repository {
             Some(checkpoints) => checkpoints.child_node_entries(),
         }
     }
+
+    fn cached_template(&self, record_identifier: RecordIdentifier) -> Result<CachedTemplate> {
+        load_through_cache(&self.template_cache, &record_identifier, || {
+            read_template(self, record_identifier).map(CachedTemplate::new)
+        })
+    }
 }
 
 impl SegmentProvider for Repository {
@@ -316,9 +322,17 @@ impl SegmentProvider for Repository {
     }
 
     fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>> {
-        load_through_cache(&self.template_cache, &record_identifier, || {
-            read_template(self, record_identifier).map(Arc::new)
-        })
+        Ok(self.cached_template(record_identifier)?.template)
+    }
+
+    fn template_property_slot(
+        &self,
+        record_identifier: RecordIdentifier,
+        name: &str,
+    ) -> Result<(Arc<Template>, Option<usize>)> {
+        let cached = self.cached_template(record_identifier)?;
+        let slot = cached.property_slot(name);
+        Ok((cached.template, slot))
     }
 }
 

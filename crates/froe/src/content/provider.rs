@@ -34,6 +34,18 @@ pub trait SegmentProvider {
     /// cache.
     fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>>;
 
+    /// Reads the template and locates the first stored property slot named
+    /// `name`. Providers that cache an index can override this lookup.
+    fn template_property_slot(
+        &self,
+        record_identifier: RecordIdentifier,
+        name: &str,
+    ) -> Result<(Arc<Template>, Option<usize>)> {
+        let template = self.template(record_identifier)?;
+        let slot = template.property_by_name(name).map(|(slot, _)| slot);
+        Ok((template, slot))
+    }
+
     /// The `FileDataStore` directory the store's external binaries are read
     /// from, when one was named: the blob store Oak's `FileStore` is built
     /// with, which its `SegmentBlob`s read through. `None` (the default):

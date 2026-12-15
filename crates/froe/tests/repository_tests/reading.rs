@@ -116,6 +116,33 @@ pub(crate) fn reads_typed_properties() {
 }
 
 #[test]
+fn wide_property_lookup_keeps_the_first_duplicate_slot() {
+    let directory = TestDirectory::new("wide-property-lookup");
+    write_wide_property_repository(&directory);
+    let repository = Repository::open(&directory.path).expect("open repository");
+    let root = repository.content_root().expect("content root");
+
+    let property = root.property("p-00").expect("lookup").expect("present");
+    assert_eq!(
+        property.values,
+        PropertyValues::Single(PropertyValue::String("value-63".to_owned()))
+    );
+    assert!(root.property("p-01a").expect("lookup").is_none());
+
+    let mut output = Vec::new();
+    let summary =
+        froe::tooling::digest::digest_repository(&repository, &mut output).expect("digest");
+    assert_eq!(summary.properties, 65);
+    assert_eq!(summary.lookup_failures, 1);
+    assert_eq!(
+        summary.reported_lookup_failures,
+        [
+            r#"/: property "p-00" is present when enumerated but decodes differently when looked up by name"#
+        ]
+    );
+}
+
+#[test]
 pub(crate) fn reads_checkpoints_sharing_records_with_the_head() {
     let directory = TestDirectory::new("reads-checkpoints");
     write_single_archive_repository(&directory);

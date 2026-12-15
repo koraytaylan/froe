@@ -10,6 +10,8 @@
 //! are *not* part of the property list, and node records store no values
 //! for them.
 
+use std::sync::Arc;
+
 use crate::content::list::uncounted_list_entries;
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
@@ -68,6 +70,48 @@ impl Template {
             .iter()
             .enumerate()
             .find(|(_, property)| property.name == name)
+    }
+}
+
+/// A cache-owned template with a separate name order for faster wide lookups.
+#[derive(Clone)]
+pub(crate) struct CachedTemplate {
+    pub(crate) template: Arc<Template>,
+    pub(crate) property_slots_by_name: Option<Arc<[usize]>>,
+}
+
+impl CachedTemplate {
+    pub(crate) fn new(template: Template) -> Self {
+        const LINEAR_LOOKUP_MAXIMUM: usize = 32;
+        let property_slots_by_name =
+            (template.properties.len() > LINEAR_LOOKUP_MAXIMUM).then(|| {
+                let mut slots: Vec<_> = (0..template.properties.len()).collect();
+                // The original slot breaks ties so a duplicate name still selects
+                // the first value in the on-disk property list.
+                slots.sort_unstable_by(|left, right| {
+                    template.properties[*left]
+                        .name
+                        .cmp(&template.properties[*right].name)
+                        .then_with(|| left.cmp(right))
+                });
+                Arc::from(slots)
+            });
+        Self {
+            template: Arc::new(template),
+            property_slots_by_name,
+        }
+    }
+
+    pub(crate) fn property_slot(&self, name: &str) -> Option<usize> {
+        let Some(slots) = &self.property_slots_by_name else {
+            return self.template.property_by_name(name).map(|(slot, _)| slot);
+        };
+        let properties = &self.template.properties;
+        let position = slots.partition_point(|&slot| properties[slot].name.as_str() < name);
+        slots
+            .get(position)
+            .copied()
+            .filter(|&slot| properties[slot].name == name)
     }
 }
 

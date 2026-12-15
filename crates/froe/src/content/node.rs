@@ -377,18 +377,31 @@ impl<'provider> NodeState<'provider> {
     /// literally named `jcr:primaryType` whose type is not a single NAME
     /// is stored as an ordinary property, and Java returns it.
     pub fn property(&self, name: &str) -> Result<Option<PropertyState>> {
-        let template = self.template()?;
+        if matches!(name, "jcr:primaryType" | "jcr:mixinTypes")
+            && let Some(property) =
+                Self::property_from_template_head(self.template()?.as_ref(), name)
+        {
+            return Ok(Some(property));
+        }
+        let (template, property_slot) = self.template_property_slot(name)?;
+        match property_slot {
+            None => Ok(None),
+            Some(property_index) => Ok(Some(self.property_at(&template, property_index)?)),
+        }
+    }
+
+    fn property_from_template_head(template: &Template, name: &str) -> Option<PropertyState> {
         if name == "jcr:primaryType"
             && let Some(primary_type) = &template.primary_type
         {
-            return Ok(Some(PropertyState {
+            return Some(PropertyState {
                 name: "jcr:primaryType".to_owned(),
                 property_type: PropertyType::Name,
                 values: PropertyValues::Single(PropertyValue::Name(primary_type.clone())),
-            }));
+            });
         }
         if name == "jcr:mixinTypes" && template.has_mixin_types {
-            return Ok(Some(PropertyState {
+            return Some(PropertyState {
                 name: "jcr:mixinTypes".to_owned(),
                 property_type: PropertyType::Name,
                 values: PropertyValues::Multiple(
@@ -399,12 +412,9 @@ impl<'provider> NodeState<'provider> {
                         .map(PropertyValue::Name)
                         .collect(),
                 ),
-            }));
+            });
         }
-        match template.property_by_name(name) {
-            None => Ok(None),
-            Some((property_index, _)) => Ok(Some(self.property_at(&template, property_index)?)),
-        }
+        None
     }
 
     /// The value records of the stored property `name`, in value order:
@@ -415,8 +425,8 @@ impl<'provider> NodeState<'provider> {
         &self,
         name: &str,
     ) -> Result<Option<Vec<RecordIdentifier>>> {
-        let template = self.template()?;
-        let Some((property_index, property)) = template.property_by_name(name) else {
+        let (template, property_slot) = self.template_property_slot(name)?;
+        let Some(property_index) = property_slot else {
             return Ok(None);
         };
         let list_identifier = self.property_list_identifier(&template)?;
@@ -426,7 +436,7 @@ impl<'provider> NodeState<'provider> {
             template.properties.len() as u64,
             property_index as u64,
         )?;
-        if !property.is_multiple {
+        if !template.properties[property_index].is_multiple {
             return Ok(Some(vec![value_identifier]));
         }
         let counted = read_counted_list(self.provider, value_identifier)?;
@@ -434,6 +444,11 @@ impl<'provider> NodeState<'provider> {
             Some(body) => uncounted_list_entries(self.provider, body, u64::from(counted.size))?,
             None => Vec::new(),
         }))
+    }
+
+    fn template_property_slot(&self, name: &str) -> Result<(Arc<Template>, Option<usize>)> {
+        self.provider
+            .template_property_slot(self.template_identifier()?, name)
     }
 
     /// Verifies every stored property of this node without materializing

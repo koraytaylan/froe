@@ -4,6 +4,58 @@
 
 use super::*;
 
+/// A wide property list with distinct values in reverse name order and
+/// a corrupt duplicate name in the last slot.
+pub(crate) fn write_wide_property_repository(directory: &TestDirectory) {
+    let uuid = data_segment_uuid(0x0003);
+    let mut segment = SegmentBuilder::new(uuid);
+    let identifier = |record_number| record_identifier_bytes(0, record_number);
+    let mut names = Vec::new();
+    let mut values = Vec::new();
+    let number_of_properties = 64u32;
+    for (slot, name_index) in (0..number_of_properties).rev().chain([0]).enumerate() {
+        let name_record = 100 + slot as u32 * 2;
+        let value_record = name_record + 1;
+        segment.add_record(
+            name_record,
+            TYPE_VALUE,
+            string_record(&format!("p-{name_index:02}")),
+        );
+        segment.add_record(
+            value_record,
+            TYPE_VALUE,
+            string_record(&format!("value-{slot}")),
+        );
+        names.extend(identifier(name_record));
+        values.extend(identifier(value_record));
+    }
+    segment.add_record(1, TYPE_LIST_BUCKET, names);
+    segment.add_record(2, TYPE_LIST_BUCKET, values);
+
+    let property_count = number_of_properties + 1;
+    let mut template = ((1u32 << 29) | property_count).to_be_bytes().to_vec();
+    template.extend(identifier(1));
+    template.extend(std::iter::repeat_n(1, property_count as usize)); // STRING
+    segment.add_record(3, TYPE_TEMPLATE, template);
+    let root = [identifier(4), identifier(3), identifier(2)].concat();
+    segment.add_record(4, TYPE_NODE, root);
+
+    segment.add_record(5, TYPE_VALUE, string_record("root"));
+    let super_root_template = [0u32.to_be_bytes().to_vec(), identifier(5)].concat();
+    segment.add_record(6, TYPE_TEMPLATE, super_root_template);
+    let super_root = [identifier(7), identifier(6), identifier(4)].concat();
+    segment.add_record(7, TYPE_NODE, super_root);
+
+    let mut archive = ArchiveBuilder::new();
+    archive.add_segment(uuid, segment.build());
+    let archive_name = "data00000a.tar";
+    write_repository(
+        &directory.path,
+        &[(archive_name.to_owned(), archive.build(archive_name))],
+        &[format!("{}:7 root 0", format_uuid(uuid))],
+    );
+}
+
 /// Builds one node record: its own stable identifier, its template, and
 /// whatever extra slots that template declares.
 pub(crate) type NodeRecordWriter<'writer> = dyn Fn(u32, u32, &[Vec<u8>]) -> Vec<u8> + 'writer;
