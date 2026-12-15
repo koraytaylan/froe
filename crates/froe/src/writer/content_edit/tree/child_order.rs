@@ -360,7 +360,10 @@ mod tests {
             ordered_child_names(&empty_order, vec!["x".to_owned(), "y".to_owned()]),
             ["x", "y"]
         );
-        assert_eq!(ordered_child_names(&order, Vec::new()), Vec::<String>::new());
+        assert_eq!(
+            ordered_child_names(&order, Vec::new()),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

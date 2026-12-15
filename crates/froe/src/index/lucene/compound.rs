@@ -234,8 +234,8 @@ mod tests {
     fn rejects_duplicate_entry() {
         let bytes = encode_toc(&[(".fdt", 0, 10), (".fdx", 10, 10), (".fdt", 20, 10)]);
         let mut reader = Reader::new(Cursor::new(&bytes), "_0.cfe", bytes.len() as u64);
-        let err = read_table_of_contents(&mut reader, 100)
-            .expect_err("duplicate entry must be rejected");
+        let err =
+            read_table_of_contents(&mut reader, 100).expect_err("duplicate entry must be rejected");
         assert!(
             matches!(err, LuceneReadError::Malformed { .. }),
             "unexpected error: {err:?}"

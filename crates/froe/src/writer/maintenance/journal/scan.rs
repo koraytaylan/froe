@@ -118,8 +118,7 @@ pub(in crate::writer::maintenance) fn scan_raw_journal(directory: &Path) -> Resu
 pub(in crate::writer::maintenance) fn scan_raw_journal_file(path: &Path) -> Result<RawJournal> {
     let path = path.to_owned();
     let (mut file, metadata) = open_regular_journal(&path)?;
-    let source_bytes =
-        crate::journal::read_bounded_journal_file(&mut file, &path, metadata.len())?;
+    let source_bytes = crate::journal::read_bounded_journal_file(&mut file, &path, metadata.len())?;
     let line_ends = index_lines(&source_bytes)?;
     Ok(RawJournal {
         path,

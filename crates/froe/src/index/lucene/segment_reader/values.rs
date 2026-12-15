@@ -215,8 +215,7 @@ fn read_sorted_set(
             .ok_or_else(|| input.malformed("a sorted-set address past its ordinals"))?;
         let mut set = Vec::with_capacity(slice.len());
         for &ordinal in slice {
-            if let Some(value) =
-                take_dictionary_value(input, &dictionary, ordinal, decoded_bytes)?
+            if let Some(value) = take_dictionary_value(input, &dictionary, ordinal, decoded_bytes)?
             {
                 set.push(value);
             }

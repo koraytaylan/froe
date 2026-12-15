@@ -795,9 +795,10 @@ mod tests {
         );
 
         let mut tree = EditTree::new(&segments, head).expect("new edit tree");
-        tree.root
-            .children
-            .insert("placed".to_owned(), EditedChild::Present(Box::new(placed_node)));
+        tree.root.children.insert(
+            "placed".to_owned(),
+            EditedChild::Present(Box::new(placed_node)),
+        );
         assert!(!tree.is_unchanged());
 
         let mut writer = RecordWriter::new(MemorySegments::default(), generation);

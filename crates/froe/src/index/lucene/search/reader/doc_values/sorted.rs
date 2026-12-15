@@ -891,14 +891,8 @@ mod tests {
         // One 1-byte bits=0 block with max block size (1 << 27) claims > MAX_SORTED_SET_ORDINALS
         // ordinals while satisfying ords.count <= index.count * binary.count.
         let oversized = MAX_SORTED_SET_ORDINALS + 1;
-        let producer = build_sorted_set_with_addresses(
-            1_000,
-            oversized,
-            1 << 27,
-            &[1u8],
-            100_000,
-            &[],
-        );
+        let producer =
+            build_sorted_set_with_addresses(1_000, oversized, 1 << 27, &[1u8], 100_000, &[]);
         let err = producer
             .sorted_set(0)
             .err()

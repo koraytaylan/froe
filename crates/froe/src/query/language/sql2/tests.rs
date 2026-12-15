@@ -646,7 +646,10 @@ impl TypeLookup for CountingLookup<'_, '_> {
     }
 }
 
-fn parse_with_counting(statement: &str, lookup: &CountingLookup<'_, '_>) -> Result<Statement, QueryError> {
+fn parse_with_counting(
+    statement: &str,
+    lookup: &CountingLookup<'_, '_>,
+) -> Result<Statement, QueryError> {
     let units: Vec<u16> = statement.encode_utf16().collect();
     parse_with(
         &units,
@@ -707,10 +710,7 @@ fn excessive_columns_are_refused_with_r_query_heap() {
     // `nt:file` has 3 wildcard columns, so `a` + 1365 * `*` = 4096 (ok),
     // `a` + 1366 * `*` = 4099 (refused) with only 1 `wildcard_columns` lookup.
     let lookup = CountingLookup::new(&root);
-    let ok_wildcards = format!(
-        "select [a], {} from [nt:file]",
-        vec!["*"; 1365].join(", ")
-    );
+    let ok_wildcards = format!("select [a], {} from [nt:file]", vec!["*"; 1365].join(", "));
     let Statement::Query(query) = parse_with_counting(&ok_wildcards, &lookup).expect("4096 cols")
     else {
         panic!("expected query");
@@ -719,10 +719,7 @@ fn excessive_columns_are_refused_with_r_query_heap() {
     assert_eq!(lookup.wildcard_count("nt:file"), 1);
 
     let lookup = CountingLookup::new(&root);
-    let over_wildcards = format!(
-        "select [a], {} from [nt:file]",
-        vec!["*"; 1366].join(", ")
-    );
+    let over_wildcards = format!("select [a], {} from [nt:file]", vec!["*"; 1366].join(", "));
     let err = parse_with_counting(&over_wildcards, &lookup).expect_err("4099 cols refused");
     assert_eq!(err.refusal, Some("R-query-heap"), "{err}");
     assert_eq!(lookup.wildcard_count("nt:file"), 1);
