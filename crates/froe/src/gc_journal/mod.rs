@@ -224,12 +224,52 @@ pub(crate) fn oak_optional_read_fallback<Value: Default>(
 
 pub(crate) const GC_JOURNAL_READ_BUFFER_BYTES: usize = 8 * 1024;
 
+fn open_regular_gc_journal_no_follow(gc_journal_path: &Path) -> std::io::Result<File> {
+    let link_metadata = std::fs::symlink_metadata(gc_journal_path)?;
+    if !link_metadata.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", gc_journal_path.display()),
+        ));
+    }
+    let mut open_options = std::fs::OpenOptions::new();
+    open_options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        open_options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = open_options.open(gc_journal_path)?;
+    let file_metadata = file.metadata()?;
+    if !file_metadata.file_type().is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", gc_journal_path.display()),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        if link_metadata.dev() != file_metadata.dev() || link_metadata.ino() != file_metadata.ino()
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "{} changed identity while opening",
+                    gc_journal_path.display()
+                ),
+            ));
+        }
+    }
+    Ok(file)
+}
+
 pub(crate) fn scan_gc_journal_lines(
     gc_journal_path: &Path,
     options: GarbageCollectionJournalReadOptions,
     mut consume_line: impl FnMut(&str),
 ) -> GarbageCollectionJournalReadResult<()> {
-    let mut file = File::open(gc_journal_path)?;
+    let mut file = open_regular_gc_journal_no_follow(gc_journal_path)?;
     let metadata_file_bytes = file.metadata()?.len();
     if metadata_file_bytes > options.maximum_file_bytes {
         return Err(GarbageCollectionJournalReadError::FileByteLimitExceeded {
@@ -671,6 +711,70 @@ mod tests {
             metadata_before
                 .modified()
                 .expect("modified time before read")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_and_non_regular_gc_log_are_rejected_without_hanging() {
+        use std::ffi::CString;
+        use std::os::unix::ffi::OsStrExt as _;
+
+        let directory = TestDirectory::new("non-regular-gc-log");
+        let outside = TestDirectory::new("non-regular-gc-log-outside");
+        let external = outside.path.join("external.log");
+        std::fs::write(&external, "100,20,30,4,5,6,root\n").expect("write external gc.log");
+
+        // 1. Symlinked gc.log: diagnostic reader returns InvalidInput, optional reader
+        // falls back to empty without reading the symlink target.
+        let symlink_path = directory.path.join("gc-link.log");
+        std::os::unix::fs::symlink(&external, &symlink_path).expect("create symlink");
+        let err = read_gc_journal_with_options(
+            &symlink_path,
+            GarbageCollectionJournalReadOptions::default(),
+        )
+        .expect_err("symlinked gc.log must fail with_options");
+        assert!(
+            matches!(
+                err,
+                GarbageCollectionJournalReadError::InputOutput(ref source)
+                    if source.kind() == std::io::ErrorKind::InvalidInput
+            ),
+            "unexpected error for symlinked gc.log: {err:?}"
+        );
+        assert_eq!(
+            read_gc_journal(&symlink_path).expect("optional fallback for symlinked gc.log"),
+            GarbageCollectionJournalEntry::empty(),
+            "optional reader must not read through symlinked gc.log"
+        );
+        assert_eq!(
+            read_all_gc_journal(&symlink_path).expect("optional read_all fallback"),
+            Vec::new()
+        );
+
+        // 2. Non-regular FIFO gc.log: rejected cleanly with InvalidInput without hanging.
+        let fifo_path = directory.path.join("gc-fifo.log");
+        let c_fifo = CString::new(fifo_path.as_os_str().as_bytes()).expect("fifo CString");
+        // SAFETY: `c_fifo` is a valid NUL-terminated path in an existing temp directory.
+        let rc = unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) };
+        assert_eq!(rc, 0, "mkfifo failed: {}", std::io::Error::last_os_error());
+
+        let fifo_err = read_gc_journal_with_options(
+            &fifo_path,
+            GarbageCollectionJournalReadOptions::default(),
+        )
+        .expect_err("FIFO gc.log must fail with_options without hanging");
+        assert!(
+            matches!(
+                fifo_err,
+                GarbageCollectionJournalReadError::InputOutput(ref source)
+                    if source.kind() == std::io::ErrorKind::InvalidInput
+            ),
+            "unexpected error for FIFO gc.log: {fifo_err:?}"
+        );
+        assert_eq!(
+            read_gc_journal(&fifo_path).expect("optional fallback for FIFO gc.log"),
+            GarbageCollectionJournalEntry::empty()
         );
     }
 
