@@ -43,13 +43,7 @@ pub(crate) fn export_delta(
         else {
             continue;
         };
-        // The diff reported the path at the pinned revision, so the
-        // node resolves; a missing node would mean the store violates
-        // the file protocol, and skipping it degrades the range to a
-        // removal rather than corrupting the merge.
-        let Some(node) = node_at_revision(repository, revision, &range.path)? else {
-            continue;
-        };
+        let node = replacement_node(repository, revision, &range.path)?;
         let mut offset_sink = DepthOffsetSink {
             inner: &mut sink,
             offset: path_depth(&range.path).saturating_sub(root_depth),
@@ -62,24 +56,39 @@ pub(crate) fn export_delta(
     Ok(written)
 }
 
-/// Resolves a content path at a specific head revision — the pinned
-/// counterpart of [`Repository::node_at_path`].
-pub(crate) fn node_at_revision<'repository>(
+/// Resolves the stored path the diff traversed at the pinned revision.
+fn replacement_node<'repository>(
     repository: &'repository Repository,
     revision: RecordIdentifier,
     path: &str,
-) -> froe::Result<Option<NodeState<'repository>>> {
+) -> froe::Result<NodeState<'repository>> {
     let super_root = repository.node(revision);
-    let Some(mut current) = super_root.child_node("root")? else {
-        return Ok(None);
+    let missing = || froe::Error::InvalidFormat {
+        details: format!("replacement path {path:?} is missing at revision {revision}"),
     };
+    let mut current = super_root.child_node("root")?.ok_or_else(missing)?;
     for name in path.split('/').filter(|segment| !segment.is_empty()) {
-        match current.child_node(name)? {
-            Some(child) => current = child,
-            None => return Ok(None),
+        if let Some(child) = current.child_node(name)? {
+            current = child;
+            continue;
+        }
+        // A map key containing a lone Java surrogate is stored with '?'
+        // under the hash of its original UTF-16 spelling. The diff saw
+        // the stored spelling while enumerating this parent.
+        let mut matching = current
+            .child_node_entries()?
+            .into_iter()
+            .filter(|(stored, _)| stored == name);
+        current = matching.next().ok_or_else(missing)?.1;
+        if matching.next().is_some() {
+            return Err(froe::Error::InvalidFormat {
+                details: format!(
+                    "replacement path {path:?} has multiple entries for {name:?} at revision {revision}"
+                ),
+            });
         }
     }
-    Ok(Some(current))
+    Ok(current)
 }
 
 /// A sink forwarding nodes into the delta sink with their `depth`

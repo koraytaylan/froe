@@ -20,11 +20,11 @@ fn namesake(writer: &mut RevisionWriter<'_>, value: &str) -> RecordIdentifier {
 
 fn content(
     writer: &mut RevisionWriter<'_>,
-    normal: RecordIdentifier,
+    (sibling_name, sibling): (&str, RecordIdentifier),
     java: Option<RecordIdentifier>,
     title: &str,
 ) -> RecordIdentifier {
-    let mut children = vec![("?abc".to_owned(), normal)];
+    let mut children = vec![(sibling_name.to_owned(), sibling)];
     if let Some(java) = java {
         children.push((JAVA_NAME.to_owned(), java));
     }
@@ -55,7 +55,7 @@ fn a_refresh_preserves_duplicate_rows_as_namesakes_are_added_changed_and_removed
     revise(&store, |writer| {
         let normal = namesake(writer, "normal");
         original = Some(normal);
-        content(writer, normal, None, "original")
+        content(writer, ("?abc", normal), None, "original")
     });
     let normal = original.expect("normal namesake was written");
     full_export(&store, root, depth, &output, None);
@@ -68,7 +68,7 @@ fn a_refresh_preserves_duplicate_rows_as_namesakes_are_added_changed_and_removed
     ] {
         revise(&store, |writer| {
             let java = java_value.map(|value| namesake(writer, value));
-            content(writer, normal, java, title)
+            content(writer, ("?abc", normal), java, title)
         });
         let revision = full_export(&store, root, depth, &reference, None);
         let outcome = refresh(&store, root, depth, &output);
@@ -107,4 +107,55 @@ fn a_refresh_preserves_duplicate_rows_as_namesakes_are_added_changed_and_removed
         };
         assert_eq!(shallow_outcome, expected);
     }
+}
+
+#[test]
+fn a_refresh_resolves_a_unique_java_child_and_its_descendants() {
+    let directory = TestDirectory::new("unique-java-child");
+    let store = directory.store();
+    let output = directory.export();
+    let reference = directory.path.join("reference");
+    let root = "/content";
+    let write_revision = |values: Option<(&str, &str)>| {
+        revise(&store, |writer| {
+            let other = writer.leaf(&[]);
+            let java = values.map(|(label, value)| {
+                let value = writer.property("value", PropertyType::String, value);
+                let nested = writer.leaf(&[value]);
+                let label = writer.property("label", PropertyType::String, label);
+                writer.child("nested", nested, &[label])
+            });
+            content(writer, ("other", other), java, "parent")
+        });
+    };
+    write_revision(None);
+    full_export(&store, root, None, &output, None);
+
+    for (label, value, replaced_nodes) in [
+        ("first", "original", 2),
+        ("second", "original", 1),
+        ("second", "updated", 1),
+    ] {
+        write_revision(Some((label, value)));
+        let revision = full_export(&store, root, None, &reference, None);
+        let outcome = refresh(&store, root, None, &output);
+        assert_eq!(node_rows(&output), node_rows(&reference));
+        assert_eq!(property_rows(&output), property_rows(&reference));
+        assert_eq!(
+            outcome,
+            ParquetRefresh::Refreshed {
+                revision,
+                ranges: 1,
+                nodes: replaced_nodes,
+            }
+        );
+    }
+    let repository = froe::store::Repository::open(&store).expect("open");
+    assert!(
+        repository
+            .node_at_path("/content/parent/?abc")
+            .expect("hashed lookup")
+            .is_none(),
+        "the stored spelling must miss the Java key in this fixture"
+    );
 }
