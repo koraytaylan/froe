@@ -1,7 +1,10 @@
 use std::time::Instant;
 
 use super::*;
-use crate::query::model::ast::work;
+use crate::java_hash::JavaHashed;
+use crate::query::model::ast::{
+    Column, Join, JoinType, Operator, QueryOptions, Selector, Source, work,
+};
 use crate::query::model::values::{PropertyType, PropertyValue, Value};
 
 fn eq_one(index: usize) -> Constraint {
@@ -200,10 +203,7 @@ fn simplify_and_internal_init_refuse_colliding_large_literal_comparisons_in_or_a
         operand2: colliding_str_operand(bits, 10, &padding),
     };
     let children: Vec<Constraint> = (0..200).map(make_cmp).collect();
-    assert_eq!(
-        children[0].java_hash_code(),
-        children[1].java_hash_code()
-    );
+    assert_eq!(children[0].java_hash_code(), children[1].java_hash_code());
 
     // 1. Direct simplify on OR and AND of colliding large-literal comparisons.
     for expr in [
@@ -250,4 +250,100 @@ fn simplify_and_internal_init_refuse_colliding_large_literal_comparisons_in_or_a
         assert_eq!(err.refusal, Some(STACK_DEPTH));
         assert!(started.elapsed().as_secs_f64() < 2.0);
     }
+}
+
+fn make_selector(name: &str) -> Source {
+    Source::Selector(Selector {
+        node_type: "nt:base".to_owned(),
+        node_type_name: Some("nt:base".to_owned()),
+        selector_name: name.to_owned(),
+        matches_all_types: true,
+        is_mixin: false,
+        supertypes: GenericJavaHashSet::new(),
+        primary_types: GenericJavaHashSet::new(),
+        mixin_types: GenericJavaHashSet::new(),
+    })
+}
+
+fn make_chain_query(names: &[String], last_condition_selector: Option<&str>) -> Statement {
+    let mut source = make_selector(&names[0]);
+    for i in 1..names.len() {
+        let parent = if i + 1 == names.len()
+            && let Some(override_name) = last_condition_selector
+        {
+            override_name.to_owned()
+        } else {
+            names[i - 1].clone()
+        };
+        source = Source::Join(Box::new(Join {
+            left: source,
+            right: make_selector(&names[i]),
+            join_type: JoinType::Inner,
+            condition: JoinCondition::ChildNode {
+                child: names[i].clone(),
+                parent,
+            },
+        }));
+    }
+    Statement::Query(Query {
+        columns: vec![Column {
+            selector_name: names[names.len() - 1].clone(),
+            property_name: JavaText::from("jcr:path"),
+            column_name: JavaText::from("jcr:path"),
+            facet: false,
+        }],
+        source,
+        constraint: Some(Constraint::Comparison {
+            operand1: DynamicOperand::PropertyValue {
+                selector_name: names[names.len() - 1].clone(),
+                property_name: JavaText::from("p"),
+                property_type: None,
+            },
+            operator: Operator::Equal,
+            operand2: StaticOperand::BindVariable("v".to_owned()),
+        }),
+        orderings: Vec::new(),
+        distinct: false,
+        explain: false,
+        measure: false,
+        internal: false,
+        options: QueryOptions::default(),
+        statement: JavaText::from("select * from [nt:base]"),
+        limit: None,
+        offset: None,
+    })
+}
+
+#[test]
+fn init_binds_2000_selector_source_linearly_and_preserves_selector_errors() {
+    on_sized_thread(|| {
+        let names: Vec<String> = (0..2_000).map(|i| format!("s{i}")).collect();
+        let mut statement = make_chain_query(&names, None);
+        let started = Instant::now();
+        let done = init(&mut statement).expect("2000 selectors bind");
+        assert!(
+            started.elapsed().as_secs_f64() < 1.0,
+            "2000-selector init took {:?}",
+            started.elapsed()
+        );
+        assert_eq!(done[0].selector_names, names);
+        assert_eq!(done[0].bind_variable_names, vec!["v".to_owned()]);
+
+        let mut dup_names = names.clone();
+        dup_names[1_999] = "s0".to_owned();
+        let mut dup_stmt = make_chain_query(&dup_names, None);
+        let dup_err = init(&mut dup_stmt).expect_err("duplicate selector must fail");
+        assert_eq!(dup_err.java_class, ILLEGAL_ARGUMENT);
+        assert_eq!(
+            dup_err.message.lossy(),
+            "Two selectors with the same name: s0"
+        );
+
+        let mut unknown_stmt = make_chain_query(&names, Some("missing"));
+        let unknown_err = init(&mut unknown_stmt).expect_err("unknown selector must fail");
+        assert_eq!(unknown_err.java_class, ILLEGAL_ARGUMENT);
+        assert_eq!(unknown_err.message.lossy(), "Unknown selector: missing");
+        Ok(())
+    })
+    .expect("test thread");
 }
