@@ -21,6 +21,7 @@
 //! file before anything is allocated.
 
 use std::io::{Read, Seek};
+use std::ops::ControlFlow;
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
@@ -47,6 +48,9 @@ const PATH_FIELD: &str = ":path";
 
 /// The longest term or field name read.
 const NAME_BOUND: usize = 64 * 1024;
+
+/// Maximum `document_frequency` accepted before decoding `.doc`.
+const MAX_DOCUMENT_FREQUENCY: i32 = 134_217_728;
 
 /// The stored `:path` of up to `limit` live documents whose field `field`
 /// holds `term`, in index order; empty when the definition has no `:data`
@@ -121,6 +125,9 @@ fn paths_for_term(
     term: &[u8],
     limit: usize,
 ) -> Result<Vec<String>, SearchError> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
     let fields = leaf.field_infos();
     let Some(field_info) = fields.by_name(field) else {
         return Ok(Vec::new());
@@ -135,34 +142,52 @@ fn paths_for_term(
     let Some(found) = found else {
         return Ok(Vec::new());
     };
-    let documents = read_documents(
-        &mut leaf.files().required(".doc")?,
-        &found,
-        has_frequencies(field_info),
-    )
-    .map_err(from_lucene)?;
+    validate_document_frequency(".tim", found.document_frequency, leaf.max_doc())
+        .map_err(from_lucene)?;
     let Some(path_number) = fields.by_name(PATH_FIELD).map(|info| info.info.number) else {
         return Ok(Vec::new());
     };
     let mut paths = Vec::new();
-    for document in documents {
-        if paths.len() >= limit {
-            break;
-        }
-        if !leaf.is_live(document) {
-            continue;
-        }
-        let stored = leaf.document(document)?;
-        let path = stored
-            .fields
-            .into_iter()
-            .find_map(|(number, value)| match value {
-                StoredValue::Text(text) if number == path_number => Some(text),
-                _ => None,
-            });
-        if let Some(path) = path {
-            paths.push(path);
-        }
+    let mut doc_reader = leaf.files().required(".doc")?;
+    let mut document_error = None;
+    visit_documents(
+        &mut doc_reader,
+        &found,
+        has_frequencies(field_info),
+        leaf.max_doc(),
+        |document| {
+            if paths.len() >= limit {
+                return Ok(ControlFlow::Break(()));
+            }
+            if !leaf.is_live(document) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            let stored = match leaf.document(document) {
+                Ok(stored) => stored,
+                Err(error) => {
+                    document_error = Some(error);
+                    return Ok(ControlFlow::Break(()));
+                }
+            };
+            let path = stored
+                .fields
+                .into_iter()
+                .find_map(|(number, value)| match value {
+                    StoredValue::Text(text) if number == path_number => Some(text),
+                    _ => None,
+                });
+            if let Some(path) = path {
+                paths.push(path);
+                if paths.len() >= limit {
+                    return Ok(ControlFlow::Break(()));
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        },
+    )
+    .map_err(from_lucene)?;
+    if let Some(error) = document_error {
+        return Err(error);
     }
     Ok(paths)
 }
@@ -481,15 +506,46 @@ fn decode_term(
     None
 }
 
-/// The term's document numbers from `.doc`: whole packed blocks, then the
-/// `VInt` tail.
-fn read_documents<Source: Read + Seek>(
+/// Validates that `document_frequency` is positive and within `max_doc` and
+/// [`MAX_DOCUMENT_FREQUENCY`].
+fn validate_document_frequency(
+    file: &str,
+    document_frequency: i32,
+    max_doc: i32,
+) -> LuceneResult<usize> {
+    if document_frequency <= 0 {
+        return Err(LuceneReadError::Malformed {
+            file: file.to_owned(),
+            offset: 0,
+            details: format!("non-positive document frequency {document_frequency}"),
+        });
+    }
+    let bound = max_doc.clamp(0, MAX_DOCUMENT_FREQUENCY);
+    if document_frequency > bound {
+        return Err(LuceneReadError::ImplausibleLength {
+            file: file.to_owned(),
+            offset: 0,
+            length: u64::try_from(document_frequency).unwrap_or(u64::MAX),
+            bound: u64::try_from(bound).unwrap_or(0),
+        });
+    }
+    Ok(usize::try_from(document_frequency).unwrap_or(0))
+}
+
+/// Streams the term's document numbers from `.doc` to `visitor`: whole
+/// packed blocks, then the `VInt` tail, stopping early on
+/// `ControlFlow::Break`.
+fn visit_documents<Source: Read + Seek>(
     reader: &mut Reader<Source>,
     found: &FoundTerm,
     frequencies: bool,
-) -> LuceneResult<Vec<i32>> {
+    max_doc: i32,
+    mut visitor: impl FnMut(i32) -> LuceneResult<ControlFlow<()>>,
+) -> LuceneResult<()> {
+    let total = validate_document_frequency(reader.file_name(), found.document_frequency, max_doc)?;
     if let Some(document) = found.singleton {
-        return Ok(vec![document]);
+        let _ = visitor(document)?;
+        return Ok(());
     }
     read_codec_header(reader, "Lucene41PostingsWriterDoc", 0, 1)?;
     // `ForUtil`'s table: per width, `PACKED` or `PACKED_SINGLE_BLOCK`,
@@ -504,19 +560,36 @@ fn read_documents<Source: Read + Seek>(
         },
     )?;
     reader.seek(found.document_start)?;
-    let total = usize::try_from(found.document_frequency).unwrap_or(0);
-    let mut documents = Vec::with_capacity(total.min(1 << 20));
+    let full_blocks = total / BLOCK_SIZE;
+    let tail_docs = total % BLOCK_SIZE;
+    let block_min_bytes = if frequencies { 4u64 } else { 2u64 };
+    let min_bytes = (full_blocks as u64)
+        .saturating_mul(block_min_bytes)
+        .saturating_add(tail_docs as u64);
+    let remaining = reader.remaining()?;
+    if min_bytes > remaining {
+        return Err(LuceneReadError::Truncated {
+            file,
+            offset: found.document_start,
+            needed: min_bytes,
+            remaining,
+        });
+    }
+    let mut visited = 0usize;
     let mut last = 0i32;
-    while total - documents.len() >= BLOCK_SIZE {
+    while total - visited >= BLOCK_SIZE {
         for delta in read_packed_block(reader, &formats)? {
             last = last.wrapping_add(delta);
-            documents.push(last);
+            visited += 1;
+            if visitor(last)?.is_break() {
+                return Ok(());
+            }
         }
         if frequencies {
             read_packed_block(reader, &formats)?;
         }
     }
-    while documents.len() < total {
+    while visited < total {
         let code = reader.read_variable_int()?;
         let delta = if frequencies {
             if code & 1 == 0 {
@@ -527,9 +600,12 @@ fn read_documents<Source: Read + Seek>(
             code
         };
         last = last.wrapping_add(delta);
-        documents.push(last);
+        visited += 1;
+        if visitor(last)?.is_break() {
+            return Ok(());
+        }
     }
-    Ok(documents)
+    Ok(())
 }
 
 /// `ForUtil.readBlock`: the all-equal escape, or 128 values at the width
@@ -554,11 +630,111 @@ fn read_packed_block<Source: Read + Seek>(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
+    use std::collections::BTreeMap;
+    use std::io::{Cursor, Write};
+    use std::ops::ControlFlow;
 
-    use super::{FoundTerm, TermShape, decode_term, read_documents};
+    use super::{
+        FoundTerm, MAX_DOCUMENT_FREQUENCY, TermShape, decode_term, paths_for_term, visit_documents,
+    };
+    use crate::external_sort::{RunLocation, SortBudget};
+    use crate::index::lucene::SegmentEntry;
     use crate::index::lucene::codec::data_output::CodecOutput;
-    use crate::index::lucene::read::Reader;
+    use crate::index::lucene::codec::postings::IndexOptions;
+    use crate::index::lucene::codec::segment_info::SegmentDirectory;
+    use crate::index::lucene::compound::read_table_of_contents;
+    use crate::index::lucene::read::{LuceneReadError, Reader};
+    use crate::index::lucene::search::api::SearchError;
+    use crate::index::lucene::search::reader::segment::{
+        CompositeSegments, MemoryDirectory, SegmentReader,
+    };
+    use crate::index::lucene::writer::{
+        Document, Field, LuceneIndexWriter, SegmentCodec, StoredValue, Token,
+    };
+
+    #[derive(Default)]
+    struct Collected(BTreeMap<String, Vec<u8>>);
+
+    impl SegmentDirectory for Collected {
+        fn write_file(
+            &mut self,
+            name: &str,
+            write: &mut dyn FnMut(&mut dyn Write) -> crate::error::Result<()>,
+        ) -> crate::error::Result<()> {
+            let mut bytes = Vec::new();
+            write(&mut bytes)?;
+            self.0.insert(name.to_owned(), bytes);
+            Ok(())
+        }
+    }
+
+    fn write_doc_header_and_forutil() -> (CodecOutput<Vec<u8>>, u64) {
+        let mut doc = CodecOutput::new(Vec::new());
+        doc.write_header("Lucene41PostingsWriterDoc", 0)
+            .expect("header");
+        // ForUtil table: PackedInts version 1, then 32 FORMAT_PACKED entries.
+        doc.write_vint(1).expect("packed ints version");
+        for bits in 1..=32 {
+            doc.write_vint(bits - 1).expect("format");
+        }
+        let doc_start = doc.position();
+        (doc, doc_start)
+    }
+
+    fn unpack_segment(label: &str, doc_count: usize) -> (MemoryDirectory, SegmentEntry) {
+        let runs = std::env::temp_dir().join(format!(
+            "froe-term-lookup-{label}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&runs).expect("scratch dir");
+        let mut writer = LuceneIndexWriter::new(
+            Collected::default(),
+            RunLocation::new(&runs, label),
+            SortBudget::of_bytes(1 << 20),
+        )
+        .with_codec(SegmentCodec::Oak);
+        for i in 0..doc_count {
+            let mut path_field = Field::stored(":path", StoredValue::Text(format!("/n{i}")));
+            path_field.omit_norms = true;
+            let mut term_field = Field::indexed(
+                "f",
+                IndexOptions::Documents,
+                vec![Token::new(b"shared".to_vec(), 1, 0, 6)],
+            );
+            term_field.omit_norms = true;
+            writer
+                .add_document(&Document::new().with(path_field).with(term_field))
+                .expect("add");
+        }
+        let (collected, _) = writer.finish().expect("finish");
+        let _ = std::fs::remove_dir_all(&runs);
+
+        let dir = MemoryDirectory { files: collected.0 };
+        let composite = CompositeSegments::open(&dir)
+            .expect("commit")
+            .expect("some commit");
+        let mut entry = composite.leaves()[0].entry().clone();
+        let cfe = dir.files.get("_0.cfe").expect(".cfe");
+        let cfs = dir.files.get("_0.cfs").expect(".cfs");
+        let toc = read_table_of_contents(
+            &mut Reader::new(Cursor::new(cfe), "_0.cfe", cfe.len() as u64),
+            cfs.len() as i64,
+        )
+        .expect("toc");
+        let mut loose = BTreeMap::new();
+        let mut si_files = Vec::new();
+        for toc_entry in &toc.entries {
+            let full_name = format!("_0{}", toc_entry.name);
+            let start = usize::try_from(toc_entry.offset).expect("offset");
+            let len = usize::try_from(toc_entry.length).expect("len");
+            loose.insert(full_name.clone(), cfs[start..start + len].to_vec());
+            si_files.push(full_name);
+        }
+        entry.info.compound = false;
+        entry.info.files = si_files;
+        (MemoryDirectory { files: loose }, entry)
+    }
 
     #[test]
     fn decode_term_rejects_huge_long_count_and_ttf_overflow() {
@@ -585,15 +761,7 @@ mod tests {
 
     #[test]
     fn read_documents_uses_unsigned_shift_for_tail_doc_deltas() {
-        let mut doc = CodecOutput::new(Vec::new());
-        doc.write_header("Lucene41PostingsWriterDoc", 0)
-            .expect("header");
-        // ForUtil table: PackedInts version 1, then 32 FORMAT_PACKED entries.
-        doc.write_vint(1).expect("packed ints version");
-        for bits in 1..=32 {
-            doc.write_vint(bits - 1).expect("format");
-        }
-        let doc_start = doc.position();
+        let (mut doc, doc_start) = write_doc_header_and_forutil();
         // code = -1 as i32 (0xFFFF_FFFF): odd (no freq), unsigned >> 1 == i32::MAX
         doc.write_vint(-1).expect("code");
         let bytes = doc.into_inner();
@@ -603,7 +771,147 @@ mod tests {
             document_start: doc_start,
             singleton: None,
         };
-        let docs = read_documents(&mut reader, &found, true).expect("reads");
+        let mut docs = Vec::new();
+        visit_documents(&mut reader, &found, true, i32::MAX, |d| {
+            docs.push(d);
+            Ok(ControlFlow::Continue(()))
+        })
+        .expect("reads");
         assert_eq!(docs, vec![i32::MAX]);
+    }
+
+    #[test]
+    fn visit_documents_rejects_out_of_bounds_doc_freq_and_truncated_width_zero_streams() {
+        // Non-positive document_frequency is rejected before touching `.doc`.
+        let mut empty = Reader::new(Cursor::new(&[][..]), "_0.doc", 0);
+        for bad in [0, -5] {
+            let found = FoundTerm {
+                document_frequency: bad,
+                document_start: 0,
+                singleton: None,
+            };
+            let err = visit_documents(&mut empty, &found, false, 10, |_| {
+                Ok(ControlFlow::Continue(()))
+            })
+            .expect_err("reject non-positive doc freq");
+            assert!(matches!(err, LuceneReadError::Malformed { .. }), "{err}");
+        }
+
+        // document_frequency > max_doc and > MAX_DOCUMENT_FREQUENCY are rejected before `.doc`.
+        for (df, max_doc) in [(11, 10), (MAX_DOCUMENT_FREQUENCY + 1, i32::MAX)] {
+            let found = FoundTerm {
+                document_frequency: df,
+                document_start: 0,
+                singleton: None,
+            };
+            let err = visit_documents(&mut empty, &found, false, max_doc, |_| {
+                Ok(ControlFlow::Continue(()))
+            })
+            .expect_err("reject oversized doc freq");
+            assert!(
+                matches!(err, LuceneReadError::ImplausibleLength { .. }),
+                "{err}"
+            );
+        }
+
+        // Truncated width-0 `.doc` stream (only 1 block of 2 bytes when df = 256 needs >= 4 bytes).
+        let (mut doc, doc_start) = write_doc_header_and_forutil();
+        doc.write_byte(0).expect("width 0");
+        doc.write_vint(1).expect("all equal delta");
+        let bytes = doc.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.doc", bytes.len() as u64);
+        let found = FoundTerm {
+            document_frequency: 256,
+            document_start: doc_start,
+            singleton: None,
+        };
+        let err = visit_documents(&mut reader, &found, false, 256, |_| {
+            Ok(ControlFlow::Continue(()))
+        })
+        .expect_err("reject truncated width-0 stream");
+        assert!(matches!(err, LuceneReadError::Truncated { .. }), "{err}");
+
+        // Frequencies = true needs >= 4 bytes per full block; 3 bytes must be rejected.
+        let (mut doc, doc_start) = write_doc_header_and_forutil();
+        doc.write_byte(0).expect("width 0");
+        doc.write_vint(1).expect("delta");
+        doc.write_byte(0).expect("partial freq block");
+        let bytes = doc.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.doc", bytes.len() as u64);
+        let found = FoundTerm {
+            document_frequency: 128,
+            document_start: doc_start,
+            singleton: None,
+        };
+        let err = visit_documents(&mut reader, &found, true, 128, |_| {
+            Ok(ControlFlow::Continue(()))
+        })
+        .expect_err("reject truncated freq block");
+        assert!(matches!(err, LuceneReadError::Truncated { .. }), "{err}");
+
+        // Tail docs need >= 1 byte each; 2 bytes cannot hold 3 tail docs.
+        let (mut doc, doc_start) = write_doc_header_and_forutil();
+        doc.write_byte(1).expect("tail 1");
+        doc.write_byte(1).expect("tail 2");
+        let bytes = doc.into_inner();
+        let mut reader = Reader::new(Cursor::new(&bytes), "_0.doc", bytes.len() as u64);
+        let found = FoundTerm {
+            document_frequency: 3,
+            document_start: doc_start,
+            singleton: None,
+        };
+        let err = visit_documents(&mut reader, &found, false, 3, |_| {
+            Ok(ControlFlow::Continue(()))
+        })
+        .expect_err("reject truncated tail");
+        assert!(matches!(err, LuceneReadError::Truncated { .. }), "{err}");
+    }
+
+    #[test]
+    fn paths_for_term_rejects_doc_freq_above_max_doc_in_segment_reader() {
+        let (dir_five, _) = unpack_segment("max-doc-5", 5);
+        let five_tim = dir_five.files.get("_0.tim").expect(".tim").clone();
+        let (mut dir, entry) = unpack_segment("max-doc-3", 3);
+        // Transplant `.tim` whose `shared` term has document_frequency = 5 into a 3-doc segment,
+        // and clear `.doc` to prove `paths_for_term` rejects before decoding `.doc`.
+        dir.files.insert("_0.tim".to_owned(), five_tim);
+        dir.files.insert("_0.doc".to_owned(), Vec::new());
+        let leaf = SegmentReader::open(&dir, &entry, 0).expect("segment reader");
+        let err = paths_for_term(&leaf, "f", b"shared", 10).expect_err("reject df > max_doc");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
+    }
+
+    #[test]
+    fn paths_for_term_stops_early_and_handles_zero_limit() {
+        let (mut dir, entry) = unpack_segment("early-stop", 200);
+        // Corrupt the second block / tail of `.doc` by truncating `.doc` right after the
+        // first 128-doc block + 128-doc freq/tail margin? Wait: if we truncate `.doc`,
+        // the `min_bytes` check for all 200 docs would fire before streaming. Instead,
+        // corrupt the bytes *inside* the second half of `.doc` (beyond the first block)
+        // so `min_bytes` passes but reading past block 1 would fail with Invalid/Malformed!
+        {
+            let doc_bytes = dir.files.get_mut("_0.doc").expect(".doc");
+            let len = doc_bytes.len();
+            // Overwrite the last 10 bytes (tail VInts) with invalid continuation bytes (0x80)
+            // so reading to the end would fail with MalformedVariableInteger.
+            for byte in &mut doc_bytes[len - 10..] {
+                *byte = 0x80;
+            }
+        }
+        let leaf = SegmentReader::open(&dir, &entry, 0).expect("segment reader");
+        // limit == 0 returns empty cleanly without touching `.doc`.
+        assert_eq!(
+            paths_for_term(&leaf, "f", b"shared", 0).expect("limit 0"),
+            Vec::<String>::new()
+        );
+        // limit == 3 collects the first 3 live paths from block 1 and stops before reading
+        // the corrupted tail!
+        assert_eq!(
+            paths_for_term(&leaf, "f", b"shared", 3).expect("limit 3"),
+            vec!["/n0", "/n1", "/n2"]
+        );
+        // Asking for all 200 hits reaches the corrupted tail and fails.
+        let err = paths_for_term(&leaf, "f", b"shared", 200).expect_err("reaches corrupted tail");
+        assert!(matches!(err, SearchError::Corrupt(_)), "{err:?}");
     }
 }
