@@ -4,6 +4,7 @@
 use super::super::{QueryOptions, Traversal};
 use super::*;
 use crate::hashing::utf16_string_hash;
+use crate::java_hash::{GenericJavaHashSet, JavaHashed};
 use crate::java_number::BigDecimal;
 use crate::query::model::values::{BinaryReference, Value};
 
@@ -642,4 +643,80 @@ fn hashes_run_over_utf16_units() {
     assert_eq!(constraint.java_hash_code(), expected);
     let not = Constraint::Not(Box::new(exists("s", "\u{1F600}")));
     assert_eq!(not.java_hash_code(), hash(&not.to_string()));
+}
+
+#[test]
+fn deep_nested_not_hashes_and_renders_linearly() {
+    let mut node = Constraint::Comparison {
+        operand1: DynamicOperand::PropertyValue {
+            selector_name: "s".into(),
+            property_name: "p".into(),
+            property_type: None,
+        },
+        operator: Operator::Equal,
+        operand2: StaticOperand::Literal(PropertyValue::single(PropertyType::Long, Value::Long(1))),
+    };
+    for _ in 0..2_500 {
+        node = Constraint::Not(Box::new(node));
+    }
+    work::take();
+    let started = std::time::Instant::now();
+    let hash = node.java_hash_code();
+    let ops_hash = work::take();
+    let text = node.java_text();
+    let ops_text = work::take();
+
+    assert_eq!(hash, text.hash_code());
+    assert!(ops_hash <= 3_000, "unexpected hash ops: {ops_hash}");
+    assert!(ops_text <= 3_000, "unexpected text ops: {ops_text}");
+    assert!(started.elapsed().as_secs_f64() < 1.0);
+    assert!(constraint_needs_parentheses(&node));
+}
+
+#[test]
+fn in_constraint_equality_handles_empty_duplicates_and_large_sets() {
+    let prop = property("s", "p");
+    let make_in = |values: Vec<StaticOperand>| Constraint::In {
+        operand1: prop.clone(),
+        operand2: values,
+    };
+
+    let empty = make_in(Vec::new());
+    let single = make_in(vec![long(1)]);
+    assert!(empty.java_equals(&make_in(Vec::new())));
+    assert!(!empty.java_equals(&single));
+    assert!(!single.java_equals(&empty));
+    assert_eq!(empty.java_hash_code(), prop.java_hash_code());
+
+    let first: Vec<StaticOperand> = (0..100).map(long).chain(Some(long(42))).collect();
+    let reversed: Vec<StaticOperand> = (0..100).rev().map(long).collect();
+    let modified: Vec<StaticOperand> = (1..=100).map(long).collect();
+    let c1 = make_in(first);
+    let c2 = make_in(reversed);
+    let c3 = make_in(modified);
+    assert!(c1.java_equals(&c2));
+    assert!(!c1.java_equals(&c3));
+    assert_eq!(c1.java_hash_code(), c2.java_hash_code());
+}
+
+#[test]
+fn operand_strong_hash_and_constraint_work_units_distinguish_collisions_and_scale() {
+    let make_str = |bits: usize| {
+        let mut s = String::with_capacity(20);
+        for bit in 0..10 {
+            s.push_str(if (bits >> bit) & 1 == 0 { "Aa" } else { "BB" });
+        }
+        string(&s)
+    };
+    let a = make_str(0);
+    let b = make_str(1);
+    assert_eq!(a.java_hash_code(), b.java_hash_code());
+    assert_ne!(operand_strong_hash(&a), operand_strong_hash(&b));
+
+    let large = Constraint::Comparison {
+        operand1: property("s", "p"),
+        operator: Operator::Equal,
+        operand2: string(&"x".repeat(4096)),
+    };
+    assert!(constraint_work_units(&large) > 4096);
 }
