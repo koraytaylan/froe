@@ -804,7 +804,10 @@ mod tests {
         let entries = parser.read_simple_dictionary().unwrap();
         assert_eq!(entries.len(), 50_001);
         assert_eq!(entries[0].0, "ItalicAngle");
-        assert_eq!(entries[0].1[0].float_value().unwrap(), 12.5);
+        assert_eq!(
+            entries[0].1[0].float_value().unwrap().to_bits(),
+            12.5_f32.to_bits()
+        );
         assert_eq!(entries[1].0, "k0");
         assert_eq!(entries[1].1[0].int_value().unwrap(), 999_999);
         assert_eq!(entries[50_000].0, "k49999");
