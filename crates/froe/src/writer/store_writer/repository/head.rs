@@ -25,7 +25,9 @@ impl WritableRepository {
         self.lock_write_state().head
     }
 
-    /// Compare-and-set of the head. Returns whether the head moved.
+    /// Moves the in-memory head without flushing. A separate flush can
+    /// publish a different caller's head. For a durable conditional commit
+    /// use [`Self::compare_and_flush_head`].
     pub fn compare_and_set_head(
         &self,
         expected: RecordIdentifier,

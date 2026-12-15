@@ -383,6 +383,28 @@ impl WritableRepository {
         Ok(())
     }
 
+    /// Publishes a new head only if the in-memory head still equals
+    /// `expected`. Returns `Ok(false)` on conflict. A successful publication
+    /// is durable before another caller can move or observe the new head.
+    pub fn compare_and_flush_head(
+        &self,
+        expected: RecordIdentifier,
+        new_head: RecordIdentifier,
+    ) -> Result<bool> {
+        let mut state = self.lock_write_state();
+        if state.head != expected {
+            return Ok(false);
+        }
+        state.head = new_head;
+        if let Err(error) = self.flush_locked(&mut state) {
+            // The expected head may itself be a pending low-level write.
+            // Never discard that earlier caller's work on our failure.
+            state.head = expected;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
     /// Flushes with Oak's durability ordering: archive fsync first, then
     /// — only when the head moved since the last flush — one appended
     /// journal line, fdatasynced. Pending segment bytes are forced to
@@ -391,7 +413,10 @@ impl WritableRepository {
     /// If the entry would exceed the journal size limit, the in-memory
     /// head returns to the last durable head when one exists.
     pub fn flush(&self) -> Result<()> {
-        let mut state = self.lock_write_state();
+        self.flush_locked(&mut self.lock_write_state())
+    }
+
+    fn flush_locked(&self, state: &mut WriteState) -> Result<()> {
         let head_moved = state.persisted_head != Some(state.head);
         let finalized_session_certificate = if self.seal_archive_before_head && head_moved {
             // Cleanup is an offline maintenance transaction. Its newly

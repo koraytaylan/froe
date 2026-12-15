@@ -226,3 +226,38 @@ fn flush_does_not_write_separator_when_pre_write_recertify_fails_on_substituted_
         "journal must remain untouched after close"
     );
 }
+
+#[test]
+fn conditional_publication_does_not_roll_back_someone_elses_pending_head() {
+    let directory = TestDirectory::new("conditional-flush");
+    let store = WritableRepository::open(&directory.path).unwrap();
+    store.flush().unwrap();
+    let durable = store.head();
+    let first = write_empty_child_head(&store, "first");
+    let second = write_empty_child_head(&store, "second");
+    assert!(store.compare_and_set_head(durable, first));
+    assert!(!store.compare_and_flush_head(durable, second).unwrap());
+    let journal = std::fs::OpenOptions::new()
+        .write(true)
+        .open(directory.path.join("journal.log"))
+        .unwrap();
+    let original_len = journal.metadata().unwrap().len();
+    journal.set_len(crate::journal::MAX_JOURNAL_BYTES).unwrap();
+    assert!(store.compare_and_flush_head(first, second).is_err());
+    assert_eq!(store.head(), first);
+    assert!(
+        store.flush().is_err(),
+        "the pending revision still needs space"
+    );
+    assert_eq!(store.head(), durable);
+    journal.set_len(original_len).unwrap();
+    assert!(store.compare_and_flush_head(durable, first).unwrap());
+    assert!(!store.compare_and_flush_head(durable, second).unwrap());
+    store.close().unwrap();
+    assert_eq!(
+        Repository::open_regular(&directory.path)
+            .unwrap()
+            .head_record_identifier(),
+        first
+    );
+}
