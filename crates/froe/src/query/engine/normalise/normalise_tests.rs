@@ -129,6 +129,37 @@ fn colliding_str_operand(bits: usize, pairs: usize, suffix: &str) -> StaticOpera
 }
 
 #[test]
+fn simplify_charges_colliding_dynamic_operand_keys_by_length() {
+    // Under 20,000 comparisons, but each compares two long property names.
+    // Distinct right-hand sides avoid collisions on whole comparisons.
+    let padding = "x".repeat(2_048);
+    let make_operand = |bits: usize| {
+        let mut name = padding.clone();
+        for bit in 0..7 {
+            name.push_str(if bits >> bit & 1 == 0 { "Aa" } else { "BB" });
+        }
+        DynamicOperand::PropertyValue {
+            selector_name: "s".into(),
+            property_name: name.into(),
+            property_type: None,
+        }
+    };
+    assert_eq!(
+        make_operand(0).java_hash_code(),
+        make_operand(1).java_hash_code()
+    );
+    let terms = (0..128)
+        .map(|bits| Constraint::Comparison {
+            operand1: make_operand(bits),
+            operator: Operator::Equal,
+            operand2: StaticOperand::BindVariable(format!("v{bits}")),
+        })
+        .collect();
+    let err = simplify(Constraint::Or(terms)).expect_err("colliding keys must exhaust the budget");
+    assert_eq!(err.refusal, Some(STACK_DEPTH));
+}
+
+#[test]
 fn simplify_refuses_colliding_5000_element_in_list() {
     let prop = DynamicOperand::PropertyValue {
         selector_name: "s".to_owned(),

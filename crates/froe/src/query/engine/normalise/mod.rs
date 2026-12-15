@@ -567,32 +567,37 @@ impl SimplifyBudget {
     }
 }
 
-/// Wrapper for [`StaticOperand`] inside [`simplify_in`] and [`OrState::merge`]
-/// sets that charges proportional comparison work into [`SimplifyBudget`].
+/// Keys for the OR merge map and the IN value sets. Cache the weight once
+/// so a collision only walks an operand after its comparison is charged.
 #[derive(Clone)]
-struct BudgetedStaticOperand {
-    operand: StaticOperand,
+struct BudgetedOperand<T> {
+    operand: T,
+    units: usize,
     budget: SimplifyBudget,
 }
 
-impl JavaHashed for BudgetedStaticOperand {
+impl<T: JavaString> BudgetedOperand<T> {
+    fn new(operand: T, budget: &SimplifyBudget) -> Result<Self, QueryError> {
+        let units = operand.work_units();
+        if budget.record(1 + units / 64) {
+            budget.check()?;
+        }
+        Ok(Self {
+            operand,
+            units,
+            budget: budget.clone(),
+        })
+    }
+}
+
+impl<T: JavaHashed> JavaHashed for BudgetedOperand<T> {
     fn java_hash_code(&self) -> i32 {
         self.operand.java_hash_code()
     }
 
     fn java_equals(&self, other: &Self) -> bool {
-        if self.budget.is_over_budget() {
-            return true;
-        }
-        let cost = 1 + self
-            .operand
-            .work_units()
-            .saturating_add(other.operand.work_units())
-            / 64;
-        if self.budget.record(cost) {
-            return true;
-        }
-        self.operand.java_equals(&other.operand)
+        let cost = 1 + self.units.saturating_add(other.units) / 64;
+        self.budget.record(cost) || self.operand.java_equals(&other.operand)
     }
 }
 
@@ -921,9 +926,12 @@ fn into_constraint(polar: &PolarNode, flip: bool) -> Constraint {
 struct OrState {
     others: JavaLinkedHashSet<PolarNode>,
     /// `in`, a `LinkedHashMap`: entries in insertion order.
-    merged: Vec<(DynamicOperand, JavaLinkedHashSet<BudgetedStaticOperand>)>,
+    merged: Vec<(
+        DynamicOperand,
+        JavaLinkedHashSet<BudgetedOperand<StaticOperand>>,
+    )>,
     /// The entry of each operand (`DynamicOperandImpl.equals`, by text).
-    positions: GenericJavaHashMap<DynamicOperand, usize>,
+    positions: GenericJavaHashMap<BudgetedOperand<DynamicOperand>, usize>,
 }
 
 impl OrState {
@@ -962,27 +970,20 @@ impl OrState {
         values: impl IntoIterator<Item = StaticOperand>,
         budget: &SimplifyBudget,
     ) -> Result<(), QueryError> {
-        if budget.record(1) {
-            return budget.check();
-        }
-        let position = if let Some(&position) = self.positions.get(&operand) {
+        let key = BudgetedOperand::new(operand, budget)?;
+        let position = if let Some(&position) = self.positions.get(&key) {
             position
         } else {
             let position = self.merged.len();
-            self.positions.insert(operand.clone(), position);
-            self.merged.push((operand, JavaLinkedHashSet::new()));
+            self.merged
+                .push((key.operand.clone(), JavaLinkedHashSet::new()));
+            self.positions.insert(key, position);
             position
         };
+        budget.check()?;
         let set = &mut self.merged[position].1;
         for value in values {
-            let cost = 1 + value.work_units() / 64;
-            if budget.record(cost) {
-                return budget.check();
-            }
-            set.insert(BudgetedStaticOperand {
-                operand: value,
-                budget: budget.clone(),
-            });
+            set.insert(BudgetedOperand::new(value, budget)?);
             budget.check()?;
         }
         Ok(())
@@ -1184,14 +1185,7 @@ fn simplify_in(
     let initial_capacity = (operand2.len().max(12) * 4).div_ceil(3);
     let mut set = GenericJavaHashSet::with_initial_capacity(initial_capacity);
     for value in &operand2 {
-        let cost = 1 + value.work_units() / 64;
-        if budget.record(cost) {
-            budget.check()?;
-        }
-        set.insert(BudgetedStaticOperand {
-            operand: value.clone(),
-            budget: budget.clone(),
-        });
+        set.insert(BudgetedOperand::new(value.clone(), budget)?);
         budget.check()?;
     }
     if set.len() == 1 {

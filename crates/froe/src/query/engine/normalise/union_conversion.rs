@@ -39,6 +39,8 @@
 //! `AND`/`OR`/`IN` text equals another class's (theirs start with `(` or
 //! hold ` in(`), so the equality here is symmetric where Java's is not.
 
+mod budget;
+
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -92,7 +94,7 @@ const STRING_INDEX_OUT_OF_BOUNDS: &str = "java.lang.StringIndexOutOfBoundsExcept
 /// A `StringIndexOutOfBoundsException` where `recomposeStatement` cuts
 /// past the statement's end (its upper-case form is longer), and
 /// `R-query-stack-depth` for an alternative of more than [`MEMBER_LIMIT`]
-/// members.
+/// members. `R-query-heap` if the copies exceed the aggregate size budget.
 pub(crate) fn alternative(
     query: &Query,
     settings: &Settings,
@@ -119,15 +121,18 @@ pub(crate) fn alternative(
         if members.len() <= 1 {
             return Ok(None);
         }
-        let constraints: Vec<Constraint> =
-            members.iter().map(|key| key.node.to_constraint()).collect();
-        build(query, constraints).map(Some)
+        build(query, members).map(Some)
     })
 }
 
 /// The union of `query`'s copies, one per member constraint.
-fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryError> {
+fn build(query: &Query, members: Vec<Key<'_>>) -> Result<Statement, QueryError> {
     let recomposer = Recomposer::new(&query.statement);
+    let prefix = usize::try_from(recomposer.where_end).unwrap_or(0);
+    let suffix = recomposer
+        .order_by
+        .map_or(0, |start| recomposer.original.len().saturating_sub(start));
+    budget::check(query, &members, prefix.saturating_add(suffix))?;
     let copy = |constraint: Constraint| -> Result<Query, QueryError> {
         let mut copy = Query {
             columns: query.columns.clone(),
@@ -140,7 +145,7 @@ fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryErro
             measure: query.measure,
             internal: query.internal,
             options: query.options.clone(),
-            statement: query.statement.clone(),
+            statement: JavaText::new(),
             limit: None,
             offset: None,
         };
@@ -163,14 +168,14 @@ fn build(query: &Query, members: Vec<Constraint>) -> Result<Statement, QueryErro
     };
     let mut left: Option<Query> = None;
     let mut right: Option<Statement> = None;
-    for constraint in members {
+    for member in members {
         if let Some(previous) = left.take() {
             right = Some(match right.take() {
                 Some(right) => union(previous, right),
                 None => Statement::Query(previous),
             });
         }
-        left = Some(copy(constraint)?);
+        left = Some(copy(member.node.to_constraint())?);
     }
     match (left, right) {
         (Some(left), Some(right)) => Ok(union(left, right)),
@@ -998,14 +1003,17 @@ impl<'s, 'a> Conversion<'s, 'a> {
             target.set = JavaLinkedHashSet::new();
             return;
         }
-        target.steps += 1;
+        let and = self.pull_or_right(&this);
+        let items = and.and_items().expect("an AND");
+        // Each recursive branch retains a copy of the flattened AND.
+        // Charge one step per 64 references, bounding even wide branches
+        // to roughly a million references per expansion.
+        target.steps = target.steps.saturating_add(items.len().div_ceil(64));
         if target.steps > MAX_UNION_EXPANSION_STEPS {
             target.oversized = true;
             target.set = JavaLinkedHashSet::new();
             return;
         }
-        let and = self.pull_or_right(&this);
-        let items = and.and_items().expect("an AND");
         let (last, first) = items.split_last().expect("an AND has children");
         if let Some(children) = last.or_children() {
             let mut seen = JavaLinkedHashSet::new();
@@ -1161,10 +1169,7 @@ mod tests {
     }
 
     #[test]
-    fn deep_and_spine_with_wide_or_alternative_and_deep_not_complete_linearly() {
-        use crate::query::model::ast::{Operator, StaticOperand, work};
-        use crate::query::model::values::{PropertyValue, Value};
-
+    fn deep_and_spine_with_wide_or_refuses_before_copying() {
         crate::query::engine::normalise::on_sized_thread(|| {
             let and_terms: Vec<String> = (1..=2_998).map(|i| format!("[p{i}] = 1")).collect();
             let or_terms: Vec<String> = (1..=1_000).map(|i| format!("[q{i}] = 1")).collect();
@@ -1175,39 +1180,62 @@ mod tests {
             );
             let parsed = parse_query(&sql);
 
-            work::take();
-            let started = std::time::Instant::now();
-            let alt = alternative(&parsed, &Settings::IMAGE)?.expect("produces a union");
-            let elapsed = started.elapsed();
-            let ops = work::take();
-            assert!(
-                elapsed < std::time::Duration::from_secs(15),
-                "deep AND + wide OR alternative took {elapsed:?}"
-            );
-            assert!(ops <= 6_500_000, "unexpected quadratic work: {ops} ops");
+            // The SQL is small, but copying the same AND into all 1,000
+            // branches would materialise nearly six million constraint nodes.
+            let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
+            assert_eq!(err.refusal, Some("R-query-heap"));
+            Ok(())
+        })
+        .expect("sized thread succeeds");
+    }
 
-            // Count union branches (right-nested Union(left, right)) and spot-check
-            // exact java_text()/java_hash_code() parity on the recomposed constraint.
-            let mut count = 1usize;
-            let mut cursor = &alt;
-            let mut sample_constraint = None;
-            while let Statement::Union(union) = cursor {
-                count += 1;
-                if let Statement::Query(left) = &union.left
-                    && sample_constraint.is_none()
-                {
-                    sample_constraint = left.constraint.as_ref();
-                }
-                cursor = &union.right;
-            }
-            assert_eq!(count, 1_000);
-            let sample = sample_constraint.expect("branch constraint");
-            let not_sample = Constraint::Not(Box::new(sample.clone()));
-            assert_eq!(
-                not_sample.java_hash_code(),
-                not_sample.java_text().hash_code()
-            );
+    #[test]
+    fn aggregate_budget_includes_metadata_and_recomposed_text() {
+        use crate::query::model::ast::{Ordering, Source};
 
+        let base = left_deep_in_query(400, 1);
+        let long = "x".repeat(180_000);
+        let check = |query: &Query| {
+            let err = alternative(query, &Settings::IMAGE).unwrap_err();
+            assert_eq!(err.refusal, Some("R-query-heap"));
+        };
+
+        let mut columns = base.clone();
+        columns.columns[0].column_name = long.as_str().into();
+        check(&columns);
+
+        let mut source = base.clone();
+        let Source::Selector(selector) = &mut source.source else {
+            unreachable!()
+        };
+        selector.primary_types.insert(long.clone());
+        check(&source);
+
+        let mut order = base.clone();
+        order.orderings.push(Ordering {
+            operand: DynamicOperand::NodeName(long.clone()),
+            descending: false,
+        });
+        check(&order);
+
+        let mut options = base.clone();
+        options.options.prefetch.push(long.clone());
+        check(&options);
+
+        let mut text = base;
+        text.statement = format!("select * from [nt:base] /*{long}*/ where [p] = 1").into();
+        check(&text);
+        text.statement =
+            format!("select * from [nt:base] where [p] = 1 order by [p] /*{long}*/").into();
+        check(&text);
+    }
+
+    #[test]
+    fn deep_not_alternative_completes_linearly() {
+        use crate::query::model::ast::{Operator, StaticOperand, work};
+        use crate::query::model::values::{PropertyValue, Value};
+
+        on_sized_thread(|| {
             // Deep nested NOT(...) with Conversion::tree_hash + alternative.
             let leaf = Constraint::Comparison {
                 operand1: DynamicOperand::PropertyValue {
@@ -1230,11 +1258,9 @@ mod tests {
             let mut not_query = parse_query("select * from [nt:base] where [a] = 1 or [b] = 2");
             not_query.constraint = Some(Constraint::Or(vec![deep_not, leaf]));
             work::take();
-            let started_not = std::time::Instant::now();
             let not_alt =
                 alternative(&not_query, &Settings::IMAGE)?.expect("deep NOT OR produces union");
             let ops_not = work::take();
-            assert!(started_not.elapsed() < std::time::Duration::from_secs(2));
             assert!(ops_not < 20_000, "unexpected work for deep NOT: {ops_not}");
             assert!(matches!(not_alt, Statement::Union(_)));
             Ok(())

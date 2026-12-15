@@ -967,6 +967,10 @@ impl Display for Operator {
 
 /// The `toString()` of the `DynamicOperandImpl` subclasses.
 impl JavaString for DynamicOperand {
+    fn work_units(&self) -> usize {
+        dynamic_operand_work_units(self)
+    }
+
     fn write_java(&self, out: &mut JavaText) {
         self.write_sink(out);
     }
