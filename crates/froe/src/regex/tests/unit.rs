@@ -103,3 +103,9 @@ fn double_append_replacement_returns_error_without_panicking() {
         .expect_err("second append_replacement must fail");
     assert!(matches!(err, RegexError::Exception(_)));
 }
+
+#[test]
+fn grapheme_boundary_disables_memoization_across_carried_anchor_branches() {
+    let pattern = Pattern::compile(r"^a(?:(?=(zb))|(?=()))(?:z|zz)*\b{g}bc$").expect("compiles");
+    assert_eq!(pattern.matches("azbc"), Ok(true));
+}

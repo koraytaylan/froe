@@ -239,7 +239,9 @@ fn is_fixed(node: &Node) -> bool {
 pub(super) fn finish(source: &str, parsed: Parsed) -> Program {
     let mut root = parsed.root;
     let mut memo_slots = 0;
-    if !parsed.has_backreference {
+    // Both backreferences and `\b{g}` depend on state carried across branches
+    // (captures and `grapheme_anchor`), so failed-position memos are invalid.
+    if !parsed.has_backreference && !has_grapheme_boundary(&root) {
         assign_memo(&mut root, false, &mut memo_slots);
     }
     let steps_by_code_point = parsed.steps_by_code_point || has_unicode_literal(&root);
@@ -366,5 +368,26 @@ fn starts_with_text_start(node: &Node) -> bool {
         Node::Anchor(Anchor::TextStart) => true,
         Node::Sequence(items) => items.first().is_some_and(starts_with_text_start),
         _ => false,
+    }
+}
+
+/// Whether `node` contains `\b{g}` (`Anchor::GraphemeBoundary`), which reads
+/// mutable `carried.grapheme_anchor`.
+fn has_grapheme_boundary(node: &Node) -> bool {
+    match node {
+        Node::Anchor(Anchor::GraphemeBoundary) => true,
+        Node::Capture { body, .. } | Node::Atomic(body) | Node::LookAhead { body, .. } => {
+            has_grapheme_boundary(body)
+        }
+        Node::LookBehind(behind) => has_grapheme_boundary(&behind.body),
+        Node::Repeat(repeat) => has_grapheme_boundary(&repeat.body),
+        Node::Sequence(items) | Node::Alternation(items) => items.iter().any(has_grapheme_boundary),
+        Node::Empty
+        | Node::Text { .. }
+        | Node::Char { .. }
+        | Node::LineBreak
+        | Node::Cluster
+        | Node::Anchor(_)
+        | Node::BackReference { .. } => false,
     }
 }
