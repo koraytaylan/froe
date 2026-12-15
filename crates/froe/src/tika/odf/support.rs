@@ -62,9 +62,8 @@ impl TikaEntry {
             self.reads.len() - 1
         } else {
             self.reads
-                .iter()
-                .position(|&(delivered, _)| delivered >= consumed)
-                .unwrap_or(self.reads.len() - 1)
+                .partition_point(|&(delivered, _)| delivered < consumed)
+                .min(self.reads.len() - 1)
         };
         self.reads[index.max(first)].1
     }
@@ -604,5 +603,125 @@ mod tests {
             ),
             "cumulative XML unexpected error: {err:?}"
         );
+    }
+
+    fn linear_position(entry: &super::TikaEntry, consumed: u64, past_end: bool) -> u64 {
+        let first = entry.prefix_reads.saturating_sub(1);
+        let index = if past_end {
+            entry.reads.len() - 1
+        } else {
+            entry
+                .reads
+                .iter()
+                .position(|&(delivered, _)| delivered >= consumed)
+                .unwrap_or(entry.reads.len() - 1)
+        };
+        entry.reads[index.max(first)].1
+    }
+
+    fn make_entry(reads: Vec<(u64, u64)>, prefix_reads: usize) -> super::TikaEntry {
+        super::TikaEntry {
+            bytes: Vec::new(),
+            reads,
+            end: crate::tika::sink::Step::Ok(()),
+            prefix_reads,
+            fills: Vec::new(),
+            throws_again: false,
+            lost: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tika_entry_position_binary_search_matches_linear_and_scales() {
+        use std::time::{Duration, Instant};
+
+        // Equivalence on boundary cases, duplicate delivered counts, prefix_reads, and past_end.
+        let cases = [
+            vec![(0, 10)],
+            vec![(64, 200)],
+            vec![
+                (0, 10),
+                (100, 20),
+                (100, 30),
+                (100, 40),
+                (250, 50),
+                (250, 60),
+            ],
+            vec![
+                (8192, 500),
+                (16384, 900),
+                (32768, 1700),
+                (65536, 3300),
+                (65536, 3300),
+            ],
+        ];
+        for reads in cases {
+            for prefix_reads in 0..=reads.len() {
+                let entry = make_entry(reads.clone(), prefix_reads);
+                for &consumed in &[
+                    0,
+                    1,
+                    63,
+                    64,
+                    65,
+                    99,
+                    100,
+                    101,
+                    249,
+                    250,
+                    251,
+                    8192,
+                    65536,
+                    65537,
+                    u64::MAX,
+                ] {
+                    for past_end in [false, true] {
+                        assert_eq!(
+                            entry.position(consumed, past_end),
+                            linear_position(&entry, consumed, past_end),
+                            "mismatch for prefix_reads={prefix_reads}, consumed={consumed}, past_end={past_end}"
+                        );
+                    }
+                }
+            }
+        }
+
+        // 200,000 reads x 200,000 lookups must remain sub-second.
+        let count = 200_000_usize;
+        let mut reads = Vec::with_capacity(count);
+        for i in 0..count {
+            // Include duplicate delivered values every 8 entries.
+            let delivered = ((i / 8) * 8 * 17) as u64;
+            let pos = (i as u64) * 23 + 100;
+            reads.push((delivered, pos));
+        }
+        let entry = make_entry(reads, 50);
+        let max_delivered = entry.reads.last().expect("non-empty").0;
+
+        let start = Instant::now();
+        let mut checksum = 0u64;
+        for q in 0..count {
+            let consumed = ((q as u64) * 19) % (max_delivered + 500);
+            let past_end = q % 1000 == 0;
+            checksum = checksum.wrapping_add(entry.position(consumed, past_end));
+        }
+        let elapsed = start.elapsed();
+        assert_ne!(checksum, 0);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "200k x 200k lookups took too long: {elapsed:?}"
+        );
+        // Spot-check exact equivalence with linear scan on duplicate & boundary points.
+        for q in [0, 1, 7, 8, 9, 50, count / 2, count - 1] {
+            let consumed = ((q as u64) * 19) % (max_delivered + 500);
+            assert_eq!(
+                entry.position(consumed, false),
+                linear_position(&entry, consumed, false)
+            );
+            assert_eq!(
+                entry.position(consumed, true),
+                linear_position(&entry, consumed, true)
+            );
+        }
     }
 }
