@@ -2,23 +2,24 @@
 //! the refresh pinned.
 
 use super::{
-    DirtyRange, ExportSink, ExportedNode, NodeState, ParquetExportOptions, ParquetSink, Path,
-    RecordIdentifier, Replacement, Repository, Write, create_export_output, export_node,
-    path_depth,
+    DirtyRange, ExportProvenance, ExportSink, ExportedNode, NodeState, ParquetExportOptions,
+    ParquetSink, Path, RecordIdentifier, Replacement, Repository, Write, create_export_output,
+    export_node, path_depth,
 };
 
-/// Exports every dirty range's replacement — at the pinned revision —
-/// into the delta files, returning the number of nodes written.
-/// `on_node` reports the running count per node.
 /// The pair of files one export writes, kept together so the two
 /// same-typed paths cannot be transposed.
 #[derive(Clone, Copy)]
 pub(crate) struct TablePaths<'paths> {
     pub(crate) nodes: &'paths Path,
     pub(crate) properties: &'paths Path,
+    /// Only a replacement of the entire scope is stamped and published
+    /// directly. Partial deltas remain unstamped until the merge.
+    pub(crate) stamp: Option<&'paths ExportProvenance>,
 }
 
-pub(crate) fn export_delta(
+/// Exports the ranges at the pinned revision and reports nodes written.
+pub(crate) fn export_ranges(
     repository: &Repository,
     revision: RecordIdentifier,
     root_path: &str,
@@ -29,11 +30,12 @@ pub(crate) fn export_delta(
 ) -> froe::Result<u64> {
     let nodes_file = create_export_output(repository.directory(), delta.nodes)?;
     let properties_file = create_export_output(repository.directory(), delta.properties)?;
-    let mut sink = ParquetSink::new(
-        std::io::BufWriter::with_capacity(1 << 20, nodes_file),
-        std::io::BufWriter::with_capacity(1 << 20, properties_file),
-        options,
-    )?;
+    let nodes = std::io::BufWriter::with_capacity(1 << 20, nodes_file);
+    let properties = std::io::BufWriter::with_capacity(1 << 20, properties_file);
+    let mut sink = match delta.stamp {
+        Some(stamp) => ParquetSink::new_with_provenance(nodes, properties, options, stamp)?,
+        None => ParquetSink::new(nodes, properties, options)?,
+    };
     let mut written = 0u64;
     let root_depth = path_depth(root_path);
     for range in ranges {

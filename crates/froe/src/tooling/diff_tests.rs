@@ -365,42 +365,55 @@ fn entries_of_one_name_pair_by_record_then_in_order() {
     let store = writer.finish().unwrap();
     let before = NodeState::new(&store, before);
     let after = NodeState::new(&store, after);
-    let pairs = child_pairs_to_visit(&before, &after, "", false, None)
-        .unwrap()
-        .unwrap();
+    let (skipped, pairs) = child_pairs_to_visit(&before, &after, "", false, None).unwrap();
+    assert_eq!(skipped, 2);
+    assert!(matches!(
+        pairs.unwrap().as_slice(),
+        [DiffWork::Visit { before: Some(node), after: None, path, .. }]
+            if node.record_identifier() == dropped_node && path == "/a"
+    ));
     assert!(
         child_pairs_to_visit(&before, &after, "", true, None)
             .unwrap()
+            .1
             .is_none()
     );
-    assert!(
-        child_pairs_to_visit(&before, &before, "", true, None)
-            .unwrap()
-            .is_some()
-    );
-    let shown: Vec<(Option<_>, Option<_>, String)> = pairs
-        .into_iter()
-        .map(|pair| match pair {
-            DiffWork::Visit {
-                before,
-                after,
-                path,
-                ..
-            } => (
-                before.map(|node| node.record_identifier()),
-                after.map(|node| node.record_identifier()),
-                path,
-            ),
-            DiffWork::Leave(_) => unreachable!("only visits are scheduled"),
-        })
-        .collect();
-    let a_after = shown.iter().find(|pair| pair.2 == "/a").unwrap();
-    assert_eq!((a_after.0, a_after.1), (Some(kept), Some(kept)));
-    assert!(
-        shown.contains(&(Some(dropped_node), None, "/a".to_owned())),
-        "{shown:?}"
-    );
-    assert_eq!(shown.len(), 3);
+    let (skipped, pairs) = child_pairs_to_visit(&before, &before, "", true, None).unwrap();
+    assert_eq!(skipped, 3);
+    assert!(pairs.unwrap().is_empty());
+}
+
+#[test]
+fn a_sparse_change_schedules_only_the_different_child_but_charges_all_pairs() {
+    use super::{DiffWork, MAXIMUM_DIFF_VISITS, child_pairs_to_visit, count_visits};
+    let mut writer = new_writer();
+    let kept = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+        .unwrap();
+    let replacement = writer
+        .write_node(Some("nt:folder"), &[], &ChildNodesToWrite::Zero, &[])
+        .unwrap();
+    let mut entries: Vec<_> = (0..4096).map(|i| (format!("item{i}"), kept)).collect();
+    let old = writer
+        .write_node(None, &[], &ChildNodesToWrite::Many(entries.clone()), &[])
+        .unwrap();
+    entries[45].1 = replacement;
+    let new = writer
+        .write_node(None, &[], &ChildNodesToWrite::Many(entries), &[])
+        .unwrap();
+    let store = writer.finish().unwrap();
+    let before = NodeState::new(&store, old);
+    let after = NodeState::new(&store, new);
+    let (skipped, pairs) = child_pairs_to_visit(&before, &after, "/folder", true, None).unwrap();
+    assert_eq!(skipped, 4095);
+    assert!(matches!(
+        pairs.unwrap().as_slice(),
+        [DiffWork::Visit { path, .. }] if path == "/folder/item45"
+    ));
+    let mut visits = MAXIMUM_DIFF_VISITS - 100;
+    let mut observer = crate::progress::DiscardedProgress;
+    assert!(count_visits(&mut visits, skipped as u64, &mut observer).is_err());
+    assert_eq!(visits, MAXIMUM_DIFF_VISITS + 1);
 }
 
 fn build_wide_property_nodes(

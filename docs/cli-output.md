@@ -218,7 +218,7 @@ because that is the first thing that takes time on a large store — except
 | `search-nodes` | `searching segments` (segments) |
 | `history` | `tracing revisions` (revisions) |
 | `difference` | `comparing revisions` (nodes) |
-| `export` | `exporting nodes` / `re-exporting changed nodes` (nodes); the command then reports its own outcome, naming the destination |
+| `export` | `exporting nodes` / `refreshing export` (nodes); the command then reports its own outcome, naming the destination |
 | `digest` | the archive scan only; the rendering itself is a single streaming walk, fast enough on real stores (~0.3 s over 51,000 nodes and 124 MB of binary content) that a counter would finish before it drew |
 | `index list`, `index definitions` | `inventorying indexes` (nodes — one per definition node read) |
 | `index check` | `inventorying indexes` (nodes), then `checking indexes` (nodes — the definitions checked) |

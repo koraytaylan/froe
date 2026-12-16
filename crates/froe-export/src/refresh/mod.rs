@@ -1,7 +1,9 @@
 //! Refreshing an existing Parquet export in place.
 //!
 //! A full export decodes the whole content tree; a refresh decodes the
-//! affected nodes or subtrees since the export was taken. The mechanism:
+//! affected nodes or subtrees since the export was taken. For a large,
+//! shallow export with few properties, it can replace the whole scope
+//! as one range, skipping both the diff and merge. The mechanism:
 //!
 //! 1. **Lock.** The output directory's advisory lock
 //!    ([`lock_export_directory`]) serializes concurrent froe exports,
@@ -119,9 +121,10 @@ pub enum ParquetRefresh {
     Refreshed {
         /// The head revision the export now reflects.
         revision: String,
-        /// How many dirty ranges the delta covered.
+        /// How many ranges were replaced, including a possible single
+        /// replacement of the entire scope.
         ranges: u64,
-        /// How many nodes the delta re-exported.
+        /// How many nodes were re-exported.
         nodes: u64,
     },
     /// The existing files cannot serve as a refresh base.
@@ -148,7 +151,8 @@ pub enum ParquetRefresh {
 /// export was taken. `root_path` and `depth` must match the original
 /// export's, or the export is [`ParquetRefresh::NotReusable`].
 /// `on_node` receives the running count of re-exported nodes as the
-/// delta export progresses.
+/// refresh progresses. This can include the entire scope for a wide,
+/// shallow tree where a single walk is cheaper than a diff and merge.
 ///
 /// The repository is read at one pinned head revision throughout, so a
 /// live writer cannot tear the refresh. Hard errors (an unreadable
@@ -166,52 +170,24 @@ pub fn refresh_parquet_export(
 ) -> froe::Result<ParquetRefresh> {
     create_export_directory(repository.directory(), output_directory)?;
     let _lock = lock_export_directory(output_directory)?;
-    let ValidatedBase { provenance, base } =
-        match validate(repository, output_directory, root_path, depth) {
-            Ok(base) => base,
-            Err(rejection) => {
-                return Ok(ParquetRefresh::NotReusable {
-                    reason: rejection.reason,
-                    replaceable: rejection.replaceable,
-                });
-            }
-        };
+    let validated = match validate(repository, output_directory, root_path, depth) {
+        Ok(base) => base,
+        Err(rejection) => {
+            return Ok(ParquetRefresh::NotReusable {
+                reason: rejection.reason,
+                replaceable: rejection.replaceable,
+            });
+        }
+    };
     let revision = repository.head_record_identifier();
     let revision_text = revision.to_string();
-    if provenance.revision() == revision_text {
+    if validated.provenance.revision() == revision_text {
         return Ok(ParquetRefresh::Current {
             revision: revision_text,
         });
     }
-    // Folded as the diff produces them: the change set is reduced to dirty
-    // ranges and then discarded, so collecting it first only meant holding
-    // the larger of the two representations alongside the smaller.
-    let mut ranges = Vec::new();
-    let mut root_removed = false;
-    match diff_revisions_visiting_paths_with_depth_limit(
-        repository.directory(),
-        provenance.revision(),
-        &revision_text,
-        provenance.root_path(),
-        depth,
-        &mut DiscardedProgress,
-        &mut |difference| {
-            // A removed export root is the full export's missing-path
-            // verdict: definitive — no retry can change it — and the
-            // existing tables stay untouched.
-            if matches!(
-                &difference,
-                PathDifference::Node(NodeDifference::NodeRemoved { path })
-                    if path == provenance.root_path()
-            ) {
-                root_removed = true;
-            }
-            if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
-                ranges.push(range);
-            }
-        },
-    ) {
-        Ok(()) => {}
+    let ranges = match replacement_ranges(repository, &validated, &revision_text) {
+        Ok(ranges) => ranges,
         Err(error @ froe::Error::SegmentNotFound { .. }) => {
             // Validation resolved the stamped revision moments ago, so
             // this is a segment vanishing mid-refresh — a compaction
@@ -220,17 +196,18 @@ pub fn refresh_parquet_export(
                 reason: format!(
                     "the stamped revision {} no longer resolves ({error}); \
                      the store was likely compacted since the export",
-                    provenance.revision()
+                    validated.provenance.revision()
                 ),
                 replaceable: true,
             });
         }
         Err(error) => return Err(error),
-    }
-    if root_removed {
+    };
+    if ranges.iter().any(|range| {
+        range.path == validated.provenance.root_path() && range.replacement == Replacement::Excise
+    }) {
         return Ok(ParquetRefresh::Missing);
     }
-    normalize_dirty_ranges(&mut ranges);
     if ranges.is_empty() {
         // The head moved without touching the exported subtree — a
         // commit elsewhere or a checkpoint change — so the exported
@@ -241,37 +218,62 @@ pub fn refresh_parquet_export(
     }
     apply_ranges(
         repository,
-        &provenance,
-        base,
-        revision,
-        &revision_text,
+        validated,
         &ranges,
-        depth,
         output_directory,
         options,
         on_node,
     )
 }
 
-/// The back half of a refresh: delta export, merge, and the atomic
-/// swap, under the caller's export lock. The validated base readers
-/// stay open from inspection through the merge.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the phases thread their source, ranges, scope, and destination"
-)]
-pub(crate) fn apply_ranges(
+/// Plan one complete replacement or fold the diff directly into dirty
+/// ranges, without retaining the (potentially much larger) change set.
+fn replacement_ranges(
     repository: &Repository,
-    provenance: &ExportProvenance,
-    base: [::parquet::file::reader::SerializedFileReader<std::fs::File>; 2],
-    revision: RecordIdentifier,
+    validated: &ValidatedBase,
     revision_text: &str,
+) -> froe::Result<Vec<DirtyRange>> {
+    let provenance = &validated.provenance;
+    let depth = provenance.depth_limit();
+    if validated.prefer_whole_scope(repository)? {
+        return Ok(vec![DirtyRange {
+            path: provenance.root_path().to_owned(),
+            subtree: true,
+            replacement: Replacement::ReExport { depth },
+        }]);
+    }
+    let mut ranges = Vec::new();
+    diff_revisions_visiting_paths_with_depth_limit(
+        repository.directory(),
+        provenance.revision(),
+        revision_text,
+        provenance.root_path(),
+        depth,
+        &mut DiscardedProgress,
+        &mut |difference| {
+            if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
+                ranges.push(range);
+            }
+        },
+    )?;
+    normalize_dirty_ranges(&mut ranges);
+    Ok(ranges)
+}
+
+/// Export, merge if necessary, and swap under the same export lock.
+/// Keep the validated readers open from inspection through the merge.
+fn apply_ranges(
+    repository: &Repository,
+    validated: ValidatedBase,
     ranges: &[DirtyRange],
-    depth: Option<usize>,
     output_directory: &Path,
     options: &ParquetExportOptions,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<ParquetRefresh> {
+    let ValidatedBase { provenance, base } = validated;
+    let depth = provenance.depth_limit();
+    let revision = repository.head_record_identifier();
+    let revision_text = revision.to_string();
     for file_name in [
         NODES_FILE_NAME,
         PROPERTIES_FILE_NAME,
@@ -281,16 +283,26 @@ pub(crate) fn apply_ranges(
         sweep_temporary_outputs(output_directory, file_name)?;
     }
     let mut temporaries = TemporaryFiles::default();
-    let delta_nodes =
-        temporaries.track(output_directory.join(temporary_output_name(NODES_DELTA_FILE_NAME)));
-    let delta_properties =
-        temporaries.track(output_directory.join(temporary_output_name(PROPERTIES_DELTA_FILE_NAME)));
     let merged_nodes =
         temporaries.track(output_directory.join(temporary_output_name(NODES_FILE_NAME)));
     let merged_properties =
         temporaries.track(output_directory.join(temporary_output_name(PROPERTIES_FILE_NAME)));
 
-    let nodes = export_delta(
+    let new_provenance =
+        ExportProvenance::new(revision_text.clone(), provenance.root_path(), depth);
+    let complete = matches!(ranges, [range] if range.subtree
+        && range.path == provenance.root_path()
+        && range.replacement == (Replacement::ReExport { depth }));
+    let (delta_nodes, delta_properties) = if complete {
+        (merged_nodes.clone(), merged_properties.clone())
+    } else {
+        (
+            temporaries.track(output_directory.join(temporary_output_name(NODES_DELTA_FILE_NAME))),
+            temporaries
+                .track(output_directory.join(temporary_output_name(PROPERTIES_DELTA_FILE_NAME))),
+        )
+    };
+    let nodes = export_ranges(
         repository,
         revision,
         provenance.root_path(),
@@ -298,35 +310,36 @@ pub(crate) fn apply_ranges(
         TablePaths {
             nodes: &delta_nodes,
             properties: &delta_properties,
+            stamp: complete.then_some(&new_provenance),
         },
         options,
         on_node,
     )?;
-    let [base_nodes, base_properties] = &base;
-    let new_provenance =
-        ExportProvenance::new(revision_text.to_owned(), provenance.root_path(), depth);
-    match merge_tables(
-        repository,
-        TableMerge {
-            previous: base_nodes,
-            delta: &delta_nodes,
-            merged: &merged_nodes,
-        },
-        TableMerge {
-            previous: base_properties,
-            delta: &delta_properties,
-            merged: &merged_properties,
-        },
-        ranges,
-        &new_provenance,
-        options,
-    )? {
-        MergeVerdict::Done => {}
-        MergeVerdict::Unusable(reason) => {
-            return Ok(ParquetRefresh::NotReusable {
-                reason,
-                replaceable: true,
-            });
+    if !complete {
+        let [base_nodes, base_properties] = &base;
+        match merge_tables(
+            repository,
+            TableMerge {
+                previous: base_nodes,
+                delta: &delta_nodes,
+                merged: &merged_nodes,
+            },
+            TableMerge {
+                previous: base_properties,
+                delta: &delta_properties,
+                merged: &merged_properties,
+            },
+            ranges,
+            &new_provenance,
+            options,
+        )? {
+            MergeVerdict::Done => {}
+            MergeVerdict::Unusable(reason) => {
+                return Ok(ParquetRefresh::NotReusable {
+                    reason,
+                    replaceable: true,
+                });
+            }
         }
     }
     drop(base);
@@ -336,7 +349,7 @@ pub(crate) fn apply_ranges(
         &output_directory.join(PROPERTIES_FILE_NAME),
     )?;
     Ok(ParquetRefresh::Refreshed {
-        revision: revision_text.to_owned(),
+        revision: revision_text,
         ranges: ranges.len() as u64,
         nodes,
     })
@@ -449,6 +462,66 @@ mod tests {
             ],
             "only the two tables and the lock file remain"
         );
+    }
+
+    #[test]
+    fn wide_shallow_refresh_replaces_one_range_only_when_the_scope_moves() {
+        let directory = TestDirectory::new("wide");
+        let store = directory.store();
+        let output = directory.export();
+        let reference = directory.path.join("reference");
+        let mut entries = Vec::new();
+        let mut first = None;
+        revise(&store, |writer| {
+            let shared = writer.leaf(&[]);
+            entries = (0..4096).map(|i| (format!("item{i}"), shared)).collect();
+            let folder = writer.node(&[], &ChildNodesToWrite::Many(entries.clone()));
+            first = Some(folder);
+            writer.child("folder", folder, &[])
+        });
+        full_export(&store, "/folder", None, &output, None);
+        revise(&store, |writer| writer.child("folder", first.unwrap(), &[]));
+        assert_eq!(
+            refresh(&store, "/folder", None, &output),
+            ParquetRefresh::Current {
+                revision: head_revision(&store)
+            }
+        );
+
+        revise(&store, |writer| {
+            let changed = writer.property("title", PropertyType::String, "new");
+            entries[45].1 = writer.leaf(&[changed]);
+            let folder = writer.node(&[], &ChildNodesToWrite::Many(entries));
+            writer.child("folder", folder, &[])
+        });
+        let revision = full_export(&store, "/folder", None, &reference, None);
+        let repository = Repository::open(&store).unwrap();
+        let mut reported = 0;
+        let outcome = refresh_parquet_export(
+            &repository,
+            "/folder",
+            None,
+            &output,
+            &ParquetExportOptions::default(),
+            &mut |count| reported = count,
+        )
+        .unwrap();
+        assert_eq!(reported, 4097);
+        assert_eq!(
+            outcome,
+            ParquetRefresh::Refreshed {
+                revision: revision.clone(),
+                ranges: 1,
+                nodes: reported,
+            }
+        );
+        for name in [NODES_FILE_NAME, PROPERTIES_FILE_NAME] {
+            let stamp = read_export_provenance(&output.join(name)).unwrap().unwrap();
+            assert_eq!(stamp.revision(), revision);
+            assert_eq!(stamp.root_path(), "/folder");
+        }
+        assert_eq!(node_rows(&output), node_rows(&reference));
+        assert_eq!(property_rows(&output), property_rows(&reference));
     }
 
     #[test]

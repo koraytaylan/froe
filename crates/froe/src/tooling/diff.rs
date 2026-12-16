@@ -6,7 +6,9 @@
 //! record and is skipped in one step — so the diff visits only the
 //! divergent spine, exactly as Oak's stable-identifier diff does.
 
-use crate::content::node::{NodeState, PropertyState, PropertyValues};
+use std::collections::{HashMap, HashSet};
+
+use crate::content::node::{ChildNodeEntry, NodeState, PropertyState, PropertyValues};
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
 use crate::journal::parse_record_identifier_text;
@@ -378,6 +380,26 @@ enum DiffWork<'provider> {
     Leave(PairOnPath),
 }
 
+/// Charge skipped siblings in bulk while preserving progress at each
+/// stride and rejecting a pathological graph at the same visit bound.
+fn count_visits(visits: &mut u64, count: u64, observer: &mut dyn ProgressObserver) -> Result<()> {
+    let end = (*visits + count).min(MAXIMUM_DIFF_VISITS + 1);
+    let first = visits.next_multiple_of(DIFF_VISIT_REPORT_STRIDE);
+    for completed in (first..end).step_by(DIFF_VISIT_REPORT_STRIDE as usize) {
+        observer.step_advanced(completed);
+    }
+    *visits = end;
+    if end > MAXIMUM_DIFF_VISITS {
+        return Err(crate::error::Error::InvalidFormat {
+            details: format!(
+                "diff exceeds {MAXIMUM_DIFF_VISITS} visited nodes; \
+                 the records probably form a pathological graph"
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// Diffs two node states, passing differences to the visitor.
 ///
 /// The walk carries its own stack on the heap so repository depth is
@@ -413,20 +435,7 @@ fn diff_nodes<'provider>(
                 remaining_depth,
             } => (before, after, path, remaining_depth),
         };
-        // Reported before the increment: the pairs behind this one are the
-        // ones actually compared, and this one has not been yet.
-        if (*visits).is_multiple_of(DIFF_VISIT_REPORT_STRIDE) {
-            observer.step_advanced(*visits);
-        }
-        *visits += 1;
-        if *visits > MAXIMUM_DIFF_VISITS {
-            return Err(crate::error::Error::InvalidFormat {
-                details: format!(
-                    "diff exceeds {MAXIMUM_DIFF_VISITS} visited nodes; \
-                     the records probably form a pathological graph"
-                ),
-            });
-        }
+        count_visits(visits, 1, observer)?;
         match (before, after) {
             (None, None) => {}
             (None, Some(_)) => visitor.emit_node(NodeDifference::NodeAdded {
@@ -467,13 +476,15 @@ fn diff_nodes<'provider>(
                 if remaining_depth == Some(0) {
                     continue;
                 }
-                match child_pairs_to_visit(
+                let (skipped, children) = child_pairs_to_visit(
                     &before_node,
                     &after_node,
                     &path,
                     matches!(visitor, DiffVisitor::Paths(_)),
                     remaining_depth.map(|depth| depth - 1),
-                )? {
+                )?;
+                count_visits(visits, skipped as u64, observer)?;
+                match children {
                     Some(children) => {
                         // Push in reverse so they are visited in storage order.
                         stack.extend(children.into_iter().rev());
@@ -492,67 +503,113 @@ fn diff_nodes<'provider>(
     Ok(())
 }
 
-/// The child pairs of one matched node pair, in the order the diff reports
-/// them: every child of `after` (added or possibly changed), then the
-/// children only `before` has (removed).
-///
-/// A map can hold two entries of one name (a name only Java held, merged
-/// beside its namesake): each entry is its own child. Entries of one name
-/// pair first with the entry of the same record, then in storage order,
-/// and a `before` entry no `after` entry pairs with is removed.
-/// When `require_unique_paths` is set, a changed pair with the same name
-/// as another pair returns `None` so the caller can replace the parent.
+/// Remove matching runs at the ends of the lists before indexing. An
+/// insertion, deletion or replacement in a wide map often leaves just
+/// one entry. Keep the full lists if a name straddles the cut: its exact
+/// matches and storage order must be considered together.
+fn changed_window<'a, 'p>(
+    before: &'a [ChildNodeEntry<'p>],
+    after: &'a [ChildNodeEntry<'p>],
+) -> (&'a [ChildNodeEntry<'p>], &'a [ChildNodeEntry<'p>]) {
+    let same = |(old, new): &(&ChildNodeEntry<'_>, &ChildNodeEntry<'_>)| {
+        old.1.record_identifier() == new.1.record_identifier() && old.0 == new.0
+    };
+    let start = before.iter().zip(after).take_while(same).count();
+    let tail = before[start..]
+        .iter()
+        .rev()
+        .zip(after[start..].iter().rev())
+        .take_while(same)
+        .count();
+    let old = &before[start..before.len() - tail];
+    let new = &after[start..after.len() - tail];
+    if old.is_empty() && new.is_empty() {
+        return (old, new);
+    }
+    // Only build this extra index if it is smaller than what it saves.
+    if old.len() + new.len() >= start + tail {
+        return (before, after);
+    }
+    let names: HashSet<_> = old
+        .iter()
+        .chain(new)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    if before[..start]
+        .iter()
+        .chain(&before[before.len() - tail..])
+        .any(|(name, _)| names.contains(name.as_str()))
+    {
+        return (before, after);
+    }
+    (old, new)
+}
+
+/// Match occurrences in storage order, first by name and record, then
+/// by name alone. Link equal keys by index instead of allocating a vector
+/// per name. The two passes never hold both indexes at once.
+fn pair_children<'a, 'p>(
+    before: &'a [ChildNodeEntry<'p>],
+    after: &'a [ChildNodeEntry<'p>],
+    paired: &mut [Option<usize>],
+    used: &mut [bool],
+    exact: bool,
+) {
+    let key = |entry: &'a ChildNodeEntry<'p>| {
+        (entry.0.as_str(), exact.then(|| entry.1.record_identifier()))
+    };
+    let mut heads = HashMap::new();
+    let mut next = vec![None; before.len()];
+    for (i, entry) in before.iter().enumerate().rev() {
+        if !used[i] {
+            next[i] = heads.insert(key(entry), i);
+        }
+    }
+    for (entry, pair) in after.iter().zip(paired) {
+        if pair.is_none()
+            && let Some(i) = heads.remove(&key(entry))
+        {
+            *pair = Some(i);
+            used[i] = true;
+            if let Some(j) = next[i] {
+                heads.insert(key(entry), j);
+            }
+        }
+    }
+}
+
+/// The first result counts record-identical children, charged to the
+/// visit budget without creating paths or work items. The remaining work
+/// follows after's storage order, then removals in before's order.
+/// If a changed name occurs more than once on either side, path-based
+/// consumers must replace the parent instead.
 fn child_pairs_to_visit<'provider>(
     before: &NodeState<'provider>,
     after: &NodeState<'provider>,
     path: &str,
     require_unique_paths: bool,
     remaining_depth: Option<usize>,
-) -> Result<Option<Vec<DiffWork<'provider>>>> {
+) -> Result<(usize, Option<Vec<DiffWork<'provider>>>)> {
     let before_children = before.child_node_entries()?;
     let after_children = after.child_node_entries()?;
-    let mut before_by_name: std::collections::HashMap<&str, Vec<usize>> =
-        std::collections::HashMap::new();
-    for (position, (name, _)) in before_children.iter().enumerate() {
-        before_by_name
-            .entry(name.as_str())
-            .or_default()
-            .push(position);
-    }
-    let mut paired = vec![None; after_children.len()];
-    for pass in [true, false] {
-        for (position, (name, after_child)) in after_children.iter().enumerate() {
-            if paired[position].is_some() {
-                continue;
-            }
-            let Some(candidates) = before_by_name.get_mut(name.as_str()) else {
-                continue;
-            };
-            let chosen = if pass {
-                candidates.iter().position(|candidate| {
-                    before_children[*candidate].1.record_identifier()
-                        == after_child.record_identifier()
-                })
-            } else if candidates.is_empty() {
-                None
-            } else {
-                Some(0)
-            };
-            if let Some(chosen) = chosen {
-                paired[position] = Some(candidates.remove(chosen));
-            }
-        }
+    let (old, new) = changed_window(&before_children, &after_children);
+    let mut skipped = before_children.len() - old.len();
+    let mut paired = vec![None; new.len()];
+    let mut used = vec![false; old.len()];
+    pair_children(old, new, &mut paired, &mut used, true);
+    let exact = paired.iter().flatten().count();
+    skipped += exact;
+    if exact < old.len().min(new.len()) {
+        pair_children(old, new, &mut paired, &mut used, false);
     }
 
-    let check_duplicates =
-        require_unique_paths && (before_children.len() > 1 || after_children.len() > 1);
-    let mut names = check_duplicates.then(std::collections::HashMap::new);
+    let mut seen = HashMap::new();
     let mut ambiguous_change = |name, changed| {
         use std::collections::hash_map::Entry;
-        let Some(names) = &mut names else {
+        if !require_unique_paths || (old.len() <= 1 && new.len() <= 1) {
             return false;
-        };
-        match names.entry(name) {
+        }
+        match seen.entry(name) {
             Entry::Occupied(previous) => changed || *previous.get(),
             Entry::Vacant(entry) => {
                 entry.insert(changed);
@@ -560,30 +617,27 @@ fn child_pairs_to_visit<'provider>(
             }
         }
     };
-    let mut pairs = Vec::with_capacity(after_children.len());
-    for ((name, after_child), before_position) in after_children.iter().zip(&paired) {
-        let before = before_position.map(|position| before_children[position].1);
-        if check_duplicates
-            && ambiguous_change(
-                name.as_str(),
-                before
-                    .is_none_or(|node| node.record_identifier() != after_child.record_identifier()),
-            )
-        {
-            return Ok(None);
+    let mut pairs = Vec::new();
+    for ((name, after_child), position) in new.iter().zip(paired) {
+        let before = position.map(|i| old[i].1);
+        let changed =
+            before.is_none_or(|node| node.record_identifier() != after_child.record_identifier());
+        if ambiguous_change(name.as_str(), changed) {
+            return Ok((skipped, None));
         }
-        pairs.push(DiffWork::Visit {
-            before,
-            after: Some(*after_child),
-            path: format!("{path}/{name}"),
-            remaining_depth,
-        });
+        if changed {
+            pairs.push(DiffWork::Visit {
+                before,
+                after: Some(*after_child),
+                path: format!("{path}/{name}"),
+                remaining_depth,
+            });
+        }
     }
-    let kept: std::collections::HashSet<usize> = paired.into_iter().flatten().collect();
-    for (position, (name, before_child)) in before_children.iter().enumerate() {
-        if !kept.contains(&position) {
+    for ((name, before_child), matched) in old.iter().zip(used) {
+        if !matched {
             if ambiguous_change(name.as_str(), true) {
-                return Ok(None);
+                return Ok((skipped, None));
             }
             pairs.push(DiffWork::Visit {
                 before: Some(*before_child),
@@ -593,7 +647,7 @@ fn child_pairs_to_visit<'provider>(
             });
         }
     }
-    Ok(Some(pairs))
+    Ok((skipped, Some(pairs)))
 }
 
 /// Diffs the properties of two nodes.

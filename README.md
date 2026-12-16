@@ -394,13 +394,15 @@ Parquet buffers up to 262,144 rows or an estimated 32 MiB of column data
 per table, whichever comes first. A larger individual row gets its own row
 group. Decoding, compression, and the tree traversal use additional memory.
 
-Re-running a Parquet export into the same directory does not start
-over. Froe checks each table's schema in its footer before reusing it.
-Swapped tables or unexpected columns require an explicit `--full` rebuild.
-The tables carry the head revision they were built from, so froe
-diffs that revision against the current head within the exported path
-and depth. The diff skips unchanged subtrees and stops before reading
-children below the export depth. Each file is written out completely,
+When you rerun a Parquet export, froe checks both tables' schemas and
+revision stamps. Swapped tables or unexpected columns require an explicit
+`--full` rebuild. Normally froe compares the stamped revision to the head,
+skips unchanged subtrees and stops at the requested depth. For a wide,
+shallow tree with few properties and no depth limit, froe can instead
+export the selected subtree in one pass, avoiding a comparison and merge.
+The reported node count includes every node re-exported in that pass.
+
+Each file is written out completely,
 forced to disk, and swapped in atomically, keeping the previous file's Unix
 permission bits, and a lock file serializes concurrent exports into
 the same directory. The two files are swapped one after the other — a

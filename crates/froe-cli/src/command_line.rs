@@ -273,8 +273,8 @@ pub(crate) enum Command {
         /// Where the export goes. For json-lines a file (standard output
         /// when omitted); for parquet the directory holding
         /// nodes.parquet and properties.parquet — an existing export
-        /// there is refreshed in place, decoding only what changed; for
-        /// sqlite the database file (required). The json-lines and
+        /// there is refreshed in place. For sqlite, the database file
+        /// is required. The json-lines and
         /// sqlite formats never overwrite an existing file.
         #[arg(long)]
         output: Option<PathBuf>,

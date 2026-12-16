@@ -28,11 +28,7 @@ impl ReportedStep {
 
     /// The step a Parquet refresh's delta export advances.
     fn refreshing(reporter: &Reporter) -> Self {
-        Self::begin(
-            reporter,
-            "re-exporting changed nodes",
-            froe::WorkUnit::Nodes,
-        )
+        Self::begin(reporter, "refreshing export", froe::WorkUnit::Nodes)
     }
 }
 
@@ -223,7 +219,7 @@ pub(crate) fn run_json_lines_export(
 /// Whether a Parquet export refreshes the existing tables or rebuilds them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParquetExportMode {
-    /// Refresh in place, decoding only what changed since the last export.
+    /// Refresh in place, replacing either individual ranges or the full scope.
     RefreshInPlace,
     /// Rebuild every table from scratch, as `--full` requests.
     Rebuild,
@@ -241,8 +237,7 @@ pub(crate) enum RebuildReason {
 }
 
 /// Brings the Parquet export in `output_directory` up to date: an
-/// existing, usable export is refreshed in place — decoding only what
-/// changed since it was taken — and anything else (a first export, an
+/// existing, usable export is refreshed in place. Anything else (a first export, an
 /// unusable base, `--full`) falls to a from-scratch export that
 /// replaces the previous tables, one atomic swap per file.
 pub(crate) fn run_parquet_export(
@@ -306,9 +301,11 @@ pub(crate) fn run_parquet_export(
                 ranges,
                 nodes,
             } => {
+                let ranges = output::count_noun(ranges, "range", "changed ranges");
+                let nodes = output::count_noun(nodes, "node", "nodes");
                 reporter.status(&format!(
                     "refreshed the export in {} to {revision}: \
-                     {ranges} changed ranges, {nodes} nodes re-exported in {:.1}s",
+                     {ranges}, {nodes} re-exported in {:.1}s",
                     output::sanitize_terminal_path(output_directory),
                     started.elapsed().as_secs_f64()
                 ));

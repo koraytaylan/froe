@@ -17,8 +17,8 @@
 //!   zstd-compressed tables built for analytical SQL: one row per node
 //!   and one row per property value. See the `parquet`
 //!   module. `refresh_parquet_export` brings an existing Parquet
-//!   export up to date by decoding only what changed since it was
-//!   taken; see the `refresh` module.
+//!   export up to date by replacing changed ranges or walking a wide,
+//!   shallow subtree once. See the `refresh` module.
 //! * `SqliteSink` (behind the `sqlite` feature) — a single `.db` file
 //!   with interned strings, a clustered properties table, and a view
 //!   layer presenting flat, directly queryable rows. See the `sqlite`

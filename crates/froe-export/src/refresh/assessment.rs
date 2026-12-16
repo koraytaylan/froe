@@ -327,6 +327,52 @@ pub(crate) struct ValidatedBase {
     pub(crate) base: [::parquet::file::reader::SerializedFileReader<std::fs::File>; 2],
 }
 
+impl ValidatedBase {
+    /// For a wide, shallow, property-light export, comparing two child
+    /// maps and decoding *both* old tables costs more than walking one
+    /// map and writing the rows once. Restrict this estimate to large
+    /// bases with at most two property rows per node and at least 90%
+    /// of their rows directly under the export root. A depth projection
+    /// still needs the diff to rule out changes below its limit.
+    pub(crate) fn prefer_whole_scope(&self, repository: &Repository) -> froe::Result<bool> {
+        const MIN_CHILDREN: u64 = 4096;
+        let [nodes, properties] = &self.base;
+        let rows = nodes.metadata().file_metadata().num_rows();
+        let values = properties.metadata().file_metadata().num_rows();
+        if self.provenance.depth_limit().is_some()
+            || rows <= MIN_CHILDREN as i64
+            || values > rows.saturating_mul(2)
+        {
+            return Ok(false);
+        }
+        let Some(revision) =
+            froe::journal::parse_record_identifier_text(self.provenance.revision())
+        else {
+            return Ok(false);
+        };
+        let mut old = repository.node(revision);
+        let mut current = repository.head();
+        let segments = self
+            .provenance
+            .root_path()
+            .split('/')
+            .filter(|name| !name.is_empty());
+        for name in std::iter::once("root").chain(segments) {
+            let (Some(previous), Some(next)) = (old.child_node(name)?, current.child_node(name)?)
+            else {
+                return Ok(false);
+            };
+            old = previous;
+            current = next;
+            if old.record_identifier() == current.record_identifier() {
+                return Ok(false);
+            }
+        }
+        let children = old.child_node_count()?;
+        Ok(children >= MIN_CHILDREN && children >= rows as u64 - rows as u64 / 10)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ExportAssessment, Repository, assess_export};
