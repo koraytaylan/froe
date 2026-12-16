@@ -21,8 +21,11 @@ rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"], optional = true }
+
 [features]
-parquet = ["dep:parquet"]
+parquet = ["dep:parquet", "dep:windows-sys"]
 sqlite = ["dep:rusqlite"]
 
 [package.metadata.docs.rs]

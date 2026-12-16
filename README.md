@@ -408,9 +408,15 @@ refresh or a full rebuild. Normally froe compares the stamped revision to the he
 skips unchanged subtrees and stops at the requested depth. For a wide,
 shallow tree with few properties, froe can instead rewrite the selected
 subtree directly. With a depth limit, it first checks for changes inside
-that limit so deeper edits leave the files untouched. The summary reports
-nodes re-exported and, when a merge is needed, the total rows the merge
-wrote across both tables. The export stores only the length of an inline
+that limit so deeper edits leave the files untouched. When a comparison finds
+the exported rows unchanged, froe records the equivalent head in
+`.froe-parquet-equivalent-head` in the export directory. A repeat refresh
+at that head skips the tree comparison after checking both table identities,
+schemas and stamps. Removing the cache makes the next refresh compare again.
+The Parquet footers retain the revision at which the files were written.
+
+The summary reports nodes re-exported and, when a merge is needed, the
+total rows the merge wrote across both tables. The export stores only the length of an inline
 binary, so changing its bytes without changing its length requires no
 refresh. `froe difference` still compares the binary contents.
 

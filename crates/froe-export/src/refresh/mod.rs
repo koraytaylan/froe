@@ -80,6 +80,7 @@ mod assessment;
 mod delta;
 #[cfg(test)]
 mod duplicate_tests;
+mod equivalence;
 #[cfg(test)]
 mod head_tests;
 mod merge;
@@ -111,7 +112,7 @@ pub(crate) const PROPERTIES_DELTA_FILE_NAME: &str = "properties.delta.parquet";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParquetRefresh {
     /// The existing export already reflects the repository head; no
-    /// file was rewritten.
+    /// table was rewritten.
     Current {
         /// The head revision the export reflects.
         revision: String,
@@ -276,6 +277,10 @@ pub fn refresh_parquet_export_with_checks(
     if validated.provenance.revision() == revision_text {
         return current_export(&validated, revision_text, checks.verify_rows);
     }
+    let cache = equivalence::EquivalentHead::inspect(output_directory, &validated, &revision_text);
+    if cache.matches() {
+        return current_export(&validated, revision_text, checks.verify_rows);
+    }
     let ranges = match replacement_ranges(repository, &validated) {
         Ok(ranges) => ranges,
         Err(error @ froe::Error::SegmentNotFound { .. }) => {
@@ -302,10 +307,11 @@ pub fn refresh_parquet_export_with_checks(
         return Ok((ParquetRefresh::Missing, 0));
     }
     if ranges.is_empty() {
-        // The head moved without touching the exported subtree — a
-        // commit elsewhere or a checkpoint change — so the exported
-        // rows already match the pinned revision's.
-        return current_export(&validated, revision_text, checks.verify_rows);
+        let result = current_export(&validated, revision_text, checks.verify_rows)?;
+        if matches!(result.0, ParquetRefresh::Current { .. }) {
+            cache.remember(repository.directory());
+        }
+        return Ok(result);
     }
     apply_ranges(
         repository,
@@ -323,6 +329,8 @@ fn replacement_ranges(
     repository: &Repository,
     validated: &ValidatedBase,
 ) -> froe::Result<Vec<DirtyRange>> {
+    #[cfg(test)]
+    head_tests::RANGE_PLANS.set(head_tests::RANGE_PLANS.get() + 1);
     let provenance = &validated.provenance;
     let depth = provenance.depth_limit();
     let whole_scope = validated.prefer_whole_scope(repository)?;
@@ -369,7 +377,9 @@ fn apply_ranges(
     options: &ParquetExportOptions,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<(ParquetRefresh, u64)> {
-    let ValidatedBase { provenance, base } = validated;
+    let ValidatedBase {
+        provenance, base, ..
+    } = validated;
     let depth = provenance.depth_limit();
     let revision = repository.head_record_identifier();
     let revision_text = revision.to_string();
@@ -608,12 +618,8 @@ mod tests {
                 let folder = writer.node(&[], &ChildNodesToWrite::Many(entries.clone()));
                 writer.child("folder", folder, &[])
             });
-            assert_eq!(
-                refresh(&store, "/folder", depth, &output),
-                ParquetRefresh::Current {
-                    revision: head_revision(&store)
-                }
-            );
+            head_tests::expect_current(&store, "/folder", depth, &output, 1);
+            head_tests::expect_current(&store, "/folder", depth, &output, 0);
             for name in [NODES_FILE_NAME, PROPERTIES_FILE_NAME] {
                 let stamp = read_export_provenance(&output.join(name)).unwrap().unwrap();
                 assert_eq!(stamp.revision(), base);

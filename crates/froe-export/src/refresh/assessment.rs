@@ -32,6 +32,8 @@ pub(crate) enum TableFile {
     Stamped {
         /// The file's stamped provenance.
         provenance: ExportProvenance,
+        /// Identity and change times of the file the reader consumes.
+        identity: Option<String>,
         /// The open reader the merge consumes.
         reader: ::parquet::file::reader::SerializedFileReader<std::fs::File>,
     },
@@ -86,6 +88,7 @@ fn inspect_table(path: &Path, expected_schema: &str) -> TableFile {
             return TableFile::Foreign(format!("{} was replaced while opening", path.display()));
         }
     }
+    let identity = super::equivalence::file_identity(&file, &fd_metadata);
     let reader = match SerializedFileReader::new(file) {
         Ok(reader) => reader,
         Err(error) => {
@@ -114,7 +117,11 @@ fn inspect_table(path: &Path, expected_schema: &str) -> TableFile {
             expected.name()
         ));
     }
-    TableFile::Stamped { provenance, reader }
+    TableFile::Stamped {
+        provenance,
+        reader,
+        identity,
+    }
 }
 
 /// The classification of an export directory against a requested
@@ -122,12 +129,7 @@ fn inspect_table(path: &Path, expected_schema: &str) -> TableFile {
 pub(crate) enum Classification {
     /// Both files are present, stamped, in scope, and agreeing; the
     /// open readers ride along to the merge.
-    Reusable {
-        /// The agreed provenance.
-        provenance: ExportProvenance,
-        /// The nodes and properties readers, open since inspection.
-        base: [::parquet::file::reader::SerializedFileReader<std::fs::File>; 2],
-    },
+    Reusable(ValidatedBase),
     /// Nothing present, or only froe's own in-scope output (possibly
     /// interrupted mid-refresh): a full export may replace it uninvited.
     Replaceable(String),
@@ -228,10 +230,12 @@ pub(crate) fn classify(
             TableFile::Stamped {
                 provenance: first,
                 reader: first_reader,
+                identity: first_id,
             },
             TableFile::Stamped {
                 provenance: second,
                 reader: second_reader,
+                identity: second_id,
             },
         ) => {
             for provenance in [&first, &second] {
@@ -246,10 +250,11 @@ pub(crate) fn classify(
                 return Classification::Guarded(unresolvable_reason(&second));
             }
             if first == second {
-                Classification::Reusable {
+                Classification::Reusable(ValidatedBase {
                     provenance: first,
                     base: [first_reader, second_reader],
-                }
+                    identities: first_id.zip(second_id),
+                })
             } else {
                 Classification::Replaceable(
                     "the export's two files carry different revisions; an earlier refresh \
@@ -291,7 +296,7 @@ pub fn assess_export(
     depth: Option<usize>,
 ) -> ExportAssessment {
     match classify(repository, output_directory, root_path, depth) {
-        Classification::Reusable { .. } => ExportAssessment::Reusable,
+        Classification::Reusable(_) => ExportAssessment::Reusable,
         Classification::Replaceable(reason) => ExportAssessment::Replaceable(reason),
         Classification::Guarded(reason) => ExportAssessment::Guarded(reason),
     }
@@ -307,7 +312,7 @@ pub(crate) fn validate(
     depth: Option<usize>,
 ) -> Result<ValidatedBase, Rejection> {
     match classify(repository, output_directory, root_path, depth) {
-        Classification::Reusable { provenance, base } => Ok(ValidatedBase { provenance, base }),
+        Classification::Reusable(base) => Ok(base),
         Classification::Replaceable(reason) => Err(Rejection {
             reason,
             replaceable: true,
@@ -353,6 +358,7 @@ pub(crate) fn current_export(
 /// A refresh base that passed validation: the agreed provenance and the
 /// two table readers, held open from inspection through the merge.
 pub(crate) struct ValidatedBase {
+    pub(super) identities: Option<(String, String)>,
     /// The agreed provenance of the two files.
     pub(crate) provenance: ExportProvenance,
     /// The nodes and properties readers the merge consumes.

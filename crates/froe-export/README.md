@@ -23,7 +23,9 @@ is a new sink, not a new traversal. Three sinks ship today:
   shallow subtree in one pass. Each file is forced to disk and swapped
   in atomically, with a directory sync on Unix. Both stamps agree after
   a completed run. By default, refresh accepts current tables after inspecting
-  their schemas and stamps. Use `refresh_parquet_export_with_checks` with
+  their schemas and stamps. When a diff finds the projection unchanged,
+  the export directory caches the equivalent head for that pair of files.
+  Repeating the refresh at that head skips the diff. Use `refresh_parquet_export_with_checks` with
   `verify_rows: true` to stream and decode both tables before accepting them.
 * `SqliteSink` (behind the `sqlite` feature) — a single `.db` file:
   `nodes` and `properties` tables that intern every string once in a

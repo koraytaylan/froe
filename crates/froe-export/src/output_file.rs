@@ -298,7 +298,7 @@ fn preserve_permissions(_temporary: &std::fs::File, _target: &Path) -> froe::Res
 /// handles open like files only on Unix; elsewhere the file's own sync
 /// is what we have.
 #[cfg(unix)]
-fn sync_parent_directory(path: &Path) -> froe::Result<()> {
+pub(crate) fn sync_parent_directory(path: &Path) -> froe::Result<()> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => Path::new("."),
@@ -309,7 +309,7 @@ fn sync_parent_directory(path: &Path) -> froe::Result<()> {
 
 /// See the Unix variant.
 #[cfg(not(unix))]
-fn sync_parent_directory(_path: &Path) -> froe::Result<()> {
+pub(crate) fn sync_parent_directory(_path: &Path) -> froe::Result<()> {
     Ok(())
 }
 

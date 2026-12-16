@@ -257,6 +257,7 @@ dependencies = [
  "libc",
  "parquet",
  "rusqlite",
+ "windows-sys",
 ]
 
 [[package]]
