@@ -264,12 +264,12 @@ pub(crate) fn print_check(
         }
     }
     println!("overall");
-    match &report.overall_revision {
+    match report.jointly_verified_revision() {
         Some(revision) => println!(
             "  latest good revision for all checked paths is {}",
             sanitize_terminal_text(revision)
         ),
-        None => println!("  latest good revision for all checked paths is none"),
+        None => println!("  no single revision was verified for all checked paths"),
     }
     if report.has_good_revision() {
         Ok(true)

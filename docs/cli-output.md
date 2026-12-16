@@ -241,6 +241,13 @@ It reports skipped unreadable records when it can enumerate the
 segment. If a data segment itself cannot be read, the search exits with an
 error. Any matches printed before the error are partial results.
 
+The `overall` line of `check` names a revision only when every requested
+head and checkpoint path verified at that revision. If different paths
+verified at different revisions, the command reports that it could not
+verify a single common revision. It stops checking each path after its
+first success, so a common older revision might still exist. Exit status
+zero continues to mean that at least one path verified.
+
 `check` gets one step *per revision* rather than one bar across all of
 them, because a healthy store pins every path at the first revision: a
 single step counting revisions would sit at `0` of the whole journal for

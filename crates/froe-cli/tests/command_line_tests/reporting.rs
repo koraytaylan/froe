@@ -4,6 +4,90 @@
 use super::*;
 
 #[test]
+fn check_only_reports_an_overall_revision_when_every_path_verified_together() {
+    let directory = TestDirectory::new("check-separated-paths");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create store directory");
+    let publish = |name: &str| {
+        let store = WritableRepository::open(&store_path).expect("open store");
+        let generation = store.writing_generation().expect("generation");
+        let mut writer = store.record_writer(generation);
+        let child = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("child");
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: name.to_owned(),
+                    node: child,
+                },
+                &[],
+            )
+            .expect("root");
+        let head = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .expect("super root");
+        writer.finish().expect("finish");
+        assert!(store.compare_and_set_head(store.head(), head));
+        store.close().expect("close");
+        froe::journal::read_journal(&store_path.join("journal.log"))
+            .expect("read journal")
+            .into_iter()
+            .next()
+            .expect("published revision")
+            .revision_text
+    };
+    let first = publish("a");
+    let second = publish("b");
+    let check = |paths: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_froe"));
+        command.arg("check").arg(&store_path).arg("--silent");
+        for path in paths {
+            command.args(["--path", path]);
+        }
+        let output = command.output().expect("run check");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("utf-8 stdout")
+    };
+
+    let separated = check(&["/a", "/b"]);
+    assert!(
+        separated.contains(&format!("latest good revision for path /a is {first}")),
+        "{separated}"
+    );
+    assert!(
+        separated.contains(&format!("latest good revision for path /b is {second}")),
+        "{separated}"
+    );
+    assert!(
+        separated.ends_with("overall\n  no single revision was verified for all checked paths\n"),
+        "{separated}"
+    );
+
+    let together = check(&["/", "/b"]);
+    assert!(
+        together.ends_with(&format!(
+            "overall\n  latest good revision for all checked paths is {second}\n"
+        )),
+        "{together}"
+    );
+}
+
+#[test]
 pub(crate) fn the_export_reports_progress_and_a_summary_on_stderr() {
     let directory = TestDirectory::new("export-progress");
     let store = directory.path.join("segmentstore");

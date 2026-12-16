@@ -5,10 +5,8 @@
 //! requested path — under the head's content root and under every
 //! checkpoint's root snapshot — is pinned to the first (newest) revision
 //! where its whole subtree reads without a missing segment or malformed
-//! record, and is never re-checked. The overall revision is the one at
-//! which the last outstanding path verified; the check as a whole
-//! succeeds when *any* path found a good revision (Java's default,
-//! fail-fast off).
+//! record, and is never re-checked. The check as a whole succeeds when
+//! *any* path found a good revision (Java's default, fail-fast off).
 //!
 //! Paths checked at one revision share one `PackedRecordSet` of completed
 //! subtrees, so a checkpoint that shares the live root is not walked twice.
@@ -64,8 +62,9 @@ pub struct ConsistencyReport {
     /// Per checkpoint, per requested path: the verdict against that
     /// checkpoint's root snapshot.
     pub checkpoint_paths: Vec<(String, Vec<PathVerdict>)>,
-    /// The revision at which the last outstanding path verified — set
-    /// only when every path found a good revision.
+    /// Oak's overall revision, where the last outstanding path verified.
+    /// Use [`Self::jointly_verified_revision`] for a revision at which
+    /// every path was checked successfully.
     pub overall_revision: Option<String>,
 }
 
@@ -74,14 +73,27 @@ impl ConsistencyReport {
     /// when *any* head or checkpoint path found a good revision.
     #[must_use]
     pub fn has_good_revision(&self) -> bool {
-        self.head_paths
-            .iter()
-            .chain(
-                self.checkpoint_paths
-                    .iter()
-                    .flat_map(|(_, verdicts)| verdicts.iter()),
-            )
+        self.path_verdicts()
             .any(|verdict| verdict.latest_good_revision.is_some())
+    }
+
+    /// The newest revision verified for every head and checkpoint path
+    /// together, if all paths pinned to the same revision.
+    #[must_use]
+    pub fn jointly_verified_revision(&self) -> Option<&str> {
+        let mut verdicts = self.path_verdicts();
+        let revision = verdicts.next()?.latest_good_revision.as_deref()?;
+        verdicts
+            .all(|verdict| verdict.latest_good_revision.as_deref() == Some(revision))
+            .then_some(revision)
+    }
+
+    fn path_verdicts(&self) -> impl Iterator<Item = &PathVerdict> {
+        self.head_paths.iter().chain(
+            self.checkpoint_paths
+                .iter()
+                .flat_map(|(_, verdicts)| verdicts.iter()),
+        )
     }
 }
 
@@ -427,6 +439,10 @@ mod tests {
             report.overall_revision, verdict.latest_good_revision,
             "with one path, overall is that path's revision"
         );
+        assert_eq!(
+            report.jointly_verified_revision(),
+            verdict.latest_good_revision.as_deref()
+        );
         assert!(report.checked_revisions >= 1);
     }
 
@@ -443,6 +459,7 @@ mod tests {
         .expect("check");
         assert!(!report.has_good_revision());
         assert!(report.overall_revision.is_none());
+        assert_eq!(report.jointly_verified_revision(), None);
         let verdict = &report.head_paths[0];
         assert!(verdict.latest_good_revision.is_none());
         assert_eq!(
@@ -471,6 +488,7 @@ mod tests {
         );
         assert!(report.head_paths[0].latest_good_revision.is_some());
         assert!(report.head_paths[1].latest_good_revision.is_none());
+        assert_eq!(report.jointly_verified_revision(), None);
     }
 
     #[test]
@@ -496,6 +514,10 @@ mod tests {
         assert!(
             report.overall_revision.is_some(),
             "every path verified, so an overall revision exists"
+        );
+        assert_eq!(
+            report.jointly_verified_revision(),
+            report.overall_revision.as_deref()
         );
     }
 
