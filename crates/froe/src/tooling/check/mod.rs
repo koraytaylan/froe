@@ -55,6 +55,8 @@ pub struct PathVerdict {
 pub struct ConsistencyReport {
     /// How many journal revisions were examined.
     pub checked_revisions: usize,
+    /// Attempted entries with an invalid revision or a missing head segment.
+    pub skipped_revisions: usize,
     /// The checkpoint names read from the current head, in stored order.
     pub checkpoints: Vec<String>,
     /// Per requested path: the verdict against the head content tree.
@@ -118,7 +120,8 @@ pub enum BinaryCheck {
 /// each journal revision (newest first) against the head and against
 /// every checkpoint of the current head. `binary_check` decides whether
 /// inline binary values are read in full or only resolved. At most
-/// `revision_limit` revisions are examined.
+/// `revision_limit` journal entries are examined, including skipped heads.
+/// Zero means unlimited.
 pub fn check_consistency(
     directory: &std::path::Path,
     filter_paths: &[String],
@@ -157,16 +160,17 @@ pub fn check_consistency_with_progress(
     // Java resolves the "all" checkpoint set against the current head
     // before checking anything; an unreadable checkpoint container fails
     // the whole command there, and does here too.
-    let checkpoints = current_head_checkpoint_names(&provider, &journal_entries)?;
+    let examinable = examinable_revisions(journal_entries.len(), revision_limit);
+    // Checkpoint discovery must not inspect a head outside the same window.
+    let window = &journal_entries[..examinable];
+    let checkpoints = current_head_checkpoint_names(&provider, window)?;
 
     let mut paths_to_check = build_paths_to_check(&base_paths, &checkpoints);
 
     // Walk the journal newest first, pinning each path to the first
     // revision where it verifies; a pinned path is never re-checked.
-    // Java counts every *attempted* entry — including unresolvable ones —
-    // and tests the limit only at the end of a successful iteration, so
-    // skipped entries never consume the budget's stopping point and a
-    // limit of zero means unlimited.
+    // Count every attempt, including a skipped entry at the limit.
+    let mut skipped_revisions = 0;
     let mut checked_revisions = 0usize;
     let mut overall_revision = None;
     // One step per revision, counting the nodes that revision's walk
@@ -179,28 +183,20 @@ pub fn check_consistency_with_progress(
     // Every statement in this loop is infallible — a path that fails to
     // verify becomes a verdict, not an error — so each step is closed by
     // the `step_ended` at the end of its iteration.
-    let examinable = examinable_revisions(journal_entries.len(), revision_limit);
-    for entry in &journal_entries {
+    for entry in window {
         checked_revisions += 1;
-        // Java counts every *attempted* entry and tests the limit only at
-        // the end of an iteration that did not skip, so an unresolvable
-        // line can carry the count one past the limit. That rule is Oak's
-        // and stays; the label must not advertise the overshoot, so the
-        // numerator is clamped to the bound the denominator declares.
-        let position = checked_revisions.min(examinable);
-        let description = format!("checking revision {position} of {examinable}");
+        let description = format!("checking revision {checked_revisions} of {examinable}");
         observer.step_began(&Step::new(&description, WorkUnit::Nodes));
         let mut nodes = VerifiedNodeCount::new(observer);
-        let Some(head) = entry.record_identifier() else {
+        let Some(head) = entry
+            .record_identifier()
+            .filter(|head| provider_contains(&provider, *head))
+        else {
+            skipped_revisions += 1;
             nodes.finish();
             observer.step_ended();
             continue;
         };
-        if !provider_contains(&provider, head) {
-            nodes.finish();
-            observer.step_ended();
-            continue;
-        }
         let super_root = NodeState::new(&provider, head);
         let mut all_pinned = true;
         // Dropped at the end of this revision so historical unique nodes
@@ -240,9 +236,6 @@ pub fn check_consistency_with_progress(
             overall_revision = Some(entry.revision_text.clone());
             break;
         }
-        if checked_revisions == revision_limit {
-            break;
-        }
     }
 
     let mut head_paths = Vec::new();
@@ -266,6 +259,7 @@ pub fn check_consistency_with_progress(
 
     Ok(ConsistencyReport {
         checked_revisions,
+        skipped_revisions,
         checkpoints,
         head_paths,
         checkpoint_paths,
@@ -374,6 +368,41 @@ mod tests {
     use super::{BinaryCheck, check_consistency};
     use crate::tooling::check::test_support::{TestDirectory, write_content_revision};
     use crate::writer::store_writer::WritableRepository;
+
+    #[test]
+    fn unresolved_heads_consume_the_revision_budget() {
+        use std::io::Write;
+        let directory = TestDirectory::new("revision-window");
+        write_content_revision(&directory.path, "available");
+        let mut journal = std::fs::OpenOptions::new()
+            .append(true)
+            .open(directory.path.join("journal.log"))
+            .unwrap();
+        writeln!(journal, "12345678-1234-1234-a123-123456789012:1 root 100").unwrap();
+        writeln!(journal, "invalid root 101").unwrap();
+        drop(journal);
+        let check = |limit| {
+            check_consistency(
+                &directory.path,
+                &["/content".to_owned()],
+                BinaryCheck::RecordsOnly,
+                limit,
+            )
+            .unwrap()
+        };
+        for limit in [1, 2] {
+            let report = check(limit);
+            assert_eq!(report.checked_revisions, limit);
+            assert_eq!(report.skipped_revisions, limit);
+            assert!(!report.has_good_revision());
+        }
+        for limit in [3, 0] {
+            let report = check(limit);
+            assert_eq!(report.checked_revisions, 3);
+            assert_eq!(report.skipped_revisions, 2);
+            assert!(report.has_good_revision());
+        }
+    }
 
     #[test]
     fn pins_each_path_to_the_newest_consistent_revision() {

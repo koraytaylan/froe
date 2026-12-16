@@ -297,8 +297,8 @@ pub(crate) enum Command {
         /// Also read binary content, not only resolve its records.
         #[arg(long)]
         binaries: bool,
-        /// Examine at most this many revisions; omit to examine all,
-        /// like oak-run.
+        /// Examine at most this many journal entries, including missing or
+        /// invalid heads. Omit or pass 0 to examine all.
         #[arg(long)]
         revisions: Option<usize>,
     },

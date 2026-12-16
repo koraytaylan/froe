@@ -243,6 +243,13 @@ pub(crate) fn print_check(
         report.checked_revisions,
         report.checkpoints.len()
     );
+    if report.skipped_revisions > 0 {
+        eprintln!(
+            "froe: warning: {} revisions checked, {} skipped because the head was missing or invalid",
+            report.checked_revisions - report.skipped_revisions,
+            report.skipped_revisions
+        );
+    }
     println!("head");
     for verdict in &report.head_paths {
         print_path_verdict(verdict, "  ");
