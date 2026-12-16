@@ -390,6 +390,10 @@ $ duckdb -c "
   GROUP BY primary_type ORDER BY nodes DESC LIMIT 10;"
 ```
 
+Parquet buffers up to 262,144 rows or an estimated 32 MiB of column data
+per table, whichever comes first. A larger individual row gets its own row
+group. Decoding, compression, and the tree traversal use additional memory.
+
 Re-running a Parquet export into the same directory does not start
 over. Froe checks each table's schema in its footer before reusing it.
 Swapped tables or unexpected columns require an explicit `--full` rebuild.

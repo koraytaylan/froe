@@ -54,9 +54,27 @@ pub use provenance::*;
 pub(crate) use row::*;
 pub(crate) use schema::*;
 
+// Limit each table independently so a large property never forces tiny node
+// groups. Count payload and logical column slots before copying the next row.
+// Vector slack, allocator overhead and the encoder's working set are separate.
+const TABLE_BUFFER_BYTES: usize = 32 * 1024 * 1024;
+
+// Charge every optional slot even when null. Nodes have four strings, depth
+// and two definition levels. Properties have five strings, two booleans,
+// position, three 64-bit columns and seven definition levels.
+const NODE_SLOTS: usize = 4 * size_of::<ByteArray>() + 4 + 2 * 2;
+const PROPERTY_SLOTS: usize = 5 * size_of::<ByteArray>() + 2 + 4 + 3 * 8 + 7 * 2;
+
+fn buffered_bytes(slots: usize, fields: &[&str]) -> usize {
+    fields
+        .iter()
+        .fold(slots, |bytes, field| bytes.saturating_add(field.len()))
+}
+
 /// Tuning knobs for a Parquet export.
 pub struct ParquetExportOptions {
-    /// Rows buffered per table before a row group is written. Smaller
+    /// Maximum rows per table. A group also closes at an estimated 32 MiB
+    /// of column data. A larger individual row forms its own group. Smaller
     /// groups prune better and parallelize wider; larger groups compress
     /// better and keep metadata small.
     pub row_group_row_limit: usize,
@@ -80,6 +98,9 @@ pub struct ParquetSink<W: Write + Send> {
     pub(crate) nodes: NodesBuffer,
     pub(crate) properties: PropertiesBuffer,
     pub(crate) row_group_row_limit: usize,
+    table_buffer_bytes: usize,
+    node_bytes: usize,
+    property_bytes: usize,
 }
 
 impl<W: Write + Send> ParquetSink<W> {
@@ -136,6 +157,9 @@ impl<W: Write + Send> ParquetSink<W> {
             nodes: NodesBuffer::new(),
             properties: PropertiesBuffer::new(),
             row_group_row_limit: options.row_group_row_limit.max(1),
+            table_buffer_bytes: TABLE_BUFFER_BYTES,
+            node_bytes: 0,
+            property_bytes: 0,
         })
     }
 
@@ -150,6 +174,19 @@ impl<W: Write + Send> ParquetSink<W> {
         depth: i32,
         primary_type: Option<&str>,
     ) -> froe::Result<()> {
+        let bytes = buffered_bytes(
+            NODE_SLOTS,
+            &[
+                path,
+                parent_path.unwrap_or_default(),
+                name,
+                primary_type.unwrap_or_default(),
+            ],
+        );
+        if self.node_bytes.saturating_add(bytes) > self.table_buffer_bytes {
+            self.flush_nodes()?;
+        }
+        self.node_bytes += bytes;
         self.nodes
             .paths
             .push(ByteArray::from(path.as_bytes().to_vec()));
@@ -163,7 +200,9 @@ impl<W: Write + Send> ParquetSink<W> {
         self.nodes
             .primary_types
             .append(primary_type.map(|name| ByteArray::from(name.as_bytes().to_vec())));
-        if self.nodes.row_count() >= self.row_group_row_limit {
+        if self.nodes.row_count() >= self.row_group_row_limit
+            || self.node_bytes >= self.table_buffer_bytes
+        {
             self.flush_nodes()?;
         }
         Ok(())
@@ -190,6 +229,20 @@ impl<W: Write + Send> ParquetSink<W> {
         binary_length: Option<i64>,
         binary_reference: Option<&str>,
     ) -> froe::Result<()> {
+        let bytes = buffered_bytes(
+            PROPERTY_SLOTS,
+            &[
+                path,
+                name,
+                property_type,
+                text.unwrap_or_default(),
+                binary_reference.unwrap_or_default(),
+            ],
+        );
+        if self.property_bytes.saturating_add(bytes) > self.table_buffer_bytes {
+            self.flush_properties()?;
+        }
+        self.property_bytes += bytes;
         let buffer = &mut self.properties;
         buffer.paths.push(ByteArray::from(path.as_bytes().to_vec()));
         buffer.names.push(ByteArray::from(name.as_bytes().to_vec()));
@@ -208,7 +261,9 @@ impl<W: Write + Send> ParquetSink<W> {
         buffer.binary_references.append(
             binary_reference.map(|reference| ByteArray::from(reference.as_bytes().to_vec())),
         );
-        if self.properties.row_count() >= self.row_group_row_limit {
+        if self.properties.row_count() >= self.row_group_row_limit
+            || self.property_bytes >= self.table_buffer_bytes
+        {
             self.flush_properties()?;
         }
         Ok(())
@@ -293,6 +348,7 @@ impl<W: Write + Send> ParquetSink<W> {
         )?;
         row_group.close().map_err(parquet_error)?;
         self.nodes.clear();
+        self.node_bytes = 0;
         Ok(())
     }
 
@@ -347,6 +403,7 @@ impl<W: Write + Send> ParquetSink<W> {
         )?;
         row_group.close().map_err(parquet_error)?;
         self.properties.clear();
+        self.property_bytes = 0;
         Ok(())
     }
 }
@@ -598,6 +655,34 @@ mod tests {
             &Field::Str("blob-1".to_owned())
         );
         assert_eq!(field(external[0], "binary_length"), &Field::Null);
+    }
+
+    #[test]
+    fn byte_limits_split_before_copying_and_isolate_an_oversized_row() {
+        use super::{ExportSink, ParquetSink, PropertyValue};
+        let mut sink =
+            ParquetSink::new(Vec::new(), Vec::new(), &ParquetExportOptions::default()).unwrap();
+        sink.table_buffer_bytes = 512;
+        let name = "a".repeat(220);
+        for _ in 0..2 {
+            sink.append_node_row("/", None, &name, 0, None).unwrap();
+        }
+        assert_eq!(sink.nodes.row_count(), 1);
+        let text = PropertyValue::String("x".repeat(220));
+        let oversized = PropertyValue::String("y".repeat(1024));
+        for value in [&text, &text, &oversized, &text] {
+            sink.append_property_row("/", "title", "String", false, Some(0), Some(value))
+                .unwrap();
+        }
+        assert_eq!(sink.properties.row_count(), 1);
+        assert_eq!(sink.nodes.row_count(), 1);
+        sink.flush_nodes().unwrap();
+        sink.flush_properties().unwrap();
+        assert_eq!(sink.node_bytes, 0);
+        assert_eq!(sink.property_bytes, 0);
+        assert_eq!(sink.nodes_writer.flushed_row_groups().len(), 2);
+        assert_eq!(sink.properties_writer.flushed_row_groups().len(), 4);
+        sink.finish().unwrap();
     }
 
     #[test]
