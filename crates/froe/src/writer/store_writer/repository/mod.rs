@@ -57,6 +57,8 @@ mod existing;
 mod head;
 use existing::OpenMode;
 mod reclaim_session;
+#[cfg(test)]
+mod segment_tests;
 mod writes;
 
 pub(in crate::writer::store_writer) use head::*;
@@ -67,7 +69,8 @@ pub struct WritableRepository {
     pub(super) directory: PathBuf,
     pub(super) repository_lock: Arc<RepositoryLock>,
     pub(super) maximum_archive_size: u64,
-    /// Archives that existed before this session, newest first.
+    /// Archives that existed before this session, newest first. Their order
+    /// is fixed until retirement, which also clears the parsed segment cache.
     pub(super) base_archives: Vec<TarArchiveReader>,
     /// Locators for segments written in this session — metadata only. The
     /// payloads live in the archives on disk; see [`SessionSegment`].
@@ -86,14 +89,15 @@ pub struct WritableRepository {
     /// for every session segment. Cleanup certification must preserve this
     /// order because later reverse-order marking is semantically significant.
     pub(super) session_segment_writes: RwLock<Vec<SessionSegmentWrite>>,
-    /// Base segments parsed while this session reads them, under the same
-    /// byte budget the read path uses.
+    /// Parsed base segments and their archive positions, under the same byte
+    /// budget the read path uses. A hit looks up the bytes in one mapping.
     ///
     /// It was an unbounded `HashMap`, which made every base segment a
     /// compaction touched resident for the whole run: a deep copy reads
     /// every reachable segment, so the cache grew to a fraction of the live
-    /// store. A miss re-parses from the archive mapping and touches no I/O.
-    pub(super) parsed_segment_cache: RwLock<BoundedCache<SegmentIdentifier, Arc<ParsedSegment>>>,
+    /// store. A miss searches the archive indexes and parses the mapped bytes.
+    pub(super) parsed_segment_cache:
+        RwLock<BoundedCache<SegmentIdentifier, (usize, Arc<ParsedSegment>)>>,
     pub(super) write_state: Mutex<WriteState>,
     /// Tracks whether a new archive file was created on disk since the last
     /// directory fsync preceding a journal append.
@@ -144,30 +148,7 @@ impl SegmentProvider for WritableRepository {
         {
             return self.reread_session_segment(segment_identifier);
         }
-        for archive in &self.base_archives {
-            if let Some(bytes) = archive.segment_data(segment_identifier) {
-                let cached = self
-                    .parsed_segment_cache
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get(&segment_identifier);
-                let structure = if let Some(structure) = cached {
-                    structure
-                } else {
-                    let structure = Arc::new(ParsedSegment::parse(segment_identifier, bytes)?);
-                    self.parsed_segment_cache
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .insert(segment_identifier, Arc::clone(&structure));
-                    structure
-                };
-                return Ok(SegmentView {
-                    structure,
-                    bytes: bytes.into(),
-                });
-            }
-        }
-        Err(Error::SegmentNotFound { segment_identifier })
+        self.base_segment(segment_identifier)
     }
 
     fn string(&self, record_identifier: RecordIdentifier) -> Result<Arc<str>> {
@@ -180,6 +161,50 @@ impl SegmentProvider for WritableRepository {
 }
 
 impl WritableRepository {
+    fn base_segment(&self, segment_identifier: SegmentIdentifier) -> Result<SegmentView<'_>> {
+        let cached = self
+            .parsed_segment_cache
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&segment_identifier);
+        if let Some((archive_position, structure)) = cached
+            && let Some(bytes) = self
+                .base_archives
+                .get(archive_position)
+                .and_then(|archive| archive.segment_data(segment_identifier))
+        {
+            return Ok(SegmentView {
+                structure,
+                bytes: bytes.into(),
+            });
+        }
+
+        #[cfg(test)]
+        segment_tests::BASE_SEGMENT_ARCHIVE_SEARCHES.with(|counter| counter.set(counter.get() + 1));
+        let (archive_position, bytes) = self
+            .base_archives
+            .iter()
+            .enumerate()
+            .find_map(|(position, archive)| {
+                archive
+                    .segment_data(segment_identifier)
+                    .map(|bytes| (position, bytes))
+            })
+            .ok_or(Error::SegmentNotFound { segment_identifier })?;
+        let structure = Arc::new(ParsedSegment::parse(segment_identifier, bytes)?);
+        self.parsed_segment_cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                segment_identifier,
+                (archive_position, Arc::clone(&structure)),
+            );
+        Ok(SegmentView {
+            structure,
+            bytes: bytes.into(),
+        })
+    }
+
     /// Opens (or bootstraps) a segment store for writing.
     pub fn open(directory: &Path) -> Result<Self> {
         Self::open_with_progress(directory, &mut crate::progress::DiscardedProgress)
