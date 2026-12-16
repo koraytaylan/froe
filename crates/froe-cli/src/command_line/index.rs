@@ -160,13 +160,9 @@ pub(crate) enum IndexAction {
     /// repository must be offline: no Oak instance may be running against
     /// it, and no other froe run may hold the lock.
     ///
-    /// The one irreversible consequence: the index records this run
-    /// replaces become unreachable from the head. They stay live through
-    /// every checkpoint that references them — each lane's checkpoint does,
-    /// by construction, since a checkpoint pins the content root — and are
-    /// reclaimed only by a `froe compact` run after those checkpoints are
-    /// released. A reindex therefore grows the store until then, and the
-    /// summary names the checkpoints that pin the old records.
+    /// Reindex can grow the store until a later compact run. Checkpoints
+    /// keep any replaced records they still reference. The summary lists
+    /// existing checkpoints without checking which records they retain.
     Reindex {
         /// The segment store directory.
         repository: PathBuf,

@@ -145,7 +145,7 @@ pub(crate) fn run_reindex(
         return Ok(false);
     }
 
-    let directory = prepared.plan().directory.clone();
+    let checkpoints = checkpoint_summary(&prepared);
     let outcome = prepared.apply_with_progress(&mut reporter.clone())?;
     reporter.finish();
     print_summary(
@@ -153,53 +153,36 @@ pub(crate) fn run_reindex(
         command.binary_text == Some(crate::command_line::index::BinaryTextChoice::Oak),
     );
     if outcome.moved_the_head() {
-        report_pinning_checkpoints(&directory);
+        println!("{checkpoints}");
     }
     Ok(true)
 }
 
-/// Names the checkpoints that keep the replaced index records live.
-///
-/// The help text promises this, and it is the one thing about a reindex an
-/// operator cannot work out afterwards: the old records are unreachable
-/// from the head but not yet garbage, and these are the reason. Read from
-/// the reopened store, so a failure to read them is reported rather than
-/// failing a run that has already succeeded.
-fn report_pinning_checkpoints(directory: &Path) {
-    let names = match froe::Repository::open(directory).and_then(|repository| {
-        repository.checkpoints().map(|checkpoints| {
-            checkpoints
-                .into_iter()
-                .map(|(name, _)| name)
-                .collect::<Vec<_>>()
-        })
-    }) {
+/// Use the locked snapshot instead of reopening a potentially different
+/// head after the lock is released. No reachability walk is needed.
+fn checkpoint_summary(prepared: &PreparedReindex) -> String {
+    let names = match prepared.checkpoint_names() {
         Ok(names) => names,
         Err(error) => {
-            eprintln!(
-                "froe: could not list the checkpoints that pin the replaced records: {}",
+            return format!(
+                "checkpoint retention unknown. Could not list checkpoints: {}",
                 sanitize_terminal_text(&error.to_string())
             );
-            return;
         }
     };
     if names.is_empty() {
-        println!(
-            "no checkpoint pins the replaced index records; the next `froe compact` reclaims them"
-        );
-        return;
+        return "no checkpoint pins the replaced index records".to_owned();
     }
     let formatted_names = names
         .iter()
         .map(|name| sanitize_terminal_text(name))
         .collect::<Vec<_>>()
         .join(", ");
-    println!(
-        "the replaced index records stay live through {}: {}. They are reclaimed only by a \
-         `froe compact` run after those are released.",
+    format!(
+        "{} present: {}. Reindex did not check which checkpoints retain replaced index records.",
         count_noun(names.len() as u64, "checkpoint", "checkpoints"),
         formatted_names,
-    );
+    )
 }
 
 /// What the run is about to do, for the prompt that authorizes taking the

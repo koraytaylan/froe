@@ -451,8 +451,7 @@ summary afterwards is built from what happened, not from the plan:
   /oak:index/uuid: 51,204 entries, 51,204 distinct keys, 68,391 index nodes
   /oak:index/lucene-fulltext: 812,406 documents, 913,022 nodes visited, 1.4 GiB in 5 index files
 reindexed 2 indexes; head 8f3c….0000002a -> 2b91….0000010c
-the replaced index records stay live through 2 checkpoints: …, …. They are
-reclaimed only by a `froe compact` run after those are released.
+2 checkpoints present: …, …. Reindex did not check which checkpoints retain replaced index records.
 ```
 
 ### 5.5 What a run refuses, after it has started
@@ -638,15 +637,14 @@ directory.
 
 ### 5.7 What a reindex costs
 
-The records the run replaces become unreachable from the head — but they are
-not garbage. Every checkpoint that references them keeps them live, and each
-lane's checkpoint does by construction, since a checkpoint pins the content
-root. They are reclaimed only by a `froe compact` run after those
-checkpoints are released.
+Reindex writes new records. A later `froe compact` can reclaim old records
+once nothing references them. A checkpoint can retain replaced records if
+its snapshot contains them. For example, a checkpoint created before an
+index existed cannot retain that index.
 
-So **a reindex grows the store until the next compaction**. That is the
-honest cost, the plan says so, and the summary names the checkpoints that
-pin them.
+The summary lists checkpoints from the locked snapshot. It does not walk
+each checkpoint to establish which index records it references. Keep any
+checkpoint still needed for recovery or by an active indexing lane.
 
 ### 5.8 The approximate counters, and why froe writes them
 

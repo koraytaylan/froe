@@ -338,29 +338,23 @@ fn build_store(directory: &Path, subject: Subject) {
         .expect("write the root");
     let mut super_children = vec![("root".to_owned(), root)];
     if lucene {
-        // The checkpoint pins the same state the head holds, which is what
-        // a lane that has caught up looks like.
-        let checkpoint = writer
-            .write_node(
-                None,
-                &[],
-                &ChildNodesToWrite::One {
-                    name: "root".to_owned(),
-                    node: root,
-                },
-                &[],
-            )
-            .expect("write the checkpoint");
+        let mut entries = Vec::new();
+        for (name, snapshot) in [("lane-checkpoint", root), ("pre-index", content)] {
+            let checkpoint = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::One {
+                        name: "root".to_owned(),
+                        node: snapshot,
+                    },
+                    &[],
+                )
+                .expect("write the checkpoint");
+            entries.push((name.to_owned(), checkpoint));
+        }
         let checkpoints = writer
-            .write_node(
-                None,
-                &[],
-                &ChildNodesToWrite::One {
-                    name: "lane-checkpoint".to_owned(),
-                    node: checkpoint,
-                },
-                &[],
-            )
+            .write_node(None, &[], &ChildNodesToWrite::Many(entries), &[])
             .expect("write the checkpoints container");
         super_children.push(("checkpoints".to_owned(), checkpoints));
     }
@@ -708,6 +702,14 @@ pub(crate) fn the_binary_text_flag_reaches_the_library_and_the_run_rebuilds() {
         ],
     );
     assert!(run.status.success(), "{}", run.stderr);
+    // Only the lane checkpoint contains the definition. The CLI lists
+    // both snapshots without claiming that either retains specific records.
+    assert!(
+        run.stdout.contains("2 checkpoints present: lane-checkpoint, pre-index. Reindex did not check which checkpoints retain replaced index records."),
+        "{}",
+        run.stdout
+    );
+    assert!(!run.stdout.contains("after those are released"));
     assert!(
         run.stdout.contains("document") && run.stdout.contains("index file"),
         "the summary reports what happened: {}",

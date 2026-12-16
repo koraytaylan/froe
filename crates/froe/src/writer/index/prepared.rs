@@ -401,6 +401,8 @@ fn run_directory_residue(directory: &Path) -> Result<Vec<PathBuf>> {
 
 /// A reindex planned under the repository lock, ready to apply.
 pub struct PreparedReindex {
+    // Informational only. A listing error must not change the reindex decision.
+    checkpoint_names: Result<Vec<String>>,
     pub(crate) directory: PathBuf,
     pub(crate) options: ReindexOptions,
     pub(crate) plan: ReindexPlan,
@@ -456,8 +458,14 @@ impl PreparedReindex {
         // after every record is on disk without it.
         validate_metadata_source_apply_identity(&directory)?;
 
+        let checkpoint_names = repository.checkpoints().map(|entries| {
+            let mut names: Vec<_> = entries.into_iter().map(|(name, _)| name).collect();
+            names.sort_unstable();
+            names
+        });
         drop(repository);
         Ok(Self {
+            checkpoint_names,
             directory,
             options,
             plan,
@@ -466,6 +474,12 @@ impl PreparedReindex {
             repository_lock,
             data_store,
         })
+    }
+
+    /// Names of checkpoints in the locked snapshot. Reindex leaves these
+    /// unchanged. Presence alone does not establish which records they retain.
+    pub fn checkpoint_names(&self) -> std::result::Result<&[String], &Error> {
+        self.checkpoint_names.as_deref()
     }
 
     /// The plan this run will apply, replanned under the lock.
