@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use super::filesystem_snapshot::directory_snapshot;
-use super::{TestDirectory, populate};
+use super::{InteractiveCleanup, TestDirectory, populate};
 
 fn populate_with_older_head(directory: &Path) -> String {
     populate(directory);
@@ -333,6 +333,103 @@ fn backup_and_restore_refuse_unresolved_parent_traversal_without_touching_the_so
         assert!(!missing.exists());
         assert_eq!(directory_snapshot(&source.path), before);
     }
+}
+
+#[test]
+fn stale_copy_confirmation_cannot_roll_back_a_concurrent_backup() {
+    for operation in ["backup", "restore"] {
+        for initial in ["absent", "empty", "populated"] {
+            let source = TestDirectory::new("pending-copy-source");
+            let parent = TestDirectory::new("pending-copy-parent");
+            let target = parent.path.join("target");
+            populate(&source.path);
+            if initial == "empty" {
+                std::fs::create_dir(&target).unwrap();
+            } else if initial == "populated" {
+                froe::backup(&source.path, &target).unwrap();
+            }
+            let mut pending = pending_copy(operation, &source.path, &target);
+            super::revise(&source.path);
+            let newer = Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(["--silent", "backup", "--yes"])
+                .arg(&source.path)
+                .arg(&target)
+                .output()
+                .unwrap();
+            assert!(newer.status.success(), "{newer:?}");
+            let before = directory_snapshot(&target);
+            pending.send(b"y\n", "confirming the older snapshot");
+            let result = pending.finish();
+            let stderr = String::from_utf8_lossy(&result.stderr);
+            assert!(!result.status.success(), "{stderr}");
+            assert!(stderr.contains("target changed"), "{stderr}");
+            assert_eq!(directory_snapshot(&target), before);
+            assert!(
+                froe::Repository::open(&target)
+                    .unwrap()
+                    .node_at_path("/content/added")
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
+}
+
+fn pending_copy(operation: &str, source: &Path, target: &Path) -> InteractiveCleanup {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+    command
+        .args(["--silent", operation])
+        .arg(source)
+        .arg(target);
+    let mut pending = InteractiveCleanup::spawn_command(command);
+    pending.expect_prompt("copy confirmation", &["revision", "Continue?"]);
+    pending
+}
+
+#[cfg(unix)]
+#[test]
+fn pending_backup_refuses_a_replacement_directory_with_the_same_head() {
+    let source = TestDirectory::new("pending-replacement-source");
+    let parent = TestDirectory::new("pending-replacement-parent");
+    let target = parent.path.join("target");
+    let old = parent.path.join("old");
+    populate(&source.path);
+    froe::backup(&source.path, &target).unwrap();
+    super::revise(&source.path);
+    let mut pending = pending_copy("backup", &source.path, &target);
+    std::fs::rename(&target, &old).unwrap();
+    std::fs::create_dir(&target).unwrap();
+    for entry in std::fs::read_dir(&old).unwrap() {
+        let entry = entry.unwrap();
+        std::fs::copy(entry.path(), target.join(entry.file_name())).unwrap();
+    }
+    let before = directory_snapshot(&target);
+    pending.send(b"y\n", "confirming the original target");
+    let result = pending.finish();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("target changed"));
+    assert_eq!(directory_snapshot(&target), before);
+}
+
+#[test]
+fn pending_backup_keeps_the_prompted_source_when_only_the_source_advances() {
+    let source = TestDirectory::new("pending-pinned-source");
+    let parent = TestDirectory::new("pending-pinned-parent");
+    let target = parent.path.join("nested/target");
+    populate(&source.path);
+    let mut pending = pending_copy("backup", &source.path, &target);
+    assert!(!target.exists());
+    super::revise(&source.path);
+    pending.send(b"y\n", "confirming the original source");
+    let result = pending.finish();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let backup = froe::Repository::open(&target).unwrap();
+    assert!(backup.node_at_path("/content").unwrap().is_some());
+    assert!(backup.node_at_path("/content/added").unwrap().is_none());
 }
 
 #[test]

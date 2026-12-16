@@ -8,7 +8,7 @@
 //! ordinary full-copy path.
 
 use super::{
-    Error, HashSet, NodeState, Path, ProgressObserver, Repository, Result, SegmentProvider, Step,
+    Error, HashSet, NodeState, ProgressObserver, Repository, Result, SegmentProvider, Step,
     WorkUnit, source_head_generation,
 };
 use crate::content::node::{ChildNodeEntry, PropertyValues};
@@ -19,24 +19,16 @@ use crate::progress::{count, observe};
 use crate::writer::compaction::{COPIED_NODE_REPORT_STRIDE, RewrittenNodes};
 use crate::writer::store_writer::certify_active_archive;
 
-/// Called with the destination lock held. A missing or empty journal
-/// leaves the normal writer responsible for deciding whether the store
-/// may be bootstrapped. Never accept a reader's fallback to an older head.
+/// Called with the destination lock held. Never accept a reader's
+/// fallback to an older head.
 pub(super) fn matches_backup(
     source: &Repository,
-    directory: &Path,
+    target: &Repository,
     observer: &mut dyn ProgressObserver,
 ) -> Result<bool> {
-    match std::fs::symlink_metadata(directory.join("journal.log")) {
-        Ok(metadata) if metadata.is_file() && metadata.len() == 0 => return Ok(false),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error.into()),
-        Ok(_) => {}
-    }
-    let target = Repository::open_regular_with_journal_limit(directory, 0, observer)?;
     if target.head_requires_confirmation()
         || source_head_generation(source, source.head_record_identifier())?
-            != source_head_generation(&target, target.head_record_identifier())?
+            != source_head_generation(target, target.head_record_identifier())?
         || source.head().stable_identifier_bytes()? != target.head().stable_identifier_bytes()?
     {
         return Ok(false);
@@ -44,12 +36,12 @@ pub(super) fn matches_backup(
     let equal = observe(
         observer,
         &Step::new("verifying backup", WorkUnit::Nodes),
-        |observer| equal_trees(source, &target, observer),
+        |observer| equal_trees(source, target, observer),
     )?;
     if !equal {
         return Ok(false);
     }
-    certify_backup_archives(&target, observer)
+    certify_backup_archives(target, observer)
 }
 
 /// The read path alone can serve a recovered archive or a payload
@@ -304,6 +296,7 @@ mod tests {
     use std::collections::BTreeMap;
     use std::fs;
     use std::io::Write as _;
+    use std::path::Path;
 
     fn run_backup(source: &Path, target: &Path) -> BackupOutcome {
         CopySource::open_with_progress(source, &mut DiscardedProgress)

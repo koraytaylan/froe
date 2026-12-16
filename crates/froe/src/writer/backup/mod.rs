@@ -119,6 +119,7 @@ pub enum BackupOutcome {
 pub struct CopySource {
     repository: Repository,
     identity: target::DirectoryIdentity,
+    expected_target: Option<target::Expectation>,
 }
 
 impl CopySource {
@@ -133,7 +134,20 @@ impl CopySource {
         Ok(Self {
             repository,
             identity,
+            expected_target: None,
         })
+    }
+
+    /// Bind subsequent copies to the destination directory and head observed
+    /// now, including their absence. Call before prompting. No lock is held
+    /// while the operator decides. A change requires a new confirmation.
+    pub fn guard_target(
+        &mut self,
+        target: &Path,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<()> {
+        self.expected_target = Some(target::Expectation::capture(target, observer)?);
+        Ok(())
     }
 
     /// Inspect [`Repository::head_journal_entry`] and
@@ -168,7 +182,9 @@ impl CopySource {
         // Inspect under the same lock that will guard a copy. Writable
         // startup can upgrade manifests and recover archives, so defer
         // it until we know that the backup actually needs a write.
-        if unchanged::matches_backup(&self.repository, target, observer)? {
+        if let Some(current) = self.inspect_target(target, observer)?
+            && unchanged::matches_backup(&self.repository, &current, observer)?
+        {
             lock.validate_path_identity(target)?;
             return Ok(BackupOutcome::Unchanged);
         }
@@ -185,6 +201,9 @@ impl CopySource {
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
         let lock = self.lock_target(target, policy)?;
+        if self.expected_target.is_some() {
+            self.inspect_target(target, observer)?;
+        }
         let destination = WritableRepository::open_locked(target, observer, lock)?;
         self.copy_repository_head(destination, "r", observer)
     }
@@ -201,7 +220,19 @@ impl CopySource {
                 ),
             });
         }
-        target::create_and_lock(target, &self.identity)
+        target::create_and_lock(target, &self.identity, self.expected_target.as_ref())
+    }
+
+    fn inspect_target(
+        &self,
+        target: &Path,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Option<Repository>> {
+        let current = target::open_if_populated(target, observer)?;
+        if let Some(expected) = &self.expected_target {
+            expected.validate_head(current.as_ref())?;
+        }
+        Ok(current)
     }
 
     fn copy_repository_head(

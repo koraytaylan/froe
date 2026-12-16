@@ -1,9 +1,9 @@
 //! Destination checks shared by backup and restore.
 
 use std::fs;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
-use super::{Error, RepositoryLock, Result};
+use super::{Error, ProgressObserver, RecordIdentifier, Repository, RepositoryLock, Result};
 
 // Use the directory itself, independent of whether repo.lock exists.
 #[cfg(unix)]
@@ -22,7 +22,63 @@ pub(super) fn directory_identity(path: &Path) -> std::io::Result<DirectoryIdenti
     fs::canonicalize(path)
 }
 
-pub(super) fn create_and_lock(target: &Path, source: &DirectoryIdentity) -> Result<RepositoryLock> {
+pub(super) struct Expectation {
+    path: PathBuf,
+    directory: Option<DirectoryIdentity>,
+    head: Option<RecordIdentifier>,
+}
+
+fn changed() -> Error {
+    Error::InvalidFormat {
+        details: "the copy target changed while awaiting confirmation; rerun to confirm again"
+            .to_owned(),
+    }
+}
+
+impl Expectation {
+    pub(super) fn capture(target: &Path, observer: &mut dyn ProgressObserver) -> Result<Self> {
+        let directory = match directory_identity(target) {
+            Ok(identity) => Some(identity),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
+        let head = open_if_populated(target, observer)?
+            .as_ref()
+            .map(Repository::head_record_identifier);
+        Ok(Self {
+            path: target.to_owned(),
+            directory,
+            head,
+        })
+    }
+
+    pub(super) fn validate_head(&self, current: Option<&Repository>) -> Result<()> {
+        if self.head != current.map(Repository::head_record_identifier) {
+            return Err(changed());
+        }
+        Ok(())
+    }
+}
+
+/// Leave the decision to bootstrap a missing or empty journal to the
+/// writer. Opening read-only before confirmation never creates files.
+pub(super) fn open_if_populated(
+    directory: &Path,
+    observer: &mut dyn ProgressObserver,
+) -> Result<Option<Repository>> {
+    match fs::symlink_metadata(directory.join("journal.log")) {
+        Ok(metadata) if metadata.is_file() && metadata.len() == 0 => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+        Ok(_) => Repository::open_regular_with_journal_limit(directory, 0, observer).map(Some),
+    }
+}
+
+pub(super) fn create_and_lock(
+    target: &Path,
+    source: &DirectoryIdentity,
+    expected: Option<&Expectation>,
+) -> Result<RepositoryLock> {
     // Require the prefix through the last ".." to resolve before creating
     // anything. Otherwise create_dir_all(source/new/..) leaves a stray
     // directory in the source even if we subsequently refuse the copy.
@@ -38,8 +94,37 @@ pub(super) fn create_and_lock(target: &Path, source: &DirectoryIdentity) -> Resu
             ),
         });
     }
-    fs::create_dir_all(target)?;
-    let identity = directory_identity(target)?;
+    match expected {
+        None => fs::create_dir_all(target)?,
+        Some(expected) if target != expected.path => return Err(changed()),
+        Some(Expectation {
+            directory: None, ..
+        }) => {
+            // Only proceed if we created the directory ourselves. A concurrent
+            // creator must not inherit the decision for an absent target.
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            match fs::create_dir(target) {
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    return Err(changed());
+                }
+                result => result?,
+            }
+        }
+        Some(_) => {}
+    }
+    let identity = match directory_identity(target) {
+        Err(error) if expected.is_some() && error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(changed());
+        }
+        result => result?,
+    };
+    if let Some(previous) = expected.and_then(|state| state.directory.as_ref())
+        && previous != &identity
+    {
+        return Err(changed());
+    }
     if &identity == source {
         return Err(Error::InvalidFormat {
             details: format!(

@@ -141,9 +141,12 @@ pub(crate) fn run_backup(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let snapshot = CopySource::open_with_progress(source, &mut reporter.clone())?;
+    let mut snapshot = CopySource::open_with_progress(source, &mut reporter.clone())?;
     if !permit_copy(&snapshot, policy, "backup") {
         return Ok(false);
+    }
+    if confirmation == Confirmation::Ask {
+        snapshot.guard_target(target, &mut reporter.clone())?;
     }
     let revision = &snapshot.repository().head_journal_entry().revision_text;
     let answer = confirm(
@@ -180,9 +183,12 @@ pub(crate) fn run_restore(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
+    let mut snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
     if !permit_copy(&snapshot, policy, "restore") {
         return Ok(false);
+    }
+    if confirmation == Confirmation::Ask {
+        snapshot.guard_target(target, &mut reporter.clone())?;
     }
     let revision = &snapshot.repository().head_journal_entry().revision_text;
     let answer = confirm(

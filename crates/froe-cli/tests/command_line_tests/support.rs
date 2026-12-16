@@ -80,14 +80,20 @@ impl InteractiveCleanup {
     /// Spawns an interactive cleanup with extra command-line arguments,
     /// so a test can choose how the run reports.
     pub(crate) fn spawn_with(store: &std::path::Path, extra_arguments: &[&str]) -> Self {
-        let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_froe"));
+        command
             .args(["compact", store.to_str().expect("path")])
-            .args(extra_arguments)
+            .args(extra_arguments);
+        Self::spawn_command(command)
+    }
+
+    pub(crate) fn spawn_command(mut command: std::process::Command) -> Self {
+        let mut child = command
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
-            .expect("spawn interactive cleanup");
+            .expect("spawn interactive command");
         let stdin = child.stdin.take().expect("piped stdin");
         let mut stdout = child.stdout.take().expect("piped stdout");
         let mut stderr = child.stderr.take().expect("piped stderr");

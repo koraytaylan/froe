@@ -51,6 +51,14 @@ certify unrelated historical archives or the external blob store.
 
 ## Write safety
 
+Before asking for confirmation, backup and restore record the target
+directory and head, including whether either is absent. The prompt holds
+no lock. If another operation changes the target directory or publishes a
+different head, froe refuses the stale confirmation. Review the target
+and run the command again. If only the source advances, froe still copies
+the source revision shown in the prompt. `--yes` skips the prompt and
+its preliminary target scan.
+
 The same lock protects verification and any subsequent copy. If absent,
 `repo.lock` may be created. An interruption during comparison leaves
 archives, the manifest and the journal untouched. Retry the command after
