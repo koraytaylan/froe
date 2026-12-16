@@ -539,6 +539,8 @@ pub(crate) enum Command {
     },
     /// Copy a repository's head into a target store (modifies the target).
     ///
+    /// Warns if newer journal entries were skipped. Reports the revision copied.
+    ///
     /// If repo.lock is absent in a locked store, safe lock publication requires
     /// same-directory hard-link and durable directory-fsync support.
     Backup {
@@ -559,6 +561,10 @@ pub(crate) enum Command {
         backup: PathBuf,
         /// The target segment store directory.
         target: PathBuf,
+        /// Allow restoring an older revision when newer journal entries cannot
+        /// be resolved. Required even with --yes. Does not confirm the restore.
+        #[arg(long)]
+        allow_older_head: bool,
         /// Proceed without the interactive confirmation.
         #[arg(long)]
         yes: bool,

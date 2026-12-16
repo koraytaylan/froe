@@ -16,6 +16,7 @@ mod export;
 mod index;
 mod index_reindex;
 mod index_transport;
+mod recovery;
 mod reporting;
 mod support;
 

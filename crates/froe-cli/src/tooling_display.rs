@@ -305,6 +305,7 @@ pub(crate) fn print_digest(
         validate_digest_output_path(repository_path, path)?;
     }
     let repository = Repository::open(repository_path)?;
+    crate::head::warn_if_older_head(&repository);
 
     // Streamed straight to its destination unless it has to be compared.
     // A digest is roughly 200 bytes per node, so a large production

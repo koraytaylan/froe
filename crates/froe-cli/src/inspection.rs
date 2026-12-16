@@ -37,12 +37,10 @@ pub(crate) fn print_summary(repository: &Repository) -> froe::Result<()> {
     println!("journal entries   {}", repository.journal_entries().len());
     let head = repository.head_record_identifier();
     println!("head              {}:{}", head.segment, head.record_number);
-    if let Some(newest) = repository.journal_entries().first() {
-        println!(
-            "head written      {}",
-            format_timestamp(newest.timestamp_milliseconds)
-        );
-    }
+    println!(
+        "head written      {}",
+        format_timestamp(repository.head_journal_entry().timestamp_milliseconds)
+    );
     println!("checkpoints       {}", repository.checkpoints()?.len());
     Ok(())
 }

@@ -65,7 +65,8 @@ fn ensure_distinct_directories(source_directory: &Path, target_directory: &Path)
 
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
-/// is created when absent.
+/// is created when absent. Refuses a fallback to an older journal entry.
+/// To inspect and accept one explicitly, use [`CopySource`].
 pub fn backup(source_directory: &Path, target_directory: &Path) -> Result<()> {
     backup_with_progress(source_directory, target_directory, &mut DiscardedProgress)
 }
@@ -77,12 +78,18 @@ pub fn backup_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    copy_repository_head(source_directory, target_directory, "b", observer)
+    CopySource::open_with_progress(source_directory, observer)?.backup_to_with_progress(
+        target_directory,
+        SourceHeadPolicy::RequireNewest,
+        observer,
+    )
 }
 
 /// Restores a backup into a new or existing store. The backup's head is copied
 /// into `target_directory` and becomes the new head. The target's earlier
 /// revisions remain in the journal until later compaction reclaims them.
+/// Refuses a fallback to an older journal entry. To inspect and accept
+/// one explicitly, use [`CopySource`].
 pub fn restore(backup_directory: &Path, target_directory: &Path) -> Result<()> {
     restore_with_progress(backup_directory, target_directory, &mut DiscardedProgress)
 }
@@ -94,32 +101,101 @@ pub fn restore_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    copy_repository_head(backup_directory, target_directory, "r", observer)
+    CopySource::open_with_progress(backup_directory, observer)?.restore_to_with_progress(
+        target_directory,
+        SourceHeadPolicy::RequireNewest,
+        observer,
+    )
 }
 
-fn copy_repository_head(
-    source_directory: &Path,
-    target_directory: &Path,
-    writer_identifier: &str,
-    observer: &mut dyn ProgressObserver,
-) -> Result<()> {
-    ensure_distinct_directories(source_directory, target_directory)?;
-    let source = Repository::open_regular_with_progress(source_directory, observer)?;
-    let target = WritableRepository::open_with_progress(target_directory, observer)?;
-    let head_before = target.head();
-    let copied = copy_head_between(
-        &source,
-        source.head_record_identifier(),
-        &target,
-        writer_identifier,
-        observer,
-    );
-    if copied.is_err() {
-        target.replace_head(head_before);
+/// Which source revision may replace the target's head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceHeadPolicy {
+    /// Refuse before opening the target if the newest journal entry failed to resolve.
+    RequireNewest,
+    /// Accept the resolved head even when newer journal entries were skipped.
+    AllowOlder,
+}
+
+/// The read-only source of a backup or restore. Hold this across confirmation
+/// so the copy uses exactly the archives and head the caller inspected, even
+/// when the source journal advances in the meantime.
+pub struct CopySource {
+    repository: Repository,
+}
+
+impl CopySource {
+    /// Open the source with the same regular-file checks as [`backup`].
+    pub fn open_with_progress(
+        directory: &Path,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        let directory = std::fs::canonicalize(directory)?;
+        let repository = Repository::open_regular_with_progress(&directory, observer)?;
+        Ok(Self { repository })
     }
-    let closed = target.close();
-    copied?;
-    closed
+
+    /// Inspect [`Repository::head_journal_entry`] and
+    /// [`Repository::skipped_journal_entries`] before deciding to copy.
+    #[must_use]
+    pub fn repository(&self) -> &Repository {
+        &self.repository
+    }
+
+    /// Back up this snapshot under the given source revision policy.
+    pub fn backup_to_with_progress(
+        &self,
+        target: &Path,
+        policy: SourceHeadPolicy,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<()> {
+        self.copy_repository_head(target, policy, "b", observer)
+    }
+
+    /// Restore this snapshot under the given source revision policy.
+    pub fn restore_to_with_progress(
+        &self,
+        target: &Path,
+        policy: SourceHeadPolicy,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<()> {
+        self.copy_repository_head(target, policy, "r", observer)
+    }
+
+    fn copy_repository_head(
+        &self,
+        target_directory: &Path,
+        policy: SourceHeadPolicy,
+        writer_identifier: &str,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<()> {
+        let source = &self.repository;
+        if policy == SourceHeadPolicy::RequireNewest && source.skipped_journal_entries() != 0 {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "refusing to copy older source head {} (skipped journal entries: {})",
+                    source.head_journal_entry().revision_text,
+                    source.skipped_journal_entries()
+                ),
+            });
+        }
+        ensure_distinct_directories(source.directory(), target_directory)?;
+        let target = WritableRepository::open_with_progress(target_directory, observer)?;
+        let head_before = target.head();
+        let copied = copy_head_between(
+            source,
+            source.head_record_identifier(),
+            &target,
+            writer_identifier,
+            observer,
+        );
+        if copied.is_err() {
+            target.replace_head(head_before);
+        }
+        let closed = target.close();
+        copied?;
+        closed
+    }
 }
 
 /// Deep-copies `source_head` from `source` into `target`, advances the
@@ -187,14 +263,65 @@ pub(crate) fn source_head_generation(
 
 #[cfg(test)]
 mod tests {
-    use super::{backup, restore};
+    use super::{CopySource, SourceHeadPolicy, backup, restore};
     use crate::content::node::PropertyValues;
     use crate::content::property::PropertyValue;
+    use crate::progress::DiscardedProgress;
     use crate::store::Repository;
     use crate::writer::backup::test_support::{
         TestDirectory, assert_content, populate, populate_with_bulk_binary,
     };
     use crate::writer::store_writer::WritableRepository;
+
+    #[test]
+    fn plain_copies_refuse_to_replace_a_target_with_an_older_source_head() {
+        let source = TestDirectory::new("unresolved-source");
+        let target = TestDirectory::new("unresolved-target");
+        populate(&source.path);
+        let journal = source.path.join("journal.log");
+        let revision = Repository::open(&source.path)
+            .expect("read source")
+            .head_journal_entry()
+            .revision_text
+            .clone();
+        std::fs::write(journal, format!("{revision} root 123\ninvalid root 456\n"))
+            .expect("append an invalid revision");
+
+        for copy in [backup, restore] {
+            let error = copy(&source.path, &target.path).expect_err("must refuse fallback");
+            assert!(error.to_string().contains(&revision), "{error}");
+            assert!(!target.path.exists(), "refusal precedes opening the target");
+        }
+    }
+
+    #[test]
+    fn restore_copies_the_inspected_snapshot_even_if_the_source_advances() {
+        let source = TestDirectory::new("snapshot-source");
+        let target = TestDirectory::new("snapshot-target");
+        populate(&source.path);
+        let snapshot = CopySource::open_with_progress(&source.path, &mut DiscardedProgress)
+            .expect("open source");
+        assert_eq!(snapshot.repository().skipped_journal_entries(), 0);
+
+        // A second open after confirmation would pick up this change.
+        let writer = WritableRepository::open(&source.path).expect("writer");
+        assert_eq!(
+            crate::writer::remove_all_checkpoints(&writer).expect("remove checkpoint"),
+            1
+        );
+        writer.close().expect("close");
+        let advanced = Repository::open(&source.path).expect("new source");
+        assert!(advanced.checkpoints().expect("checkpoints").is_empty());
+        snapshot
+            .restore_to_with_progress(
+                &target.path,
+                SourceHeadPolicy::RequireNewest,
+                &mut DiscardedProgress,
+            )
+            .expect("restore the previous snapshot");
+        let restored = Repository::open(&target.path).expect("target");
+        assert_eq!(restored.checkpoints().expect("checkpoints").len(), 1);
+    }
 
     #[test]
     fn backup_copies_content_and_checkpoints() {

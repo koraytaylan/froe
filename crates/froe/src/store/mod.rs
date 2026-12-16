@@ -69,6 +69,8 @@ pub struct Repository {
     pub(crate) segment_locations: HashMap<SegmentIdentifier, usize>,
     /// Journal entries, newest first.
     pub(crate) journal_entries: Vec<JournalEntry>,
+    /// Position of the entry that supplied the head in `journal_entries`.
+    head_entry_index: usize,
     /// The resolved head: the record identifier of the super-root node.
     pub(crate) head_record_identifier: RecordIdentifier,
     pub(crate) parsed_segment_cache: RwLock<BoundedCache<SegmentIdentifier, Arc<ParsedSegment>>>,
@@ -147,10 +149,15 @@ impl Repository {
         } else {
             read_journal(&journal_path)?
         };
-        let head_record_identifier = journal_entries
+        let (head_entry_index, head_record_identifier) = journal_entries
             .iter()
-            .filter_map(JournalEntry::record_identifier)
-            .find(|identifier| segment_locations.contains_key(&identifier.segment))
+            .enumerate()
+            .find_map(|(index, entry)| {
+                let record = entry.record_identifier()?;
+                segment_locations
+                    .contains_key(&record.segment)
+                    .then_some((index, record))
+            })
             .ok_or_else(|| Error::InvalidFormat {
                 details: format!(
                     "no journal revision in {} references an existing segment; \
@@ -164,6 +171,7 @@ impl Repository {
             archives,
             segment_locations,
             journal_entries,
+            head_entry_index,
             head_record_identifier,
             parsed_segment_cache: RwLock::new(BoundedCache::new(SEGMENT_CACHE_BUDGET_BYTES)),
             string_cache: RwLock::new(BoundedCache::new(STRING_CACHE_BUDGET_BYTES)),
@@ -187,6 +195,19 @@ impl Repository {
     #[must_use]
     pub fn journal_entries(&self) -> &[JournalEntry] {
         &self.journal_entries
+    }
+
+    /// The exact journal entry that supplied the head, including its timestamp.
+    #[must_use]
+    pub fn head_journal_entry(&self) -> &JournalEntry {
+        &self.journal_entries[self.head_entry_index]
+    }
+
+    /// Newer journal entries with invalid record identifiers or missing
+    /// segments. Lines without a space yield no entry and are not counted.
+    #[must_use]
+    pub fn skipped_journal_entries(&self) -> usize {
+        self.head_entry_index
     }
 
     /// The record identifier of the current head (the super-root node).

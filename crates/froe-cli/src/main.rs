@@ -15,6 +15,7 @@ mod compaction_report;
 mod compaction_summary;
 mod content_display;
 mod content_edit;
+mod head;
 mod index_display;
 mod index_import;
 mod index_reindex;
@@ -90,7 +91,9 @@ pub(crate) fn main() -> ExitCode {
 
 /// Opens a repository read-only, reporting the archive scan.
 pub(crate) fn open_repository(directory: &Path, reporter: &Reporter) -> froe::Result<Repository> {
-    Repository::open_with_progress(directory, &mut reporter.clone())
+    let repository = Repository::open_with_progress(directory, &mut reporter.clone())?;
+    head::warn_if_older_head(&repository);
+    Ok(repository)
 }
 
 pub(crate) fn run(command: Command, reporter: &Reporter) -> froe::Result<ExitCode> {
@@ -444,11 +447,17 @@ pub(crate) fn run_mutating_command(
         Command::Restore {
             backup,
             target,
+            allow_older_head,
             yes,
         } => {
             if !mutation::run_restore(
                 &backup,
                 &target,
+                if allow_older_head {
+                    froe::writer::backup::SourceHeadPolicy::AllowOlder
+                } else {
+                    froe::writer::backup::SourceHeadPolicy::RequireNewest
+                },
                 Confirmation::from_assume_yes_flag(yes),
                 reporter,
             )? {

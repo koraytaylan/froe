@@ -21,6 +21,9 @@ use froe::writer::store_writer::WritableRepository;
 
 mod support;
 
+#[path = "../src/head.rs"]
+mod head;
+
 #[path = "../src/query_output.rs"]
 #[allow(
     dead_code,

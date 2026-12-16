@@ -84,6 +84,32 @@ Reporting is deliberately conservative about the terminal:
 * The terminal width comes from `COLUMNS`, then from `TIOCGWINSZ` on
   Unix, then from an assumed 80 columns.
 
+## Older journal heads
+
+The reader scans `journal.log` newest first for a valid revision whose
+head segment exists. If a newer entry has an invalid revision or a missing
+segment, commands such as `summary`, `query`, `digest`, `export`, `backup` and
+`restore` warn on standard error even under `--silent`. The warning names the
+selected revision and counts skipped entries. Lines without a space produce
+no journal entry. The timestamp in `summary` belongs to the selected entry.
+Opening a head only establishes that its segment exists. Use `froe check`
+to check the tree.
+
+`backup` and `restore` open the source once, before asking for confirmation.
+The prompt and completion line name the source revision. The copy uses that
+same snapshot even if the source journal advances while you decide.
+`backup` can proceed with an older head after the warning. `restore` refuses
+before opening or creating the target unless you pass `--allow-older-head`
+to accept the fallback. This is independent of the usual confirmation.
+For example, after verifying the older revision, a scripted restore can run
+`froe restore BACKUP TARGET --allow-older-head --yes`.
+
+The library's `backup` and `restore` functions and their progress variants
+refuse an older source head. To permit one, open
+`froe::writer::backup::CopySource`, inspect the repository's
+`head_journal_entry()` and `skipped_journal_entries()`, and pass
+`SourceHeadPolicy::AllowOlder` to the corresponding copy method.
+
 ## Numbers
 
 Counts carry thousands separators on both streams: `18,796,598 nodes`.
@@ -202,7 +228,7 @@ because that is the first thing that takes time on a large store — except
 | `index reindex` (plan; `--dry-run` runs the same pass read-only) | `inventorying indexes` (nodes), then per definition `collecting index entries` (nodes — the counting walk, so the plan can name a number) and `sorting index entries` (entries, only when the walk spilled). A `lucene` definition opens `making index documents` (nodes) for its own counting walk instead |
 | `index reindex` (apply) | per definition `collecting index entries` and `sorting index entries` again — the collecting walk this time — then `writing index records` (nodes) and, once over every rebuilt definition, `verifying the rebuilt indexes` (nodes). A confirmed run therefore walks the content twice per definition and no more: once to count, once to collect. The tail adds no walk of its own; it checks the entries it was given against the content they name |
 | `index reindex` (apply, a `lucene` definition) | `making index documents` (nodes — one document per included node with a rule), `writing index segments` (index documents — the writer's own merge of what it spilled) and `copying index files` (files — the segment's own file set into `:data`), then the shared `verifying the rebuilt indexes`. The same two-walk rule holds: one counting walk in the plan, one making walk in the apply |
-| `query` | nothing, not even the archive scan. Standard output carries the column names and the rows; standard error carries only the exception, as `<class>: <message>` after any rows already printed (exit code 3), a refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1), so a successful query leaves it empty. The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
+| `query` | No progress, even for the archive scan. Standard output carries the column names and the rows. Standard error carries any [older head warning](#older-journal-heads) and any exception as `<class>: <message>` after the rows (exit code 3), refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1). The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
 | `summary`, `journal`, `archives`, `segments`, `segment`, `node`, `tree`, `checkpoints`, `debug` | the archive scan only — these do no other work worth waiting for |
 
 `history` skips journal revisions whose head segment is absent from the

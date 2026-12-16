@@ -209,14 +209,16 @@ and every other control or bidirectional formatting character as
 
 ## Standard error
 
-Standard error carries the failure and nothing else. A successful query
-leaves it empty.
+Standard error carries failures and one possible warning. If the reader
+skips newer journal entries, it warns which [older head](cli-output.md#older-journal-heads)
+the query uses before reporting any query exception. A successful query
+at the newest journal entry leaves standard error empty.
 
 **No progress is reported.** This departs from the
 [output contract](cli-output.md), under which every command reports the
 archive scan behind it. Standard error is where the JCR caller's exception
 goes, and a comparison against Oak reads it as one exception line, so
-`froe query` keeps it free of anything else.
+`froe query` keeps it free of progress messages.
 
 An Oak exception is printed as the JCR caller would print it,
 `<class>: <message>` (QL §1.3), with the mapping the JCR layer applies: a

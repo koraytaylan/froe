@@ -224,9 +224,9 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
             }
         }
     }
-    // Read-only, without the lock or progress: nothing is created, and
-    // standard error stays free for the exception.
+    // Read-only, without the lock or progress.
     let repository = Repository::open(&command_line.repository)?;
+    crate::head::warn_if_older_head(&repository);
     // The caller's order (docs/query.md, *Bind variables*): setLimit,
     // setOffset, then createValue for every binding, then `run`, which
     // raises what each bindValue, in order, and `execute` raise.

@@ -10,12 +10,14 @@
 use std::io::Write;
 use std::path::Path;
 
+use froe::recover_journal_with_progress;
+use froe::writer::backup::{CopySource, SourceHeadPolicy};
 use froe::writer::commit::{
     create_checkpoint, release_checkpoint, remove_all_checkpoints, remove_unreferenced_checkpoints,
 };
 use froe::writer::store_writer::WritableRepository;
-use froe::{backup_with_progress, recover_journal_with_progress, restore_with_progress};
 
+use crate::head::warn_if_older_head;
 use crate::progress::Reporter;
 
 /// Whether a mutating command asks the operator before it writes.
@@ -115,9 +117,12 @@ pub(crate) fn run_backup(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
+    let snapshot = CopySource::open_with_progress(source, &mut reporter.clone())?;
+    warn_if_older_head(snapshot.repository());
+    let revision = &snapshot.repository().head_journal_entry().revision_text;
     let answer = confirm(
         &format!(
-            "about to back up {} into {}",
+            "about to back up {} (revision {revision}) into {}",
             crate::output::sanitize_terminal_path(source),
             crate::output::sanitize_terminal_path(target)
         ),
@@ -128,10 +133,14 @@ pub(crate) fn run_backup(
         report_cancelled("backup", answer);
         return Ok(false);
     }
-    backup_with_progress(source, target, &mut reporter.clone())?;
+    snapshot.backup_to_with_progress(
+        target,
+        SourceHeadPolicy::AllowOlder,
+        &mut reporter.clone(),
+    )?;
     reporter.finish();
     println!(
-        "backup complete: {} -> {}",
+        "backup complete: {} -> {} (source revision {revision})",
         crate::output::sanitize_terminal_path(source),
         crate::output::sanitize_terminal_path(target)
     );
@@ -142,12 +151,22 @@ pub(crate) fn run_backup(
 pub(crate) fn run_restore(
     backup_directory: &Path,
     target: &Path,
+    policy: SourceHeadPolicy,
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
+    let snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
+    warn_if_older_head(snapshot.repository());
+    if policy == SourceHeadPolicy::RequireNewest
+        && snapshot.repository().skipped_journal_entries() != 0
+    {
+        eprintln!("froe: restore refused. Use --allow-older-head to accept this older revision.");
+        return Ok(false);
+    }
+    let revision = &snapshot.repository().head_journal_entry().revision_text;
     let answer = confirm(
         &format!(
-            "about to restore {} into {} (overwriting its head)",
+            "about to restore {} (revision {revision}) into {} (overwriting its head)",
             crate::output::sanitize_terminal_path(backup_directory),
             crate::output::sanitize_terminal_path(target)
         ),
@@ -158,10 +177,10 @@ pub(crate) fn run_restore(
         report_cancelled("restore", answer);
         return Ok(false);
     }
-    restore_with_progress(backup_directory, target, &mut reporter.clone())?;
+    snapshot.restore_to_with_progress(target, policy, &mut reporter.clone())?;
     reporter.finish();
     println!(
-        "restore complete: {} -> {}",
+        "restore complete: {} -> {} (source revision {revision})",
         crate::output::sanitize_terminal_path(backup_directory),
         crate::output::sanitize_terminal_path(target)
     );
