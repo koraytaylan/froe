@@ -143,7 +143,7 @@ fn double_nan_lookup_probe_agrees_bitwise() {
 }
 
 #[test]
-fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
+fn digest_restores_escaped_and_raw_paths_between_siblings() {
     use crate::store::Repository;
     use crate::writer::record_writer::ChildNodesToWrite;
     use crate::writer::store_writer::WritableRepository;
@@ -159,30 +159,39 @@ fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
         let store = WritableRepository::open(&path).expect("open");
         let generation = store.writing_generation().expect("generation");
         let mut writer = store.record_writer(generation);
+        let leaf = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("leaf");
         let secret = writer
-            .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
-            .expect("secret");
-        let excluded_node = writer
             .write_node(
-                Some("nt:unstructured"),
+                None,
                 &[],
                 &ChildNodesToWrite::One {
-                    name: "secret".to_owned(),
-                    node: secret,
+                    name: "child".to_owned(),
+                    node: leaf,
                 },
                 &[],
             )
-            .expect("foo\\bar");
-        let kept = writer
-            .write_node(Some("nt:unstructured"), &[], &ChildNodesToWrite::Zero, &[])
-            .expect("kept");
+            .expect("secret subtree");
+        let branch = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Many(vec![
+                    (r"secret\é-more".to_owned(), leaf),
+                    (r"secret\é".to_owned(), secret),
+                    ("alpha".to_owned(), leaf),
+                ]),
+                &[],
+            )
+            .expect("branch");
         let root = writer
             .write_node(
                 None,
                 &[],
                 &ChildNodesToWrite::Many(vec![
-                    (r"foo\bar".to_owned(), excluded_node),
-                    ("keep".to_owned(), kept),
+                    (r"foo\é".to_owned(), branch),
+                    ("keep".to_owned(), leaf),
                 ]),
                 &[],
             )
@@ -205,25 +214,37 @@ fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
     }
 
     let repository = Repository::open(&path).expect("open repository");
+    let mut full = Vec::new();
+    let full_summary = super::digest_repository(&repository, &mut full).expect("full digest");
     let mut rendered = Vec::new();
     let summary = super::digest_repository_excluding(
         &repository,
-        &[r"/foo\bar".to_owned()],
+        &[r"/foo\é/secret\é".to_owned()],
         &[],
         &mut rendered,
     )
     .expect("digest");
     let _ = std::fs::remove_dir_all(&path);
 
-    assert!(summary.is_clean());
-    let text = String::from_utf8(rendered).expect("utf-8 digest");
-    assert!(
-        text.starts_with("#froe-digest\t3\n#excluded\t/foo\\\\bar\n"),
-        "{text}"
+    assert!(full_summary.is_clean());
+    assert_eq!(
+        String::from_utf8(full).expect("UTF-8 digest"),
+        concat!(
+            "#froe-digest\t3\n/\n",
+            "/foo\\\\é\n/foo\\\\é/alpha\n",
+            "/foo\\\\é/secret\\\\é\n/foo\\\\é/secret\\\\é/child\n",
+            "/foo\\\\é/secret\\\\é-more\n/keep\n#super-root\n",
+        )
     );
-    assert!(text.contains("\n/keep\t"), "{text}");
-    assert!(!text.contains("\n/foo\\\\bar\t"), "{text}");
-    assert!(!text.contains("secret"), "{text}");
+    assert!(summary.is_clean());
+    assert_eq!(
+        String::from_utf8(rendered).expect("UTF-8 digest"),
+        concat!(
+            "#froe-digest\t3\n#excluded\t/foo\\\\é/secret\\\\é\n/\n",
+            "/foo\\\\é\n/foo\\\\é/alpha\n",
+            "/foo\\\\é/secret\\\\é-more\n/keep\n#super-root\n",
+        )
+    );
 }
 
 #[test]

@@ -323,19 +323,21 @@ impl CacheWeight for CachedBinaryChecksum {
     }
 }
 
-/// One step of the explicit walk. `Leave` restores the ancestor set, which
-/// is what makes the cycle check exact rather than a depth guess: a
+/// One step of the explicit walk. Pending children only hold their own
+/// names. Visiting appends to the shared path buffers and leaving restores
+/// their lengths and the ancestor set. This makes the cycle check exact: a
 /// corrupt child pointer back into an ancestor terminates instead of
 /// looping forever, while a legitimately repeated subtree elsewhere in the
 /// tree is still rendered.
 enum Step<'provider> {
     Visit {
         node: NodeState<'provider>,
-        path: String,
-        raw_path: String,
+        name: Option<String>,
     },
     Leave {
         record: RecordIdentifier,
+        path_length: usize,
+        raw_path_length: usize,
     },
 }
 
@@ -389,23 +391,45 @@ impl Renderer<'_> {
         output: &mut dyn FnMut(&str) -> Result<()>,
         summary: &mut DigestSummary,
     ) -> Result<()> {
+        let mut path = root_path.to_owned();
+        let mut raw_path = if excluded_prefixes.is_empty() {
+            String::new()
+        } else {
+            root_path.to_owned()
+        };
         let mut stack = vec![Step::Visit {
             node: *root,
-            path: root_path.to_owned(),
-            raw_path: root_path.to_owned(),
+            name: None,
         }];
         let mut ancestors: HashSet<RecordIdentifier> = HashSet::new();
 
         while let Some(step) = stack.pop() {
             match step {
-                Step::Leave { record } => {
-                    ancestors.remove(&record);
-                }
-                Step::Visit {
-                    node,
-                    path,
-                    raw_path,
+                Step::Leave {
+                    record,
+                    path_length,
+                    raw_path_length,
                 } => {
+                    ancestors.remove(&record);
+                    path.truncate(path_length);
+                    raw_path.truncate(raw_path_length);
+                }
+                Step::Visit { node, name } => {
+                    let path_length = path.len();
+                    let raw_path_length = raw_path.len();
+                    if let Some(name) = name {
+                        if !excluded_prefixes.is_empty() {
+                            raw_path.push('/');
+                            raw_path.push_str(&name);
+                            if excluded(&raw_path, excluded_prefixes) {
+                                raw_path.truncate(raw_path_length);
+                                continue;
+                            }
+                        }
+                        path.push('/');
+                        push_escaped(&mut path, &name, false);
+                    }
+
                     let record = node.record_identifier();
                     if !ancestors.insert(record) {
                         return Err(Error::InvalidFormat {
@@ -416,7 +440,11 @@ impl Renderer<'_> {
                             ),
                         });
                     }
-                    stack.push(Step::Leave { record });
+                    stack.push(Step::Leave {
+                        record,
+                        path_length,
+                        raw_path_length,
+                    });
 
                     self.emit_node(&node, &path, output, summary)?;
 
@@ -440,15 +468,9 @@ impl Renderer<'_> {
                         }
                     }
                     for (name, child) in entries.into_iter().rev() {
-                        let child_path = format!("{path}/{}", escape(&name));
-                        let raw_child_path = format!("{raw_path}/{name}");
-                        if excluded(&raw_child_path, excluded_prefixes) {
-                            continue;
-                        }
                         stack.push(Step::Visit {
                             node: child,
-                            path: child_path,
-                            raw_path: raw_child_path,
+                            name: Some(name),
                         });
                     }
                 }
@@ -497,7 +519,7 @@ impl Renderer<'_> {
         properties.sort_by(|left, right| left.name.as_bytes().cmp(right.name.as_bytes()));
 
         let mut line = String::with_capacity(64);
-        line.push_str(&display_path(path));
+        line.push_str(display_path(path));
         for property in &properties {
             summary.properties += 1;
             line.push('\t');
@@ -608,12 +630,8 @@ impl Renderer<'_> {
 
 /// The rendered form of a path. The content root is `/`; everything else
 /// already carries its leading separator or its synthetic prefix.
-fn display_path(path: &str) -> String {
-    if path.is_empty() {
-        "/".to_owned()
-    } else {
-        path.to_owned()
-    }
+fn display_path(path: &str) -> &str {
+    if path.is_empty() { "/" } else { path }
 }
 
 /// Escapes a path component, exclusion prefix or property value.
