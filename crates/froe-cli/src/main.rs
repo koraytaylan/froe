@@ -326,8 +326,18 @@ pub(crate) fn run_diagnostic_command(
         } => {
             tooling_display::print_difference(&repository, &before, &after, &path, reporter)?;
         }
-        Command::History { repository, path } => {
-            tooling_display::print_history(&repository, &path, reporter)?;
+        Command::History {
+            repository,
+            path,
+            super_root,
+        } => {
+            use froe::tooling::history::HistoryRoot;
+            let root = if super_root {
+                HistoryRoot::SuperRoot
+            } else {
+                HistoryRoot::Content
+            };
+            tooling_display::print_history(&repository, &path, root, reporter)?;
         }
         Command::SearchNodes {
             repository,

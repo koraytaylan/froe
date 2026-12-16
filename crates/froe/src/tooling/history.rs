@@ -26,8 +26,8 @@ pub struct NodeHistoryEntry {
 }
 
 /// Returns the history of the node at `path` across journal revisions,
-/// newest first. `path` is relative to the content root; a leading
-/// `checkpoints` segment addresses the super-root's checkpoints. Revisions
+/// newest first. Every path is relative to the content root, including
+/// `/checkpoints`. Use [`HistoryRoot::SuperRoot`] for internal paths. Revisions
 /// whose head segment is absent are skipped. Read errors from indexed heads
 /// are returned.
 pub fn node_history(directory: &std::path::Path, path: &str) -> Result<Vec<NodeHistoryEntry>> {
@@ -60,6 +60,30 @@ pub fn node_history_report_with_progress(
     path: &str,
     observer: &mut dyn ProgressObserver,
 ) -> Result<NodeHistoryReport> {
+    node_history_from_root_with_progress(directory, path, HistoryRoot::Content, observer)
+}
+
+/// Where the path starts in each journal revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryRoot {
+    /// Ordinary content paths, as in node inspection and export.
+    Content,
+    /// The internal tree containing `/root` and `/checkpoints`.
+    SuperRoot,
+}
+
+/// Traces a path relative to the selected root across all available revisions.
+pub fn node_history_from_root_with_progress(
+    directory: &std::path::Path,
+    path: &str,
+    root: HistoryRoot,
+    observer: &mut dyn ProgressObserver,
+) -> Result<NodeHistoryReport> {
+    let segments: Vec<_> = (root == HistoryRoot::Content)
+        .then_some("root")
+        .into_iter()
+        .chain(path.split('/').filter(|name| !name.is_empty()))
+        .collect();
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, not an empty history.
@@ -80,7 +104,7 @@ pub fn node_history_report_with_progress(
             missing_revisions += 1;
             continue;
         }
-        let record = match navigate(&provider, head, path) {
+        let record = match navigate(&provider, head, &segments) {
             Ok(node) => node.map(|node| node.record_identifier()),
             Err(error) => {
                 observer.step_ended();
@@ -101,29 +125,14 @@ pub fn node_history_report_with_progress(
     })
 }
 
-/// Navigates from a super-root to `path` under the content root.
+/// Resolves the same precomputed super-root path in each revision.
 fn navigate<'provider>(
     provider: &'provider ArchiveSet,
     head: RecordIdentifier,
-    path: &str,
+    segments: &[&str],
 ) -> Result<Option<NodeState<'provider>>> {
-    let super_root = NodeState::new(provider, head);
-    let segments: Vec<&str> = path
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    // A path starting with "checkpoints" walks from the super-root, whose
-    // children are `root` and `checkpoints` — the first segment names the
-    // checkpoints container itself, so nothing is skipped.
-    let (mut current, rest) = if segments.first() == Some(&"checkpoints") {
-        (super_root, &segments[..])
-    } else {
-        match super_root.child_node("root")? {
-            Some(root) => (root, &segments[..]),
-            None => return Ok(None),
-        }
-    };
-    for name in rest {
+    let mut current = NodeState::new(provider, head);
+    for name in segments {
         match current.child_node(name)? {
             Some(child) => current = child,
             None => return Ok(None),
@@ -158,6 +167,10 @@ mod tests {
     }
 
     fn write_revision(directory: &std::path::Path, title: &str) {
+        write_child(directory, "content", title);
+    }
+
+    fn write_child(directory: &std::path::Path, name: &str, title: &str) {
         let store = WritableRepository::open(directory).expect("open");
         let generation = store.writing_generation().expect("generation");
         let mut writer = store.record_writer(generation);
@@ -179,7 +192,7 @@ mod tests {
                 None,
                 &[],
                 &ChildNodesToWrite::One {
-                    name: "content".to_owned(),
+                    name: name.to_owned(),
                     node: content,
                 },
                 &[],
@@ -200,6 +213,26 @@ mod tests {
         let previous = store.head();
         assert!(store.compare_and_set_head(previous, head));
         store.close().expect("close");
+    }
+
+    #[test]
+    fn checkpoints_is_an_ordinary_content_name_unless_the_super_root_is_selected() {
+        let directory = TestDirectory::new("checkpoints-content");
+        write_child(&directory.path, "checkpoints", "article");
+        let content = node_history(&directory.path, "/checkpoints").unwrap();
+        assert!(content[0].record.is_some());
+        let internal = |path| {
+            super::node_history_from_root_with_progress(
+                &directory.path,
+                path,
+                super::HistoryRoot::SuperRoot,
+                &mut crate::progress::DiscardedProgress,
+            )
+            .unwrap()
+            .entries
+        };
+        assert_eq!(internal("/root/checkpoints"), content);
+        assert!(internal("/checkpoints")[0].record.is_none());
     }
 
     #[test]

@@ -16,7 +16,7 @@ use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visitin
 use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
-use froe::tooling::history::node_history_report_with_progress;
+use froe::tooling::history::{HistoryRoot, node_history_from_root_with_progress};
 use froe::tooling::search::SearchQuery;
 use froe::tooling::{
     BinaryCheck, check_consistency_with_progress, dump_segment, search_nodes_visiting,
@@ -637,9 +637,11 @@ fn render(values: &PropertyValues) -> String {
 pub(crate) fn print_history(
     repository: &Path,
     path: &str,
+    root: HistoryRoot,
     reporter: &Reporter,
 ) -> froe::Result<()> {
-    let history = node_history_report_with_progress(repository, path, &mut reporter.clone())?;
+    let history =
+        node_history_from_root_with_progress(repository, path, root, &mut reporter.clone())?;
     if history.missing_revisions != 0 {
         eprintln!(
             "froe: warning: history skipped {}",

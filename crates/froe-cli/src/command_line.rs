@@ -354,8 +354,11 @@ pub(crate) enum Command {
     History {
         /// The segment store directory.
         repository: PathBuf,
-        /// The content path to trace.
+        /// The content path to trace, including ordinary content at /checkpoints.
         path: String,
+        /// Interpret PATH relative to the internal tree containing /root and /checkpoints.
+        #[arg(long)]
+        super_root: bool,
     },
     /// Search every node for property, child, or value matches (read-only).
     SearchNodes {
