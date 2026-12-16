@@ -492,7 +492,7 @@ fn diff_properties_handles_wide_nodes_in_linear_time() {
     let mut differences = Vec::new();
     let started = std::time::Instant::now();
     diff_properties(
-        &store,
+        super::InlineComparison::Content(&store),
         &before_state,
         &after_state,
         "/wide",

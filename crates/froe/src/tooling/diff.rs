@@ -267,12 +267,23 @@ fn visit_revision_differences(
     let before_head = resolve_revision(directory, before_revision, &provider, &mut journal_head)?;
     let after_head = resolve_revision(directory, after_revision, &provider, &mut journal_head)?;
 
-    visit_differences(&provider, before_head, after_head, scope, observer, visitor)?;
+    visit_differences(
+        &provider,
+        before_head,
+        after_head,
+        scope,
+        InlineComparison::Content(&provider),
+        observer,
+        visitor,
+    )?;
     Ok(journal_head)
 }
 
 /// Visits changes from the explicit base revision to the head pinned by
 /// `repository`, for an export identified by paths and a depth limit.
+/// Inline binaries compare by exported length alone. External references
+/// retain their full identifier. For byte-exact differences use
+/// [`diff_revisions_visiting_paths_with_depth_limit`].
 /// Open with [`Repository::open_regular_with_journal_limit`] to share its
 /// verified archive mappings and caches without scanning the store again.
 pub fn diff_export_paths(
@@ -299,6 +310,7 @@ pub fn diff_export_paths(
         before,
         repository.head_record_identifier(),
         DiffScope { path, depth_limit },
+        InlineComparison::Length,
         &mut DiscardedProgress,
         &mut DiffVisitor::Paths(emit),
     )
@@ -309,6 +321,7 @@ fn visit_differences(
     before_head: RecordIdentifier,
     after_head: RecordIdentifier,
     scope: DiffScope<'_>,
+    binaries: InlineComparison<'_>,
     observer: &mut dyn ProgressObserver,
     visitor: &mut DiffVisitor<'_>,
 ) -> Result<()> {
@@ -322,7 +335,7 @@ fn visit_differences(
         &Step::new("comparing revisions", WorkUnit::Nodes),
         |observer| {
             let compared = diff_nodes(
-                provider,
+                binaries,
                 before_node.as_ref(),
                 after_node.as_ref(),
                 DiffScope {
@@ -450,7 +463,7 @@ fn count_visits(visits: &mut u64, count: u64, observer: &mut dyn ProgressObserve
 /// independent of the thread's call stack. A caller can choose a depth
 /// limit to compare a projection of each revision.
 fn diff_nodes<'provider>(
-    provider: &'provider dyn SegmentProvider,
+    binaries: InlineComparison<'_>,
     before: Option<&NodeState<'provider>>,
     after: Option<&NodeState<'provider>>,
     scope: DiffScope<'_>,
@@ -510,7 +523,7 @@ fn diff_nodes<'provider>(
                     });
                 }
                 diff_properties(
-                    provider,
+                    binaries,
                     &before_node,
                     &after_node,
                     &path,
@@ -694,9 +707,16 @@ fn child_pairs_to_visit<'provider>(
     Ok((skipped, Some(pairs)))
 }
 
+/// Only a byte-exact diff needs access to the binary payload.
+#[derive(Clone, Copy)]
+enum InlineComparison<'a> {
+    Content(&'a dyn SegmentProvider),
+    Length,
+}
+
 /// Diffs the properties of two nodes.
 fn diff_properties(
-    provider: &dyn SegmentProvider,
+    binaries: InlineComparison<'_>,
     before: &NodeState<'_>,
     after: &NodeState<'_>,
     path: &str,
@@ -731,7 +751,7 @@ fn diff_properties(
             Some(before_property)
                 if before_property.property_type != after_property.property_type
                     || !property_values_equal(
-                        provider,
+                        binaries,
                         &before_property.values,
                         &after_property.values,
                     )? =>
@@ -758,25 +778,23 @@ fn diff_properties(
     Ok(())
 }
 
-/// Whether two property value sets are equal by *content*. Oak compares
-/// binaries by bytes with a same-record fast path, so byte-identical
-/// binaries that compaction rewrote to different records must not be
-/// reported as changed. Everything else compares structurally.
+/// Compare in storage order, applying the same binary policy to each
+/// element of a multi-valued property as to a single-valued property.
 fn property_values_equal(
-    provider: &dyn SegmentProvider,
+    binaries: InlineComparison<'_>,
     before: &PropertyValues,
     after: &PropertyValues,
 ) -> Result<bool> {
     match (before, after) {
         (PropertyValues::Single(before_value), PropertyValues::Single(after_value)) => {
-            property_value_equal(provider, before_value, after_value)
+            property_value_equal(binaries, before_value, after_value)
         }
         (PropertyValues::Multiple(before_values), PropertyValues::Multiple(after_values)) => {
             if before_values.len() != after_values.len() {
                 return Ok(false);
             }
             for (before_value, after_value) in before_values.iter().zip(after_values) {
-                if !property_value_equal(provider, before_value, after_value)? {
+                if !property_value_equal(binaries, before_value, after_value)? {
                     return Ok(false);
                 }
             }
@@ -786,9 +804,9 @@ fn property_values_equal(
     }
 }
 
-/// Whether two single property values are equal by content.
+/// Whether two values are equal for this comparison.
 fn property_value_equal(
-    provider: &dyn SegmentProvider,
+    binaries: InlineComparison<'_>,
     before: &crate::content::property::PropertyValue,
     after: &crate::content::property::PropertyValue,
 ) -> Result<bool> {
@@ -808,6 +826,9 @@ fn property_value_equal(
         if before_length != after_length {
             return Ok(false);
         }
+        let InlineComparison::Content(provider) = binaries else {
+            return Ok(true);
+        };
         return crate::content::value::inline_binary_contents_equal(
             provider,
             *before_record,

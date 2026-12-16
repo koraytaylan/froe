@@ -328,6 +328,20 @@ pub(crate) struct ValidatedBase {
 }
 
 impl ValidatedBase {
+    /// The wide-export shortcut can skip comparison only when no inline
+    /// value could have changed bytes while preserving its exported length.
+    /// If statistics are absent, fall back to comparing the projection.
+    pub(crate) fn may_have_inline_binaries(&self) -> bool {
+        self.base[1].metadata().row_groups().iter().any(|group| {
+            group
+                .columns()
+                .iter()
+                .find(|column| column.column_descr().name() == "binary_length")
+                .and_then(|column| column.statistics()?.null_count_opt())
+                != Some(group.num_rows() as u64)
+        })
+    }
+
     /// For a wide, shallow, property-light export, comparing two child
     /// maps and decoding *both* old tables costs more than walking one
     /// map and writing the rows once. Restrict this estimate to large

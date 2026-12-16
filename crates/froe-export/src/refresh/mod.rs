@@ -273,11 +273,12 @@ fn replacement_ranges(
         subtree: true,
         replacement: Replacement::ReExport { depth },
     };
-    if whole_scope && depth.is_none() {
+    if whole_scope && depth.is_none() && !validated.may_have_inline_binaries() {
         return Ok(vec![complete()]);
     }
     // A changed record can reflect only descendants outside the depth
-    // limit. Confirm a visible change before replacing a wide projection.
+    // limit or new inline bytes of the same length. Confirm a visible
+    // change before replacing a wide projection.
     let mut ranges = Vec::new();
     let previous = froe::journal::parse_record_identifier_text(provenance.revision())
         .expect("validated revision");
@@ -814,6 +815,85 @@ mod tests {
             before,
             "and the tables are not rewritten"
         );
+    }
+
+    #[test]
+    fn a_wide_export_skips_replacement_for_new_bytes_of_the_same_length() {
+        let directory = TestDirectory::new("wide-inline");
+        let store = directory.store();
+        let output = directory.export();
+        let write = |byte| {
+            revise(&store, |writer| {
+                let shared = writer.leaf(&[]);
+                let entries = (0..4096).map(|i| (format!("item{i}"), shared)).collect();
+                let data = writer.binary("data", &[byte]);
+                writer.node(&[data], &ChildNodesToWrite::Many(entries))
+            });
+        };
+        write(1);
+        full_export(&store, "/", None, &output, None);
+        write(2);
+        assert_eq!(
+            refresh(&store, "/", None, &output),
+            ParquetRefresh::Current {
+                revision: head_revision(&store)
+            }
+        );
+    }
+
+    #[test]
+    fn inline_binaries_compare_by_exported_length_only() {
+        let directory = TestDirectory::new("inline-length");
+        let store = directory.store();
+        let output = directory.export();
+        let write = |byte, length, reference: &str| {
+            revise(&store, |writer| {
+                let data = writer.binary("data", &[byte; 3]);
+                let inline = writer
+                    .writer
+                    .write_binary_content(&vec![byte; length])
+                    .unwrap();
+                let external = writer
+                    .writer
+                    .write_external_binary_identifier(reference)
+                    .unwrap();
+                let files = PropertyToWrite {
+                    name: "files".to_owned(),
+                    property_type: PropertyType::Binary,
+                    values: PropertyValuesToWrite::Multiple(vec![inline, external]),
+                };
+                writer.leaf(&[data, files])
+            });
+        };
+        write(1, 50_000, "ref-a");
+        let before = full_export(&store, "/", None, &output, None);
+        write(2, 50_000, "ref-a");
+        let head = head_revision(&store);
+        let differences = froe::tooling::diff::diff_revisions(&store, &before, &head, "/").unwrap();
+        assert_eq!(
+            differences.len(),
+            2,
+            "ordinary diff compares both binaries by bytes"
+        );
+        assert_eq!(
+            refresh(&store, "/", None, &output),
+            ParquetRefresh::Current { revision: head }
+        );
+        for name in [NODES_FILE_NAME, PROPERTIES_FILE_NAME] {
+            let stamp = read_export_provenance(&output.join(name)).unwrap().unwrap();
+            assert_eq!(stamp.revision(), before);
+        }
+
+        for reference in ["ref-a", "ref-b"] {
+            write(2, 50_001, reference);
+            assert!(matches!(
+                refresh(&store, "/", None, &output),
+                ParquetRefresh::Refreshed { .. }
+            ));
+            let expected = directory.path.join("reference");
+            full_export(&store, "/", None, &expected, None);
+            assert_eq!(property_rows(&output), property_rows(&expected));
+        }
     }
 
     #[test]

@@ -402,7 +402,9 @@ shallow tree with few properties, froe can instead rewrite the selected
 subtree directly. With a depth limit, it first checks for changes inside
 that limit so deeper edits leave the files untouched. The summary reports
 nodes re-exported and, when a merge is needed, the total rows the merge
-wrote across both tables.
+wrote across both tables. The export stores only the length of an inline
+binary, so changing its bytes without changing its length requires no
+refresh. `froe difference` still compares the binary contents.
 
 Each file is written out completely,
 forced to disk, and swapped in atomically, keeping the previous file's Unix
