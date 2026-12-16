@@ -287,6 +287,55 @@ fn head(store: &std::path::Path) -> String {
 }
 
 #[test]
+fn get_and_remove_disambiguate_at_signs_in_node_paths() {
+    let (_directory, store) = edit_store("edit-at-sign-paths");
+    let batch = concat!(
+        r#"{"op":"set","path":"/","property":"team","value":{"type":"String","value":"Root property"}}"#,
+        "\n",
+        r#"{"op":"add-node","path":"/@team","primaryType":"nt:unstructured","properties":{"@label":{"type":"String","value":"Team property"}}}"#,
+        "\n",
+        r#"{"op":"add-node","path":"/@team/jcr:content","primaryType":"nt:unstructured"}"#,
+        "\n",
+    );
+    let setup = froe(&["apply", "-", "--yes"], &store, Some(batch));
+    assert!(setup.success, "{}", setup.stderr);
+
+    let root_property = froe(&["get", "/@team"], &store, None);
+    assert!(root_property.success, "{}", root_property.stderr);
+    assert_eq!(
+        root_property.stdout,
+        "{\"type\":\"String\",\"value\":\"Root property\"}\n"
+    );
+    for path in [&["/@team", "--node"][..], &["/@team/jcr:content"]] {
+        let node = froe(&[&["get"], path].concat(), &store, None);
+        assert!(node.success, "{}", node.stderr);
+        assert!(node.stdout.contains(r#""primaryType":"nt:unstructured""#));
+    }
+    for target in [&["/@team/@@label"][..], &["/@team", "--property", "@label"]] {
+        let property = froe(&[&["get"], target].concat(), &store, None);
+        assert!(property.success, "{}", property.stderr);
+        assert_eq!(
+            property.stdout,
+            "{\"type\":\"String\",\"value\":\"Team property\"}\n"
+        );
+    }
+
+    for target in [
+        &["/@team/jcr:content"][..],
+        &["/@team", "--property", "@label"],
+        &["/@team", "--node"],
+    ] {
+        let removal = froe(&[&["remove", "--yes"], target].concat(), &store, None);
+        assert!(removal.success, "{}", removal.stderr);
+        let lookup = froe(&[&["get"], target].concat(), &store, None);
+        assert!(!lookup.success, "removed target still found: {target:?}");
+    }
+    let property = froe(&["get", "/@team"], &store, None);
+    assert!(property.success, "{}", property.stderr);
+    assert_eq!(property.stdout, root_property.stdout);
+}
+
+#[test]
 pub(crate) fn get_edit_apply_get_changes_exactly_the_edited_property() {
     let (directory, store) = edit_store("edit-round-trip");
     let before = froe(&["get", "/content/page"], &store, None);

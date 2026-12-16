@@ -472,7 +472,7 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
     .expect("get parses");
     let Command::Get {
         repository,
-        path,
+        target,
         depth,
         checkpoint,
         revision,
@@ -481,7 +481,7 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
         panic!("get must dispatch to get");
     };
     assert_eq!(repository, std::path::PathBuf::from("/store"));
-    assert_eq!(path, "/content/@title");
+    assert_eq!(target.parts(), ("/content", Some("title")));
     assert_eq!(depth, 2);
     assert_eq!(checkpoint.as_deref(), Some("cp"));
     assert_eq!(revision, None);
@@ -499,6 +499,45 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
         .is_err(),
         "a checkpoint and a revision name two different states"
     );
+}
+
+#[test]
+fn get_and_remove_share_content_target_syntax() {
+    for command in ["get", "remove"] {
+        for (arguments, expected) in [
+            (&["/@team/jcr:content"][..], ("/@team/jcr:content", None)),
+            (&["/@label"][..], ("/", Some("label"))),
+            (&["/@team", "--node"], ("/@team", None)),
+            (
+                &["/@team", "--property", "@label"],
+                ("/@team", Some("@label")),
+            ),
+        ] {
+            let parsed = CommandLine::try_parse_from(
+                ["froe", command, "/store"]
+                    .into_iter()
+                    .chain(arguments.iter().copied()),
+            )
+            .expect("content target parses");
+            let (Command::Get { target, .. } | Command::Remove { target, .. }) = parsed.command
+            else {
+                panic!("expected get or remove");
+            };
+            assert_eq!(target.parts(), expected);
+        }
+        assert!(
+            CommandLine::try_parse_from([
+                "froe",
+                command,
+                "/store",
+                "/@team",
+                "--node",
+                "--property",
+                "label",
+            ])
+            .is_err()
+        );
+    }
 }
 
 /// `froe index reindex` and `froe index import` take `froe content edit`'s

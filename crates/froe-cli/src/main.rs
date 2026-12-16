@@ -131,14 +131,17 @@ pub(crate) fn run(command: Command, reporter: &Reporter) -> froe::Result<ExitCod
         }
         Command::Remove {
             repository,
-            path,
+            target,
             flags,
-        } => Ok(content_edit::run_edit(
-            &repository,
-            content_edit::one_shot(&content_edit::remove_line(&path)),
-            &flags,
-            reporter,
-        )),
+        } => {
+            let (path, property) = target.parts();
+            Ok(content_edit::run_edit(
+                &repository,
+                content_edit::one_shot(&content_edit::remove_line(path, property)),
+                &flags,
+                reporter,
+            ))
+        }
         Command::Move {
             repository,
             from,
@@ -213,7 +216,7 @@ pub(crate) fn run_inspection_command(
         }
         Command::Get {
             repository,
-            path,
+            target,
             depth,
             checkpoint,
             revision,
@@ -225,7 +228,7 @@ pub(crate) fn run_inspection_command(
             };
             return content_display::print_get(
                 &open_repository(&repository, reporter)?,
-                &path,
+                target.parts(),
                 depth,
                 &source,
             );

@@ -141,17 +141,6 @@ pub(crate) enum ReadSource {
     Revision(String),
 }
 
-/// Splits `PATH/@NAME` into the node path and the property name.
-fn split_property(path: &str) -> (&str, Option<&str>) {
-    match path.rfind("/@") {
-        Some(at) => {
-            let node = if at == 0 { "/" } else { &path[..at] };
-            (node, Some(&path[at + 2..]))
-        }
-        None => (path, None),
-    }
-}
-
 fn refuse(message: &str) -> ExitCode {
     eprintln!("froe: {}", sanitize_terminal_text(message));
     ExitCode::FAILURE
@@ -160,11 +149,10 @@ fn refuse(message: &str) -> ExitCode {
 /// `froe get`: one node or property in the edit format, on one line.
 pub(crate) fn print_get(
     repository: &Repository,
-    path: &str,
+    (node_path, property_name): (&str, Option<&str>),
     depth: usize,
     source: &ReadSource,
 ) -> froe::Result<ExitCode> {
-    let (node_path, property_name) = split_property(path);
     let node_path = match ContentPath::parse(node_path) {
         Ok(parsed) => parsed,
         Err(problem) => return Ok(refuse(&format!("{node_path}: {problem}"))),

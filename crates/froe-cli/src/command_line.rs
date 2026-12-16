@@ -42,6 +42,32 @@ pub(crate) struct CommandLine {
     pub(crate) progress: ProgressWhen,
 }
 
+#[derive(Debug, clap::Args)]
+pub(crate) struct ContentTarget {
+    /// The node's path, optionally followed by /@NAME to select a property.
+    path: String,
+    /// Treat PATH as a node path, including a final segment starting with @.
+    #[arg(long, conflicts_with = "property")]
+    node: bool,
+    /// Select this property on the node at PATH.
+    #[arg(long, value_name = "NAME")]
+    property: Option<String>,
+}
+
+impl ContentTarget {
+    /// Splits a terminal property selector, or uses the explicit target.
+    pub(crate) fn parts(&self) -> (&str, Option<&str>) {
+        if !self.node
+            && self.property.is_none()
+            && let Some((parent, leaf)) = self.path.rsplit_once('/')
+            && let Some(name) = leaf.strip_prefix('@')
+        {
+            return (if parent.is_empty() { "/" } else { parent }, Some(name));
+        }
+        (&self.path, self.property.as_deref())
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Show a repository overview: archives, segments, journal, and head.
@@ -96,16 +122,16 @@ pub(crate) enum Command {
     /// Print one node, or one property, in the typed JSON form `froe apply`
     /// accepts (read-only).
     ///
-    /// `PATH` is a content path such as /content/site/en; `PATH/@NAME` prints
-    /// the property NAME of that node instead. Hidden (`:`-prefixed) items
-    /// are Oak's bookkeeping and are left out; `froe node` shows them. The
-    /// path is resolved through the child maps one segment at a time, so a
-    /// read costs in proportion to its depth, never to the store's size.
+    /// `PATH/@NAME` prints the property NAME of a node. Use `--node` for a
+    /// literal node path or `--property NAME` to read a property on that path.
+    /// Hidden (`:`-prefixed) items are Oak's bookkeeping and are left out;
+    /// `froe node` shows them. The path is resolved through the child maps one
+    /// segment at a time, so reads cost in proportion to path depth.
     Get {
         /// The segment store directory.
         repository: PathBuf,
-        /// The content path, optionally followed by /@ and a property name.
-        path: String,
+        #[command(flatten)]
+        target: ContentTarget,
         /// Include children this many levels deep.
         #[arg(long, default_value_t = 0)]
         depth: usize,
@@ -161,8 +187,8 @@ pub(crate) enum Command {
     Remove {
         /// The segment store directory.
         repository: PathBuf,
-        /// The node's path, or PATH/@NAME for a property.
-        path: String,
+        #[command(flatten)]
+        target: ContentTarget,
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
     },

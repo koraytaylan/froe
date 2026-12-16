@@ -32,10 +32,18 @@ $ froe get /path/to/segmentstore /content/site/en/jcr:content
 {"primaryType":"cq:PageContent","properties":{"jcr:title":{"type":"String","value":"Home"}, …}}
 $ froe get /path/to/segmentstore /content/site/en/jcr:content/@jcr:title
 {"type":"String","value":"Home"}
+$ froe get /path/to/segmentstore /@team/jcr:content
+$ froe get /path/to/segmentstore /@team --node
+$ froe get /path/to/segmentstore /@team --property jcr:title
 $ froe get /path/to/segmentstore /content/site/en --depth 2
 $ froe get /path/to/segmentstore /content/site/en --checkpoint <name>
 $ froe get /path/to/segmentstore /content/site/en --revision <record from froe journal>
 ```
+
+Only a final path segment beginning with `@` selects a property. Earlier
+segments such as `@team` in `/@team/jcr:content` are node names. Use
+`--node` to read a node whose own name starts with `@`, or
+`--property NAME` to read a property on the node at the literal path.
 
 The path is resolved one segment at a time, so a read costs in proportion
 to the path's depth, not the store's size. Binaries are printed as
@@ -60,9 +68,14 @@ $ froe set /path/to/segmentstore /content/site/en/jcr:content cq:tags a b --mult
 $ froe set /path/to/segmentstore /content/dam/x.png/jcr:content/renditions/original/jcr:content jcr:data ./x.png --type Binary
 $ froe remove /path/to/segmentstore /content/site/en/obsolete        # a node and its subtree
 $ froe remove /path/to/segmentstore /content/site/en/jcr:content/@legacy   # one property
+$ froe remove /path/to/segmentstore /@team --node
+$ froe remove /path/to/segmentstore /@team --property legacy
 $ froe move /path/to/segmentstore /content/site/en/old /content/site/archive/old
 $ froe copy /path/to/segmentstore /content/site/en /content/site/de
 ```
+
+`froe remove` uses the same terminal property selector and explicit
+`--node` and `--property NAME` flags as `froe get`.
 
 The one-shot commands are one-line batches and validate exactly as `apply`
 does. Relative binary file paths in a batch file are resolved against the

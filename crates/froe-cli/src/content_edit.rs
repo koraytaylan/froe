@@ -244,13 +244,12 @@ pub(crate) fn set_line(
     )
 }
 
-/// The batch line `froe remove` stands for: a node, or with `/@name` a
-/// property.
-pub(crate) fn remove_line(path: &str) -> String {
-    match path.rsplit_once("/@") {
-        Some((node, name)) => format!(
+/// The batch line `froe remove` stands for.
+pub(crate) fn remove_line(path: &str, property: Option<&str>) -> String {
+    match property {
+        Some(name) => format!(
             "{{\"op\":\"remove-property\",\"path\":{},\"property\":{}}}",
-            json_string(if node.is_empty() { "/" } else { node }),
+            json_string(path),
             json_string(name)
         ),
         None => format!("{{\"op\":\"remove-node\",\"path\":{}}}", json_string(path)),
