@@ -317,6 +317,25 @@ fn partial_parquet_output_requires_permission_before_rebuild() {
 }
 
 #[test]
+fn backup_and_restore_refuse_unresolved_parent_traversal_without_touching_the_source() {
+    let source = TestDirectory::new("copy-parent-traversal");
+    populate(&source.path);
+    let before = directory_snapshot(&source.path);
+    for operation in ["backup", "restore"] {
+        let missing = source.path.join(operation);
+        let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", operation, "--yes"])
+            .arg(&source.path)
+            .arg(missing.join(".."))
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        assert!(!missing.exists());
+        assert_eq!(directory_snapshot(&source.path), before);
+    }
+}
+
+#[test]
 fn an_unchanged_backup_reports_verification_without_publishing() {
     let source = TestDirectory::new("backup-repeat-source");
     let target = TestDirectory::new("backup-repeat-target");

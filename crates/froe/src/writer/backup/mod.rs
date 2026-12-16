@@ -39,6 +39,7 @@ use crate::writer::store_writer::WritableRepository;
 mod consistency;
 mod recover;
 mod scan;
+mod target;
 #[cfg(test)]
 mod test_support;
 mod unchanged;
@@ -46,23 +47,6 @@ mod unchanged;
 pub(crate) use consistency::*;
 pub use recover::*;
 pub(crate) use scan::*;
-
-/// Refuses when `source_directory` and an existing `target_directory`
-/// canonicalize to the same directory.
-fn ensure_distinct_directories(source_directory: &Path, target_directory: &Path) -> Result<()> {
-    let canonical_source = std::fs::canonicalize(source_directory)?;
-    match std::fs::canonicalize(target_directory) {
-        Ok(canonical_target) if canonical_target == canonical_source => Err(Error::InvalidFormat {
-            details: format!(
-                "source and target directories refer to the same repository: {}",
-                canonical_source.display()
-            ),
-        }),
-        Ok(_) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
 
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
@@ -134,6 +118,7 @@ pub enum BackupOutcome {
 /// when the source journal advances in the meantime.
 pub struct CopySource {
     repository: Repository,
+    identity: target::DirectoryIdentity,
 }
 
 impl CopySource {
@@ -143,8 +128,12 @@ impl CopySource {
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
         let directory = std::fs::canonicalize(directory)?;
+        let identity = target::directory_identity(&directory)?;
         let repository = Repository::open_regular_with_progress(&directory, observer)?;
-        Ok(Self { repository })
+        Ok(Self {
+            repository,
+            identity,
+        })
     }
 
     /// Inspect [`Repository::head_journal_entry`] and
@@ -175,9 +164,7 @@ impl CopySource {
         policy: SourceHeadPolicy,
         observer: &mut dyn ProgressObserver,
     ) -> Result<BackupOutcome> {
-        self.validate_copy(target, policy)?;
-        std::fs::create_dir_all(target)?;
-        let lock = RepositoryLock::acquire(target)?;
+        let lock = self.lock_target(target, policy)?;
         // Inspect under the same lock that will guard a copy. Writable
         // startup can upgrade manifests and recover archives, so defer
         // it until we know that the backup actually needs a write.
@@ -197,12 +184,12 @@ impl CopySource {
         policy: SourceHeadPolicy,
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
-        self.validate_copy(target, policy)?;
-        let destination = WritableRepository::open_with_progress(target, observer)?;
+        let lock = self.lock_target(target, policy)?;
+        let destination = WritableRepository::open_locked(target, observer, lock)?;
         self.copy_repository_head(destination, "r", observer)
     }
 
-    fn validate_copy(&self, target_directory: &Path, policy: SourceHeadPolicy) -> Result<()> {
+    fn lock_target(&self, target: &Path, policy: SourceHeadPolicy) -> Result<RepositoryLock> {
         let source = &self.repository;
         if policy == SourceHeadPolicy::RequireNewest && source.head_requires_confirmation() {
             return Err(Error::InvalidFormat {
@@ -214,7 +201,7 @@ impl CopySource {
                 ),
             });
         }
-        ensure_distinct_directories(source.directory(), target_directory)
+        target::create_and_lock(target, &self.identity)
     }
 
     fn copy_repository_head(

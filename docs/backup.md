@@ -9,7 +9,9 @@ contains only those blobs' identifiers. Earlier source revisions and
 `froe restore BACKUP TARGET` always publishes the selected snapshot, even
 when the target already has the same content. Both commands create an
 absent target and take its exclusive repository lock. The source stays
-read-only. See [older journal heads](cli-output.md#older-journal-heads) for
+read-only. Both commands refuse a target that resolves to the source.
+Any target prefix ending in `..` must already resolve before froe creates
+directories. See [older journal heads](cli-output.md#older-journal-heads) for
 the source selection and confirmation rules.
 
 ## Repeating a backup
