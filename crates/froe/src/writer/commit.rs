@@ -577,6 +577,13 @@ fn remove_unreferenced_checkpoints_at(
     store: &WritableRepository,
     head_node: &NodeState<'_>,
 ) -> Result<u64> {
+    let names = unreferenced_checkpoint_names(head_node)?;
+    remove_checkpoints_at(store, head_node, &names, REMOVE_CHECKPOINTS_HEAD_MOVED)
+}
+
+/// Names that unreferenced checkpoint removal would select at this super-root.
+/// The caller must revalidate the revision before acting on a preview.
+pub fn unreferenced_checkpoint_names(head_node: &NodeState<'_>) -> Result<Vec<String>> {
     use crate::content::node::PropertyValues;
     use crate::content::property::PropertyValue;
 
@@ -601,12 +608,11 @@ fn remove_unreferenced_checkpoints_at(
         }
     }
 
-    let names: Vec<String> = list_checkpoints_at(head_node)?
+    Ok(list_checkpoints_at(head_node)?
         .into_iter()
         .map(|checkpoint| checkpoint.name)
         .filter(|name| !referenced.contains(name))
-        .collect();
-    remove_checkpoints_at(store, head_node, &names, REMOVE_CHECKPOINTS_HEAD_MOVED)
+        .collect())
 }
 
 /// Replaces the content root (`/root` of the super-root) with an already

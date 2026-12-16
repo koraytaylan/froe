@@ -120,9 +120,12 @@ After inspecting the pinned head, a caller can use
 Checkpoint creation and removal also refuse a fallback head by default,
 even under `--yes`. Inspect the journal first. To accept a verified
 revision, run for example `froe checkpoint create STORE --allow-older-head`.
-The command displays the selected revision before prompting, then checks
-that exact revision under the writer lock before any manifest upgrade
-or archive recovery. A change during confirmation aborts the operation.
+Every interactive checkpoint command displays the selected revision.
+Bulk removal also shows how many checkpoints it will remove. The command
+rechecks the revision under the writer lock before any manifest upgrade
+or archive recovery. A new checkpoint created while the prompt is open
+changes the revision and aborts the operation. Without `--allow-older-head`,
+a newly torn journal also aborts it even if the selected revision is unchanged.
 For unattended operation add `--yes`. Checkpoint listing stays read-only.
 
 Content edits, reindexing and index imports require a resolved journal

@@ -242,3 +242,62 @@ fn checkpoint_approval_does_not_transfer_to_a_different_head() {
     assert!(problem.to_string().contains("changed"), "{problem}");
     assert_eq!(directory_snapshot(path), before);
 }
+
+fn pending_removal(path: &Path, action: &str, count: &str) -> super::InteractiveCleanup {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+    command.args(["--silent", "checkpoint", action]).arg(path);
+    let mut pending = super::InteractiveCleanup::spawn_command(command);
+    pending.expect_prompt("checkpoint confirmation", &[count, "revision", "Continue?"]);
+    pending
+}
+
+#[test]
+fn interactive_removal_preserves_checkpoints_created_during_confirmation() {
+    for (action, count) in [
+        ("remove-all", "1 total"),
+        ("remove-unreferenced", "1 unreferenced checkpoint"),
+    ] {
+        let directory = TestDirectory::new(action);
+        let path = &directory.path;
+        populate(path);
+        assert!(checkpoint(path, "create", &[]).status.success());
+        let mut pending = pending_removal(path, action, count);
+        assert!(checkpoint(path, "create", &[]).status.success());
+        let before = directory_snapshot(path);
+        pending.send(b"y\n", "confirming the original revision");
+        let result = pending.finish();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("checkpoint base changed"));
+        assert_eq!(directory_snapshot(path), before);
+        assert_eq!(
+            froe::Repository::open(path)
+                .unwrap()
+                .checkpoints()
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+}
+
+#[test]
+fn interactive_approval_never_authorizes_a_new_torn_tail() {
+    use std::io::Write as _;
+    let directory = TestDirectory::new("checkpoint-torn-after-prompt");
+    let path = &directory.path;
+    populate(path);
+    assert!(checkpoint(path, "create", &[]).status.success());
+    let mut pending = pending_removal(path, "remove-all", "1 total");
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(path.join("journal.log"))
+        .unwrap()
+        .write_all(b"torn")
+        .unwrap();
+    let before = directory_snapshot(path);
+    pending.send(b"y\n", "confirming the original journal");
+    let result = pending.finish();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("--allow-older-head"));
+    assert_eq!(directory_snapshot(path), before);
+}

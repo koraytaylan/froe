@@ -7,7 +7,6 @@
 //! each requires explicit confirmation — either an interactive `yes` or
 //! the `--yes` flag — before proceeding.
 
-use std::fmt::Write as _;
 use std::io::Write;
 use std::path::Path;
 
@@ -247,52 +246,87 @@ pub(crate) fn run_recover_journal(
     Ok(true)
 }
 
-/// When explicitly accepting a rewind, show its revision before asking
-/// and bind that same revision again under the lock. Ordinary writes need
-/// only the locked check and never accept a rewind.
+/// Bind interactive approval to the displayed revision without holding a
+/// write lock during the prompt. Only explicit rewind permission may bypass
+/// the independent journal-tip check under the lock.
 fn checkpoint_writer(
     repository: &Path,
-    action: &str,
-    operation: &str,
+    removal: Option<&CheckpointRemoval>,
     write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
 ) -> froe::Result<Option<WritableRepository>> {
-    let mut question = format!(
-        "about to {action} {}",
-        crate::output::sanitize_terminal_path(repository)
-    );
-    let expected = if write.allow_older_head {
-        let snapshot = froe::Repository::open_regular_with_journal_limit(
-            repository,
-            0,
-            &mut reporter.clone(),
-        )?;
-        warn_if_older_head(&snapshot);
-        write!(
-            question,
-            " (revision {})",
-            snapshot.head_journal_entry().revision_text
-        )
-        .expect("writing to a string");
-        Some(snapshot.head_record_identifier())
-    } else {
-        None
-    };
-    let answer = confirm(
-        &question,
-        Confirmation::from_assume_yes_flag(write.yes),
-        reporter,
-    );
-    if answer != PromptAnswer::Yes {
-        report_cancelled(operation, answer);
-        return Ok(None);
-    }
     let mut observer = reporter.clone();
-    match expected {
-        Some(head) => {
-            WritableRepository::open_existing_at_with_progress(repository, head, &mut observer)
+    if write.yes && !write.allow_older_head {
+        return WritableRepository::open_existing_with_progress(repository, &mut observer)
+            .map(Some);
+    }
+    let snapshot = froe::Repository::open_regular_with_journal_limit(repository, 0, &mut observer)?;
+    warn_if_older_head(&snapshot);
+    if snapshot.head_requires_confirmation() && !write.allow_older_head {
+        return Err(froe::Error::InvalidFormat {
+            details: "refusing checkpoint changes from an older head. Inspect the journal before using --allow-older-head".into(),
+        });
+    }
+    let head = snapshot.head_record_identifier();
+    let question = if write.yes {
+        None
+    } else {
+        let action = match removal {
+            None => "create a checkpoint in".to_owned(),
+            Some(CheckpointRemoval::Named(name)) => {
+                format!(
+                    "remove checkpoint {} from",
+                    crate::output::quote_terminal_text(name)
+                )
+            }
+            Some(CheckpointRemoval::All) => {
+                let count = match snapshot.head().child_node("checkpoints")? {
+                    Some(container) => container.child_node_count()?,
+                    None => 0,
+                };
+                format!(
+                    "remove every checkpoint ({} total) from",
+                    froe::format_count(count)
+                )
+            }
+            Some(CheckpointRemoval::Unreferenced) => {
+                let count =
+                    froe::writer::commit::unreferenced_checkpoint_names(&snapshot.head())?.len();
+                format!(
+                    "remove {} from",
+                    crate::output::count_noun(
+                        count as u64,
+                        "unreferenced checkpoint",
+                        "unreferenced checkpoints"
+                    )
+                )
+            }
+        };
+        Some(format!(
+            "about to {action} {} (revision {})",
+            crate::output::sanitize_terminal_path(repository),
+            snapshot.head_journal_entry().revision_text
+        ))
+    };
+    drop(snapshot);
+    if let Some(question) = question {
+        let answer = confirm(&question, Confirmation::Ask, reporter);
+        if answer != PromptAnswer::Yes {
+            report_cancelled(
+                if removal.is_some() {
+                    "checkpoint removal"
+                } else {
+                    "checkpoint creation"
+                },
+                answer,
+            );
+            return Ok(None);
         }
-        None => WritableRepository::open_existing_with_progress(repository, &mut observer),
+    }
+    if write.allow_older_head {
+        WritableRepository::open_existing_at_with_progress(repository, head, &mut observer)
+    } else {
+        WritableRepository::open_current_at_with_progress(repository, head, &mut observer)
     }
     .map(Some)
 }
@@ -309,14 +343,7 @@ pub(crate) fn run_checkpoint_create(
             details: "checkpoint lifetime must be positive".to_owned(),
         });
     }
-    let Some(store) = checkpoint_writer(
-        repository,
-        "create a checkpoint in",
-        "checkpoint creation",
-        write,
-        reporter,
-    )?
-    else {
+    let Some(store) = checkpoint_writer(repository, None, write, reporter)? else {
         return Ok(false);
     };
     let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
@@ -336,21 +363,7 @@ pub(crate) fn run_checkpoint_remove(
     write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let target_description = match target {
-        CheckpointRemoval::Named(name) => {
-            format!("checkpoint {}", crate::output::quote_terminal_text(name))
-        }
-        CheckpointRemoval::All => "every checkpoint".to_owned(),
-        CheckpointRemoval::Unreferenced => "unreferenced checkpoints".to_owned(),
-    };
-    let Some(store) = checkpoint_writer(
-        repository,
-        &format!("remove {target_description} from"),
-        "checkpoint removal",
-        write,
-        reporter,
-    )?
-    else {
+    let Some(store) = checkpoint_writer(repository, Some(target), write, reporter)? else {
         return Ok(false);
     };
     let result = match target {

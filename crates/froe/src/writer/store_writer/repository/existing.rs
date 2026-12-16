@@ -7,7 +7,7 @@ use crate::store::Repository;
 #[derive(Clone, Copy)]
 pub(super) enum OpenMode {
     BootstrapAllowed,
-    Existing,
+    Existing(Option<RecordIdentifier>),
     Confirmed(RecordIdentifier),
 }
 
@@ -22,15 +22,16 @@ impl OpenMode {
             &mut crate::DiscardedProgress,
         )?;
         let head = repository.head_record_identifier();
-        if let Self::Confirmed(expected) = self {
-            if head != expected {
-                return Err(Error::InvalidFormat {
-                    details: format!(
-                        "checkpoint base changed from {expected} to {head} before opening for writing"
-                    ),
-                });
-            }
-        } else if repository.head_requires_confirmation() {
+        if let Self::Confirmed(expected) | Self::Existing(Some(expected)) = self
+            && head != expected
+        {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "checkpoint base changed from {expected} to {head} before opening for writing"
+                ),
+            });
+        }
+        if matches!(self, Self::Existing(_)) && repository.head_requires_confirmation() {
             return Err(Error::InvalidFormat {
                 details: format!(
                     "refusing checkpoint changes from older head {}. Inspect the journal and use --allow-older-head only after verifying the selected revision",
@@ -65,7 +66,18 @@ impl WritableRepository {
         directory: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
-        Self::open_existing(directory, observer, OpenMode::Existing)
+        Self::open_existing(directory, observer, OpenMode::Existing(None))
+    }
+
+    /// Opens an existing store only if the newest journal entry still
+    /// resolves to the expected revision. A torn tail or fallback is refused
+    /// even if the selected record is unchanged.
+    pub fn open_current_at_with_progress(
+        directory: &Path,
+        expected: RecordIdentifier,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        Self::open_existing(directory, observer, OpenMode::Existing(Some(expected)))
     }
 
     /// Explicitly accepts a particular resolved revision, even if newer
