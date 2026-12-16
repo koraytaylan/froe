@@ -55,11 +55,18 @@ enum Subject {
     /// with the analyzed catch-all rule the fixture's default definition
     /// has.
     FlaggedLucene,
+    /// The same definition over content containing an external binary.
+    FlaggedLuceneWithExternalBinary,
 }
 
+const EXTERNAL_BINARY_ID: &str = "0x68656c6c6f#5";
+
 /// The content the definitions cover: `/content/page` carrying `jcr:title`.
-fn write_content<Sink: SegmentSink>(writer: &mut RecordWriter<Sink>) -> froe::RecordIdentifier {
-    let page_properties = [
+fn write_content<Sink: SegmentSink>(
+    writer: &mut RecordWriter<Sink>,
+    subject: Subject,
+) -> froe::RecordIdentifier {
+    let mut page_properties = vec![
         single(
             writer,
             "jcr:primaryType",
@@ -68,6 +75,22 @@ fn write_content<Sink: SegmentSink>(writer: &mut RecordWriter<Sink>) -> froe::Re
         ),
         single(writer, "jcr:title", PropertyType::String, "Alpha"),
     ];
+    if subject == Subject::FlaggedLuceneWithExternalBinary {
+        let binary = writer
+            .write_external_binary_identifier(EXTERNAL_BINARY_ID)
+            .expect("external binary");
+        page_properties.push(PropertyToWrite {
+            name: "jcr:data".to_owned(),
+            property_type: PropertyType::Binary,
+            values: PropertyValuesToWrite::Single(binary),
+        });
+        page_properties.push(single(
+            writer,
+            "jcr:mimeType",
+            PropertyType::String,
+            "text/plain",
+        ));
+    }
     let page = writer
         .write_node(None, &[], &ChildNodesToWrite::Zero, &page_properties)
         .expect("write /content/page");
@@ -241,7 +264,9 @@ fn write_subject<Sink: SegmentSink>(
                 None,
             )
         }
-        Subject::FlaggedLucene => (write_lucene_definition(writer), Some("async")),
+        Subject::FlaggedLucene | Subject::FlaggedLuceneWithExternalBinary => {
+            (write_lucene_definition(writer), Some("async"))
+        }
         Subject::CounterOnAnAbsentLane => {
             let count = [single(writer, ":cnt", PropertyType::Long, "40")];
             let index = writer
@@ -292,7 +317,7 @@ fn build_store(directory: &Path, subject: Subject) {
     let generation = store.writing_generation().expect("generation");
     let mut writer = store.record_writer(generation);
 
-    let content = write_content(&mut writer);
+    let content = write_content(&mut writer, subject);
     let nodetype = write_node_type_definition(&mut writer);
     let (subject_record, lane) = write_subject(&mut writer, subject);
 
@@ -314,7 +339,10 @@ fn build_store(directory: &Path, subject: Subject) {
     ];
     // A Lucene definition is rebuilt from its lane's checkpoint, and the
     // rule resolves node types from the state it indexes.
-    let lucene = subject == Subject::FlaggedLucene;
+    let lucene = matches!(
+        subject,
+        Subject::FlaggedLucene | Subject::FlaggedLuceneWithExternalBinary
+    );
     if lucene {
         root_children.push(("jcr:system".to_owned(), write_node_types(&mut writer)));
     }
@@ -751,6 +779,62 @@ pub(crate) fn a_pre_extracted_directory_that_is_not_there_is_refused() {
         "the refusal names the flag and what is wrong with it: {}",
         run.stderr
     );
+}
+
+#[test]
+pub(crate) fn a_corrupt_pre_extracted_record_stops_reindex_before_publication() {
+    for policy in ["marker", "skip", "oak"] {
+        let (directory, store, work) = fixture(
+            &format!("reindex-corrupt-extracted-text-{policy}"),
+            Subject::FlaggedLuceneWithExternalBinary,
+        );
+        let extracted = directory.path.join("extracted");
+        let record = extracted.join("0x/68/65/0x68656c6c6f");
+        std::fs::create_dir_all(record.parent().expect("parent")).expect("extracted directory");
+        std::fs::write(&record, [0xff]).expect("invalid UTF-8 record");
+        let data_store = directory.path.join("datastore");
+        std::fs::create_dir(&data_store).expect("data store directory");
+        let arguments = [
+            "--binary-text",
+            policy,
+            "--pre-extracted-text-directory",
+            extracted.to_str().expect("path"),
+            "--data-store",
+            data_store.to_str().expect("path"),
+            "--work-directory",
+            work.to_str().expect("path"),
+        ];
+        let journal = store.join("journal.log");
+        let before = std::fs::read(&journal).expect("journal");
+        let preview = froe_reindex(&store, &[&arguments[..], &["--dry-run"]].concat());
+        assert!(preview.status.success(), "{policy}: {}", preview.stderr);
+
+        let apply = [&arguments[..], &["--yes"]].concat();
+        let run = froe_reindex(&store, &apply);
+        assert!(!run.status.success(), "{policy}: {}", run.stdout);
+        for detail in [
+            "R-pre-extracted-text",
+            "/content/page/jcr:data",
+            record.to_str().expect("record path"),
+            "UTF-8",
+        ] {
+            assert!(run.stderr.contains(detail), "{policy}: {}", run.stderr);
+        }
+        assert_eq!(
+            std::fs::read(&journal).expect("journal"),
+            before,
+            "{policy}"
+        );
+
+        std::fs::remove_file(&record).expect("remove the corrupt record");
+        let retry = froe_reindex(&store, &apply);
+        assert!(retry.status.success(), "{policy}: {}", retry.stderr);
+        assert_ne!(
+            std::fs::read(&journal).expect("journal"),
+            before,
+            "{policy}"
+        );
+    }
 }
 
 /// The prompt that authorizes taking the lock names the work, and a

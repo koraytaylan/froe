@@ -96,16 +96,8 @@ pub(crate) fn run_reindex(
     if let Some(directory) = &command.pre_extracted_text_directory
         && !directory.is_dir()
     {
-        // The store is read with `read_to_string(...).ok()`, so a
-        // directory that is not there covers no blob and every binary
-        // falls back to `--binary-text` — an index identical to the one
-        // the run would have built without the flag, reported with a plan
-        // line naming a directory that was never read. A mistyped path
-        // has to be a refusal, because nothing downstream can tell it
-        // from a store that was consulted and held nothing.
         eprintln!(
-            "froe: --pre-extracted-text-directory {} is not a directory; a store that \
-             cannot be read covers no binary, and nothing in the run would say so",
+            "froe: --pre-extracted-text-directory {} is not a directory",
             crate::output::sanitize_terminal_path(directory)
         );
         return Ok(false);
@@ -279,11 +271,12 @@ fn render_action(action: &ReindexAction) -> String {
             );
             let _ = write!(
                 line,
-                ": {}, {}, {} stored and {} indexed, binary text {binary_text_policy}",
+                ": {}, {}, {} stored and {} indexed, binary text {}",
                 count_noun(*rules as u64, "indexing rule", "indexing rules"),
                 count_noun(*documents, "document", "documents"),
                 froe::format_byte_size(*stored_bytes),
                 froe::format_byte_size(*indexed_bytes),
+                sanitize_terminal_text(binary_text_policy),
             );
             line
         }

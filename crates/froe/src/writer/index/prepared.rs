@@ -336,7 +336,13 @@ fn render_binary_text_policy(options: &ReindexOptions) -> String {
         return "none".to_owned();
     };
     if policy.extracts() {
-        return "Oak's own extraction".to_owned();
+        return match policy.pre_extracted_text_directory() {
+            None => "Oak's own extraction".to_owned(),
+            Some(directory) => format!(
+                "Oak's own extracted text under {}, with Oak's extraction for missing entries",
+                directory.display(),
+            ),
+        };
     }
     let fallback = match policy.fallback() {
         crate::index::lucene::documents::binaries::BinaryTextFallback::Marker => {

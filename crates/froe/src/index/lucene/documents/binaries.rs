@@ -30,6 +30,8 @@
 //! have.
 
 use std::collections::BTreeMap;
+use std::fs::{File, FileType};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -289,7 +291,8 @@ impl BinaryTextPolicy {
     /// # Errors
     ///
     /// [`ExtractionRefusal`] where Oak's extraction depends on what froe
-    /// cannot know, or the definition has its own Tika configuration.
+    /// cannot know, the definition has its own Tika configuration, or a
+    /// pre-extracted record cannot be read.
     pub fn property_texts(
         &self,
         provider: &dyn crate::SegmentProvider,
@@ -308,11 +311,13 @@ impl BinaryTextPolicy {
         })
         .collect();
         let Some(extraction) = &self.extraction else {
-            return Ok(binaries
-                .into_iter()
-                .filter_map(|binary| self.text_of(binary, gate.declares_mime_type))
-                .map(|text| text.encode_utf16().collect())
-                .collect());
+            let mut texts = Vec::new();
+            for binary in binaries {
+                if let Some(text) = self.try_text_of(binary, gate.declares_mime_type)? {
+                    texts.push(text.encode_utf16().collect());
+                }
+            }
+            return Ok(texts);
         };
         let Some(image) = &extraction.image else {
             return Err(ExtractionRefusal {
@@ -358,10 +363,10 @@ impl BinaryTextPolicy {
         let pre_extracted = |value: &BinaryValue| match value {
             BinaryValue::External { blob_identifier } if extraction.reindex => self
                 .pre_extracted_text(blob_identifier)
-                .map(|text| text.encode_utf16().collect()),
-            _ => None,
+                .map(|text| text.map(|text| text.encode_utf16().collect())),
+            _ => Ok(None),
         };
-        extraction.runtime.extract_property(
+        extraction.runtime.extract_property_checked(
             &PropertyExtraction {
                 media_type: &media_type,
                 canonical: &canonical,
@@ -369,7 +374,7 @@ impl BinaryTextPolicy {
                 write_limit,
             },
             &sources,
-            &pre_extracted,
+            pre_extracted,
         )
     }
 
@@ -405,19 +410,40 @@ impl BinaryTextPolicy {
     ///
     /// `has_mime_type` is whether the node holding the property declares
     /// `jcr:mimeType`, which is the gate Oak applies before anything else.
+    /// Use [`Self::try_text_of`] to report errors instead of falling back
+    /// when the pre-extracted store cannot be read.
     #[must_use]
     pub fn text_of(&self, value: &BinaryValue, has_mime_type: bool) -> Option<String> {
+        self.try_text_of(value, has_mime_type)
+            .unwrap_or_else(|_| self.fallback_text())
+    }
+
+    /// The text for one binary value, distinguishing an absent
+    /// pre-extracted record from one that cannot be read.
+    ///
+    /// # Errors
+    ///
+    /// A configured store or record cannot be read as expected.
+    pub fn try_text_of(
+        &self,
+        value: &BinaryValue,
+        has_mime_type: bool,
+    ) -> Result<Option<String>, ExtractionRefusal> {
         if !has_mime_type {
-            return None;
+            return Ok(None);
         }
         if let Some(text) = self.known.get(&format!("{value:?}")) {
-            return text.clone();
+            return Ok(text.clone());
         }
         if let BinaryValue::External { blob_identifier } = value
-            && let Some(text) = self.pre_extracted_text(blob_identifier)
+            && let Some(text) = self.pre_extracted_text(blob_identifier)?
         {
-            return Some(text);
+            return Ok(Some(text));
         }
+        Ok(self.fallback_text())
+    }
+
+    fn fallback_text(&self) -> Option<String> {
         match self.fallback {
             BinaryTextFallback::Marker => Some(TEXT_EXTRACTION_ERROR.to_owned()),
             BinaryTextFallback::Skip => None,
@@ -425,57 +451,130 @@ impl BinaryTextPolicy {
     }
 
     /// Reads one blob's text out of Oak's own pre-extracted store.
-    fn pre_extracted_text(&self, blob_identifier: &str) -> Option<String> {
-        let directory = self.pre_extracted_text_directory.as_ref()?;
+    fn pre_extracted_text(
+        &self,
+        blob_identifier: &str,
+    ) -> Result<Option<String>, ExtractionRefusal> {
+        let Some(directory) = self.pre_extracted_text_directory.as_deref() else {
+            return Ok(None);
+        };
         // The identity is the part before the first `#`, which Oak appends
         // the length to.
-        let identity = blob_identifier.split('#').next()?;
+        let identity = blob_identifier
+            .split_once('#')
+            .map_or(blob_identifier, |(identity, _)| identity);
         if !is_valid_blob_identity(identity) {
-            return None;
+            return Ok(None);
         }
-        let mut path = directory.clone();
-        for level in 0..STRIP_LENGTH / 2 {
-            let segment = &identity[level * 2..level * 2 + 2];
-            if segment == ".." {
-                return None;
+        read_pre_extracted_text(directory, identity)
+    }
+}
+
+fn read_pre_extracted_text(
+    directory: &Path,
+    identity: &str,
+) -> Result<Option<String>, ExtractionRefusal> {
+    // The operator may name a symlink to the store itself.
+    let metadata = std::fs::metadata(directory)
+        .map_err(|error| pre_extracted_refusal(directory, identity, error))?;
+    if !metadata.is_dir() {
+        return Err(pre_extracted_refusal(
+            directory,
+            identity,
+            "expected a directory",
+        ));
+    }
+
+    let mut path = directory.to_path_buf();
+    for level in 0..STRIP_LENGTH / 2 {
+        path.push(&identity[level * 2..level * 2 + 2]);
+        match pre_extracted_entry_type(&path, identity)? {
+            None => return Ok(None),
+            Some(kind) if kind.is_dir() => {}
+            Some(_) => {
+                return Err(pre_extracted_refusal(
+                    &path,
+                    identity,
+                    "expected a directory without symlinks",
+                ));
             }
-            path.push(segment);
-            let metadata = std::fs::symlink_metadata(&path).ok()?;
-            if !metadata.file_type().is_dir() {
-                return None;
-            }
         }
-        path.push(identity);
-        let metadata = std::fs::symlink_metadata(&path).ok()?;
-        if !metadata.file_type().is_file() {
-            return None;
+    }
+    path.push(identity);
+    match pre_extracted_entry_type(&path, identity)? {
+        None => return Ok(None),
+        Some(kind) if kind.is_file() => {}
+        Some(_) => {
+            return Err(pre_extracted_refusal(
+                &path,
+                identity,
+                "expected a regular file without symlinks",
+            ));
         }
-        let mut file = open_nofollow(&path).ok()?;
-        if !file.metadata().ok()?.file_type().is_file() {
-            return None;
-        }
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut file, &mut text).ok()?;
-        Some(text)
+    }
+    let mut file =
+        open_nofollow(&path).map_err(|error| pre_extracted_refusal(&path, identity, error))?;
+    let metadata = file
+        .metadata()
+        .map_err(|error| pre_extracted_refusal(&path, identity, error))?;
+    if !metadata.is_file() {
+        return Err(pre_extracted_refusal(
+            &path,
+            identity,
+            "expected a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|error| pre_extracted_refusal(&path, identity, error))?;
+    Ok(Some(text))
+}
+
+fn pre_extracted_entry_type(
+    path: &Path,
+    identity: &str,
+) -> Result<Option<FileType>, ExtractionRefusal> {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => Ok(Some(metadata.file_type())),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(pre_extracted_refusal(path, identity, error)),
+    }
+}
+
+fn pre_extracted_refusal(
+    path: &Path,
+    identity: &str,
+    error: impl std::fmt::Display,
+) -> ExtractionRefusal {
+    ExtractionRefusal {
+        rule: "R-pre-extracted-text",
+        reason: format!(
+            "cannot read pre-extracted text for blob {identity} at {}: {error}",
+            path.display(),
+        ),
     }
 }
 
 fn is_valid_blob_identity(identity: &str) -> bool {
-    identity.len() > STRIP_LENGTH
-        && identity != "."
-        && identity != ".."
-        && identity
-            .bytes()
+    let bytes = identity.as_bytes();
+    bytes.len() > STRIP_LENGTH
+        && bytes
+            .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && bytes[..STRIP_LENGTH]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .all(|segment| segment != b"..")
 }
 
-fn open_nofollow(path: &Path) -> std::io::Result<std::fs::File> {
+fn open_nofollow(path: &Path) -> io::Result<File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     options.open(path)
 }
@@ -536,8 +635,49 @@ mod tests {
             blob_identifier: "abcdef123#14".to_owned(),
         };
         assert_eq!(
-            policy.text_of(&value, true),
+            policy.try_text_of(&value, true).unwrap(),
             Some("extracted text".to_owned())
+        );
+    }
+
+    #[test]
+    fn missing_pre_extracted_record_uses_the_fallback() {
+        let root = TestDir::new("missing");
+        let value = BinaryValue::External {
+            blob_identifier: "abcdef123#14".to_owned(),
+        };
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Marker)
+            .with_pre_extracted_text_directory(root.0.clone());
+
+        assert_eq!(
+            policy.try_text_of(&value, true).unwrap().as_deref(),
+            Some(TEXT_EXTRACTION_ERROR)
+        );
+        let dir = root.0.join("ab/cd/ef");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(
+            policy.try_text_of(&value, true).unwrap().as_deref(),
+            Some(TEXT_EXTRACTION_ERROR)
+        );
+    }
+
+    #[test]
+    fn a_directory_at_a_records_path_is_refused() {
+        let root = TestDir::new("wrong-type");
+        let record = root.0.join("ab/cd/ef/abcdef123");
+        std::fs::create_dir_all(&record).unwrap();
+        let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
+            .with_pre_extracted_text_directory(root.0.clone());
+
+        let failure = policy.pre_extracted_text("abcdef123#14").unwrap_err();
+        assert_eq!(failure.rule, "R-pre-extracted-text");
+        assert!(
+            failure.reason.contains("expected a regular file"),
+            "{failure:?}"
+        );
+        assert!(
+            failure.reason.contains(&record.display().to_string()),
+            "{failure:?}"
         );
     }
 
@@ -547,7 +687,7 @@ mod tests {
         let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
             .with_pre_extracted_text_directory(root.0.clone());
         for bad in ["éabcde#1", "aébcde#1", "éééé#1"] {
-            assert_eq!(policy.pre_extracted_text(bad), None, "{bad}");
+            assert_eq!(policy.pre_extracted_text(bad).unwrap(), None, "{bad}");
         }
     }
 
@@ -573,7 +713,7 @@ mod tests {
             "abcd..ef#1",
             "abc\\defg#1",
         ] {
-            assert_eq!(policy.pre_extracted_text(bad), None, "{bad}");
+            assert_eq!(policy.pre_extracted_text(bad).unwrap(), None, "{bad}");
         }
     }
 
@@ -601,8 +741,10 @@ mod tests {
 
         let policy = BinaryTextPolicy::new(BinaryTextFallback::Skip)
             .with_pre_extracted_text_directory(store);
-        assert_eq!(policy.pre_extracted_text("abcdefg1#6"), None);
-        assert_eq!(policy.pre_extracted_text("ghijklm1#6"), None);
-        assert_eq!(policy.pre_extracted_text("klmnopq1#6"), None);
+        for identifier in ["abcdefg1#6", "ghijklm1#6", "klmnopq1#6"] {
+            let failure = policy.pre_extracted_text(identifier).unwrap_err();
+            assert_eq!(failure.rule, "R-pre-extracted-text");
+            assert!(failure.reason.contains("symlinks"), "{failure:?}");
+        }
     }
 }

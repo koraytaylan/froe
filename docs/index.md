@@ -548,7 +548,12 @@ What each choice reproduces:
   Neither reproduces a *successful* extraction.
 * `--pre-extracted-text-directory` is consulted first, as Oak's
   `ExtractedTextCache` consults it: text in Oak's own pre-extracted store
-  is text Oak extracted. An **inline** segment blob is never in it — the
+  is text Oak extracted. A missing entry uses the selected `--binary-text`
+  policy. A read error, invalid UTF-8, or an unexpected file type in the
+  store stops the rebuild before the head moves (`R-pre-extracted-text`).
+  The error names the binary property, blob identity and failing store path.
+  The dry run estimates the rebuild without reading individual text records.
+  An **inline** segment blob is never in the store. The
   store is keyed by a blob's content identity, which an inlined value has
   none of.
 * A binary on a node with **no `jcr:mimeType`** is never indexed whatever

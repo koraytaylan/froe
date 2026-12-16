@@ -170,6 +170,16 @@ impl ExtractionRuntime {
         values: &[BlobSource<'_>],
         pre_extracted: &dyn Fn(&BinaryValue) -> Option<Vec<u16>>,
     ) -> Result<Vec<Vec<u16>>, ExtractionRefusal> {
+        self.extract_property_checked(request, values, |value| Ok(pre_extracted(value)))
+    }
+
+    /// Extracts a property's texts while propagating pre-extracted lookup failures.
+    pub(crate) fn extract_property_checked(
+        &self,
+        request: &PropertyExtraction<'_>,
+        values: &[BlobSource<'_>],
+        pre_extracted: impl Fn(&BinaryValue) -> Result<Option<Vec<u16>>, ExtractionRefusal>,
+    ) -> Result<Vec<Vec<u16>>, ExtractionRefusal> {
         let mut texts = Vec::with_capacity(values.len());
         let mut text_path = if is_text_type(request.canonical) {
             Some(
@@ -190,7 +200,7 @@ impl ExtractionRuntime {
         }
         for (at, blob) in values.iter().enumerate() {
             let identity = content_identity(blob.value);
-            if let Some(text) = pre_extracted(blob.value).or_else(|| self.state().cached(identity))
+            if let Some(text) = pre_extracted(blob.value)?.or_else(|| self.state().cached(identity))
             {
                 texts.push(text);
                 continue;
