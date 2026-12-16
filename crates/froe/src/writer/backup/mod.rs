@@ -281,6 +281,10 @@ pub(crate) fn copy_head_between(
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
     let expected = target.head();
+    // A bulk copy can spill whole archives before finish_commit learns
+    // the final record number. Try the shortest possible number now,
+    // leaving the exact check (including the separator) at publication.
+    target.check_journal_capacity(RecordIdentifier::new(expected.segment, 0))?;
     let generation = source_head_generation(source, source_head)?;
     let mut writer = target.record_writer_with_identifier(generation, writer_identifier);
     let (new_head, _) = crate::progress::observe(
@@ -333,6 +337,57 @@ mod tests {
         TestDirectory, assert_content, populate, populate_with_bulk_binary,
     };
     use crate::writer::store_writer::WritableRepository;
+
+    #[test]
+    fn a_full_journal_allows_verification_but_no_copy_or_retry_archives() {
+        use crate::journal::MAX_JOURNAL_BYTES;
+        use std::fs;
+        use std::io::{Seek as _, SeekFrom, Write as _};
+
+        let original = TestDirectory::new("full-journal-original");
+        let target = TestDirectory::new("full-journal-target");
+        let changed = TestDirectory::new("full-journal-changed");
+        populate(&original.path);
+        backup(&original.path, &target.path).unwrap();
+        populate_with_bulk_binary(&changed.path);
+
+        // Preserve the complete newest line. Bound line lengths in the padding
+        // so a reverse scan never needs to assemble one enormous field.
+        let path = target.path.join("journal.log");
+        let entries = fs::read(&path).unwrap();
+        let mut file = fs::File::create(&path).unwrap();
+        let padding = MAX_JOURNAL_BYTES - entries.len() as u64 - 22;
+        for end in (65_536..padding).step_by(65_536).chain([padding]) {
+            file.seek(SeekFrom::Start(end - 1)).unwrap();
+            file.write_all(b"\n").unwrap();
+        }
+        file.write_all(&entries).unwrap();
+        drop(file);
+
+        let listing = || {
+            let mut names: Vec<_> = fs::read_dir(&target.path)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort_unstable();
+            names
+        };
+        let before = listing();
+        backup(&original.path, &target.path).expect("unchanged backups need no journal space");
+        for copy in [backup, backup, restore] {
+            let error = copy(&changed.path, &target.path).expect_err("no room for a revision");
+            assert!(
+                error.to_string().contains("appending to journal.log"),
+                "{error}"
+            );
+            assert_eq!(
+                listing(),
+                before,
+                "no bulk archive should have been started"
+            );
+            assert_eq!(fs::metadata(&path).unwrap().len(), MAX_JOURNAL_BYTES - 22);
+        }
+    }
 
     #[test]
     fn plain_copies_refuse_to_replace_a_target_with_an_older_source_head() {

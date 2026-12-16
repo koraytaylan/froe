@@ -59,6 +59,11 @@ and run the command again. If only the source advances, froe still copies
 the source revision shown in the prompt. `--yes` skips the prompt and
 its preliminary target scan.
 
+An unchanged backup can still verify with a full journal. Before copying
+nodes, backup and restore check that the target journal has room for at
+least a revision with a single-digit record number. Publication checks
+the actual length again once the final record number is known.
+
 The same lock protects verification and any subsequent copy. If absent,
 `repo.lock` may be created. An interruption during comparison leaves
 archives, the manifest and the journal untouched. Retry the command after
