@@ -91,7 +91,15 @@ pub(crate) fn main() -> ExitCode {
 
 /// Opens a repository read-only, reporting the archive scan.
 pub(crate) fn open_repository(directory: &Path, reporter: &Reporter) -> froe::Result<Repository> {
-    let repository = Repository::open_with_progress(directory, &mut reporter.clone())?;
+    open_repository_with_limit(directory, 0, reporter)
+}
+
+fn open_repository_with_limit(
+    directory: &Path,
+    limit: usize,
+    reporter: &Reporter,
+) -> froe::Result<Repository> {
+    let repository = Repository::open_with_journal_limit(directory, limit, &mut reporter.clone())?;
     head::warn_if_older_head(&repository);
     Ok(repository)
 }
@@ -178,7 +186,7 @@ pub(crate) fn run_inspection_command(
             inspection::print_summary(&open_repository(&repository, reporter)?)?;
         }
         Command::Journal { repository, limit } => {
-            inspection::print_journal(&open_repository(&repository, reporter)?, limit);
+            inspection::print_journal(&open_repository_with_limit(&repository, limit, reporter)?);
         }
         Command::Archives { repository } => {
             inspection::print_archives(&open_repository(&repository, reporter)?);

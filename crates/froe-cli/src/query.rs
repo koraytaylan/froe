@@ -225,7 +225,11 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         }
     }
     // Read-only, without the lock or progress.
-    let repository = Repository::open(&command_line.repository)?;
+    let repository = Repository::open_with_journal_limit(
+        &command_line.repository,
+        0,
+        &mut froe::DiscardedProgress,
+    )?;
     crate::head::warn_if_older_head(&repository);
     // The caller's order (docs/query.md, *Bind variables*): setLimit,
     // setOffset, then createValue for every binding, then `run`, which

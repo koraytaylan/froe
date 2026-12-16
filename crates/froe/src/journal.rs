@@ -16,6 +16,9 @@
 
 use std::path::Path;
 
+mod reader;
+pub(crate) use reader::JournalReader;
+
 use crate::error::{Error, Result};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::record::RecordIdentifier;
@@ -50,18 +53,15 @@ pub(crate) fn read_bounded_journal_file(
 ) -> Result<Vec<u8>> {
     use std::io::Read as _;
 
-    if metadata_len > MAX_JOURNAL_BYTES {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "journal {} exceeds maximum size of {MAX_JOURNAL_BYTES} bytes",
-                path.display()
-            ),
-        });
-    }
-    let mut bytes =
-        Vec::with_capacity(usize::try_from(metadata_len.min(MAX_JOURNAL_BYTES)).unwrap_or(0));
+    check_journal_size(path, metadata_len)?;
+    let mut bytes = Vec::with_capacity(metadata_len as usize);
     file.take(MAX_JOURNAL_BYTES + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > MAX_JOURNAL_BYTES {
+    check_journal_size(path, bytes.len() as u64)?;
+    Ok(bytes)
+}
+
+fn check_journal_size(path: &Path, bytes: u64) -> Result<()> {
+    if bytes > MAX_JOURNAL_BYTES {
         return Err(Error::InvalidFormat {
             details: format!(
                 "journal {} exceeds maximum size of {MAX_JOURNAL_BYTES} bytes",
@@ -69,7 +69,7 @@ pub(crate) fn read_bounded_journal_file(
             ),
         });
     }
-    Ok(bytes)
+    Ok(())
 }
 
 /// Reads the journal file, returning entries **newest first** (the reverse
@@ -77,7 +77,11 @@ pub(crate) fn read_bounded_journal_file(
 /// malformed timestamps become -1. A missing journal file is an error:
 /// a repository without a journal has no readable state.
 pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
-    let mut file = std::fs::File::open(journal_path).map_err(|source| {
+    collect_journal(JournalReader::open(journal_path, false)?)
+}
+
+fn open_journal(journal_path: &Path) -> Result<std::fs::File> {
+    std::fs::File::open(journal_path).map_err(|source| {
         if source.kind() == std::io::ErrorKind::NotFound {
             Error::InvalidFormat {
                 details: format!("journal file {} does not exist", journal_path.display()),
@@ -85,15 +89,25 @@ pub fn read_journal(journal_path: &Path) -> Result<Vec<JournalEntry>> {
         } else {
             Error::InputOutput(source)
         }
-    })?;
-    let metadata_len = file.metadata()?.len();
-    let content = read_bounded_journal_file(&mut file, journal_path, metadata_len)?;
-    parse_journal_bytes(&content)
+    })
 }
 
 /// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
 /// entries **newest first** like [`read_journal`].
 pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<JournalEntry>> {
+    collect_journal(JournalReader::open(journal_path, true)?)
+}
+
+fn collect_journal(reader: JournalReader) -> Result<Vec<JournalEntry>> {
+    let mut entries = Vec::new();
+    reader.scan(|_, line| {
+        entries.push(line.entry());
+        Ok(())
+    })?;
+    Ok(entries)
+}
+
+fn open_regular_journal(journal_path: &Path) -> Result<std::fs::File> {
     let link_metadata = std::fs::symlink_metadata(journal_path)?;
     if !link_metadata.file_type().is_file() {
         return Err(Error::InvalidFormat {
@@ -107,7 +121,7 @@ pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<Journ
         use std::os::unix::fs::OpenOptionsExt as _;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    let mut file = options.open(journal_path)?;
+    let file = options.open(journal_path)?;
     let file_metadata = file.metadata()?;
     if !file_metadata.file_type().is_file() {
         return Err(Error::InvalidFormat {
@@ -127,8 +141,7 @@ pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<Journ
             });
         }
     }
-    let content = read_bounded_journal_file(&mut file, journal_path, file_metadata.len())?;
-    parse_journal_bytes(&content)
+    Ok(file)
 }
 
 /// The byte limit already bounds full-sized revisions. A syntactically
@@ -167,23 +180,43 @@ pub(crate) fn parse_journal_bytes(content: &[u8]) -> Result<Vec<JournalEntry>> {
     let mut entries = Vec::new();
     let mut budget = JournalLineBudget::default();
     for line in content.rsplit(|byte| matches!(byte, b'\n' | b'\r')) {
-        let mut fields = line.split(|byte| *byte == b' ');
-        let revision = fields.next().unwrap_or_default();
-        if fields.next().is_none() {
-            continue;
+        if let Some(parsed) = JournalLine::parse(line) {
+            budget.charge(line.len())?;
+            entries.push(parsed.entry());
         }
-        budget.charge(line.len())?;
-        let timestamp_milliseconds = fields
-            .next()
+    }
+    Ok(entries)
+}
+
+/// A borrowed journal line. Counting or skipping it requires neither UTF-8
+/// decoding nor timestamp parsing.
+pub(crate) struct JournalLine<'a> {
+    pub(crate) bytes: &'a [u8],
+    space: usize,
+}
+
+impl<'a> JournalLine<'a> {
+    pub(crate) fn parse(bytes: &'a [u8]) -> Option<Self> {
+        let space = bytes.iter().position(|b| *b == b' ')?;
+        Some(Self { bytes, space })
+    }
+
+    pub(crate) fn record_identifier(&self) -> Option<RecordIdentifier> {
+        parse_record_identifier_text(std::str::from_utf8(&self.bytes[..self.space]).ok()?)
+    }
+
+    pub(crate) fn entry(&self) -> JournalEntry {
+        let timestamp_milliseconds = self.bytes[self.space + 1..]
+            .split(|byte| *byte == b' ')
+            .nth(1)
             .and_then(|field| std::str::from_utf8(field).ok())
             .and_then(|text| text.parse().ok())
             .unwrap_or(-1);
-        entries.push(JournalEntry {
-            revision_text: String::from_utf8_lossy(revision).into_owned(),
+        JournalEntry {
+            revision_text: String::from_utf8_lossy(&self.bytes[..self.space]).into_owned(),
             timestamp_milliseconds,
-        });
+        }
     }
-    Ok(entries)
 }
 
 /// Parses a record identifier string in either of the two forms Oak
@@ -279,8 +312,18 @@ mod tests {
     }
 
     /// Removes the test directory even when an assertion panics.
-    struct TestDirectory {
-        path: std::path::PathBuf,
+    pub(super) struct TestDirectory {
+        pub(super) path: std::path::PathBuf,
+    }
+
+    impl TestDirectory {
+        pub(super) fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("froe-journal-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&path);
+            std::fs::create_dir_all(&path).expect("create test directory");
+            Self { path }
+        }
     }
 
     impl Drop for TestDirectory {
@@ -291,10 +334,7 @@ mod tests {
 
     #[test]
     fn reads_journal_newest_first_with_tolerant_parsing() {
-        let directory = TestDirectory {
-            path: std::env::temp_dir().join(format!("froe-journal-test-{}", std::process::id())),
-        };
-        std::fs::create_dir_all(&directory.path).expect("create test directory");
+        let directory = TestDirectory::new("test");
         let journal_path = directory.path.join("journal.log");
         std::fs::write(
             &journal_path,
@@ -356,14 +396,7 @@ mod tests {
 
     #[test]
     fn oversized_sparse_journal_is_rejected_without_oom() {
-        let directory = TestDirectory {
-            path: std::env::temp_dir().join(format!(
-                "froe-journal-oversized-test-{}",
-                std::process::id()
-            )),
-        };
-        let _ = std::fs::remove_dir_all(&directory.path);
-        std::fs::create_dir_all(&directory.path).expect("create test directory");
+        let directory = TestDirectory::new("oversized");
         let journal_path = directory.path.join("journal.log");
         let file = std::fs::File::create(&journal_path).expect("create sparse journal");
         file.set_len(super::MAX_JOURNAL_BYTES + 1)
@@ -386,11 +419,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn read_journal_regular_file_rejects_symlinks() {
-        let directory = TestDirectory {
-            path: std::env::temp_dir().join(format!("froe-journal-symlink-{}", std::process::id())),
-        };
-        let _ = std::fs::remove_dir_all(&directory.path);
-        std::fs::create_dir_all(&directory.path).expect("create test directory");
+        let directory = TestDirectory::new("symlink");
 
         let target = directory.path.join("outside-journal.log");
         std::fs::write(

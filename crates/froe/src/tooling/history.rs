@@ -8,7 +8,7 @@
 
 use crate::content::node::NodeState;
 use crate::error::Result;
-use crate::journal::read_journal_regular_file;
+use crate::journal::JournalReader;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
 use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
@@ -79,6 +79,28 @@ pub fn node_history_from_root_with_progress(
     root: HistoryRoot,
     observer: &mut dyn ProgressObserver,
 ) -> Result<NodeHistoryReport> {
+    let mut entries = Vec::new();
+    let missing_revisions =
+        visit_node_history_with_progress(directory, path, root, observer, |entry| {
+            entries.push(entry);
+            Ok(())
+        })?;
+    Ok(NodeHistoryReport {
+        entries,
+        missing_revisions,
+    })
+}
+
+/// Visit the available revisions newest first, returning the number skipped
+/// for missing head segments. The journal's initial end bounds the walk.
+/// A visitor or read error stops the walk and any earlier results are partial.
+pub fn visit_node_history_with_progress(
+    directory: &std::path::Path,
+    path: &str,
+    root: HistoryRoot,
+    observer: &mut dyn ProgressObserver,
+    mut visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
+) -> Result<usize> {
     let segments: Vec<_> = (root == HistoryRoot::Content)
         .then_some("root")
         .into_iter()
@@ -86,43 +108,33 @@ pub fn node_history_from_root_with_progress(
         .collect();
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
-    // An unreadable journal is a loud failure, not an empty history.
-    let journal_entries = read_journal_regular_file(&directory.join("journal.log"))?;
-
-    let mut history = Vec::new();
+    let reader = JournalReader::open(&directory.join("journal.log"), true)?;
     let mut missing_revisions = 0;
-    observer.step_began(
-        &Step::new("tracing revisions", WorkUnit::Revisions)
-            .with_total(crate::progress::count(journal_entries.len())),
-    );
-    for (traced, entry) in journal_entries.iter().enumerate() {
+    observer.step_began(&Step::new("tracing revisions", WorkUnit::Revisions));
+    let result = reader.scan(|traced, line| {
         observer.step_advanced(crate::progress::count(traced));
-        let Some(head) = entry.record_identifier() else {
-            continue;
+        let Some(head) = line.record_identifier() else {
+            return Ok(());
         };
         if !provider.contains_segment(head.segment) {
             missing_revisions += 1;
-            continue;
+            return Ok(());
         }
-        let record = match navigate(&provider, head, &segments) {
-            Ok(node) => node.map(|node| node.record_identifier()),
-            Err(error) => {
-                observer.step_ended();
-                return Err(error);
-            }
-        };
-        history.push(NodeHistoryEntry {
-            revision: entry.revision_text.clone(),
+        let record = navigate(&provider, head, &segments)?.map(|node| node.record_identifier());
+        let entry = line.entry();
+        visit(NodeHistoryEntry {
+            revision: entry.revision_text,
             timestamp_milliseconds: entry.timestamp_milliseconds,
             record,
-        });
+        })
+    });
+    if let Ok(summary) = &result {
+        let count = crate::progress::count(summary.count);
+        observer.step_total_resolved(count);
+        observer.step_advanced(count);
     }
-    observer.step_advanced(crate::progress::count(journal_entries.len()));
     observer.step_ended();
-    Ok(NodeHistoryReport {
-        entries: history,
-        missing_revisions,
-    })
+    result.map(|_| missing_revisions)
 }
 
 /// Resolves the same precomputed super-root path in each revision.
@@ -257,6 +269,74 @@ mod tests {
             distinct.len() >= 3,
             "each revision has a distinct content record"
         );
+    }
+
+    #[test]
+    fn visitor_streams_before_older_revisions_and_stops_at_the_first_error() {
+        let directory = TestDirectory::new("visitor");
+        write_revision(&directory.path, "only");
+        let path = directory.path.join("journal.log");
+        let journal = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            format!("00000000-0000-4000-a000-000000000000:1 root 1\n{journal}"),
+        )
+        .unwrap();
+        let mut entries = Vec::new();
+        let missing = super::visit_node_history_with_progress(
+            &directory.path,
+            "/content",
+            super::HistoryRoot::Content,
+            &mut crate::progress::DiscardedProgress,
+            |entry| {
+                entries.push(entry);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(missing, 1);
+        assert_eq!(entries, node_history(&directory.path, "/content").unwrap());
+
+        let mut calls = 0;
+        let error = super::visit_node_history_with_progress(
+            &directory.path,
+            "/content",
+            super::HistoryRoot::Content,
+            &mut crate::progress::DiscardedProgress,
+            |entry| {
+                calls += 1;
+                assert_eq!(entry, entries[0]);
+                Err(std::io::Error::other("stop visiting").into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(calls, 1);
+        assert!(error.to_string().contains("stop visiting"));
+    }
+
+    #[test]
+    fn the_newest_result_reaches_the_visitor_before_an_older_record_fails() {
+        let directory = TestDirectory::new("partial-history");
+        write_revision(&directory.path, "newest");
+        let path = directory.path.join("journal.log");
+        let repository = crate::Repository::open(&directory.path).unwrap();
+        let segment = repository.head_record_identifier().segment;
+        let newest = &repository.head_journal_entry().revision_text;
+        std::fs::write(path, format!("{segment}:999999 root 1\n{newest} root 2\n")).unwrap();
+        let mut seen = Vec::new();
+        let error = super::visit_node_history_with_progress(
+            &directory.path,
+            "/content",
+            super::HistoryRoot::Content,
+            &mut crate::DiscardedProgress,
+            |entry| {
+                seen.push(entry.revision);
+                Ok(())
+            },
+        )
+        .expect_err("the older record does not exist");
+        assert!(error.to_string().contains("999999"), "{error}");
+        assert_eq!(seen, [newest.as_str()]);
     }
 
     #[test]

@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::cache::{BoundedCache, CacheWeight};
 use crate::content::node::NodeState;
@@ -29,7 +29,7 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{CachedTemplate, Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{JournalEntry, read_journal, read_journal_regular_file};
+use crate::journal::{JournalEntry, JournalLine, JournalReader};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
@@ -67,9 +67,13 @@ pub struct Repository {
     /// Segment identifier to position in [`Self::archives`], resolved
     /// newest-archive-wins.
     pub(crate) segment_locations: HashMap<SegmentIdentifier, usize>,
-    /// Journal entries, newest first.
-    pub(crate) journal_entries: Vec<JournalEntry>,
-    /// Position of the entry that supplied the head in `journal_entries`.
+    /// Retained lines in newest-first order, capped by the journal byte limit.
+    journal_snapshot: Box<[u8]>,
+    journal_entries: OnceLock<Vec<JournalEntry>>,
+    journal_entry_count: usize,
+    has_unparsed_journal_tail: bool,
+    head_entry: JournalEntry,
+    /// Position of the entry that supplied the head in the full journal.
     head_entry_index: usize,
     /// The resolved head: the record identifier of the super-root node.
     pub(crate) head_record_identifier: RecordIdentifier,
@@ -91,7 +95,20 @@ impl Repository {
         directory: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
-        Self::open_with_progress_mode(directory, observer, false)
+        Self::open_with_journal_limit(directory, usize::MAX, observer)
+    }
+
+    /// Opens the store like [`Self::open_with_progress`], retaining at most
+    /// the newest `limit` entries for [`Self::journal_entries`] and
+    /// [`Self::iter_journal_entries`]. Use zero for head-only reads.
+    /// Validation, head resolution and the journal count always cover the
+    /// entire journal, even when the head lies beyond the retained entries.
+    pub fn open_with_journal_limit(
+        directory: &Path,
+        limit: usize,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        Self::open_with_progress_mode(directory, observer, false, limit)
     }
 
     /// Opens the segment store in `directory` read-only while verifying every
@@ -107,13 +124,25 @@ impl Repository {
         directory: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
-        Self::open_with_progress_mode(directory, observer, true)
+        Self::open_regular_with_journal_limit(directory, usize::MAX, observer)
+    }
+
+    /// Opens the store like [`Self::open_with_journal_limit`], also checking
+    /// that archives and `journal.log` are regular files (with `O_NOFOLLOW`
+    /// on Unix).
+    pub fn open_regular_with_journal_limit(
+        directory: &Path,
+        limit: usize,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        Self::open_with_progress_mode(directory, observer, true, limit)
     }
 
     fn open_with_progress_mode(
         directory: &Path,
         observer: &mut dyn ProgressObserver,
         require_regular_files: bool,
+        journal_limit: usize,
     ) -> Result<Self> {
         if !directory.is_dir() {
             return Err(Error::InvalidFormat {
@@ -143,22 +172,27 @@ impl Repository {
             }
         }
 
-        let journal_path = directory.join("journal.log");
-        let journal_entries = if require_regular_files {
-            read_journal_regular_file(&journal_path)?
-        } else {
-            read_journal(&journal_path)?
-        };
-        let (head_entry_index, head_record_identifier) = journal_entries
-            .iter()
-            .enumerate()
-            .find_map(|(index, entry)| {
-                let record = entry.record_identifier()?;
-                segment_locations
-                    .contains_key(&record.segment)
-                    .then_some((index, record))
-            })
-            .ok_or_else(|| Error::InvalidFormat {
+        let reader = JournalReader::open(&directory.join("journal.log"), require_regular_files)?;
+        let mut snapshot =
+            Vec::with_capacity(reader.byte_len().min(journal_limit.saturating_mul(64)));
+        let mut head = None;
+        let summary = reader.scan(|index, line| {
+            if index < journal_limit {
+                if !snapshot.is_empty() {
+                    snapshot.push(b'\n');
+                }
+                snapshot.extend_from_slice(line.bytes);
+            }
+            if head.is_none()
+                && let Some(record) = line.record_identifier()
+                && segment_locations.contains_key(&record.segment)
+            {
+                head = Some((index, record, line.entry()));
+            }
+            Ok(())
+        })?;
+        let (head_entry_index, head_record_identifier, head_entry) =
+            head.ok_or_else(|| Error::InvalidFormat {
                 details: format!(
                     "no journal revision in {} references an existing segment; \
                      cannot open a read-only store from an empty journal",
@@ -170,7 +204,11 @@ impl Repository {
             directory: directory.to_owned(),
             archives,
             segment_locations,
-            journal_entries,
+            journal_snapshot: snapshot.into_boxed_slice(),
+            journal_entries: OnceLock::new(),
+            journal_entry_count: summary.count,
+            has_unparsed_journal_tail: summary.has_unparsed_tail,
+            head_entry,
             head_entry_index,
             head_record_identifier,
             parsed_segment_cache: RwLock::new(BoundedCache::new(SEGMENT_CACHE_BUDGET_BYTES)),
@@ -191,16 +229,40 @@ impl Repository {
         &self.archives
     }
 
-    /// The journal entries, newest first.
+    /// The retained journal entries, newest first. Materializes the slice
+    /// on first access. See [`Self::open_with_journal_limit`].
     #[must_use]
     pub fn journal_entries(&self) -> &[JournalEntry] {
-        &self.journal_entries
+        self.journal_entries
+            .get_or_init(|| self.iter_journal_entries().collect())
+    }
+
+    /// Decode the retained journal entries one at a time, newest first,
+    /// from the snapshot taken at open.
+    pub fn iter_journal_entries(&self) -> impl Iterator<Item = JournalEntry> + '_ {
+        self.journal_snapshot
+            .split(|b| *b == b'\n')
+            .filter_map(JournalLine::parse)
+            .map(|line| line.entry())
+    }
+
+    /// Number of entries in the entire journal, including any beyond the limit.
+    #[must_use]
+    pub fn journal_entry_count(&self) -> usize {
+        self.journal_entry_count
+    }
+
+    /// Whether any nonempty line without a space follows the newest
+    /// journal entry. Such a line may be a torn write.
+    #[must_use]
+    pub fn has_unparsed_journal_tail(&self) -> bool {
+        self.has_unparsed_journal_tail
     }
 
     /// The exact journal entry that supplied the head, including its timestamp.
     #[must_use]
     pub fn head_journal_entry(&self) -> &JournalEntry {
-        &self.journal_entries[self.head_entry_index]
+        &self.head_entry
     }
 
     /// Newer journal entries with invalid record identifiers or missing
@@ -460,6 +522,69 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.path);
         }
+    }
+
+    #[test]
+    fn limited_journal_keeps_only_the_requested_prefix_and_resolves_an_older_head() {
+        let store = TempDir::new("limited-journal");
+        WritableRepository::open(&store.path)
+            .unwrap()
+            .close()
+            .unwrap();
+        let path = store.path.join("journal.log");
+        let original = std::fs::read_to_string(&path).unwrap();
+        let journal = format!("{}invalid root 2\r\ntorn\n", original.repeat(4096));
+        std::fs::write(&path, journal).unwrap();
+        let limited = |limit| {
+            Repository::open_with_journal_limit(
+                &store.path,
+                limit,
+                &mut crate::progress::DiscardedProgress,
+            )
+            .unwrap()
+        };
+        let head = limited(0);
+        assert!(head.journal_snapshot.is_empty());
+        assert_eq!(head.journal_entries(), &[]);
+        assert_eq!(head.journal_entry_count(), 4097);
+        assert_eq!(head.skipped_journal_entries(), 1);
+        assert!(head.has_unparsed_journal_tail());
+
+        let one = limited(1);
+        assert_eq!(&*one.journal_snapshot, b"invalid root 2");
+        assert_eq!(one.head_journal_entry(), head.head_journal_entry());
+        let full = Repository::open(&store.path).unwrap();
+        std::fs::write(&path, format!("ignored\r{original}\r\n")).unwrap();
+        assert!(!limited(0).has_unparsed_journal_tail());
+        assert_eq!(
+            one.iter_journal_entries().next().unwrap().revision_text,
+            "invalid"
+        );
+        assert_eq!(full.head_journal_entry(), head.head_journal_entry());
+        assert!(full.journal_entries.get().is_none());
+        assert_eq!(&full.journal_entries()[..1], one.journal_entries());
+        assert_eq!(full.journal_entries().len(), 4097);
+        assert!(full.has_unparsed_journal_tail());
+    }
+
+    #[test]
+    fn an_entry_limit_does_not_hide_excessive_short_lines_before_a_good_head() {
+        let store = TempDir::new("limited-budget");
+        WritableRepository::open(&store.path)
+            .unwrap()
+            .close()
+            .unwrap();
+        let path = store.path.join("journal.log");
+        let mut bytes = b" \n".repeat(crate::journal::MAX_SHORT_JOURNAL_LINES + 1);
+        bytes.extend(std::fs::read(&path).unwrap());
+        std::fs::write(&path, bytes).unwrap();
+        let error = Repository::open_regular_with_journal_limit(
+            &store.path,
+            1,
+            &mut crate::progress::DiscardedProgress,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("lines shorter than 39 bytes"));
     }
 
     #[test]

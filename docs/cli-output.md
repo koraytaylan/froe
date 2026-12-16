@@ -231,7 +231,13 @@ because that is the first thing that takes time on a large store — except
 | `query` | No progress, even for the archive scan. Standard output carries the column names and the rows. Standard error carries any [older head warning](#older-journal-heads) and any exception as `<class>: <message>` after the rows (exit code 3), refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1). The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
 | `summary`, `journal`, `archives`, `segments`, `segment`, `node`, `tree`, `checkpoints`, `debug` | the archive scan only — these do no other work worth waiting for |
 
-`history` skips journal revisions whose head segment is absent from the
+Head-only reads and `journal --limit N` scan the journal backwards in
+blocks, retaining only the requested entries. The full journal still
+counts toward the size and short-line limits. A line spanning blocks
+needs scratch space up to the journal size limit.
+
+`history` streams results newest first. If a later read fails, output
+already printed is partial. It skips journal revisions whose head segment is absent from the
 archives and prints the skipped count on standard error. The `head` argument
 to `difference` likewise rewinds past them and reports the selected revision.
 If the indexed head is malformed, both commands report the read error.

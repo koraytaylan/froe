@@ -2,8 +2,8 @@
 //! history, search, segment dumps, and archive attribution.
 
 use std::fmt::Write as _;
-use std::io;
 use std::io::Write as _;
+use std::io::{self, IsTerminal};
 use std::path::Path;
 
 use froe::content::node::PropertyValues;
@@ -16,7 +16,7 @@ use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visitin
 use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
-use froe::tooling::history::{HistoryRoot, node_history_from_root_with_progress};
+use froe::tooling::history::{HistoryRoot, visit_node_history_with_progress};
 use froe::tooling::search::SearchQuery;
 use froe::tooling::{
     BinaryCheck, check_consistency_with_progress, dump_segment, search_nodes_visiting,
@@ -304,7 +304,8 @@ pub(crate) fn print_digest(
     if let Some(path) = output_path {
         validate_digest_output_path(repository_path, path)?;
     }
-    let repository = Repository::open(repository_path)?;
+    let repository =
+        Repository::open_with_journal_limit(repository_path, 0, &mut froe::DiscardedProgress)?;
     crate::head::warn_if_older_head(&repository);
 
     // Streamed straight to its destination unless it has to be compared.
@@ -641,25 +642,52 @@ pub(crate) fn print_history(
     root: HistoryRoot,
     reporter: &Reporter,
 ) -> froe::Result<()> {
-    let history =
-        node_history_from_root_with_progress(repository, path, root, &mut reporter.clone())?;
-    if history.missing_revisions != 0 {
-        eprintln!(
-            "froe: warning: history skipped {}",
-            missing_revision_description(history.missing_revisions)
+    let locked = io::stdout().lock();
+    let interactive = locked.is_terminal();
+    let mut buffered = io::BufWriter::with_capacity(64 * 1024, locked);
+    write_diagnostic_handling_observed_broken_pipe(&mut buffered, |output| {
+        let mut first = true;
+        let result = visit_node_history_with_progress(
+            repository,
+            path,
+            root,
+            &mut reporter.clone(),
+            |entry| {
+                let record = entry
+                    .record
+                    .map_or_else(|| "absent".to_owned(), |record| record.to_string());
+                let mut write_line = || {
+                    writeln!(
+                        output,
+                        "{}  {}  {record}",
+                        format_timestamp(entry.timestamp_milliseconds),
+                        sanitize_terminal_text(&entry.revision),
+                    )?;
+                    // Deliver the first result immediately, then batch redirected output.
+                    if interactive || first {
+                        output.flush()?;
+                        first = false;
+                    }
+                    io::Result::Ok(())
+                };
+                if interactive {
+                    reporter.while_suspended(write_line)?;
+                } else {
+                    write_line()?;
+                }
+                Ok(())
+            },
         );
-    }
-    for entry in history.entries {
-        let record = entry
-            .record
-            .map_or_else(|| "absent".to_owned(), |record| record.to_string());
-        println!(
-            "{}  {}  {record}",
-            format_timestamp(entry.timestamp_milliseconds),
-            sanitize_terminal_text(&entry.revision),
-        );
-    }
-    Ok(())
+        output.flush()?;
+        let missing = result?;
+        if missing != 0 {
+            eprintln!(
+                "froe: warning: history skipped {}",
+                missing_revision_description(missing)
+            );
+        }
+        Ok(())
+    })
 }
 
 fn missing_revision_description(count: usize) -> String {

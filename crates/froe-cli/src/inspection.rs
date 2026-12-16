@@ -34,7 +34,7 @@ pub(crate) fn print_summary(repository: &Repository) -> froe::Result<()> {
         }
     }
     println!("segments          {data_segments} data, {bulk_segments} bulk");
-    println!("journal entries   {}", repository.journal_entries().len());
+    println!("journal entries   {}", repository.journal_entry_count());
     let head = repository.head_record_identifier();
     println!("head              {}:{}", head.segment, head.record_number);
     println!(
@@ -46,8 +46,8 @@ pub(crate) fn print_summary(repository: &Repository) -> froe::Result<()> {
 }
 
 /// `froe journal`: the revisions, newest first.
-pub(crate) fn print_journal(repository: &Repository, limit: usize) {
-    for entry in repository.journal_entries().iter().take(limit) {
+pub(crate) fn print_journal(repository: &Repository) {
+    for entry in repository.iter_journal_entries() {
         let validity = match entry.record_identifier() {
             Some(identifier) if repository.contains_segment(identifier.segment) => "",
             Some(_) => "  (segment missing)",
