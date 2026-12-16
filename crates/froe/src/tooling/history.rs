@@ -99,8 +99,32 @@ pub fn visit_node_history_with_progress(
     path: &str,
     root: HistoryRoot,
     observer: &mut dyn ProgressObserver,
-    mut visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
+    visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
 ) -> Result<usize> {
+    visit_node_history_with_diagnostics(directory, path, root, observer, visit)
+        .map(|diagnostics| diagnostics.missing_revisions)
+}
+
+/// Unavailable entries across the whole history, including older gaps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HistoryDiagnostics {
+    /// Entries with invalid record identifiers.
+    pub invalid_revisions: usize,
+    /// Entries referring to an absent segment.
+    pub missing_revisions: usize,
+    /// A trailing nonempty line without a field separator.
+    pub has_unparsed_tail: bool,
+}
+
+/// Streams the same revisions as [`visit_node_history_with_progress`] and
+/// reports invalid identifiers and a torn suffix as well as missing heads.
+pub fn visit_node_history_with_diagnostics(
+    directory: &std::path::Path,
+    path: &str,
+    root: HistoryRoot,
+    observer: &mut dyn ProgressObserver,
+    mut visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
+) -> Result<HistoryDiagnostics> {
     let segments: Vec<_> = (root == HistoryRoot::Content)
         .then_some("root")
         .into_iter()
@@ -109,15 +133,16 @@ pub fn visit_node_history_with_progress(
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let reader = JournalReader::open(&directory.join("journal.log"), true)?;
-    let mut missing_revisions = 0;
+    let mut diagnostics = HistoryDiagnostics::default();
     observer.step_began(&Step::new("tracing revisions", WorkUnit::Revisions));
     let result = reader.scan(|traced, line| {
         observer.step_advanced(crate::progress::count(traced));
         let Some(head) = line.record_identifier() else {
+            diagnostics.invalid_revisions += 1;
             return Ok(());
         };
         if !provider.contains_segment(head.segment) {
-            missing_revisions += 1;
+            diagnostics.missing_revisions += 1;
             return Ok(());
         }
         let record = navigate(&provider, head, &segments)?.map(|node| node.record_identifier());
@@ -134,7 +159,8 @@ pub fn visit_node_history_with_progress(
         observer.step_advanced(count);
     }
     observer.step_ended();
-    result.map(|_| missing_revisions)
+    diagnostics.has_unparsed_tail = result?.has_unparsed_tail;
+    Ok(diagnostics)
 }
 
 /// Resolves the same precomputed super-root path in each revision.

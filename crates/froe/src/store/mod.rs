@@ -181,30 +181,29 @@ impl Repository {
         let reader = JournalReader::open(&directory.join("journal.log"), require_regular_files)?;
         let mut snapshot =
             Vec::with_capacity(reader.byte_len().min(journal_limit.saturating_mul(64)));
-        let mut head = None;
-        let summary = reader.scan(|index, line| {
-            if index < journal_limit {
-                if !snapshot.is_empty() {
-                    snapshot.push(b'\n');
+        let (summary, selection, entry) = reader.select_head(
+            |record| segment_locations.contains_key(&record.segment),
+            |index, bytes| {
+                if index < journal_limit {
+                    if !snapshot.is_empty() {
+                        snapshot.push(b'\n');
+                    }
+                    snapshot.extend_from_slice(bytes);
                 }
-                snapshot.extend_from_slice(line.bytes);
-            }
-            if head.is_none()
-                && let Some(record) = line.record_identifier()
-                && segment_locations.contains_key(&record.segment)
-            {
-                head = Some((index, record, line.entry()));
-            }
-            Ok(())
-        })?;
-        let (head_entry_index, head_record_identifier, head_entry) =
-            head.ok_or_else(|| Error::InvalidFormat {
-                details: format!(
-                    "no journal revision in {} references an existing segment; \
+            },
+        )?;
+        let head_entry_index = selection.invalid_revisions + selection.missing_revisions;
+        let (head_record_identifier, head_entry) =
+            selection
+                .record
+                .zip(entry)
+                .ok_or_else(|| Error::InvalidFormat {
+                    details: format!(
+                        "no journal revision in {} references an existing segment; \
                      cannot open a read-only store from an empty journal",
-                    directory.display()
-                ),
-            })?;
+                        directory.display()
+                    ),
+                })?;
 
         Ok(Self {
             directory: directory.to_owned(),

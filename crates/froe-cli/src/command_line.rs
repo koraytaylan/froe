@@ -315,9 +315,7 @@ pub(crate) enum Command {
     },
     /// Find each path's newest consistent revision (read-only). Exits 0
     /// when ANY checked path found a good revision — oak-run's contract
-    /// with fail-fast off, not an all-paths-healthy integrity gate; a
-    /// script needing every path healthy must inspect the per-path
-    /// output.
+    /// with fail-fast off. Use --strict to require every path at the tip.
     Check {
         /// The segment store directory.
         repository: PathBuf,
@@ -331,6 +329,10 @@ pub(crate) enum Command {
         /// invalid heads. Omit or pass 0 to examine all.
         #[arg(long)]
         revisions: Option<usize>,
+        /// Require a complete journal tip and every requested head and
+        /// checkpoint path to verify at the newest entry. Checks one entry.
+        #[arg(long)]
+        strict: bool,
     },
     /// Render the repository's content canonically, for comparison
     /// before and after an operation (read-only).
@@ -376,6 +378,9 @@ pub(crate) enum Command {
         before: String,
         /// The newer revision (a record identifier, or "head").
         after: String,
+        /// Refuse a fallback for either symbolic head before printing changes.
+        #[arg(long)]
+        strict: bool,
         /// Restrict the diff to this content path.
         #[arg(long, default_value = "/")]
         path: String,

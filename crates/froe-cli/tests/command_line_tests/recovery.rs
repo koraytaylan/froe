@@ -339,3 +339,82 @@ fn an_unchanged_backup_reports_verification_without_publishing() {
     assert!(backup().starts_with("backup complete"));
     assert_ne!(directory_snapshot(&target.path), before);
 }
+
+#[test]
+fn diagnostics_report_invalid_and_torn_heads_even_when_silent() {
+    let store = TestDirectory::new("diagnostic-rewind");
+    let revision = populate_with_older_head(&store.path);
+    let run = |name: &str, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", name])
+            .arg(&store.path)
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    for output in [run("check", &[]), run("difference", &["head", "HEAD"])] {
+        assert!(output.status.success(), "{output:?}");
+        assert_warned(&output, &revision);
+        let warnings = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(warnings.matches("unparsed journal tail").count(), 1);
+        assert_eq!(warnings.matches("skipping 2 newer").count(), 1);
+    }
+    let history = run("history", &["/content"]);
+    assert!(history.status.success());
+    let warnings = String::from_utf8_lossy(&history.stderr);
+    for message in [
+        "invalid journal revision",
+        "unparsed journal tail",
+        "missing head segment",
+    ] {
+        assert!(warnings.contains(message), "{warnings}");
+    }
+    let explicit = run("difference", &["--strict", &revision, &revision]);
+    assert!(explicit.status.success());
+    assert_eq!(explicit.stderr, b"");
+}
+
+#[test]
+fn strict_diagnostics_require_a_complete_tip_and_all_paths() {
+    let store = TestDirectory::new("strict-diagnostics");
+    populate(&store.path);
+    let journal = store.path.join("journal.log");
+    let first = std::fs::read_to_string(&journal).unwrap();
+    let before = first.split_whitespace().next().unwrap();
+    super::revise(&store.path);
+    let both = std::fs::read_to_string(&journal).unwrap();
+    let run = |name: &str, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args([name, "--silent"])
+            .arg(&store.path)
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let compare = || run("difference", &["--strict", before, "head"]);
+    let valid = compare();
+    assert!(valid.status.success());
+    assert!(String::from_utf8_lossy(&valid.stdout).contains("/content/added"));
+    assert!(
+        run("check", &["--strict", "--path", "/content"])
+            .status
+            .success()
+    );
+    let mut paths = vec!["--path", "/content", "--path", "/missing"];
+    assert!(run("check", &paths).status.success());
+    paths.push("--strict");
+    assert_eq!(run("check", &paths).status.code(), Some(1));
+    for suffix in [
+        "torn",
+        "bad root 5",
+        "00000000-0000-0000-a000-000000000017:0 root 6",
+    ] {
+        std::fs::write(&journal, format!("{both}{suffix}")).unwrap();
+        let checked = run("check", &["--strict"]);
+        assert_eq!(checked.status.code(), Some(1), "{checked:?}");
+        let refused = compare();
+        assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+        assert!(refused.stdout.is_empty(), "no partial comparison");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("strict comparison"));
+    }
+}

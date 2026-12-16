@@ -1,6 +1,8 @@
 //! Rendering for the read-only diagnostic commands: check, diff,
 //! history, search, segment dumps, and archive attribution.
 
+mod journal;
+
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::io::{self, IsTerminal};
@@ -12,15 +14,13 @@ use froe::store::Repository;
 use froe::tooling::archive_debug::{
     ArchiveDebugState, ArchiveGraphReferences, ArchivePathReference, debug_archive,
 };
-use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_head};
+use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_selection};
 use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
-use froe::tooling::history::{HistoryRoot, visit_node_history_with_progress};
+use froe::tooling::history::{HistoryRoot, visit_node_history_with_diagnostics};
 use froe::tooling::search::SearchQuery;
-use froe::tooling::{
-    BinaryCheck, check_consistency_with_progress, dump_segment, search_nodes_visiting,
-};
+use froe::tooling::{BinaryCheck, dump_segment, search_nodes_visiting};
 
 use froe_export::json::append_json_values;
 
@@ -227,11 +227,18 @@ fn oak_property_type_name(property_type: froe::PropertyType, is_multiple: bool) 
 pub(crate) fn print_check(
     repository: &Path,
     paths: &[String],
-    binary_check: BinaryCheck,
-    revision_limit: usize,
+    binaries: bool,
+    revisions: Option<usize>,
+    strict: bool,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let report = check_consistency_with_progress(
+    let revision_limit = if strict { 1 } else { revisions.unwrap_or(0) };
+    let binary_check = if binaries {
+        BinaryCheck::EveryBlock
+    } else {
+        BinaryCheck::RecordsOnly
+    };
+    let (report, selection) = froe::tooling::check::check_consistency_with_selection(
         repository,
         paths,
         binary_check,
@@ -243,7 +250,11 @@ pub(crate) fn print_check(
         report.checked_revisions,
         report.checkpoints.len()
     );
-    if report.skipped_revisions > 0 {
+    journal::warn_selection(selection);
+    if report.skipped_revisions > 0
+        && (selection.record.is_none()
+            || report.skipped_revisions > selection.invalid_revisions + selection.missing_revisions)
+    {
         eprintln!(
             "froe: warning: {} revisions checked, {} skipped because the head was missing or invalid",
             report.checked_revisions - report.skipped_revisions,
@@ -270,6 +281,11 @@ pub(crate) fn print_check(
             sanitize_terminal_text(revision)
         ),
         None => println!("  no single revision was verified for all checked paths"),
+    }
+    if strict && (selection.requires_confirmation() || report.jointly_verified_revision().is_none())
+    {
+        eprintln!("froe: strict check failed. Every path must verify at a complete journal tip.");
+        return Ok(false);
     }
     if report.has_good_revision() {
         Ok(true)
@@ -519,6 +535,7 @@ pub(crate) fn print_difference(
     before: &str,
     after: &str,
     path: &str,
+    strict: bool,
     reporter: &Reporter,
 ) -> froe::Result<()> {
     let stdout = io::stdout();
@@ -527,12 +544,21 @@ pub(crate) fn print_difference(
         let mut saw_difference = false;
         let mut write_error: Option<io::Error> = None;
         let mut progress = reporter.clone();
-        let head = diff_revisions_visiting_with_head(
+        diff_revisions_visiting_with_selection(
             repository,
             before,
             after,
             path,
             &mut progress,
+            &mut |selection| {
+                reporter.while_suspended(|| journal::warn_difference_head(selection));
+                if strict && selection.requires_confirmation() {
+                    return Err(froe::Error::InvalidFormat {
+                        details: "strict comparison refused a fallback journal head".to_owned(),
+                    });
+                }
+                Ok(())
+            },
             &mut |difference| {
                 saw_difference = true;
                 if write_error.is_some() {
@@ -546,14 +572,6 @@ pub(crate) fn print_difference(
             },
         )?;
         reporter.finish();
-        if let Some(head) = head.filter(|head| head.missing_revisions != 0) {
-            eprintln!(
-                "froe: warning: head resolved to {}:{} after skipping {}",
-                head.record.segment,
-                head.record.record_number,
-                missing_revision_description(head.missing_revisions)
-            );
-        }
         if let Some(error) = write_error {
             return Err(error.into());
         }
@@ -647,7 +665,7 @@ pub(crate) fn print_history(
     let mut buffered = io::BufWriter::with_capacity(64 * 1024, locked);
     write_diagnostic_handling_observed_broken_pipe(&mut buffered, |output| {
         let mut first = true;
-        let result = visit_node_history_with_progress(
+        let result = visit_node_history_with_diagnostics(
             repository,
             path,
             root,
@@ -679,23 +697,9 @@ pub(crate) fn print_history(
             },
         );
         output.flush()?;
-        let missing = result?;
-        if missing != 0 {
-            eprintln!(
-                "froe: warning: history skipped {}",
-                missing_revision_description(missing)
-            );
-        }
+        journal::warn_history(result?);
         Ok(())
     })
-}
-
-fn missing_revision_description(count: usize) -> String {
-    if count == 1 {
-        "1 journal revision with a missing head segment".to_owned()
-    } else {
-        format!("{count} journal revisions with missing head segments")
-    }
 }
 
 /// `froe search-nodes`: print nodes matching the given predicates.

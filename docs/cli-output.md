@@ -272,9 +272,11 @@ counts toward the size and short-line limits. A line spanning blocks
 needs scratch space up to the journal size limit.
 
 `history` streams results newest first. If a later read fails, output
-already printed is partial. It skips journal revisions whose head segment is absent from the
-archives and prints the skipped count on standard error. The `head` argument
-to `difference` likewise rewinds past them and reports the selected revision.
+already printed is partial. It reports invalid identifiers, missing head
+segments and an unparsed journal tail on standard error. The `head` argument
+to `difference` warns on the same issues at the tip and names the selected
+revision. With `difference --strict`, a fallback exits 1 before printing any
+changes. Two explicit revisions do not consult the journal.
 If the indexed head is malformed, both commands report the read error.
 `search-nodes --limit 0` streams every match in archive order. Search reuses
 its workers across windows and buffers at most one window of segment results.
@@ -287,7 +289,14 @@ head and checkpoint path verified at that revision. If different paths
 verified at different revisions, the command reports that it could not
 verify a single common revision. It stops checking each path after its
 first success, so a common older revision might still exist. Exit status
-zero continues to mean that at least one path verified.
+zero by default means that at least one path verified. A warning about an
+unparsed tail is independent of the number of revisions examined.
+
+Use `froe check --strict STORE` to require every requested path at the
+newest entry, including each checkpoint. It examines just that entry even
+when a larger revision limit was given. A torn tail, invalid or missing
+head, or any unverified path exits 1. Add `--binaries` to read the binary
+blocks as well.
 
 `check` gets one step *per revision* rather than one bar across all of
 them, because a healthy store pins every path at the first revision: a

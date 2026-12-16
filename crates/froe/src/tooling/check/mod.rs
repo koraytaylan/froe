@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
-use crate::journal::JournalReader;
+use crate::journal::{HeadSelection, JournalReader};
 use crate::packed_records::PackedRecordSet;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, StrideCounter, WorkUnit};
 use crate::segment::record::RecordIdentifier;
@@ -158,6 +158,25 @@ pub fn check_consistency_with_progress(
     revision_limit: usize,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ConsistencyReport> {
+    check_consistency_with_selection(
+        directory,
+        filter_paths,
+        binary_check,
+        revision_limit,
+        observer,
+    )
+    .map(|(report, _)| report)
+}
+
+/// Also return the selection made within the requested revision window.
+/// A torn suffix is reported separately and consumes no revision slot.
+pub fn check_consistency_with_selection(
+    directory: &std::path::Path,
+    filter_paths: &[String],
+    binary_check: BinaryCheck,
+    revision_limit: usize,
+    observer: &mut dyn ProgressObserver,
+) -> Result<(ConsistencyReport, HeadSelection)> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, exactly like Java's check.
@@ -173,6 +192,10 @@ pub fn check_consistency_with_progress(
     // before checking anything; an unreadable checkpoint container fails
     // the whole command there, and does here too.
     let examinable = examinable_revisions(journal.summary.count, revision_limit);
+    let mut selection = HeadSelection {
+        has_unparsed_tail: journal.summary.has_unparsed_tail,
+        ..HeadSelection::default()
+    };
     let mut checkpoints = None;
     let mut paths_to_check = Vec::new();
 
@@ -195,9 +218,13 @@ pub fn check_consistency_with_progress(
         let entry = journal.next_entry()?.ok_or_else(|| Error::InvalidFormat {
             details: "journal changed while checking revisions".to_owned(),
         })?;
-        let resolved = entry
-            .record_identifier()
-            .filter(|head| provider_contains(&provider, *head));
+        let available = |head| provider_contains(&provider, head);
+        let resolved = if selection.record.is_none() {
+            selection.consider(entry.record_identifier(), available);
+            selection.record
+        } else {
+            entry.record_identifier().filter(|head| available(*head))
+        };
         if let Some(head) = resolved
             && checkpoints.is_none()
         {
@@ -261,14 +288,15 @@ pub fn check_consistency_with_progress(
     }
     let checkpoints = checkpoints.unwrap_or_default();
     let (head_paths, checkpoint_paths) = group_verdicts(&checkpoints, paths_to_check);
-    Ok(ConsistencyReport {
+    let report = ConsistencyReport {
         checked_revisions,
         skipped_revisions,
         checkpoints,
         head_paths,
         checkpoint_paths,
         overall_revision,
-    })
+    };
+    Ok((report, selection))
 }
 
 type CheckpointVerdicts = Vec<(String, Vec<PathVerdict>)>;

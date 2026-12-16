@@ -65,8 +65,9 @@ corrupt, `froe recover-journal` rebuilds it from the surviving segments.
 Froe limits `journal.log` to 64 MiB. A commit or recovery that would
 exceed this limit fails before publishing the new journal revision.
 `froe check` locates the newest consistent revision for each requested
-path — read-only, safe against a live repo, and a fast way to scope
-damage before touching anything. `froe compact` reclaims orphan storage,
+path. For automation, `froe check --strict` requires every requested path
+at the newest complete journal entry and fails on a torn tail.
+`froe difference --strict` refuses to compare a fallback head. `froe compact` reclaims orphan storage,
 prunes dead journal entries, and removes stale archives left by
 interrupted compactions. `froe compact`, `backup`, and `restore` round
 out the offline maintenance set, and `froe checkpoint` manages

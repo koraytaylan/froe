@@ -34,7 +34,6 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use froe::progress::ProgressObserver as _;
 use froe::store::Repository;
-use froe::tooling::BinaryCheck;
 
 use crate::mutation::{CheckpointRemoval, Confirmation};
 use crate::progress::{ProgressWhen, Reporter};
@@ -294,19 +293,14 @@ pub(crate) fn run_diagnostic_command(
             paths,
             binaries,
             revisions,
+            strict,
         } => {
-            // Absent limit = examine every revision, oak-run's default.
-            let revision_limit = revisions.unwrap_or(usize::MAX);
-            let binary_check = if binaries {
-                BinaryCheck::EveryBlock
-            } else {
-                BinaryCheck::RecordsOnly
-            };
             if !tooling_display::print_check(
                 &repository,
                 &paths,
-                binary_check,
-                revision_limit,
+                binaries,
+                revisions,
+                strict,
                 reporter,
             )? {
                 return Ok(ExitCode::FAILURE);
@@ -337,8 +331,16 @@ pub(crate) fn run_diagnostic_command(
             before,
             after,
             path,
+            strict,
         } => {
-            tooling_display::print_difference(&repository, &before, &after, &path, reporter)?;
+            tooling_display::print_difference(
+                &repository,
+                &before,
+                &after,
+                &path,
+                strict,
+                reporter,
+            )?;
         }
         Command::History {
             repository,

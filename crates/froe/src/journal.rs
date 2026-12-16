@@ -23,6 +23,42 @@ use crate::error::{Error, Result};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::record::RecordIdentifier;
 
+/// Resolution of the newest available revision in a journal window.
+/// Counts cover only the entries preceding that revision, or the whole
+/// window if no revision was available.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HeadSelection {
+    /// The first usable super-root, if any.
+    pub record: Option<RecordIdentifier>,
+    /// Newer entries whose revision identifier did not parse.
+    pub invalid_revisions: usize,
+    /// Newer revisions whose segment was unavailable.
+    pub missing_revisions: usize,
+    /// A trailing nonempty line without a field separator.
+    pub has_unparsed_tail: bool,
+}
+
+impl HeadSelection {
+    /// Whether the journal ends with unresolved or incomplete data.
+    #[must_use]
+    pub fn requires_confirmation(&self) -> bool {
+        self.has_unparsed_tail || self.invalid_revisions != 0 || self.missing_revisions != 0
+    }
+
+    /// Accept candidates in newest-first order until one resolves.
+    pub(crate) fn consider(
+        &mut self,
+        candidate: Option<RecordIdentifier>,
+        available: impl FnOnce(RecordIdentifier) -> bool,
+    ) {
+        match candidate {
+            None => self.invalid_revisions += 1,
+            Some(record) if available(record) => self.record = Some(record),
+            Some(_) => self.missing_revisions += 1,
+        }
+    }
+}
+
 /// One line of the journal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct JournalEntry {

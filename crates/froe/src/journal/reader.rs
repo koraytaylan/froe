@@ -54,6 +54,33 @@ impl JournalReader {
         self.remaining
     }
 
+    /// Resolve the head once, even when the caller retains no journal lines.
+    /// Continue validating the tail of history after finding the head.
+    pub(crate) fn select_head(
+        self,
+        mut available: impl FnMut(super::RecordIdentifier) -> bool,
+        mut retain: impl FnMut(usize, &[u8]),
+    ) -> Result<(
+        JournalSummary,
+        super::HeadSelection,
+        Option<super::JournalEntry>,
+    )> {
+        let mut selection = super::HeadSelection::default();
+        let mut entry = None;
+        let summary = self.scan(|index, line| {
+            retain(index, line.bytes);
+            if selection.record.is_none() {
+                selection.consider(line.record_identifier(), &mut available);
+                if selection.record.is_some() {
+                    entry = Some(line.entry());
+                }
+            }
+            Ok(())
+        })?;
+        selection.has_unparsed_tail = summary.has_unparsed_tail;
+        Ok((summary, selection, entry))
+    }
+
     /// Validate all entries, even when the consumer only needs a prefix.
     /// Skip lines without spaces before charging the short-line budget.
     pub(crate) fn scan(
