@@ -194,11 +194,22 @@ impl Nfa {
     /// The minimal deterministic automaton of the language from `initial`:
     /// subset construction, then minimization.
     pub(crate) fn determinize(&self, initial: usize) -> Result<Dfa, TooComplex> {
-        let mut visits = 0usize;
+        let mut work = DeterminizeWork::default();
+        let result = self.determinize_with_work(initial, &mut work);
+        #[cfg(test)]
+        LAST_DETERMINIZE_WORK.set(work);
+        result
+    }
+
+    fn determinize_with_work(
+        &self,
+        initial: usize,
+        work: &mut DeterminizeWork,
+    ) -> Result<Dfa, TooComplex> {
         let mut scratch = DeterminizeScratch::new(self.states.len());
-        let start = self.closure([initial], &mut scratch, &mut visits)?;
-        let mut subset_states = start.len();
-        if subset_states > MAX_DETERMINIZE_SUBSET_STATES {
+        let start = self.closure([initial], &mut scratch, &mut work.visits)?;
+        work.subset_states = start.len();
+        if work.subset_states > MAX_DETERMINIZE_SUBSET_STATES {
             return Err(TooComplex);
         }
         let mut numbers: HashMap<Vec<usize>, usize> = HashMap::new();
@@ -212,19 +223,19 @@ impl Nfa {
             next += 1;
             let accept = set.iter().any(|&state| self.states[state].accept);
             let mut transitions = Vec::new();
-            for (min, max, targets) in self.segments(&set, &mut scratch, &mut visits)? {
+            for (min, max, targets) in self.segments(&set, &mut scratch, &mut work.visits)? {
                 if total_transitions >= MAX_TRANSITIONS {
                     return Err(TooComplex);
                 }
-                let target = self.closure(targets, &mut scratch, &mut visits)?;
+                let target = self.closure(targets, &mut scratch, &mut work.visits)?;
                 let to = if let Some(&number) = numbers.get(&target) {
                     number
                 } else {
                     if sets.len() >= MAX_STATES {
                         return Err(TooComplex);
                     }
-                    subset_states = subset_states.saturating_add(target.len());
-                    if subset_states > MAX_DETERMINIZE_SUBSET_STATES {
+                    work.subset_states = work.subset_states.saturating_add(target.len());
+                    if work.subset_states > MAX_DETERMINIZE_SUBSET_STATES {
                         return Err(TooComplex);
                     }
                     numbers.insert(target.clone(), sets.len());
@@ -312,6 +323,23 @@ impl Nfa {
         }
         Ok(segments)
     }
+}
+
+#[derive(Default)]
+#[cfg_attr(test, derive(Clone, Copy, Debug, PartialEq, Eq))]
+struct DeterminizeWork {
+    visits: usize,
+    subset_states: usize,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    // The attempted charges from the last construction, including the
+    // charge that exhausted a budget. Keeping this per thread lets tests
+    // observe the normal repeat and regexp entry points independently.
+    static LAST_DETERMINIZE_WORK: std::cell::Cell<DeterminizeWork> = const {
+        std::cell::Cell::new(DeterminizeWork { visits: 0, subset_states: 0 })
+    };
 }
 
 struct DeterminizeScratch {

@@ -333,21 +333,32 @@ fn nfa_add_epsilon_refuses_past_epsilon_budget() {
 }
 
 #[test]
-fn determinize_refuses_optional_repetition_blowup_promptly() {
-    use std::time::Instant;
-
+fn determinize_refuses_optional_repetition_at_its_work_budgets() {
     use super::super::regexp::{RegexpError, parse};
 
-    let started = Instant::now();
+    fn measure<T>(operation: impl FnOnce() -> T) -> (T, DeterminizeWork) {
+        LAST_DETERMINIZE_WORK.set(DeterminizeWork::default());
+        let result = operation();
+        (result, LAST_DETERMINIZE_WORK.get())
+    }
+
+    // The final attempted charge can count an entire subset at once and
+    // exceed the limit by at most the number of NFA states.
     // (0?){0,49999}
     let opt_zero = string("0").optional().unwrap();
-    assert_eq!(opt_zero.repeat_between(0, 49_999), Err(TooComplex));
+    let (result, zero_work) = measure(|| opt_zero.repeat_between(0, 49_999));
+    assert_eq!(result, Err(TooComplex));
+    assert!(
+        zero_work.visits <= MAX_DETERMINIZE_VISITS
+            && (MAX_DETERMINIZE_SUBSET_STATES + 1..=MAX_DETERMINIZE_SUBSET_STATES + MAX_STATES)
+                .contains(&zero_work.subset_states),
+        "expected the subset budget to stop optional zero repetition, got {zero_work:?}"
+    );
 
     let units_zero: Vec<u16> = "(0?){0,49999}".encode_utf16().collect();
-    assert_eq!(
-        parse(&units_zero).unwrap().to_automaton(),
-        Err(RegexpError::TooComplex)
-    );
+    let (result, regexp_work) = measure(|| parse(&units_zero).unwrap().to_automaton());
+    assert_eq!(result, Err(RegexpError::TooComplex));
+    assert_eq!(regexp_work, zero_work);
 
     // ((a|c|e|g|i|k|m|o|q|s)?){0,49999}
     let ten_chars: Vec<Dfa> = ['a', 'c', 'e', 'g', 'i', 'k', 'm', 'o', 'q', 's']
@@ -355,17 +366,17 @@ fn determinize_refuses_optional_repetition_blowup_promptly() {
         .map(|ch| Dfa::char_range(u32::from(ch), u32::from(ch)))
         .collect();
     let opt_ten = Dfa::union(&ten_chars).unwrap().optional().unwrap();
-    assert_eq!(opt_ten.repeat_between(0, 49_999), Err(TooComplex));
+    let (result, ten_work) = measure(|| opt_ten.repeat_between(0, 49_999));
+    assert_eq!(result, Err(TooComplex));
+    assert!(
+        ten_work.subset_states <= MAX_DETERMINIZE_SUBSET_STATES
+            && (MAX_DETERMINIZE_VISITS + 1..=MAX_DETERMINIZE_VISITS + MAX_STATES)
+                .contains(&ten_work.visits),
+        "expected the visit budget to stop optional character repetition, got {ten_work:?}"
+    );
 
     let units_ten: Vec<u16> = "((a|c|e|g|i|k|m|o|q|s)?){0,49999}".encode_utf16().collect();
-    assert_eq!(
-        parse(&units_ten).unwrap().to_automaton(),
-        Err(RegexpError::TooComplex)
-    );
-
-    assert!(
-        started.elapsed().as_secs_f64() < 15.0,
-        "determinize refusal took {:?}",
-        started.elapsed()
-    );
+    let (result, regexp_work) = measure(|| parse(&units_ten).unwrap().to_automaton());
+    assert_eq!(result, Err(RegexpError::TooComplex));
+    assert_eq!(regexp_work, ten_work);
 }
