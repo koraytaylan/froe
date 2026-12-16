@@ -315,3 +315,27 @@ fn partial_parquet_output_requires_permission_before_rebuild() {
             .is_some()
     );
 }
+
+#[test]
+fn an_unchanged_backup_reports_verification_without_publishing() {
+    let source = TestDirectory::new("backup-repeat-source");
+    let target = TestDirectory::new("backup-repeat-target");
+    populate(&source.path);
+    let backup = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["backup", "--yes", "--silent"])
+            .arg(&source.path)
+            .arg(&target.path)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(backup().starts_with("backup complete"));
+    let before = directory_snapshot(&target.path);
+    assert!(backup().starts_with("backup verified, already current"));
+    assert_eq!(directory_snapshot(&target.path), before);
+    super::revise(&source.path);
+    assert!(backup().starts_with("backup complete"));
+    assert_ne!(directory_snapshot(&target.path), before);
+}

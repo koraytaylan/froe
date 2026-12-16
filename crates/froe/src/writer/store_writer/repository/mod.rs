@@ -234,7 +234,31 @@ impl WritableRepository {
         // `repo.lock` itself — and the documented lock-first contract
         // holds. The ordering has no on-disk consequence in the success
         // path.
-        let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
+        Self::open_with_lock(
+            directory,
+            observer,
+            mode,
+            RepositoryLock::acquire(directory)?,
+        )
+    }
+
+    /// Carry the backup target lock from comparison into writable startup.
+    pub(crate) fn open_locked(
+        directory: &Path,
+        observer: &mut dyn crate::progress::ProgressObserver,
+        lock: RepositoryLock,
+    ) -> Result<Self> {
+        lock.validate_path_identity(directory)?;
+        Self::open_with_lock(directory, observer, OpenMode::BootstrapAllowed, lock)
+    }
+
+    fn open_with_lock(
+        directory: &Path,
+        observer: &mut dyn crate::progress::ProgressObserver,
+        mode: OpenMode,
+        lock: RepositoryLock,
+    ) -> Result<Self> {
+        let repository_lock = Arc::new(lock);
         // Authorize the exact base before writable startup can change files.
         let approved = mode.validate(directory)?;
         let allow_bootstrap = matches!(mode, OpenMode::BootstrapAllowed);

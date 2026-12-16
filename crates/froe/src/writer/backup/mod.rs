@@ -41,6 +41,7 @@ mod recover;
 mod scan;
 #[cfg(test)]
 mod test_support;
+mod unchanged;
 
 pub(crate) use consistency::*;
 pub use recover::*;
@@ -65,14 +66,15 @@ fn ensure_distinct_directories(source_directory: &Path, target_directory: &Path)
 
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
-/// is created when absent. Refuses a fallback to an older journal entry.
+/// is created when absent. A verified match leaves the destination head,
+/// archives and journal untouched. Refuses a fallback to an older journal entry.
 /// To inspect and accept one explicitly, use [`CopySource`].
 pub fn backup(source_directory: &Path, target_directory: &Path) -> Result<()> {
     backup_with_progress(source_directory, target_directory, &mut DiscardedProgress)
 }
 
 /// Backs up exactly like [`backup`], reporting the source scan and the
-/// node copy to `observer`.
+/// destination verification or node copy to `observer`.
 pub fn backup_with_progress(
     source_directory: &Path,
     target_directory: &Path,
@@ -118,6 +120,15 @@ pub enum SourceHeadPolicy {
     AllowOlder,
 }
 
+/// Whether a backup needed to publish a revision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupOutcome {
+    /// The source snapshot was copied and the destination head advanced.
+    Copied,
+    /// The current destination head already holds the verified snapshot.
+    Unchanged,
+}
+
 /// The read-only source of a backup or restore. Hold this across confirmation
 /// so the copy uses exactly the archives and head the caller inspected, even
 /// when the source journal advances in the meantime.
@@ -152,7 +163,31 @@ impl CopySource {
         policy: SourceHeadPolicy,
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
-        self.copy_repository_head(target, policy, "b", observer)
+        self.backup_to_with_outcome(target, policy, observer)
+            .map(drop)
+    }
+
+    /// Like [`Self::backup_to_with_progress`], reporting whether the
+    /// selected snapshot was already present at the destination head.
+    pub fn backup_to_with_outcome(
+        &self,
+        target: &Path,
+        policy: SourceHeadPolicy,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<BackupOutcome> {
+        self.validate_copy(target, policy)?;
+        std::fs::create_dir_all(target)?;
+        let lock = RepositoryLock::acquire(target)?;
+        // Inspect under the same lock that will guard a copy. Writable
+        // startup can upgrade manifests and recover archives, so defer
+        // it until we know that the backup actually needs a write.
+        if unchanged::matches_backup(&self.repository, target, observer)? {
+            lock.validate_path_identity(target)?;
+            return Ok(BackupOutcome::Unchanged);
+        }
+        let destination = WritableRepository::open_locked(target, observer, lock)?;
+        self.copy_repository_head(destination, "b", observer)?;
+        Ok(BackupOutcome::Copied)
     }
 
     /// Restore this snapshot under the given source revision policy.
@@ -162,16 +197,12 @@ impl CopySource {
         policy: SourceHeadPolicy,
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
-        self.copy_repository_head(target, policy, "r", observer)
+        self.validate_copy(target, policy)?;
+        let destination = WritableRepository::open_with_progress(target, observer)?;
+        self.copy_repository_head(destination, "r", observer)
     }
 
-    fn copy_repository_head(
-        &self,
-        target_directory: &Path,
-        policy: SourceHeadPolicy,
-        writer_identifier: &str,
-        observer: &mut dyn ProgressObserver,
-    ) -> Result<()> {
+    fn validate_copy(&self, target_directory: &Path, policy: SourceHeadPolicy) -> Result<()> {
         let source = &self.repository;
         if policy == SourceHeadPolicy::RequireNewest && source.head_requires_confirmation() {
             return Err(Error::InvalidFormat {
@@ -183,8 +214,16 @@ impl CopySource {
                 ),
             });
         }
-        ensure_distinct_directories(source.directory(), target_directory)?;
-        let target = WritableRepository::open_with_progress(target_directory, observer)?;
+        ensure_distinct_directories(source.directory(), target_directory)
+    }
+
+    fn copy_repository_head(
+        &self,
+        target: WritableRepository,
+        writer_identifier: &str,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<()> {
+        let source = &self.repository;
         let head_before = target.head();
         let copied = copy_head_between(
             source,

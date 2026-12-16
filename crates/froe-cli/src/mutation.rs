@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 
 use froe::recover_journal_with_progress;
-use froe::writer::backup::{CopySource, SourceHeadPolicy};
+use froe::writer::backup::{BackupOutcome, CopySource, SourceHeadPolicy};
 use froe::writer::commit::{
     create_checkpoint, release_checkpoint, remove_all_checkpoints, remove_unreferenced_checkpoints,
 };
@@ -159,10 +159,13 @@ pub(crate) fn run_backup(
         report_cancelled("backup", answer);
         return Ok(false);
     }
-    snapshot.backup_to_with_progress(target, policy, &mut reporter.clone())?;
+    let status = match snapshot.backup_to_with_outcome(target, policy, &mut reporter.clone())? {
+        BackupOutcome::Copied => "backup complete",
+        BackupOutcome::Unchanged => "backup verified, already current",
+    };
     reporter.finish();
     println!(
-        "backup complete: {} -> {} (source revision {revision})",
+        "{status}: {} -> {} (source revision {revision})",
         crate::output::sanitize_terminal_path(source),
         crate::output::sanitize_terminal_path(target)
     );

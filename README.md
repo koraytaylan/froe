@@ -21,6 +21,8 @@ instance and without the JVM's startup and garbage collection overhead:
   consumes the result cleanly. Compact offline, back up and restore,
   safely clean orphaned storage and stale metadata, recover a lost journal,
   and manage checkpoints — against a *stopped* repository.
+  [Repeated backups](docs/backup.md) verify a matching destination without
+  writing another copy. A changed snapshot still requires a full copy.
 
 The writing path reproduces every invariant Oak depends on — locking,
 durability ordering, generation arithmetic, archive and trailer layout —

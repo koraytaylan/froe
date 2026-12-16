@@ -1,0 +1,65 @@
+# Backup and restore
+
+`froe backup SOURCE TARGET` copies the selected super-root, including the
+content root, all checkpoints and their metadata. It copies inline binaries
+in full. **Back up any external blob store separately.** The segment store
+contains only those blobs' identifiers. Earlier source revisions and
+`gc.log` history stay at the source.
+
+`froe restore BACKUP TARGET` always publishes the selected snapshot, even
+when the target already has the same content. Both commands create an
+absent target and take its exclusive repository lock. The source stays
+read-only. See [older journal heads](cli-output.md#older-journal-heads) for
+the source selection and confirmation rules.
+
+## Repeating a backup
+
+Repeat the same command to verify an existing backup. When the current
+destination head matches, froe writes no archives or journal revisions.
+There is no sidecar file to maintain. A changed snapshot still requires a
+full copy. Earlier target revisions can take up space until you
+[compact the target](compact.md).
+
+The comparison runs under the destination lock before writable startup.
+
+1. The destination journal must resolve without falling back. An unresolved
+   or torn suffix disqualifies a match. The normal writer can append a
+   complete revision if it can still open the store.
+2. The heads must have the same garbage collection generation and stable
+   node identity. A compaction that changes the generation requires a copy.
+3. froe walks both trees, comparing stable identities, child names, node
+   types, stored properties, external blob identifiers and every inline
+   binary byte. The destination's child counts must agree with enumeration,
+   and each name must resolve to the same child that enumeration returned.
+   Matching record identifiers alone cannot prove that two directories
+   still contain the same data.
+4. For a matching tree, froe checks the destination archives reached from
+   the head. This includes TAR entry checksums, indexes, generation
+   metadata, segment graphs and binary reference catalogs. Read errors and
+   failed checks on indexed archives stop verification. A logical
+   difference or a reached archive that requires index recovery takes
+   the ordinary copy path.
+
+Verification costs a read of the snapshot and the relevant target archives.
+It checks shared subtrees once, uses a heap stack to detect cycles and
+compares binary data in 4 KiB chunks. Memory for matching nodes grows with
+distinct source nodes and pending child references. Archive validation
+tracks distinct segments and checks one archive at a time. It does not
+certify unrelated historical archives or the external blob store.
+
+## Write safety
+
+The same lock protects verification and any subsequent copy. If absent,
+`repo.lock` may be created. An interruption during comparison leaves
+archives, the manifest and the journal untouched. Retry the command after
+the lock is released. A mismatch enters normal writable startup, including
+any necessary manifest upgrade and archive recovery. The ordinary writer
+flushes segments before appending the journal revision. An interruption
+after the append can leave a readable head in an archive whose index
+was never written. A retry runs normal recovery under the lock, keeps
+the original archive as a `.bak` file and writes a fresh copy. The next
+run can then verify the backup without writing another revision.
+
+The library's `froe::writer::backup::CopySource::backup_to_with_outcome`
+returns `BackupOutcome::Unchanged` for a verified match and
+`BackupOutcome::Copied` after a successful copy and close.
