@@ -178,12 +178,13 @@ impl<'ranges> SubtreeTrie<'ranges> {
         self.nodes[current].terminal = true;
     }
 
-    fn contains_prefix(&self, path: &str) -> bool {
+    fn contains_prefix(&self, path: &str, mut probe: impl FnMut(&str)) -> bool {
         if self.nodes.is_empty() {
             return false;
         }
         let mut current = 0usize;
         for segment in path.split('/').filter(|segment| !segment.is_empty()) {
+            probe(segment);
             let Some(&next) = self.nodes[current].children.get(segment) else {
                 return false;
             };
@@ -228,13 +229,17 @@ impl<'ranges> RangeIndex<'ranges> {
 
     /// Whether `path` falls inside any dirty range.
     pub(crate) fn contains(&self, path: &str) -> bool {
+        self.contains_with_probe(path, |_| {})
+    }
+
+    fn contains_with_probe(&self, path: &str, probe: impl FnMut(&str)) -> bool {
         if self.root_dirty || self.exact.contains(path) {
             return true;
         }
         if self.subtree_trie.is_empty() {
             return false;
         }
-        self.subtree_trie.contains_prefix(path)
+        self.subtree_trie.contains_prefix(path, probe)
     }
 }
 
@@ -484,16 +489,23 @@ mod tests {
         ];
         let index = RangeIndex::new(&ranges);
 
-        let started = std::time::Instant::now();
-        for _ in 0..50 {
-            assert!(index.contains(&deep_subtree));
-            assert!(index.contains(&deep_descendant));
-            assert!(!index.contains(&deep_sibling_miss));
+        // Measure actual trie work, independent of runner load. A descendant
+        // must stop at the terminal node and a sibling at the first miss.
+        assert_eq!(index.subtree_trie.nodes.len(), 10_001);
+        for (path, expected) in [
+            (&deep_subtree, true),
+            (&deep_descendant, true),
+            (&deep_sibling_miss, false),
+        ] {
+            let mut probes = 0;
+            let mut bytes = 0;
+            let found = index.contains_with_probe(path, |segment| {
+                probes += 1;
+                bytes += segment.len();
+            });
+            assert_eq!(found, expected);
+            assert_eq!(probes, 10_000);
+            assert!(bytes <= path.len());
         }
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
-            "10,000-level deep lookups took {:?}",
-            started.elapsed()
-        );
     }
 }
