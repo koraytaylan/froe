@@ -20,7 +20,7 @@ use crate::content::list::{
     read_counted_list, uncounted_list_entries, uncounted_list_entry, visit_uncounted_list_entries,
 };
 use crate::content::map::{
-    map_entries, map_entries_with_limits, map_entry, map_size, map_size_with_maximum_work,
+    MapEntries, map_entries_with_limits, map_entry, map_size, map_size_with_maximum_work,
 };
 use crate::content::property::{PropertyType, PropertyValue, read_property_value};
 use crate::content::provider::SegmentProvider;
@@ -65,6 +65,33 @@ pub struct NodeState<'provider> {
 }
 
 pub(crate) type ChildNodeEntry<'provider> = (String, NodeState<'provider>);
+
+/// Resumable storage-order children. Only many-child nodes need trie state.
+pub(crate) enum ChildNodeEntries<'provider> {
+    Single(Option<ChildNodeEntry<'provider>>),
+    Many {
+        provider: &'provider dyn SegmentProvider,
+        cursor: Box<MapEntries<'provider>>,
+    },
+}
+
+impl<'provider> ChildNodeEntries<'provider> {
+    pub(crate) fn next_entry(&mut self) -> Result<Option<ChildNodeEntry<'provider>>> {
+        match self {
+            Self::Single(entry) => Ok(entry.take()),
+            Self::Many { provider, cursor } => Ok(cursor
+                .next_entry()?
+                .map(|entry| (entry.name, NodeState::new(*provider, entry.value)))),
+        }
+    }
+
+    pub(crate) fn remaining_declared(&self) -> u64 {
+        match self {
+            Self::Single(entry) => u64::from(entry.is_some()),
+            Self::Many { cursor, .. } => cursor.remaining_declared(),
+        }
+    }
+}
 
 impl<'provider> NodeState<'provider> {
     /// Creates a node state for the node record at `record_identifier`.
@@ -200,22 +227,28 @@ impl<'provider> NodeState<'provider> {
 
     /// All child nodes with their names, in storage order.
     pub fn child_node_entries(&self) -> Result<Vec<(String, NodeState<'provider>)>> {
+        let mut cursor = self.child_node_cursor()?;
+        let mut entries = Vec::new();
+        while let Some(entry) = cursor.next_entry()? {
+            entries.push(entry);
+        }
+        Ok(entries)
+    }
+
+    pub(crate) fn child_node_cursor(&self) -> Result<ChildNodeEntries<'provider>> {
         match &self.template()?.child_arity {
-            ChildNodeArity::Zero => Ok(Vec::new()),
-            ChildNodeArity::One { child_name } => {
-                let child_identifier = self.child_map_identifier()?;
-                Ok(vec![(
-                    child_name.clone(),
-                    NodeState::new(self.provider, child_identifier),
-                )])
-            }
-            ChildNodeArity::Many => {
-                let map_identifier = self.child_map_identifier()?;
-                Ok(map_entries(self.provider, map_identifier)?
-                    .into_iter()
-                    .map(|entry| (entry.name, NodeState::new(self.provider, entry.value)))
-                    .collect())
-            }
+            ChildNodeArity::Zero => Ok(ChildNodeEntries::Single(None)),
+            ChildNodeArity::One { child_name } => Ok(ChildNodeEntries::Single(Some((
+                child_name.clone(),
+                NodeState::new(self.provider, self.child_map_identifier()?),
+            )))),
+            ChildNodeArity::Many => Ok(ChildNodeEntries::Many {
+                provider: self.provider,
+                cursor: Box::new(MapEntries::new(
+                    self.provider,
+                    self.child_map_identifier()?,
+                )?),
+            }),
         }
     }
 

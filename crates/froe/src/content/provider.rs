@@ -109,14 +109,14 @@ pub(crate) mod tests {
     /// Observes whether ordinary readers use the provider's cache-aware
     /// string/template surface instead of bypassing it for raw parsing.
     pub(crate) struct CountingSegmentProvider<'provider> {
-        inner: &'provider MemorySegmentProvider,
+        inner: &'provider dyn SegmentProvider,
         string_reads: Cell<usize>,
         template_reads: Cell<usize>,
         reads_by_segment: RefCell<HashMap<SegmentIdentifier, usize>>,
     }
 
     impl<'provider> CountingSegmentProvider<'provider> {
-        pub(crate) fn new(inner: &'provider MemorySegmentProvider) -> Self {
+        pub(crate) fn new(inner: &'provider dyn SegmentProvider) -> Self {
             Self {
                 inner,
                 string_reads: Cell::new(0),

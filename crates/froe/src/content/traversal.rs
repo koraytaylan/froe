@@ -3,13 +3,14 @@
 //! [`DepthFirstTraversal`] visits a subtree in document order — each node
 //! before its children, children in storage order — and hands every
 //! consumer the same hardening: an explicit stack instead of recursion,
-//! so tree depth is bounded by memory rather than stack size; a depth
-//! limit that turns node cycles in corrupt repositories into errors; and
+//! so tree depth is bounded by memory rather than stack size; an ancestor
+//! set that turns node cycles in corrupt repositories into errors; and
 //! a node budget that stops corrupt records shaped as a wide DAG, whose
 //! distinct paths grow exponentially while staying shallow.
 //!
-//! The traversal maintains one shared path buffer, so visiting a node
-//! allocates nothing beyond its child list:
+//! The ordinary walk maintains one shared path buffer and resumes each
+//! ancestor's child map as needed. The bounded walk checks and charges
+//! every child before returning its parent.
 //!
 //! ```no_run
 //! use froe::content::traversal::DepthFirstTraversal;
@@ -27,7 +28,7 @@
 //! }
 //! ```
 
-use crate::content::node::{ChildNodeEntry, NodeState};
+use crate::content::node::{ChildNodeEntries, ChildNodeEntry, NodeState};
 use crate::content::path::normalized_path;
 use crate::error::{Error, Result};
 use crate::segment::record::RecordIdentifier;
@@ -44,6 +45,11 @@ enum WorkItem<'provider> {
     Visit {
         node: NodeState<'provider>,
         name: String,
+        depth: usize,
+    },
+    /// Resume this parent after the previous child's subtree.
+    Children {
+        entries: ChildNodeEntries<'provider>,
         depth: usize,
     },
     /// A subtree completed: leave the node's path, and take it off the
@@ -259,6 +265,45 @@ impl<'provider> DepthFirstTraversal<'provider> {
         }))
     }
 
+    fn schedule_children(
+        &mut self,
+        node: &NodeState<'provider>,
+        depth: usize,
+        limits: Option<SchedulingLimits>,
+    ) -> Result<(u64, u64, u64)> {
+        let Some(limits) = limits else {
+            let entries = node.child_node_cursor()?;
+            self.pending_nodes = self
+                .pending_nodes
+                .saturating_add(entries.remaining_declared());
+            // A single child has no siblings to resume after its subtree.
+            match entries {
+                ChildNodeEntries::Single(None) => {}
+                ChildNodeEntries::Single(Some((name, node))) => {
+                    self.stack.push(WorkItem::Visit { node, name, depth });
+                }
+                ChildNodeEntries::Many { .. } => {
+                    self.stack.push(WorkItem::Children { entries, depth });
+                }
+            }
+            return Ok((0, 0, 0));
+        };
+        let (entries, count, bytes, records) = enumerate_children_within_limits(node, limits)?;
+        let attempted_pending_nodes = self.pending_nodes.saturating_add(count);
+        if attempted_pending_nodes > limits.pending_nodes {
+            return Err(Error::TraversalPendingBudgetExceeded {
+                maximum_pending_nodes: limits.pending_nodes,
+                attempted_pending_nodes,
+            });
+        }
+        self.pending_nodes = attempted_pending_nodes;
+        // Push children in reverse so they pop in storage order.
+        for (name, node) in entries.into_iter().rev() {
+            self.stack.push(WorkItem::Visit { node, name, depth });
+        }
+        Ok((count, bytes, records))
+    }
+
     fn next_node_internal(
         &mut self,
         limits: Option<SchedulingLimits>,
@@ -277,6 +322,21 @@ impl<'provider> DepthFirstTraversal<'provider> {
                         self.path_buffer.truncate(length);
                     }
                     continue;
+                }
+                WorkItem::Children { mut entries, depth } => {
+                    // Count pending siblings even if the caller switches to
+                    // bounded steps. A false declared size must never debit
+                    // another parent's pending nodes.
+                    let remaining = entries.remaining_declared();
+                    let Some((name, node)) = entries.next_entry()? else {
+                        self.pending_nodes = self.pending_nodes.saturating_sub(remaining);
+                        continue;
+                    };
+                    if remaining != 0 {
+                        self.pending_nodes = self.pending_nodes.saturating_sub(1);
+                    }
+                    self.stack.push(WorkItem::Children { entries, depth });
+                    (node, name, depth)
                 }
                 WorkItem::Visit { node, name, depth } => {
                     self.pending_nodes = self.pending_nodes.saturating_sub(1);
@@ -322,36 +382,7 @@ impl<'provider> DepthFirstTraversal<'provider> {
             };
             let (scheduled_children, scheduled_child_name_bytes, scheduled_child_map_records) =
                 if descend {
-                    let (child_entries, child_count, child_name_bytes, child_map_records) =
-                        if let Some(limits) = limits {
-                            enumerate_children_within_limits(&node, limits)?
-                        } else {
-                            let entries = node.child_node_entries()?;
-                            let child_count = u64::try_from(entries.len()).unwrap_or(u64::MAX);
-                            (entries, child_count, 0, 0)
-                        };
-
-                    let attempted_pending_nodes = self
-                        .pending_nodes
-                        .saturating_add(u64::try_from(child_entries.len()).unwrap_or(u64::MAX));
-                    if let Some(limits) = limits
-                        && attempted_pending_nodes > limits.pending_nodes
-                    {
-                        return Err(Error::TraversalPendingBudgetExceeded {
-                            maximum_pending_nodes: limits.pending_nodes,
-                            attempted_pending_nodes,
-                        });
-                    }
-                    self.pending_nodes = attempted_pending_nodes;
-                    // Push children in reverse so they pop in storage order.
-                    for (child_name, child) in child_entries.into_iter().rev() {
-                        self.stack.push(WorkItem::Visit {
-                            node: child,
-                            name: child_name,
-                            depth: depth + 1,
-                        });
-                    }
-                    (child_count, child_name_bytes, child_map_records)
+                    self.schedule_children(&node, depth + 1, limits)?
                 } else {
                     (0, 0, 0)
                 };
@@ -684,6 +715,37 @@ mod tests {
 
         assert!(traversal.next_node().expect("advance").is_some());
         assert_eq!(provider.template_reads(), 1);
+    }
+
+    #[test]
+    fn ordinary_steps_read_only_visited_siblings_and_preserve_pending_counts() {
+        use crate::content::NodeState;
+        use crate::writer::content_edit::fixture::{self, Node};
+
+        let mut tree = Node::default();
+        for index in 0..2048 {
+            tree = tree.child(&format!("sibling{index}"), Node::default());
+        }
+        let mut writer = fixture::writer();
+        let record = fixture::write(&mut writer, &tree);
+        let store = writer.finish().expect("segments");
+        let provider = CountingSegmentProvider::new(&store);
+        let root = NodeState::new(&provider, record);
+        let mut traversal = DepthFirstTraversal::new(root, "/", None);
+        assert_eq!(traversal.next_node().unwrap().unwrap().path, "/");
+        assert_eq!(provider.string_reads(), 0);
+        assert_eq!(traversal.next_node().unwrap().unwrap().depth, 1);
+        assert_eq!(provider.string_reads(), 1);
+
+        // A bounded step still accounts for all unvisited siblings.
+        assert!(matches!(
+            traversal.next_node_with_scheduling_limits(0, 0, 0, 2045),
+            Err(crate::Error::TraversalPendingBudgetExceeded {
+                maximum_pending_nodes: 2045,
+                attempted_pending_nodes: 2046,
+            })
+        ));
+        assert_eq!(provider.string_reads(), 2);
     }
 
     fn single_child_fixture() -> (MemorySegmentProvider, crate::segment::SegmentIdentifier) {

@@ -85,6 +85,12 @@ The global `-s`/`--silent` and `--progress` flags are accepted, but there is
 nothing for them to change: `froe query` reports no progress (see
 [Standard error](#standard-error)).
 
+Traversal reads child names in storage order as the cursor advances. A
+simple `--limit 1` over direct children reads the first visible child and
+looks ahead to the next visible child, skipping hidden entries along the
+way. Filters, offsets and sorting can require more reads. Hidden entries
+and lookahead count toward the traversal read limit.
+
 ### Bind variables
 
 `froe query` plays the JCR caller: it calls `setLimit`, then `setOffset`,

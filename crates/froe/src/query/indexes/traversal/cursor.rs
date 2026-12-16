@@ -27,15 +27,15 @@
 //! missing segment is Oak's
 //! `SegmentNotFoundException` and any other record froe cannot read is
 //! refused as `R-query-store-unreadable` (`property::unreadable`). One
-//! departure: the child lists of the nodes on the walk's stack are shared
-//! by record, so a node-record cycle — which Oak walks until the read
-//! limit stops it — costs memory once per distinct record rather than once
-//! per level.
+//! departure: when a node record repeats on the walk's stack, all its
+//! levels share a replayable prefix of its children. Oak walks such a
+//! cycle until the read limit stops it.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::collections::hash_map::Entry;
 
 use crate::content::NodeState;
+use crate::content::node::{ChildNodeEntries, ChildNodeEntry};
 use crate::query::QueryError;
 use crate::query::indexes::property::{
     ILLEGAL_ARGUMENT_EXCEPTION, check_read_limit, concat, parent_path, unreadable,
@@ -50,8 +50,27 @@ use crate::segment::record::RecordIdentifier;
 /// `QueryConstants.REP_FACET`.
 pub(super) const REP_FACET: &str = "rep:facet";
 
-/// A node's children as `getChildNodeEntries()` lists them.
-type Entries<'a> = Rc<[(String, NodeState<'a>)]>;
+/// Ordinary levels stream and discard each entry. Only a node-record
+/// cycle requires replay, and then only up to the edge closing the cycle.
+struct Children<'a> {
+    cursor: ChildNodeEntries<'a>,
+    replay: Option<Vec<ChildNodeEntry<'a>>>,
+    levels: usize,
+}
+
+impl<'a> Children<'a> {
+    fn entry(&mut self, position: usize) -> crate::Result<Option<ChildNodeEntry<'a>>> {
+        let Some(replay) = &mut self.replay else {
+            return self.cursor.next_entry();
+        };
+        if position == replay.len()
+            && let Some(entry) = self.cursor.next_entry()?
+        {
+            replay.push(entry);
+        }
+        Ok(replay.get(position).cloned())
+    }
+}
 
 /// One iterator of `nodeIterators`.
 enum Level<'a> {
@@ -62,7 +81,6 @@ enum Level<'a> {
     Children {
         /// The node's record, the key of the shared list.
         record: RecordIdentifier,
-        entries: Entries<'a>,
         next: usize,
     },
 }
@@ -73,8 +91,8 @@ pub(crate) struct TraversingCursor<'a> {
     restriction: PathRestriction,
     /// `nodeIterators`, the last one on top.
     levels: Vec<Level<'a>>,
-    /// The child lists the levels hold, by node record.
-    shared: HashMap<RecordIdentifier, Entries<'a>>,
+    /// One child iterator per distinct node on the active path.
+    shared: HashMap<RecordIdentifier, Children<'a>>,
     /// `parentPath`.
     parent_path: String,
     /// `currentPath`: the row `next()` returns.
@@ -182,32 +200,39 @@ impl<'a> TraversingCursor<'a> {
     /// `nodeIterators.addLast(node.getChildNodeEntries().iterator())`.
     fn push_children(&mut self, node: &NodeState<'a>) -> Result<(), QueryError> {
         let record = node.record_identifier();
-        let entries = if let Some(entries) = self.shared.get(&record) {
-            Rc::clone(entries)
-        } else {
-            let entries: Entries<'a> = node
-                .child_node_entries()
-                .map_err(|error| unreadable(&error).while_iterating())?
-                .into();
-            self.shared.insert(record, Rc::clone(&entries));
-            entries
+        let open = || {
+            node.child_node_cursor()
+                .map_err(|error| unreadable(&error).while_iterating())
         };
-        self.levels.push(Level::Children {
-            record,
-            entries,
-            next: 0,
-        });
+        match self.shared.entry(record) {
+            Entry::Vacant(slot) => {
+                slot.insert(Children {
+                    cursor: open()?,
+                    replay: None,
+                    levels: 1,
+                });
+            }
+            Entry::Occupied(mut slot) => {
+                let children = slot.get_mut();
+                if children.replay.is_none() {
+                    // The first pass discarded consumed siblings. Restart
+                    // once and retain just the prefix later laps request.
+                    children.cursor = open()?;
+                    children.replay = Some(Vec::new());
+                }
+                children.levels += 1;
+            }
+        }
+        self.levels.push(Level::Children { record, next: 0 });
         Ok(())
     }
 
-    /// `nodeIterators.removeLast()`, releasing a child list no level holds.
+    /// `nodeIterators.removeLast()`, releasing a cursor no level holds.
     fn pop_level(&mut self) {
-        if let Some(Level::Children {
-            record, entries, ..
-        }) = self.levels.pop()
-        {
-            // The shared map holds one reference and this level the other.
-            if Rc::strong_count(&entries) == 2 {
+        if let Some(Level::Children { record, .. }) = self.levels.pop() {
+            let children = self.shared.get_mut(&record).expect("active child iterator");
+            children.levels -= 1;
+            if children.levels == 0 {
                 self.shared.remove(&record);
             }
         }
@@ -218,8 +243,13 @@ impl<'a> TraversingCursor<'a> {
         while let Some(level) = self.levels.last_mut() {
             let entry = match level {
                 Level::Start(entry) => entry.take(),
-                Level::Children { entries, next, .. } => {
-                    let entry = entries.get(*next).cloned();
+                Level::Children { record, next } => {
+                    let entry = self
+                        .shared
+                        .get_mut(record)
+                        .expect("active child iterator")
+                        .entry(*next)
+                        .map_err(|error| unreadable(&error).while_iterating())?;
                     *next += 1;
                     entry
                 }
@@ -631,6 +661,122 @@ mod tests {
             error.expect("the read limit fires"),
             cursor.entries_read(),
         )
+    }
+
+    #[test]
+    fn one_row_reads_only_the_requested_prefix_and_lookahead() {
+        use crate::content::provider::tests::CountingSegmentProvider;
+
+        for width in [64, 4096] {
+            let mut tree = Node::default();
+            for index in 0..width {
+                tree = tree.child(&format!("sibling{index}"), Node::default());
+            }
+            with_root(&tree, |root| {
+                let settings = Settings::IMAGE;
+                for (restriction, names) in [
+                    (PathRestriction::DirectChildren, 2),
+                    (PathRestriction::NoRestriction, 1),
+                    (PathRestriction::AllChildren, 1),
+                ] {
+                    let provider = CountingSegmentProvider::new(root.provider());
+                    let node = NodeState::new(&provider, root.record_identifier());
+                    let mut cursor =
+                        TraversingCursor::new(&filter(restriction, "/"), node, &settings)
+                            .expect("cursor");
+                    assert_eq!(provider.string_reads(), 0);
+                    assert!(cursor.next_row().expect("first row").is_some());
+                    assert_eq!(provider.string_reads(), names);
+                    assert_eq!(cursor.entries_read(), 2);
+                    assert_eq!(cursor.read_count(), 1);
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_missing_later_name_fails_when_lookahead_reaches_it() {
+        use crate::content::provider::tests::MemorySegmentProvider;
+        use crate::segment::parsed_segment::tests::{
+            data_segment_identifier, synthetic_data_segment,
+        };
+        use crate::segment::record::RecordIdentifier;
+
+        let segment = data_segment_identifier(1);
+        let missing = data_segment_identifier(2);
+        let mut leaf = 3_u32.to_be_bytes().to_vec();
+        for name in ["a", "b", "c"] {
+            leaf.extend_from_slice(&crate::hashing::map_entry_hash(name).to_be_bytes());
+        }
+        // Only the third name is in the missing segment. Direct traversal
+        // never needs to open the target node records.
+        for (reference, number) in [(0_u16, 1_u32), (0, 2), (1, 3)] {
+            leaf.extend_from_slice(&reference.to_be_bytes());
+            leaf.extend_from_slice(&number.to_be_bytes());
+            leaf.extend_from_slice(&[0, 0, 0, 0, 0, 31]);
+        }
+        let mut provider = MemorySegmentProvider::default();
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[missing],
+                &[
+                    (1, 4, vec![1, b'a']),
+                    (2, 4, vec![1, b'b']),
+                    (10, 0, leaf),
+                    (21, 6, (1_u32 << 28).to_be_bytes().to_vec()),
+                    (
+                        30,
+                        7,
+                        vec![0, 0, 0, 0, 0, 30, 0, 0, 0, 0, 0, 21, 0, 0, 0, 0, 0, 10],
+                    ),
+                ],
+            ),
+        );
+        let root = NodeState::new(&provider, RecordIdentifier::new(segment, 30));
+        let settings = Settings::IMAGE;
+        let mut cursor = TraversingCursor::new(
+            &filter(PathRestriction::DirectChildren, "/"),
+            root,
+            &settings,
+        )
+        .expect("cursor");
+        assert_eq!(cursor.next_row().unwrap().unwrap().path, "/a");
+        let error = cursor.next_row().expect_err("missing segment");
+        assert_eq!(error.phase, crate::query::ErrorPhase::WhileIterating);
+        assert_eq!(error.message, format!("Segment {missing} not found"));
+        assert_eq!(cursor.read_count(), 1);
+        assert_eq!(cursor.entries_read(), 2);
+    }
+
+    #[test]
+    fn a_node_cycle_shares_one_prefix_until_the_read_limit() {
+        use crate::query::indexes::property::test_support::with_cyclic_index;
+
+        with_cyclic_index(|root| {
+            let node = at(root, "/:index");
+            let settings = Settings {
+                limit_reads: 999,
+                ..Settings::IMAGE
+            };
+            let mut cursor = TraversingCursor::new(
+                &filter(PathRestriction::NoRestriction, "/"),
+                node,
+                &settings,
+            )
+            .expect("cursor");
+            let (rows, error) = drain(&mut cursor);
+            assert_eq!(rows.len(), 998);
+            assert_eq!(rows[2], "/self/self");
+            assert_eq!(cursor.entries_read(), 1000);
+            assert_eq!(
+                error.expect("limit").phase,
+                crate::query::ErrorPhase::WhileIterating
+            );
+            assert_eq!(cursor.shared.len(), 1);
+            let children = &cursor.shared[&node.record_identifier()];
+            assert_eq!(children.replay.as_ref().expect("cycle").len(), 1);
+        });
     }
 
     // QE §14 #42, QL §13.1: the image's limit fails the 101000th read,

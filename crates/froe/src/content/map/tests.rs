@@ -453,6 +453,55 @@ fn branch_lookup_descends_by_hash_bits() {
 }
 
 #[test]
+fn a_resumed_walk_applies_the_first_diff_by_record_and_rejects_a_repeated_bucket() {
+    let segment = data_segment_identifier(1);
+    let mut branch = 33_u32.to_be_bytes().to_vec();
+    branch.extend_from_slice(&0b1011_u32.to_be_bytes());
+    for bucket in [10, 11, 10] {
+        branch.extend_from_slice(&identifier_bytes(bucket));
+    }
+    let diff = |value, base| {
+        let mut record = u32::MAX.to_be_bytes().to_vec();
+        record.extend_from_slice(&map_entry_hash("same").to_be_bytes());
+        for slot in [2, value, base] {
+            record.extend_from_slice(&identifier_bytes(slot));
+        }
+        record
+    };
+    let mut inner = MemorySegmentProvider::default();
+    inner.insert(
+        segment,
+        synthetic_data_segment(
+            &[],
+            &[
+                (1, 4, small_string_record("same")),
+                (2, 4, small_string_record("same")),
+                (10, 0, leaf_record(1, &[("same", 1, 4)])),
+                (11, 0, leaf_record(1, &[("same", 2, 5)])),
+                (20, 1, branch),
+                (21, 1, diff(6, 20)),
+                (22, 1, diff(7, 21)),
+            ],
+        ),
+    );
+    let provider = CountingSegmentProvider::new(&inner);
+    let mut cursor = super::MapEntries::new(&provider, RecordIdentifier::new(segment, 22))
+        .expect("diff chain and root");
+    assert_eq!(provider.segment_reads_for(segment), 3);
+    for (expected, reads) in [(4, 4), (7, 5)] {
+        let entry = cursor.next_entry().expect("read leaf").expect("entry");
+        assert_eq!(entry.value.record_number, expected);
+        assert_eq!(provider.segment_reads_for(segment), reads);
+    }
+    assert!(matches!(
+        cursor.next_entry(),
+        Err(crate::Error::InvalidFormat { .. })
+    ));
+    assert_eq!(provider.segment_reads_for(segment), 5);
+    assert_eq!(provider.string_reads(), 2);
+}
+
+#[test]
 fn diff_overlays_one_entry_on_the_base_map() {
     let segment = data_segment_identifier(1);
     let mut provider = MemorySegmentProvider::default();

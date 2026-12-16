@@ -25,6 +25,7 @@ use crate::content::value::{read_string, read_string_stored_length};
 use crate::error::{Error, Result};
 use crate::hashing::map_entry_hash;
 use crate::segment::record::RecordIdentifier;
+use crate::segment::view::SegmentView;
 
 /// The head word marking a diff record.
 const DIFF_HEAD: u32 = 0xFFFF_FFFF;
@@ -409,6 +410,7 @@ pub fn map_entries_with_limits(
         map_identifier,
         Some(MapEnumerationBudget {
             maximum_entries,
+            entries: 0,
             maximum_stored_name_bytes,
             maximum_work_units,
             stored_name_bytes: 0,
@@ -420,80 +422,21 @@ pub fn map_entries_with_limits(
 fn map_entries_internal(
     provider: &dyn SegmentProvider,
     map_identifier: RecordIdentifier,
-    mut budget: Option<MapEnumerationBudget>,
+    budget: Option<MapEnumerationBudget>,
 ) -> Result<(Vec<MapEntry>, u64, u64)> {
-    let mut overlays: Vec<(RecordIdentifier, RecordIdentifier)> = Vec::new();
-    let mut current = map_identifier;
-
-    // Walk down any diff chain, remembering the overlaid entries. The first
-    // non-diff record is the trie root: expand it from the view already in
-    // hand so the same record is not charged and read again to start collect.
-    let mut walk_length = 0u32;
+    let mut cursor = MapEntries::open(provider, map_identifier, budget)?;
     let mut entries = Vec::new();
-    let mut visited = std::collections::HashSet::new();
-    let mut pending = Vec::new();
-    loop {
-        if walk_length >= MAXIMUM_WALK_LENGTH {
-            return Err(walk_too_long(map_identifier));
-        }
-        walk_length += 1;
-        charge_map_record(&mut budget)?;
-        let view = provider.segment(current.segment)?;
-        let head = view.read_u32(current.record_number, 0)?;
-        if head == DIFF_HEAD {
-            let key = view.read_record_identifier(current.record_number, 8, 0)?;
-            let value = view.read_record_identifier(current.record_number, 8, 1)?;
-            // Earlier diffs win over later ones in the chain.
-            if !overlays
-                .iter()
-                .any(|(existing_key, _)| *existing_key == key)
-            {
-                overlays.push((key, value));
-            }
-            current = view.read_record_identifier(current.record_number, 8, 2)?;
-            continue;
-        }
-        visited.insert(current);
-        expand_map_record(
-            provider,
-            current,
-            &view,
-            head,
-            &mut entries,
-            &mut pending,
-            &mut budget,
-        )?;
-        break;
+    while let Some(entry) = cursor.next_entry()? {
+        entries.push(entry);
     }
-    collect_map_entries(provider, pending, &mut entries, &mut visited, &mut budget)?;
-    if !overlays.is_empty() {
-        for entry in &mut entries {
-            if let Some((_, value)) = overlays
-                .iter()
-                .find(|(key, _)| *key == entry.key_identifier)
-            {
-                entry.value = *value;
-            }
-        }
-    }
-    let stored_name_bytes = budget.as_ref().map_or(0, |budget| budget.stored_name_bytes);
-    let visited_map_records = budget
-        .as_ref()
-        .map_or(0, |budget| budget.visited_map_records);
-    Ok((
-        entries
-            .into_iter()
-            .map(|entry| MapEntry {
-                name: entry.name,
-                value: entry.value,
-            })
-            .collect(),
-        stored_name_bytes,
-        visited_map_records,
-    ))
+    let (bytes, records) = cursor.budget.map_or((0, 0), |budget| {
+        (budget.stored_name_bytes, budget.visited_map_records)
+    });
+    Ok((entries, bytes, records))
 }
 
 struct MapEnumerationBudget {
+    entries: u64,
     maximum_entries: u64,
     maximum_stored_name_bytes: u64,
     maximum_work_units: u64,
@@ -547,118 +490,151 @@ fn read_map_name(
     read_string(provider, identifier)
 }
 
-/// A map entry augmented with its key record identifier, needed to apply
-/// diff overlays.
-struct CollectedEntry {
-    name: String,
-    key_identifier: RecordIdentifier,
-    value: RecordIdentifier,
+/// Resume a leaf without rereading or recharging its segment. A level-seven
+/// collision leaf can hold far more than 32 entries.
+struct Leaf<'provider> {
+    view: SegmentView<'provider>,
+    number: u32,
+    size: usize,
+    next: usize,
 }
 
-fn collect_map_entries(
-    provider: &dyn SegmentProvider,
-    mut pending: Vec<RecordIdentifier>,
-    entries: &mut Vec<CollectedEntry>,
-    visited: &mut std::collections::HashSet<RecordIdentifier>,
-    budget: &mut Option<MapEnumerationBudget>,
-) -> Result<()> {
-    // The walk carries its own stack, so it imposes no depth limit: how deep
-    // a trie is belongs to the records, not to this code. In a valid trie
-    // every record is reachable exactly once — a key's hash fixes its unique
-    // bucket path, so two buckets can never share a subtree — so `visited`
-    // decides corruption exactly, and it is what stops a walk that a depth
-    // bound alone could not (Java enumerates a DAG-shaped map forever;
-    // returning an error is the documented safer deviation).
-    while let Some(map_identifier) = pending.pop() {
-        if !visited.insert(map_identifier) {
-            return Err(walk_too_long(map_identifier));
-        }
-        charge_map_record(budget)?;
-        let view = provider.segment(map_identifier.segment)?;
-        let head = view.read_u32(map_identifier.record_number, 0)?;
-        expand_map_record(
+/// The same storage-order walk serves full, budgeted and streaming reads.
+/// Only reached records enter the corruption check. A key's hash fixes its
+/// unique bucket path, so a second visit to any trie record is a cycle or
+/// an invalid shared subtree.
+pub(crate) struct MapEntries<'provider> {
+    provider: &'provider dyn SegmentProvider,
+    overlays: Vec<(RecordIdentifier, RecordIdentifier)>,
+    visited: std::collections::HashSet<RecordIdentifier>,
+    pending: Vec<RecordIdentifier>,
+    leaf: Option<Leaf<'provider>>,
+    budget: Option<MapEnumerationBudget>,
+    remaining_declared: u64,
+}
+
+impl<'provider> MapEntries<'provider> {
+    pub(crate) fn new(
+        provider: &'provider dyn SegmentProvider,
+        identifier: RecordIdentifier,
+    ) -> Result<Self> {
+        Self::open(provider, identifier, None)
+    }
+
+    fn open(
+        provider: &'provider dyn SegmentProvider,
+        identifier: RecordIdentifier,
+        budget: Option<MapEnumerationBudget>,
+    ) -> Result<Self> {
+        let mut cursor = Self {
             provider,
-            map_identifier,
-            &view,
-            head,
-            entries,
-            &mut pending,
+            overlays: Vec::new(),
+            visited: std::collections::HashSet::new(),
+            pending: Vec::new(),
+            leaf: None,
             budget,
-        )?;
-    }
-    Ok(())
-}
-
-/// Expands one already-read map record: schedule its children, or collect
-/// its leaf entries. The caller charged the visit and holds the view.
-fn expand_map_record(
-    provider: &dyn SegmentProvider,
-    map_identifier: RecordIdentifier,
-    view: &crate::segment::view::SegmentView<'_>,
-    head: u32,
-    entries: &mut Vec<CollectedEntry>,
-    pending: &mut Vec<RecordIdentifier>,
-    budget: &mut Option<MapEnumerationBudget>,
-) -> Result<()> {
-    if head == DIFF_HEAD {
-        // A nested diff below a branch never occurs in well-formed data,
-        // but the Java reader recurses, so we do too.
-        let base = view.read_record_identifier(map_identifier.record_number, 8, 2)?;
-        pending.push(base);
-        return Ok(());
-    }
-    let size = head & SIZE_MASK;
-    let level = head >> LEVEL_SHIFT;
-    if size == 0 {
-        return Ok(());
-    }
-    if size > BUCKETS_PER_LEVEL && level < MAXIMUM_LEVEL {
-        let bitmap = view.read_u32(map_identifier.record_number, 4)?;
-        let bucket_count = bitmap.count_ones() as usize;
-        let mut buckets = Vec::with_capacity(bucket_count);
-        for bucket_position in 0..bucket_count {
-            buckets.push(view.read_record_identifier(
-                map_identifier.record_number,
-                8,
-                bucket_position,
-            )?);
-        }
-        // Reversed so `pop` yields bucket order, keeping enumeration order
-        // identical to the recursive walk's.
-        pending.extend(buckets.into_iter().rev());
-        return Ok(());
-    }
-    let size = size as usize;
-    let identifiers_base = 4 + size * 4;
-    for position in 0..size {
-        if let Some(budget) = budget {
-            let attempted_entries = u64::try_from(entries.len())
-                .unwrap_or(u64::MAX)
-                .saturating_add(1);
-            if attempted_entries > budget.maximum_entries {
-                return Err(Error::MapEntryBudgetExceeded {
-                    maximum_entries: budget.maximum_entries,
-                    attempted_entries,
-                });
+            remaining_declared: 0,
+        };
+        let mut current = identifier;
+        for _ in 0..MAXIMUM_WALK_LENGTH {
+            charge_map_record(&mut cursor.budget)?;
+            let view = provider.segment(current.segment)?;
+            let number = current.record_number;
+            let head = view.read_u32(number, 0)?;
+            if head != DIFF_HEAD {
+                cursor.remaining_declared = u64::from(head & SIZE_MASK);
+                cursor.visited.insert(current);
+                cursor.expand(view, number, head)?;
+                return Ok(cursor);
             }
+            // First matching key record wins, even across multiple diffs.
+            let key = view.read_record_identifier(number, 8, 0)?;
+            let value = view.read_record_identifier(number, 8, 1)?;
+            if !cursor.overlays.iter().any(|(existing, _)| *existing == key) {
+                cursor.overlays.push((key, value));
+            }
+            current = view.read_record_identifier(number, 8, 2)?;
         }
-        let key_identifier = view.read_record_identifier(
-            map_identifier.record_number,
-            identifiers_base,
-            position * 2,
-        )?;
-        let value = view.read_record_identifier(
-            map_identifier.record_number,
-            identifiers_base,
-            position * 2 + 1,
-        )?;
-        entries.push(CollectedEntry {
-            name: read_map_name(provider, key_identifier, budget)?,
-            key_identifier,
-            value,
-        });
+        Err(walk_too_long(identifier))
     }
-    Ok(())
+
+    /// For pending-node accounting only. Never allocate or stop the walk
+    /// based on a potentially corrupt count.
+    pub(crate) fn remaining_declared(&self) -> u64 {
+        self.remaining_declared
+    }
+
+    fn expand(&mut self, view: SegmentView<'provider>, number: u32, head: u32) -> Result<()> {
+        if head == DIFF_HEAD {
+            // A nested diff below a branch never occurs in well-formed
+            // data. As before, follow its base without a root overlay.
+            self.pending
+                .push(view.read_record_identifier(number, 8, 2)?);
+        } else if is_branch_head(head) {
+            let count = view.read_u32(number, 4)?.count_ones() as usize;
+            let start = self.pending.len();
+            for position in 0..count {
+                self.pending
+                    .push(view.read_record_identifier(number, 8, position)?);
+            }
+            // Pop the lowest occupied bucket first.
+            self.pending[start..].reverse();
+        } else {
+            self.leaf = Some(Leaf {
+                view,
+                number,
+                size: (head & SIZE_MASK) as usize,
+                next: 0,
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn next_entry(&mut self) -> Result<Option<MapEntry>> {
+        loop {
+            if let Some(leaf) = &mut self.leaf
+                && leaf.next < leaf.size
+            {
+                if let Some(budget) = &mut self.budget {
+                    budget.entries = budget.entries.saturating_add(1);
+                    if budget.entries > budget.maximum_entries {
+                        return Err(Error::MapEntryBudgetExceeded {
+                            maximum_entries: budget.maximum_entries,
+                            attempted_entries: budget.entries,
+                        });
+                    }
+                }
+                let base = 4 + leaf.size * 4;
+                let position = leaf.next * 2;
+                let key = leaf
+                    .view
+                    .read_record_identifier(leaf.number, base, position)?;
+                let value = leaf
+                    .view
+                    .read_record_identifier(leaf.number, base, position + 1)?;
+                let name = read_map_name(self.provider, key, &mut self.budget)?;
+                let value = self
+                    .overlays
+                    .iter()
+                    .find(|(overlay, _)| *overlay == key)
+                    .map_or(value, |(_, replacement)| *replacement);
+                leaf.next += 1;
+                self.remaining_declared = self.remaining_declared.saturating_sub(1);
+                return Ok(Some(MapEntry { name, value }));
+            }
+            self.leaf = None;
+            let Some(identifier) = self.pending.pop() else {
+                return Ok(None);
+            };
+            if !self.visited.insert(identifier) {
+                return Err(walk_too_long(identifier));
+            }
+            charge_map_record(&mut self.budget)?;
+            let view = self.provider.segment(identifier.segment)?;
+            let head = view.read_u32(identifier.record_number, 0)?;
+            self.expand(view, identifier.record_number, head)?;
+        }
+    }
 }
 
 /// Validation helper shared by tests and diagnostics: `true` when the head
