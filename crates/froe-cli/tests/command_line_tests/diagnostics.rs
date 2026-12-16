@@ -98,7 +98,9 @@ pub(crate) fn destructive_prompt_escapes_hostile_repository_path() {
 
 #[test]
 pub(crate) fn checkpoint_prompt_distinguishes_controls_from_literal_escape_text() {
-    let repository = "/not-opened";
+    let directory = TestDirectory::new("checkpoint-prompt-escaping");
+    populate(&directory.path);
+    let repository = directory.path.to_str().expect("store path");
     let raw = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
         .args(["checkpoint", "remove", repository, "name-\u{1b}-\u{202e}"])
         .output()
@@ -121,6 +123,12 @@ pub(crate) fn checkpoint_prompt_distinguishes_controls_from_literal_escape_text(
         literal.contains(r#"checkpoint "name-\\u{1b}-\\u{202e}""#),
         "{literal}"
     );
+    for prompt in [&raw, &literal] {
+        assert!(
+            prompt.contains("revision ") && prompt.contains("Continue?"),
+            "{prompt}"
+        );
+    }
     assert_ne!(raw, literal);
 }
 
