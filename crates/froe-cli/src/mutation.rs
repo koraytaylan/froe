@@ -282,30 +282,29 @@ pub(crate) fn run_checkpoint_remove(
         return Ok(false);
     }
     let store = WritableRepository::open_existing_with_progress(repository, &mut reporter.clone())?;
-    match target {
+    let result = match target {
         CheckpointRemoval::Named(name) => {
-            if release_checkpoint(&store, name)? {
-                println!(
-                    "removed checkpoint {}",
-                    crate::output::quote_terminal_text(name)
-                );
+            let removed = release_checkpoint(&store, name)?;
+            let name = crate::output::quote_terminal_text(name);
+            if removed {
+                format!("removed checkpoint {name}")
             } else {
-                println!(
-                    "no checkpoint named {}",
-                    crate::output::quote_terminal_text(name)
-                );
+                format!("no checkpoint named {name}")
             }
         }
         CheckpointRemoval::All => {
             let removed = remove_all_checkpoints(&store)?;
-            println!("removed {removed} checkpoints");
+            format!("removed {removed} checkpoints")
         }
         CheckpointRemoval::Unreferenced => {
             let removed = remove_unreferenced_checkpoints(&store)?;
-            println!("removed {removed} unreferenced checkpoints");
+            format!("removed {removed} unreferenced checkpoints")
         }
-    }
+    };
+    // A closed stdout may terminate the process on the first write.
+    // Seal the archive, including its index, before reporting success.
     store.close()?;
+    println!("{result}");
     Ok(true)
 }
 

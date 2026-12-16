@@ -137,3 +137,27 @@ fn checkpoint_commands_reject_missing_content_root_records_before_writable_start
         assert_eq!(directory_snapshot(path), before);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_closed_stdout_cannot_interrupt_checkpoint_archive_finalization() {
+    use std::os::unix::process::ExitStatusExt as _;
+
+    let directory = TestDirectory::new("checkpoint-closed-stdout");
+    populate(&directory.path);
+    assert!(checkpoint(&directory.path, "create", &[]).status.success());
+    let (reader, writer) = std::io::pipe().expect("stdout pipe");
+    drop(reader);
+    let result = Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args(["checkpoint", "remove-all", "--yes"])
+        .arg(&directory.path)
+        .stdout(writer)
+        .output()
+        .expect("remove checkpoints with closed stdout");
+    assert_eq!(result.status.signal(), Some(libc::SIGPIPE), "{result:?}");
+    let repository = froe::Repository::open(&directory.path).expect("reopen");
+    assert!(repository.checkpoints().unwrap().is_empty());
+    for archive in repository.archives() {
+        assert!(archive.index().is_some(), "{:?}", archive.recovery_reason());
+    }
+}
