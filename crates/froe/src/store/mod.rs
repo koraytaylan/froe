@@ -112,6 +112,11 @@ impl Repository {
         Self::open_with_progress_mode(directory, observer, false, limit)
     }
 
+    /// Regular-file open for writers that need a head and count, but no history.
+    pub(crate) fn open_regular_head(directory: &Path) -> Result<Self> {
+        Self::open_regular_with_journal_limit(directory, 0, &mut DiscardedProgress)
+    }
+
     /// Opens the segment store in `directory` read-only while verifying every
     /// `.tar` archive and `journal.log` is a regular file opened with
     /// `O_NOFOLLOW` on Unix.

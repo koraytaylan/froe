@@ -34,6 +34,10 @@ impl JournalReader {
         } else {
             open_journal(path)?
         };
+        Self::from_file(file, path)
+    }
+
+    pub(crate) fn from_file(file: File, path: &Path) -> Result<Self> {
         let size = file.metadata()?.len();
         check_journal_size(path, size)?;
         let remaining = size as usize;
@@ -54,6 +58,28 @@ impl JournalReader {
     /// Skip lines without spaces before charging the short-line budget.
     pub(crate) fn scan(
         mut self,
+        visit: impl FnMut(usize, JournalLine<'_>) -> Result<()>,
+    ) -> Result<JournalSummary> {
+        self.scan_lines(visit)
+    }
+
+    /// Validate before the first externally visible operation, then replay
+    /// only the needed prefix from the same descriptor and initial end.
+    /// Under the append-only protocol neither an append nor an atomic
+    /// replacement can change the revisions between these two passes.
+    pub(crate) fn validated(mut self) -> Result<ValidatedJournal> {
+        let size = self.byte_len();
+        let summary = self.scan_lines(|_, _| Ok(()))?;
+        self.remaining = size;
+        self.end = 0;
+        Ok(ValidatedJournal {
+            reader: self,
+            summary,
+        })
+    }
+
+    fn scan_lines(
+        &mut self,
         mut visit: impl FnMut(usize, JournalLine<'_>) -> Result<()>,
     ) -> Result<JournalSummary> {
         let mut budget = JournalLineBudget::default();
@@ -102,6 +128,39 @@ impl JournalReader {
     }
 }
 
+/// A validated snapshot with a lazy, newest-first cursor.
+pub(crate) struct ValidatedJournal {
+    reader: JournalReader,
+    pub(crate) summary: JournalSummary,
+}
+
+impl ValidatedJournal {
+    pub(crate) fn next_entry(&mut self) -> Result<Option<super::JournalEntry>> {
+        while let Some(bytes) = self.reader.previous_line()? {
+            if let Some(line) = JournalLine::parse(bytes) {
+                return Ok(Some(line.entry()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// A writer needs only the first record present in its initialized archives.
+    pub(crate) fn first_record(
+        mut self,
+        mut present: impl FnMut(super::SegmentIdentifier) -> bool,
+    ) -> Result<Option<super::RecordIdentifier>> {
+        while let Some(bytes) = self.reader.previous_line()? {
+            if let Some(record) =
+                JournalLine::parse(bytes).and_then(|line| line.record_identifier())
+                && present(record.segment)
+            {
+                return Ok(Some(record));
+            }
+        }
+        Ok(None)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::JournalReader;
@@ -120,6 +179,40 @@ mod tests {
             reader.block.truncate(size);
             assert_eq!(collect_journal(reader).unwrap(), expected, "size {size}");
         }
+    }
+
+    #[test]
+    fn replay_pins_the_descriptor_and_end_and_validates_beyond_the_prefix() {
+        let directory = TestDirectory::new("validated");
+        let path = directory.path.join("journal.log");
+        std::fs::write(&path, b"old root 1\nignored\nnew root 2\ntorn").unwrap();
+        let mut snapshot = JournalReader::open(&path, true)
+            .unwrap()
+            .validated()
+            .unwrap();
+        assert_eq!(snapshot.summary.count, 2);
+        assert!(snapshot.summary.has_unparsed_tail);
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap();
+        writeln!(file, " root 3").unwrap();
+        drop(file);
+        std::fs::rename(&path, directory.path.join("old.log")).unwrap();
+        std::fs::write(&path, b"replacement root 4").unwrap();
+        assert_eq!(snapshot.next_entry().unwrap().unwrap().revision_text, "new");
+        assert_eq!(snapshot.next_entry().unwrap().unwrap().revision_text, "old");
+        assert!(snapshot.next_entry().unwrap().is_none());
+
+        let mut bytes = b"a b\n".repeat(crate::journal::MAX_SHORT_JOURNAL_LINES + 1);
+        bytes.extend_from_slice(b"12345678-1234-1234-a123-123456789012:1 root 5\n");
+        std::fs::write(&path, bytes).unwrap();
+        assert!(
+            JournalReader::open(&path, true)
+                .unwrap()
+                .validated()
+                .is_err()
+        );
     }
 
     #[test]

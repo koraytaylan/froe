@@ -92,6 +92,12 @@ fn open_journal(journal_path: &Path) -> Result<std::fs::File> {
     })
 }
 
+/// Counts without allocating a revision string for every line.
+pub(crate) fn count_regular_entries(path: &Path) -> Result<usize> {
+    Ok(JournalReader::open(path, true)?.scan(|_, _| Ok(()))?.count)
+}
+
+#[cfg(test)]
 /// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
 /// entries **newest first** like [`read_journal`].
 pub(crate) fn read_journal_regular_file(journal_path: &Path) -> Result<Vec<JournalEntry>> {
@@ -176,6 +182,7 @@ impl JournalLineBudget {
 /// Parses raw `journal.log` bytes into entries **newest first** (the reverse
 /// of file order). Lines without a space are skipped; missing or malformed
 /// timestamps become -1.
+#[cfg(test)]
 pub(crate) fn parse_journal_bytes(content: &[u8]) -> Result<Vec<JournalEntry>> {
     let mut entries = Vec::new();
     let mut budget = JournalLineBudget::default();

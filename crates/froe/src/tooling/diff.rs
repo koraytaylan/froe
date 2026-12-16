@@ -368,15 +368,25 @@ fn resolve_revision(
         if let Some(head) = journal_head {
             return Ok(head.record);
         }
-        let entries = crate::journal::read_journal_regular_file(&directory.join("journal.log"))?;
-        let (missing_revisions, record) = entries
-            .iter()
-            .filter_map(crate::journal::JournalEntry::record_identifier)
-            .enumerate()
-            .find(|(_, identifier)| provider.contains_segment(identifier.segment))
-            .ok_or_else(|| crate::error::Error::InvalidFormat {
-                details: "the journal has no resolvable head".to_owned(),
-            })?;
+        let mut missing_revisions = 0;
+        let mut selected = None;
+        crate::journal::JournalReader::open(&directory.join("journal.log"), true)?.scan(
+            |_, line| {
+                if selected.is_none()
+                    && let Some(record) = line.record_identifier()
+                {
+                    if provider.contains_segment(record.segment) {
+                        selected = Some(record);
+                    } else {
+                        missing_revisions += 1;
+                    }
+                }
+                Ok(())
+            },
+        )?;
+        let record = selected.ok_or_else(|| crate::error::Error::InvalidFormat {
+            details: "the journal has no resolvable head".to_owned(),
+        })?;
         *journal_head = Some(ResolvedHead {
             record,
             missing_revisions,

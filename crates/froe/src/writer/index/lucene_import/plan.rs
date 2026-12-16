@@ -148,7 +148,7 @@ pub fn plan_lucene_import(
     options: &LuceneImportOptions,
 ) -> Result<LuceneImportPlan> {
     let directory = crate::writer::maintenance::canonical_repository_directory(directory)?;
-    let repository = Repository::open_regular(&directory)?;
+    let repository = Repository::open_regular_head(&directory)?;
     let data_store =
         crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
     let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;

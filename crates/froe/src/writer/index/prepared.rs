@@ -67,7 +67,7 @@ pub fn plan_reindex_with_progress(
 ) -> Result<ReindexPlan> {
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
-    let repository = Repository::open_regular(&directory)?;
+    let repository = Repository::open_regular_head(&directory)?;
     let data_store = lucene_data_store::open(&repository, options.data_store())?;
     build_plan(
         &directory,
@@ -439,7 +439,7 @@ impl PreparedReindex {
 
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
-        let repository = Repository::open_regular(&directory)?;
+        let repository = Repository::open_regular_head(&directory)?;
         let data_store = lucene_data_store::open(&repository, options.data_store())?;
         let plan = build_plan(
             &directory,

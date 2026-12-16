@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
-use crate::journal::read_journal_regular_file;
+use crate::journal::JournalReader;
 use crate::packed_records::PackedRecordSet;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, StrideCounter, WorkUnit};
 use crate::segment::record::RecordIdentifier;
@@ -161,7 +161,7 @@ pub fn check_consistency_with_progress(
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, exactly like Java's check.
-    let journal_entries = read_journal_regular_file(&directory.join("journal.log"))?;
+    let mut journal = JournalReader::open(&directory.join("journal.log"), true)?.validated()?;
 
     let base_paths: Vec<String> = if filter_paths.is_empty() {
         vec!["/".to_owned()]
@@ -172,12 +172,9 @@ pub fn check_consistency_with_progress(
     // Java resolves the "all" checkpoint set against the current head
     // before checking anything; an unreadable checkpoint container fails
     // the whole command there, and does here too.
-    let examinable = examinable_revisions(journal_entries.len(), revision_limit);
-    // Checkpoint discovery must not inspect a head outside the same window.
-    let window = &journal_entries[..examinable];
-    let checkpoints = current_head_checkpoint_names(&provider, window)?;
-
-    let mut paths_to_check = build_paths_to_check(&base_paths, &checkpoints);
+    let examinable = examinable_revisions(journal.summary.count, revision_limit);
+    let mut checkpoints = None;
+    let mut paths_to_check = Vec::new();
 
     // Walk the journal newest first, pinning each path to the first
     // revision where it verifies; a pinned path is never re-checked.
@@ -192,18 +189,27 @@ pub fn check_consistency_with_progress(
     // silence this reporting exists to remove. The revision's position is
     // in the description instead, where a count of one unit can carry it.
     //
-    // Every statement in this loop is infallible — a path that fails to
-    // verify becomes a verdict, not an error — so each step is closed by
-    // the `step_ended` at the end of its iteration.
-    for entry in window {
+    // Resolve checkpoints only when the first available revision is
+    // inside the requested window. Any read failure precedes the step.
+    for _ in 0..examinable {
+        let entry = journal.next_entry()?.ok_or_else(|| Error::InvalidFormat {
+            details: "journal changed while checking revisions".to_owned(),
+        })?;
+        let resolved = entry
+            .record_identifier()
+            .filter(|head| provider_contains(&provider, *head));
+        if let Some(head) = resolved
+            && checkpoints.is_none()
+        {
+            let names = current_head_checkpoint_names(&provider, head)?;
+            paths_to_check = build_paths_to_check(&base_paths, &names);
+            checkpoints = Some(names);
+        }
         checked_revisions += 1;
         let description = format!("checking revision {checked_revisions} of {examinable}");
         observer.step_began(&Step::new(&description, WorkUnit::Nodes));
         let mut nodes = VerifiedNodeCount::new(observer);
-        let Some(head) = entry
-            .record_identifier()
-            .filter(|head| provider_contains(&provider, *head))
-        else {
+        let Some(head) = resolved else {
             skipped_revisions += 1;
             nodes.finish();
             observer.step_ended();
@@ -250,6 +256,27 @@ pub fn check_consistency_with_progress(
         }
     }
 
+    if checkpoints.is_none() {
+        paths_to_check = build_paths_to_check(&base_paths, &[]);
+    }
+    let checkpoints = checkpoints.unwrap_or_default();
+    let (head_paths, checkpoint_paths) = group_verdicts(&checkpoints, paths_to_check);
+    Ok(ConsistencyReport {
+        checked_revisions,
+        skipped_revisions,
+        checkpoints,
+        head_paths,
+        checkpoint_paths,
+        overall_revision,
+    })
+}
+
+type CheckpointVerdicts = Vec<(String, Vec<PathVerdict>)>;
+
+fn group_verdicts(
+    checkpoints: &[String],
+    paths_to_check: Vec<PathToCheck>,
+) -> (Vec<PathVerdict>, CheckpointVerdicts) {
     let mut head_paths = Vec::new();
     let mut checkpoint_paths: Vec<(String, Vec<PathVerdict>)> = checkpoints
         .iter()
@@ -269,14 +296,7 @@ pub fn check_consistency_with_progress(
         }
     }
 
-    Ok(ConsistencyReport {
-        checked_revisions,
-        skipped_revisions,
-        checkpoints,
-        head_paths,
-        checkpoint_paths,
-        overall_revision,
-    })
+    (head_paths, checkpoint_paths)
 }
 
 /// How many revisions a run may examine: the journal's length, bounded by
@@ -355,15 +375,8 @@ pub(crate) fn provider_contains(provider: &ArchiveSet, head: RecordIdentifier) -
 /// simply has no checkpoints to expand.
 pub(crate) fn current_head_checkpoint_names(
     provider: &ArchiveSet,
-    journal_entries: &[crate::journal::JournalEntry],
+    head: RecordIdentifier,
 ) -> Result<Vec<String>> {
-    let Some(head) = journal_entries
-        .iter()
-        .filter_map(crate::journal::JournalEntry::record_identifier)
-        .find(|identifier| provider_contains(provider, *identifier))
-    else {
-        return Ok(Vec::new());
-    };
     let super_root = NodeState::new(provider, head);
     match super_root.child_node("checkpoints")? {
         None => Ok(Vec::new()),

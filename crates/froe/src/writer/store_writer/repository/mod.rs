@@ -35,9 +35,7 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{
-    JournalEntry, parse_journal_bytes, read_bounded_journal_file, read_journal_regular_file,
-};
+use crate::journal::JournalReader;
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::{RecordIdentifier, RecordType};
@@ -216,12 +214,12 @@ impl WritableRepository {
         let approved = mode.validate(directory)?;
         let allow_bootstrap = matches!(mode, OpenMode::BootstrapAllowed);
         let journal_path = directory.join("journal.log");
-        let journal_entries = match read_journal_regular_file(&journal_path) {
-            Ok(entries) => entries,
+        let journal = match JournalReader::open(&journal_path, true) {
+            Ok(reader) => Some(reader.validated()?),
             Err(Error::InputOutput(error))
                 if allow_bootstrap && error.kind() == std::io::ErrorKind::NotFound =>
             {
-                Vec::new()
+                None
             }
             Err(error) => return Err(error),
         };
@@ -238,14 +236,14 @@ impl WritableRepository {
         // Bind before creating/opening `journal.log` for writing: a populated
         // store whose journal is missing or unresolvable must be refused
         // without creating a 0-byte `journal.log` on disk.
-        let persisted = journal_entries
-            .iter()
-            .filter_map(JournalEntry::record_identifier)
-            .find(|identifier| {
+        let persisted = match journal {
+            Some(journal) => journal.first_record(|segment| {
                 base_archives
                     .iter()
-                    .any(|archive| archive.contains_segment(identifier.segment))
-            });
+                    .any(|archive| archive.contains_segment(segment))
+            })?,
+            None => None,
+        };
         if persisted.is_none()
             && base_archives
                 .iter()
@@ -338,7 +336,7 @@ impl WritableRepository {
         crate::writer::identifier_generator::verify_entropy_source()?;
 
         let journal_path = directory.join("journal.log");
-        let mut journal_file = open_journal_append(&journal_path, false).map_err(|source| {
+        let journal_file = open_journal_append(&journal_path, false).map_err(|source| {
             if source.kind() == std::io::ErrorKind::NotFound {
                 Error::InvalidFormat {
                     details: format!(
@@ -368,22 +366,13 @@ impl WritableRepository {
             }
         })?;
 
-        let journal_entries = {
-            use std::io::{Seek as _, SeekFrom};
-            journal_file.seek(SeekFrom::Start(0))?;
-            let metadata_len = journal_file.metadata()?.len();
-            let content =
-                read_bounded_journal_file(&mut journal_file, &journal_path, metadata_len)?;
-            parse_journal_bytes(&content)?
-        };
-        let persisted = journal_entries
-            .iter()
-            .filter_map(JournalEntry::record_identifier)
-            .find(|identifier| {
+        let persisted = JournalReader::from_file(journal_file.try_clone()?, &journal_path)?
+            .validated()?
+            .first_record(|segment| {
                 base_archives
                     .iter()
-                    .any(|archive| archive.contains_segment(identifier.segment))
-            })
+                    .any(|archive| archive.contains_segment(segment))
+            })?
             .ok_or_else(|| Error::InvalidFormat {
                 details: format!(
                     "no journal revision in {} resolves; cleanup never bootstraps or rolls back",

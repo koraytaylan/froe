@@ -593,8 +593,8 @@ pub(super) fn verify_after_reopen(
     rebuilt: &[RebuiltDefinition],
     journal_lines_before: usize,
 ) -> Result<()> {
-    let journal_lines_after =
-        crate::journal::read_journal_regular_file(&directory.join("journal.log"))?.len();
+    let repository = crate::store::Repository::open_regular_head(directory)?;
+    let journal_lines_after = repository.journal_entry_count();
     if journal_lines_after != journal_lines_before + 1 {
         return Err(Error::InvalidFormat {
             details: format!(
@@ -604,7 +604,6 @@ pub(super) fn verify_after_reopen(
         });
     }
 
-    let repository = crate::store::Repository::open_regular(directory)?;
     if repository.head_record_identifier() != published {
         return Err(Error::InvalidFormat {
             details: format!(

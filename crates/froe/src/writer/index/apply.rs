@@ -214,7 +214,7 @@ pub(crate) fn apply_prepared(
 ) -> Result<ReindexOutcome> {
     // A plan with no work never opens the store and never moves the head.
     if prepared.plan.is_empty() {
-        let repository = crate::store::Repository::open_regular(&prepared.directory)?;
+        let repository = crate::store::Repository::open_regular_head(&prepared.directory)?;
         let head = repository.head_record_identifier();
         return Ok(ReindexOutcome {
             definitions: prepared
@@ -413,7 +413,7 @@ fn build_and_publish(
     head_before: RecordIdentifier,
 ) -> Result<PublishedRun> {
     let journal_lines_before =
-        crate::journal::read_journal_regular_file(&prepared.directory.join("journal.log"))?.len();
+        crate::journal::count_regular_entries(&prepared.directory.join("journal.log"))?;
 
     let mut rebuilt = {
         let mut writer = store.record_writer(store.writing_generation()?);
