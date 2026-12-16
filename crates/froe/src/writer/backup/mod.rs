@@ -111,7 +111,8 @@ pub fn restore_with_progress(
 /// Which source revision may replace the target's head.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceHeadPolicy {
-    /// Refuse before opening the target if the newest journal entry failed to resolve.
+    /// Refuse before opening the target if an unresolved entry or a nonempty
+    /// line without a space follows the selected head.
     RequireNewest,
     /// Accept the resolved head even when newer journal entries were skipped.
     AllowOlder,
@@ -136,7 +137,9 @@ impl CopySource {
     }
 
     /// Inspect [`Repository::head_journal_entry`] and
-    /// [`Repository::skipped_journal_entries`] before deciding to copy.
+    /// [`Repository::head_requires_confirmation`] before deciding to copy.
+    /// A torn suffix can require confirmation even when the count of
+    /// [`Repository::skipped_journal_entries`] is zero.
     #[must_use]
     pub fn repository(&self) -> &Repository {
         &self.repository
@@ -170,12 +173,13 @@ impl CopySource {
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
         let source = &self.repository;
-        if policy == SourceHeadPolicy::RequireNewest && source.skipped_journal_entries() != 0 {
+        if policy == SourceHeadPolicy::RequireNewest && source.head_requires_confirmation() {
             return Err(Error::InvalidFormat {
                 details: format!(
-                    "refusing to copy older source head {} (skipped journal entries: {})",
+                    "refusing to copy older source head {} (skipped journal entries: {}, unparsed journal tail: {})",
                     source.head_journal_entry().revision_text,
-                    source.skipped_journal_entries()
+                    source.skipped_journal_entries(),
+                    source.has_unparsed_journal_tail()
                 ),
             });
         }

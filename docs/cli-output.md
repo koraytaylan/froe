@@ -91,7 +91,10 @@ head segment exists. If a newer entry has an invalid revision or a missing
 segment, commands such as `summary`, `query`, `digest`, `export`, `backup` and
 `restore` warn on standard error even under `--silent`. The warning names the
 selected revision and counts skipped entries. Lines without a space produce
-no journal entry. The timestamp in `summary` belongs to the selected entry.
+no journal entry. A nonempty line of that kind after the newest entry
+triggers a separate torn-journal warning and requires the same explicit
+permission for restore. Blank lines and CRLF separators are harmless.
+The timestamp in `summary` belongs to the selected entry.
 Opening a head only establishes that its segment exists. Use `froe check`
 to check the tree.
 
@@ -107,8 +110,12 @@ For example, after verifying the older revision, a scripted restore can run
 The library's `backup` and `restore` functions and their progress variants
 refuse an older source head. To permit one, open
 `froe::writer::backup::CopySource`, inspect the repository's
-`head_journal_entry()` and `skipped_journal_entries()`, and pass
+`head_journal_entry()` and `head_requires_confirmation()`, and pass
 `SourceHeadPolicy::AllowOlder` to the corresponding copy method.
+`skipped_journal_entries()` counts parsed entries only. Check
+`has_unparsed_journal_tail()` for a trailing fragment without a space.
+As with other journal reads, a revision followed by a space is an entry
+even when its timestamp is missing.
 
 ## Numbers
 

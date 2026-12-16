@@ -158,7 +158,7 @@ pub(crate) fn run_restore(
     let snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
     warn_if_older_head(snapshot.repository());
     if policy == SourceHeadPolicy::RequireNewest
-        && snapshot.repository().skipped_journal_entries() != 0
+        && snapshot.repository().head_requires_confirmation()
     {
         eprintln!("froe: restore refused. Use --allow-older-head to accept this older revision.");
         return Ok(false);

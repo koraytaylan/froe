@@ -121,3 +121,48 @@ fn backup_and_authorized_restore_report_the_source_revision_they_copied() {
         assert_eq!(directory_snapshot(&source.path), before);
     }
 }
+
+#[test]
+fn a_revision_without_its_separator_is_a_torn_tail_even_if_its_record_exists() {
+    let source = TestDirectory::new("torn-source");
+    populate(&source.path);
+    let journal = source.path.join("journal.log");
+    let original = std::fs::read_to_string(&journal).unwrap();
+    let revision = original.split_whitespace().next().unwrap();
+    let target = TestDirectory::new("torn-target");
+    let destination = target.path.join("store");
+    std::fs::write(&journal, format!("{original}\r\n{revision}")).unwrap();
+    let restore = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", "restore", "--yes"])
+            .args(flags)
+            .arg(&source.path)
+            .arg(&destination)
+            .output()
+            .unwrap()
+    };
+    let refused = restore(&[]);
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert!(!refused.status.success());
+    assert!(
+        message.contains("unparsed journal tail") && message.contains("--allow-older-head"),
+        "{message}"
+    );
+    for copy in [froe::backup, froe::restore] {
+        let problem = copy(&source.path, &destination).unwrap_err();
+        assert!(
+            problem.to_string().contains("unparsed journal tail"),
+            "{problem}"
+        );
+    }
+    assert!(!destination.exists());
+    let accepted = restore(&["--allow-older-head"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert!(
+        froe::Repository::open(&destination)
+            .unwrap()
+            .node_at_path("/content")
+            .unwrap()
+            .is_some()
+    );
+}

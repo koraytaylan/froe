@@ -261,6 +261,14 @@ impl Repository {
         self.has_unparsed_journal_tail
     }
 
+    /// Whether a copy or content mutation would use a fallback revision.
+    /// Includes a torn suffix which the journal parser could not turn into
+    /// an entry, even when the newest complete entry resolved.
+    #[must_use]
+    pub fn head_requires_confirmation(&self) -> bool {
+        self.skipped_journal_entries() != 0 || self.has_unparsed_journal_tail()
+    }
+
     /// The exact journal entry that supplied the head, including its timestamp.
     #[must_use]
     pub fn head_journal_entry(&self) -> &JournalEntry {
