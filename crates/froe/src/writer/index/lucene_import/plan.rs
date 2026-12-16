@@ -163,6 +163,7 @@ pub(crate) fn build_plan(
     options: &LuceneImportOptions,
     data_store: Option<&crate::writer::content_edit::DataStore>,
 ) -> Result<LuceneImportPlan> {
+    crate::writer::store_writer::WritableRepository::require_current_head(repository)?;
     // `LuceneIndexImporter` writes a plain `OakDirectory` with no deletion
     // callback: no copier and no active-deletion marking to check.
     crate::writer::index::lucene_data_store::refuse_without_data_store(

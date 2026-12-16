@@ -161,3 +161,84 @@ fn a_closed_stdout_cannot_interrupt_checkpoint_archive_finalization() {
         assert!(archive.index().is_some(), "{:?}", archive.recovery_reason());
     }
 }
+
+#[test]
+fn a_checkpoint_rewind_requires_explicit_permission_and_confirmation() {
+    use std::io::Write as _;
+
+    let directory = TestDirectory::new("checkpoint-fallback");
+    let path = &directory.path;
+    populate(path);
+    assert!(checkpoint(path, "create", &[]).status.success());
+    let revision = froe::Repository::open(path)
+        .unwrap()
+        .head_journal_entry()
+        .revision_text
+        .clone();
+    let mut journal = std::fs::OpenOptions::new()
+        .append(true)
+        .open(path.join("journal.log"))
+        .unwrap();
+    writeln!(journal, "00000000-0000-4000-a000-000000000000:1 root 42").unwrap();
+    drop(journal);
+    std::fs::write(path.join("manifest"), "store.version=1\n").unwrap();
+    let before = directory_snapshot(path);
+    for (action, args) in [
+        ("create", &[][..]),
+        ("remove", &["absent"][..]),
+        ("remove-all", &[][..]),
+        ("remove-unreferenced", &[][..]),
+    ] {
+        let result = checkpoint(path, action, args);
+        assert!(!result.status.success(), "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            stderr.contains(&revision) && stderr.contains("--allow-older-head"),
+            "{stderr}"
+        );
+        assert_eq!(directory_snapshot(path), before);
+    }
+    let cancelled = Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args(["checkpoint", "remove-all", "--allow-older-head"])
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(!cancelled.status.success());
+    assert!(String::from_utf8_lossy(&cancelled.stderr).contains("--yes"));
+    assert_eq!(directory_snapshot(path), before);
+
+    let result = checkpoint(path, "remove-all", &["--allow-older-head", "--silent"]);
+    assert!(result.status.success(), "{result:?}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains(&format!("using older head {revision}"))
+    );
+    assert!(
+        froe::Repository::open(path)
+            .unwrap()
+            .checkpoints()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn checkpoint_approval_does_not_transfer_to_a_different_head() {
+    let directory = TestDirectory::new("checkpoint-changed-after-approval");
+    let path = &directory.path;
+    populate(path);
+    let head = froe::Repository::open(path)
+        .unwrap()
+        .head_record_identifier();
+    assert!(checkpoint(path, "create", &[]).status.success());
+    let before = directory_snapshot(path);
+    let result = WritableRepository::open_existing_at_with_progress(
+        path,
+        head,
+        &mut froe::DiscardedProgress,
+    );
+    let Err(problem) = result else {
+        panic!("accepted a different head")
+    };
+    assert!(problem.to_string().contains("changed"), "{problem}");
+    assert_eq!(directory_snapshot(path), before);
+}

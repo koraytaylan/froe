@@ -107,6 +107,23 @@ to accept the fallback. This is independent of the usual confirmation.
 For example, after verifying the older revision, a scripted restore can run
 `froe restore BACKUP TARGET --allow-older-head --yes`.
 
+Checkpoint creation and removal also refuse a fallback head by default,
+even under `--yes`. Inspect the journal first. To accept a verified
+revision, run for example `froe checkpoint create STORE --allow-older-head`.
+The command displays the selected revision before prompting, then checks
+that exact revision under the writer lock before any manifest upgrade
+or archive recovery. A change during confirmation aborts the operation.
+For unattended operation add `--yes`. Checkpoint listing stays read-only.
+
+Content edits, reindexing and index imports require a resolved journal
+tip for both preview and apply. Inspect the journal and resolve missing
+archives or incomplete writes before retrying. Journal repair and the
+journal cleanup plan in `compact` retain their own recovery procedures.
+
+Checkpoint changes finish closing the archive before printing success.
+A closed output pipe can still end the process on Unix after publication.
+Inspect `froe checkpoints STORE` before retrying an interrupted command.
+
 The library's `backup` and `restore` functions and their progress variants
 refuse an older source head. To permit one, open
 `froe::writer::backup::CopySource`, inspect the repository's

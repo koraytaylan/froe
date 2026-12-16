@@ -166,3 +166,33 @@ fn a_revision_without_its_separator_is_a_torn_tail_even_if_its_record_exists() {
             .is_some()
     );
 }
+
+#[test]
+fn ordinary_mutation_plans_and_writes_refuse_a_fallback_head() {
+    let directory = TestDirectory::new("unresolved-edit-base");
+    let store = &directory.path;
+    let revision = populate_with_older_head(store);
+    let before = directory_snapshot(store);
+    for (command, arguments) in [
+        (&["set"][..], &["/content", "title", "new"][..]),
+        (&["index", "reindex"][..], &[][..]),
+        (&["index", "import"][..], &["--input", "."][..]),
+    ] {
+        for mode in ["--dry-run", "--yes"] {
+            let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(command)
+                .arg(store)
+                .args(arguments)
+                .arg(mode)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{output:?}");
+            let message = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                message.contains(&format!("refusing to publish from older head {revision}")),
+                "{command:?} {mode}: {message}"
+            );
+            assert_eq!(directory_snapshot(store), before);
+        }
+    }
+}

@@ -218,6 +218,7 @@ fn plan_over(
     options: &EditOptions,
     data_store: Option<&DataStore>,
 ) -> EditResult<(EditPlan, BinaryFiles)> {
+    crate::writer::store_writer::WritableRepository::require_current_head(repository)?;
     let head = repository.head_record_identifier();
     check_expected_head(head, options)?;
     let staged_segments = StagedSegments::new(repository);

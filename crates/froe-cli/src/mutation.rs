@@ -7,6 +7,7 @@
 //! each requires explicit confirmation — either an interactive `yes` or
 //! the `--yes` flag — before proceeding.
 
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::Path;
 
@@ -220,11 +221,61 @@ pub(crate) fn run_recover_journal(
     Ok(true)
 }
 
+/// When explicitly accepting a rewind, show its revision before asking
+/// and bind that same revision again under the lock. Ordinary writes need
+/// only the locked check and never accept a rewind.
+fn checkpoint_writer(
+    repository: &Path,
+    action: &str,
+    operation: &str,
+    write: crate::command_line::CheckpointWrite,
+    reporter: &Reporter,
+) -> froe::Result<Option<WritableRepository>> {
+    let mut question = format!(
+        "about to {action} {}",
+        crate::output::sanitize_terminal_path(repository)
+    );
+    let expected = if write.allow_older_head {
+        let snapshot = froe::Repository::open_regular_with_journal_limit(
+            repository,
+            0,
+            &mut reporter.clone(),
+        )?;
+        warn_if_older_head(&snapshot);
+        write!(
+            question,
+            " (revision {})",
+            snapshot.head_journal_entry().revision_text
+        )
+        .expect("writing to a string");
+        Some(snapshot.head_record_identifier())
+    } else {
+        None
+    };
+    let answer = confirm(
+        &question,
+        Confirmation::from_assume_yes_flag(write.yes),
+        reporter,
+    );
+    if answer != PromptAnswer::Yes {
+        report_cancelled(operation, answer);
+        return Ok(None);
+    }
+    let mut observer = reporter.clone();
+    match expected {
+        Some(head) => {
+            WritableRepository::open_existing_at_with_progress(repository, head, &mut observer)
+        }
+        None => WritableRepository::open_existing_with_progress(repository, &mut observer),
+    }
+    .map(Some)
+}
+
 /// `froe checkpoint create`: create a checkpoint.
 pub(crate) fn run_checkpoint_create(
     repository: &Path,
     lifetime_milliseconds: i64,
-    confirmation: Confirmation,
+    write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
     if lifetime_milliseconds <= 0 {
@@ -232,19 +283,16 @@ pub(crate) fn run_checkpoint_create(
             details: "checkpoint lifetime must be positive".to_owned(),
         });
     }
-    let answer = confirm(
-        &format!(
-            "about to create a checkpoint in {}",
-            crate::output::sanitize_terminal_path(repository)
-        ),
-        confirmation,
+    let Some(store) = checkpoint_writer(
+        repository,
+        "create a checkpoint in",
+        "checkpoint creation",
+        write,
         reporter,
-    );
-    if answer != PromptAnswer::Yes {
-        report_cancelled("checkpoint creation", answer);
+    )?
+    else {
         return Ok(false);
-    }
-    let store = WritableRepository::open_existing_with_progress(repository, &mut reporter.clone())?;
+    };
     let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
     store.close()?;
     println!(
@@ -259,7 +307,7 @@ pub(crate) fn run_checkpoint_create(
 pub(crate) fn run_checkpoint_remove(
     repository: &Path,
     target: &CheckpointRemoval,
-    confirmation: Confirmation,
+    write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
     let target_description = match target {
@@ -269,19 +317,16 @@ pub(crate) fn run_checkpoint_remove(
         CheckpointRemoval::All => "every checkpoint".to_owned(),
         CheckpointRemoval::Unreferenced => "unreferenced checkpoints".to_owned(),
     };
-    let answer = confirm(
-        &format!(
-            "about to remove {target_description} from {}",
-            crate::output::sanitize_terminal_path(repository)
-        ),
-        confirmation,
+    let Some(store) = checkpoint_writer(
+        repository,
+        &format!("remove {target_description} from"),
+        "checkpoint removal",
+        write,
         reporter,
-    );
-    if answer != PromptAnswer::Yes {
-        report_cancelled("checkpoint removal", answer);
+    )?
+    else {
         return Ok(false);
-    }
-    let store = WritableRepository::open_existing_with_progress(repository, &mut reporter.clone())?;
+    };
     let result = match target {
         CheckpointRemoval::Named(name) => {
             let removed = release_checkpoint(&store, name)?;

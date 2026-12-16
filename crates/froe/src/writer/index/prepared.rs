@@ -86,6 +86,7 @@ fn build_plan(
     data_store: Option<&DataStore>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexPlan> {
+    crate::writer::store_writer::WritableRepository::require_current_head(repository)?;
     let super_root = repository.head();
     let inventory =
         IndexInventory::collect(repository, &super_root).map_err(index_error_to_store_error)?;

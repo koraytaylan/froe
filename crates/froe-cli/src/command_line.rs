@@ -635,6 +635,17 @@ pub(crate) enum ExportFormat {
     Sqlite,
 }
 
+#[derive(Clone, Copy, Debug, clap::Args)]
+pub(crate) struct CheckpointWrite {
+    /// Accept the selected older revision if newer journal entries cannot
+    /// be resolved. This does not confirm the mutation.
+    #[arg(long)]
+    pub(crate) allow_older_head: bool,
+    /// Proceed without the interactive confirmation.
+    #[arg(long)]
+    pub(crate) yes: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub(crate) enum CheckpointAction {
     /// List the checkpoints.
@@ -652,9 +663,8 @@ pub(crate) enum CheckpointAction {
         /// The checkpoint lifetime in milliseconds.
         #[arg(long, default_value_t = 1_000 * 60 * 60 * 24 * 30)]
         lifetime_milliseconds: i64,
-        /// Proceed without the interactive confirmation.
-        #[arg(long)]
-        yes: bool,
+        #[command(flatten)]
+        write: CheckpointWrite,
     },
     /// Remove one checkpoint by name.
     ///
@@ -665,9 +675,8 @@ pub(crate) enum CheckpointAction {
         repository: PathBuf,
         /// The checkpoint name.
         name: String,
-        /// Proceed without the interactive confirmation.
-        #[arg(long)]
-        yes: bool,
+        #[command(flatten)]
+        write: CheckpointWrite,
     },
     /// Remove every checkpoint.
     ///
@@ -676,9 +685,8 @@ pub(crate) enum CheckpointAction {
     RemoveAll {
         /// The segment store directory.
         repository: PathBuf,
-        /// Proceed without the interactive confirmation.
-        #[arg(long)]
-        yes: bool,
+        #[command(flatten)]
+        write: CheckpointWrite,
     },
     /// Remove checkpoints not referenced by the asynchronous indexer.
     ///
@@ -687,9 +695,8 @@ pub(crate) enum CheckpointAction {
     RemoveUnreferenced {
         /// The segment store directory.
         repository: PathBuf,
-        /// Proceed without the interactive confirmation.
-        #[arg(long)]
-        yes: bool,
+        #[command(flatten)]
+        write: CheckpointWrite,
     },
 }
 

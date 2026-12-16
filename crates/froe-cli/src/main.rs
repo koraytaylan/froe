@@ -610,34 +610,26 @@ pub(crate) fn run_checkpoint(action: CheckpointAction, reporter: &Reporter) -> f
         CheckpointAction::Create {
             repository,
             lifetime_milliseconds,
-            yes,
-        } => mutation::run_checkpoint_create(
-            &repository,
-            lifetime_milliseconds,
-            Confirmation::from_assume_yes_flag(yes),
-            reporter,
-        ),
+            write,
+        } => mutation::run_checkpoint_create(&repository, lifetime_milliseconds, write, reporter),
         CheckpointAction::Remove {
             repository,
             name,
-            yes,
+            write,
         } => mutation::run_checkpoint_remove(
             &repository,
             &CheckpointRemoval::Named(name),
-            Confirmation::from_assume_yes_flag(yes),
+            write,
             reporter,
         ),
-        CheckpointAction::RemoveAll { repository, yes } => mutation::run_checkpoint_remove(
-            &repository,
-            &CheckpointRemoval::All,
-            Confirmation::from_assume_yes_flag(yes),
-            reporter,
-        ),
-        CheckpointAction::RemoveUnreferenced { repository, yes } => {
+        CheckpointAction::RemoveAll { repository, write } => {
+            mutation::run_checkpoint_remove(&repository, &CheckpointRemoval::All, write, reporter)
+        }
+        CheckpointAction::RemoveUnreferenced { repository, write } => {
             mutation::run_checkpoint_remove(
                 &repository,
                 &CheckpointRemoval::Unreferenced,
-                Confirmation::from_assume_yes_flag(yes),
+                write,
                 reporter,
             )
         }

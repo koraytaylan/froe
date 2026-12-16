@@ -55,7 +55,9 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 
+mod existing;
 mod head;
+use existing::OpenMode;
 mod reclaim_session;
 mod writes;
 
@@ -194,44 +196,13 @@ impl WritableRepository {
         observer: &mut dyn crate::progress::ProgressObserver,
     ) -> Result<Self> {
         std::fs::create_dir_all(directory)?;
-        Self::open_store(directory, observer, true)
-    }
-
-    /// Opens a store for writing only if an existing journal revision resolves.
-    /// A missing or empty journal is refused before creating a lock file.
-    /// Normal writable startup, including archive recovery, still applies.
-    pub fn open_existing_with_progress(
-        directory: &Path,
-        observer: &mut dyn crate::progress::ProgressObserver,
-    ) -> Result<Self> {
-        // Avoid leaving even repo.lock in an empty directory. The actual
-        // journal and archive checks run under the lock in open_store.
-        let journal = directory.join("journal.log");
-        match std::fs::symlink_metadata(&journal) {
-            Ok(metadata) if metadata.is_file() && metadata.len() > 0 => {}
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
-            _ => {
-                return Err(Error::InvalidFormat {
-                    details: format!(
-                        "expected an existing store with a nonempty regular journal at {}",
-                        journal.display()
-                    ),
-                });
-            }
-        }
-        // A new lock file is itself a mutation. If there is no existing
-        // lock, prove eligibility before creating one. Repeat under the
-        // lock, since a live writer can change the head between opens.
-        if !directory.join("repo.lock").try_exists()? {
-            validate_existing_content_root(directory)?;
-        }
-        Self::open_store(directory, observer, false)
+        Self::open_store(directory, observer, OpenMode::BootstrapAllowed)
     }
 
     fn open_store(
         directory: &Path,
         observer: &mut dyn crate::progress::ProgressObserver,
-        allow_bootstrap: bool,
+        mode: OpenMode,
     ) -> Result<Self> {
         // Deliberate deviation from Java's open order, which opens the
         // journal writer (creating `journal.log`) *before* taking the
@@ -241,11 +212,9 @@ impl WritableRepository {
         // holds. The ordering has no on-disk consequence in the success
         // path.
         let repository_lock = Arc::new(RepositoryLock::acquire(directory)?);
-        if !allow_bootstrap {
-            // Check that the record itself resolves before manifest
-            // upgrade, generation cleanup or on-disk index recovery.
-            validate_existing_content_root(directory)?;
-        }
+        // Authorize the exact base before writable startup can change files.
+        let approved = mode.validate(directory)?;
+        let allow_bootstrap = matches!(mode, OpenMode::BootstrapAllowed);
         let journal_path = directory.join("journal.log");
         let journal_entries = match read_journal_regular_file(&journal_path) {
             Ok(entries) => entries,
@@ -292,9 +261,9 @@ impl WritableRepository {
             });
         }
 
-        if !allow_bootstrap && persisted.is_none() {
+        if approved.is_some() && persisted != approved {
             return Err(Error::InvalidFormat {
-                details: format!("no journal revision resolves in {}", directory.display()),
+                details: "the selected head changed during writable startup".to_owned(),
             });
         }
         let journal_file = open_journal_append(&journal_path, allow_bootstrap)?;
@@ -542,11 +511,6 @@ impl WritableRepository {
     pub(crate) fn upgrade_manifest_atomically_if_version_one(directory: &Path) -> Result<()> {
         crate::writer::maintenance::manifest::upgrade_manifest_atomically(directory)
     }
-}
-
-fn validate_existing_content_root(directory: &Path) -> Result<()> {
-    let repository = crate::store::Repository::open_regular(directory)?;
-    validate_head(repository.head())
 }
 
 // NodeState is lazy. Check both record types and resolve both templates
