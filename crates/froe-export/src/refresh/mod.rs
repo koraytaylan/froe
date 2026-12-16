@@ -51,11 +51,9 @@
 //! The result is exactly the row set a full export of the pinned
 //! revision would produce; a refresh never leaves stale rows behind.
 //!
-//! When both footers pass validation and the stamp names the head, the export is
-//! [`ParquetRefresh::Current`] on the strength of the footers alone —
-//! validating row payloads would mean reading the whole dataset, the
-//! very cost a refresh avoids. A footer-intact but row-corrupt file is
-//! therefore reported current; the repair for that is a full export.
+//! By default, a current export passes on its schemas and stamps alone.
+//! Set [`ParquetRefreshChecks::verify_rows`] to decode every row in both
+//! tables before reporting [`ParquetRefresh::Current`].
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -215,7 +213,41 @@ pub fn refresh_parquet_export_with_policy(
     policy: froe::writer::backup::SourceHeadPolicy,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<(ParquetRefresh, u64)> {
-    if policy == froe::writer::backup::SourceHeadPolicy::RequireNewest
+    refresh_parquet_export_with_checks(
+        repository,
+        root_path,
+        depth,
+        output_directory,
+        options,
+        ParquetRefreshChecks {
+            source_head: policy,
+            verify_rows: false,
+        },
+        on_node,
+    )
+}
+
+/// Checks applied while refreshing an existing export.
+#[derive(Clone, Copy)]
+pub struct ParquetRefreshChecks {
+    /// Whether an older journal head is authorized.
+    pub source_head: froe::writer::backup::SourceHeadPolicy,
+    /// Decode all rows before accepting a current export.
+    pub verify_rows: bool,
+}
+
+/// Like [`refresh_parquet_export_with_policy`], with optional full row
+/// decoding under the output directory lock before a current result.
+pub fn refresh_parquet_export_with_checks(
+    repository: &Repository,
+    root_path: &str,
+    depth: Option<usize>,
+    output_directory: &Path,
+    options: &ParquetExportOptions,
+    checks: ParquetRefreshChecks,
+    on_node: &mut dyn FnMut(u64),
+) -> froe::Result<(ParquetRefresh, u64)> {
+    if checks.source_head == froe::writer::backup::SourceHeadPolicy::RequireNewest
         && repository.head_requires_confirmation()
     {
         return Err(froe::Error::InvalidFormat {
@@ -242,12 +274,7 @@ pub fn refresh_parquet_export_with_policy(
     let revision = repository.head_record_identifier();
     let revision_text = revision.to_string();
     if validated.provenance.revision() == revision_text {
-        return Ok((
-            ParquetRefresh::Current {
-                revision: revision_text,
-            },
-            0,
-        ));
+        return current_export(&validated, revision_text, checks.verify_rows);
     }
     let ranges = match replacement_ranges(repository, &validated) {
         Ok(ranges) => ranges,
@@ -278,12 +305,7 @@ pub fn refresh_parquet_export_with_policy(
         // The head moved without touching the exported subtree — a
         // commit elsewhere or a checkpoint change — so the exported
         // rows already match the pinned revision's.
-        return Ok((
-            ParquetRefresh::Current {
-                revision: revision_text,
-            },
-            0,
-        ));
+        return current_export(&validated, revision_text, checks.verify_rows);
     }
     apply_ranges(
         repository,

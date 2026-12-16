@@ -31,6 +31,7 @@ fn extract_parses_as_the_hidden_export_alias() {
         format,
         output,
         full,
+        verify_rows,
         allow_older_head,
     } = parsed.command
     else {
@@ -42,6 +43,7 @@ fn extract_parses_as_the_hidden_export_alias() {
     assert_eq!(format, ExportFormat::JsonLines);
     assert_eq!(output, Some(std::path::PathBuf::from("out.jsonl")));
     assert!(!full);
+    assert!(!verify_rows);
     assert!(!allow_older_head);
 }
 

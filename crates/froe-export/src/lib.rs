@@ -66,8 +66,9 @@ pub use crate::parquet::{
 };
 #[cfg(feature = "parquet")]
 pub use crate::refresh::{
-    ExportAssessment, NODES_FILE_NAME, PROPERTIES_FILE_NAME, ParquetRefresh, assess_export,
-    refresh_parquet_export, refresh_parquet_export_with_policy, refresh_parquet_export_with_stats,
+    ExportAssessment, NODES_FILE_NAME, PROPERTIES_FILE_NAME, ParquetRefresh, ParquetRefreshChecks,
+    assess_export, refresh_parquet_export, refresh_parquet_export_with_checks,
+    refresh_parquet_export_with_policy, refresh_parquet_export_with_stats,
 };
 #[cfg(feature = "sqlite")]
 pub use crate::sqlite::{SqliteExportOptions, SqliteSink};

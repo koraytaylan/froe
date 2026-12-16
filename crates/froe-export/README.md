@@ -22,7 +22,9 @@ is a new sink, not a new traversal. Three sinks ship today:
   `refresh_parquet_export` can replace changed ranges or export a wide,
   shallow subtree in one pass. Each file is forced to disk and swapped
   in atomically, with a directory sync on Unix. Both stamps agree after
-  a completed run.
+  a completed run. By default, refresh accepts current tables after inspecting
+  their schemas and stamps. Use `refresh_parquet_export_with_checks` with
+  `verify_rows: true` to stream and decode both tables before accepting them.
 * `SqliteSink` (behind the `sqlite` feature) — a single `.db` file:
   `nodes` and `properties` tables that intern every string once in a
   shared dictionary (the manual equivalent of Parquet's dictionary

@@ -680,3 +680,40 @@ pub(crate) fn footer_intact_row_corrupt_parquet_base_auto_rebuilds() {
         "rebuilt export must be current and uncorrupted: {current}"
     );
 }
+
+#[test]
+pub(crate) fn verify_rows_repairs_same_revision_parquet_damage() {
+    let directory = TestDirectory::new("parquet-verify-rows");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+    populate(&store);
+    let output = directory.path.join("export");
+    parquet_export(&store, &output, &[]);
+
+    for table in ["nodes.parquet", "properties.parquet"] {
+        let path = output.join(table);
+        let mut damaged = std::fs::read(&path).expect("read table");
+        for byte in &mut damaged[4..64] {
+            *byte ^= 0xff;
+        }
+        std::fs::write(&path, &damaged).expect("damage the first page");
+
+        let fast = parquet_export(&store, &output, &[]);
+        assert!(
+            fast.contains("already current") && fast.contains("rows not decoded"),
+            "{fast}"
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), damaged);
+
+        let rebuilt = parquet_export(&store, &output, &["--verify-rows"]);
+        assert!(
+            rebuilt.contains("not readable") && rebuilt.contains("exported 2 nodes"),
+            "{table}: {rebuilt}"
+        );
+        let verified = parquet_export(&store, &output, &["--verify-rows"]);
+        assert!(
+            verified.contains("already current") && verified.contains("all rows decoded"),
+            "{verified}"
+        );
+    }
+}

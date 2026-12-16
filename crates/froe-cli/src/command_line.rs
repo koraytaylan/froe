@@ -308,6 +308,10 @@ pub(crate) enum Command {
         /// the existing one in place.
         #[arg(long)]
         full: bool,
+        /// Decode every row in both Parquet tables before reporting an
+        /// existing export current. Unreadable rows trigger a rebuild.
+        #[arg(long, conflicts_with = "full")]
+        verify_rows: bool,
         /// Permit replacing existing Parquet tables when the source journal
         /// falls back to an older revision. Required even with --full.
         #[arg(long)]

@@ -76,10 +76,15 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
             format,
             output,
             full,
+            verify_rows,
             allow_older_head,
         } => {
             if full && format != ExportFormat::Parquet {
                 eprintln!("froe: --full applies only to the parquet format");
+                return Ok(ExitCode::FAILURE);
+            }
+            if verify_rows && format != ExportFormat::Parquet {
+                eprintln!("froe: --verify-rows applies only to the parquet format");
                 return Ok(ExitCode::FAILURE);
             }
             if allow_older_head && format != ExportFormat::Parquet {
@@ -105,7 +110,7 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
                     let mode = if full {
                         ParquetExportMode::Rebuild
                     } else {
-                        ParquetExportMode::RefreshInPlace
+                        ParquetExportMode::RefreshInPlace { verify_rows }
                     };
                     run_parquet_export(
                         &repository_path,
@@ -239,7 +244,10 @@ pub(crate) fn run_json_lines_export(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ParquetExportMode {
     /// Refresh in place, replacing either individual ranges or the full scope.
-    RefreshInPlace,
+    RefreshInPlace {
+        /// Decode every row before reporting an existing export current.
+        verify_rows: bool,
+    },
     /// Rebuild every table from scratch, as `--full` requests.
     Rebuild,
 }
@@ -275,30 +283,40 @@ pub(crate) fn run_parquet_export(
         Repository::open_regular_with_journal_limit(repository_path, 0, &mut reporter.clone())?;
     head::warn_if_older_head(&repository);
     froe_export::create_export_directory(repository_path, output_directory)?;
-    let rebuild =
+    let reason =
         if repository.head_requires_confirmation() && policy == SourceHeadPolicy::RequireNewest {
-            Some(RebuildReason::FreshOnly)
-        } else if mode == ParquetExportMode::Rebuild {
-            Some(RebuildReason::OperatorRequested)
+            RebuildReason::FreshOnly
         } else {
-            None
+            match mode {
+                ParquetExportMode::RefreshInPlace { verify_rows } => {
+                    return refresh_or_rebuild_parquet(
+                        &repository,
+                        path,
+                        depth,
+                        output_directory,
+                        froe_export::ParquetRefreshChecks {
+                            source_head: policy,
+                            verify_rows,
+                        },
+                        reporter,
+                    );
+                }
+                ParquetExportMode::Rebuild => RebuildReason::OperatorRequested,
+            }
         };
-    if let Some(reason) = rebuild {
-        let FullExport::Completed(run) = run_full_parquet_export(
-            &repository,
-            path,
-            depth,
-            output_directory,
-            reason,
-            None,
-            reporter,
-        )?
-        else {
-            unreachable!("only an automatic rebuild after refresh can defer");
-        };
-        return Ok(run);
-    }
-    refresh_or_rebuild_parquet(&repository, path, depth, output_directory, policy, reporter)
+    let FullExport::Completed(run) = run_full_parquet_export(
+        &repository,
+        path,
+        depth,
+        output_directory,
+        reason,
+        None,
+        reporter,
+    )?
+    else {
+        unreachable!("only an automatic rebuild after refresh can defer");
+    };
+    Ok(run)
 }
 
 fn refresh_or_rebuild_parquet(
@@ -306,7 +324,7 @@ fn refresh_or_rebuild_parquet(
     path: &str,
     depth: Option<usize>,
     output_directory: &Path,
-    policy: SourceHeadPolicy,
+    checks: froe_export::ParquetRefreshChecks,
     reporter: &Reporter,
 ) -> froe::Result<ExportRun> {
     let mut refresh_reporter = reporter.clone();
@@ -318,13 +336,13 @@ fn refresh_or_rebuild_parquet(
         let started = std::time::Instant::now();
         let (refresh, merged_rows) = {
             let _step = ReportedStep::refreshing(reporter);
-            froe_export::refresh_parquet_export_with_policy(
+            froe_export::refresh_parquet_export_with_checks(
                 repository,
                 path,
                 depth,
                 output_directory,
                 &froe_export::ParquetExportOptions::default(),
-                policy,
+                checks,
                 &mut |nodes| refresh_reporter.step_advanced(nodes),
             )?
         };
@@ -335,8 +353,13 @@ fn refresh_or_rebuild_parquet(
                 return Ok(ExportRun::Missing);
             }
             froe_export::ParquetRefresh::Current { revision } => {
+                let checked = if checks.verify_rows {
+                    "schemas and revision stamps checked, all rows decoded"
+                } else {
+                    "schemas and revision stamps checked, rows not decoded"
+                };
                 reporter.status(&format!(
-                    "the export in {} is already current ({revision})",
+                    "the export in {} is already current ({revision}, {checked})",
                     output::sanitize_terminal_path(output_directory)
                 ));
                 return Ok(ExportRun::Reported);

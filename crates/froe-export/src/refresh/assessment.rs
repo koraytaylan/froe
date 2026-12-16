@@ -6,7 +6,8 @@ use ::parquet::file::reader::{FileReader, SerializedFileReader};
 use ::parquet::schema::parser::parse_message_type;
 
 use super::{
-    ExportProvenance, NODES_FILE_NAME, PROPERTIES_FILE_NAME, Path, Repository, provenance_of,
+    ExportProvenance, NODES_FILE_NAME, PROPERTIES_FILE_NAME, ParquetRefresh, Path, Repository,
+    provenance_of,
 };
 use crate::parquet::{NODES_SCHEMA, PROPERTIES_SCHEMA};
 
@@ -316,6 +317,37 @@ pub(crate) fn validate(
             replaceable: false,
         }),
     }
+}
+
+/// Decode from the validated descriptors under the same lock when requested.
+pub(crate) fn current_export(
+    validated: &ValidatedBase,
+    revision: String,
+    verify_rows: bool,
+) -> froe::Result<(ParquetRefresh, u64)> {
+    use super::{NodeRows, PropertyRows, RowSource};
+    use std::cell::RefCell;
+
+    if verify_rows {
+        let [nodes, properties] = &validated.base;
+        let failure = RefCell::new(None);
+        NodeRows::new(nodes, &failure, RowSource::PreviousExport)?
+            .try_for_each(|row| row.map(drop))?;
+        if failure.borrow().is_none() {
+            PropertyRows::new(properties, &failure, RowSource::PreviousExport)?
+                .try_for_each(|row| row.map(drop))?;
+        }
+        if let Some(reason) = failure.into_inner() {
+            return Ok((
+                ParquetRefresh::NotReusable {
+                    reason,
+                    replaceable: true,
+                },
+                0,
+            ));
+        }
+    }
+    Ok((ParquetRefresh::Current { revision }, 0))
 }
 
 /// A refresh base that passed validation: the agreed provenance and the
