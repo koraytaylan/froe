@@ -61,6 +61,7 @@ pub(crate) const TEMPLATE_CACHE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 /// A read-only segment store repository.
 pub struct Repository {
     pub(crate) directory: PathBuf,
+    pub(crate) require_regular_files: bool,
     /// Open archives, newest archive number first — the probe order for
     /// segments duplicated across archives.
     pub(crate) archives: Vec<TarArchiveReader>,
@@ -202,6 +203,7 @@ impl Repository {
 
         Ok(Self {
             directory: directory.to_owned(),
+            require_regular_files,
             archives,
             segment_locations,
             journal_snapshot: snapshot.into_boxed_slice(),

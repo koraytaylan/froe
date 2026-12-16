@@ -14,7 +14,7 @@ use crate::error::Result;
 use crate::journal::parse_record_identifier_text;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
-use crate::store::ArchiveSet;
+use crate::store::{ArchiveSet, Repository};
 
 /// The total node pairs one diff may visit. A depth bound alone cannot
 /// stop corrupt records shaped as a wide DAG, whose distinct paths grow
@@ -267,8 +267,53 @@ fn visit_revision_differences(
     let before_head = resolve_revision(directory, before_revision, &provider, &mut journal_head)?;
     let after_head = resolve_revision(directory, after_revision, &provider, &mut journal_head)?;
 
-    let before_node = content_node_at(&provider, before_head, scope.path)?;
-    let after_node = content_node_at(&provider, after_head, scope.path)?;
+    visit_differences(&provider, before_head, after_head, scope, observer, visitor)?;
+    Ok(journal_head)
+}
+
+/// Visits changes from the explicit base revision to the head pinned by
+/// `repository`, for an export identified by paths and a depth limit.
+/// Open with [`Repository::open_regular_with_journal_limit`] to share its
+/// verified archive mappings and caches without scanning the store again.
+pub fn diff_export_paths(
+    repository: &Repository,
+    before: RecordIdentifier,
+    path: &str,
+    depth_limit: Option<usize>,
+    emit: &mut dyn FnMut(PathDifference),
+) -> Result<()> {
+    // A permissive open may have followed links. Retain the directory
+    // diff's regular-file checks for these callers.
+    let archives;
+    let provider: &dyn SegmentProvider = if repository.require_regular_files {
+        repository
+    } else {
+        archives = ArchiveSet::new(crate::store::open_regular_archives_no_follow_with_progress(
+            repository.directory(),
+            &mut DiscardedProgress,
+        )?);
+        &archives
+    };
+    visit_differences(
+        provider,
+        before,
+        repository.head_record_identifier(),
+        DiffScope { path, depth_limit },
+        &mut DiscardedProgress,
+        &mut DiffVisitor::Paths(emit),
+    )
+}
+
+fn visit_differences(
+    provider: &dyn SegmentProvider,
+    before_head: RecordIdentifier,
+    after_head: RecordIdentifier,
+    scope: DiffScope<'_>,
+    observer: &mut dyn ProgressObserver,
+    visitor: &mut DiffVisitor<'_>,
+) -> Result<()> {
+    let before_node = content_node_at(provider, before_head, scope.path)?;
+    let after_node = content_node_at(provider, after_head, scope.path)?;
 
     let base_path = normalized_filter_path(scope.path);
     let mut visits = 0u64;
@@ -277,7 +322,7 @@ fn visit_revision_differences(
         &Step::new("comparing revisions", WorkUnit::Nodes),
         |observer| {
             let compared = diff_nodes(
-                &provider,
+                provider,
                 before_node.as_ref(),
                 after_node.as_ref(),
                 DiffScope {
@@ -293,8 +338,7 @@ fn visit_revision_differences(
             observer.step_advanced(visits);
             compared
         },
-    )?;
-    Ok(journal_head)
+    )
 }
 
 /// Resolves a revision string to a head record identifier. `"head"`
@@ -333,7 +377,7 @@ fn resolve_revision(
 
 /// Navigates to `filter_path` under the content root of a super-root.
 fn content_node_at<'provider>(
-    provider: &'provider ArchiveSet,
+    provider: &'provider dyn SegmentProvider,
     head: RecordIdentifier,
     filter_path: &str,
 ) -> Result<Option<NodeState<'provider>>> {

@@ -216,9 +216,9 @@ repository — finding unused DAM assets, mapping references, inventorying
 types — usually means a full JCR traversal that takes hours on a
 moderately sized store and loads the instance while it runs. `froe export
 --format parquet` writes the whole tree as two zstd-compressed Parquet
-tables in minutes, and a re-export into the same directory only decodes
-the subtrees that changed since the stamped head revision, so a kept
-export stays current at the price of the delta. The result is analytical
+tables in minutes. A re-export into the same directory can skip subtrees
+unchanged since the stamped head revision. Merging a delta
+still reads and rewrites both tables. The result is analytical
 SQL in DuckDB, DataFusion, or Polars — seconds per query, no Oak process
 required:
 
@@ -398,9 +398,11 @@ When you rerun a Parquet export, froe checks both tables' schemas and
 revision stamps. Swapped tables or unexpected columns require an explicit
 `--full` rebuild. Normally froe compares the stamped revision to the head,
 skips unchanged subtrees and stops at the requested depth. For a wide,
-shallow tree with few properties and no depth limit, froe can instead
-export the selected subtree in one pass, avoiding a comparison and merge.
-The reported node count includes every node re-exported in that pass.
+shallow tree with few properties, froe can instead rewrite the selected
+subtree directly. With a depth limit, it first checks for changes inside
+that limit so deeper edits leave the files untouched. The summary reports
+nodes re-exported and, when a merge is needed, the total rows the merge
+wrote across both tables.
 
 Each file is written out completely,
 forced to disk, and swapped in atomically, keeping the previous file's Unix

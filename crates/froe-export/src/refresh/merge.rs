@@ -11,7 +11,7 @@ use super::{
 /// the existing files' rows do not decode as a froe export.
 #[derive(Debug)]
 pub(crate) enum MergeVerdict {
-    Done,
+    Done(u64),
     Unusable(String),
 }
 
@@ -71,12 +71,14 @@ pub(crate) fn merge_tables(
         provenance,
     )?;
     let index = RangeIndex::new(ranges);
+    let mut written = 0;
     merge_row_streams(
         previous_nodes,
         NodeRows::new(&delta_nodes_reader, &failure, RowSource::FreshDelta)?,
         ranges,
         &index,
         |row| {
+            written += 1;
             sink.append_node_row(
                 &row.path,
                 row.parent_path.as_deref(),
@@ -95,6 +97,7 @@ pub(crate) fn merge_tables(
         ranges,
         &index,
         |row| {
+            written += 1;
             sink.append_property_columns(
                 &row.path,
                 &row.name,
@@ -114,7 +117,7 @@ pub(crate) fn merge_tables(
     if let Some(reason) = failure.into_inner() {
         return Ok(MergeVerdict::Unusable(reason));
     }
-    Ok(MergeVerdict::Done)
+    Ok(MergeVerdict::Done(written))
 }
 
 /// The row shape the merge needs: every table's rows carry their node

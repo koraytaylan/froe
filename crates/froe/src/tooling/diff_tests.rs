@@ -546,11 +546,41 @@ fn diff_properties_handles_wide_nodes_in_linear_time() {
 
 #[cfg(unix)]
 #[test]
+fn export_diff_uses_the_pinned_regular_archive_mappings() {
+    let directory = TestDirectory::new("diff-pinned");
+    let before = write_revision(&directory.path, "one", &[]);
+    write_revision(&directory.path, "two", &[]);
+    let repository = crate::store::Repository::open_regular(&directory.path).unwrap();
+    // Compaction can remove the old pathname while a reader holds the mapping.
+    std::fs::rename(
+        directory.path.join("data00000a.tar"),
+        directory.path.join("retired"),
+    )
+    .unwrap();
+    let mut changes = Vec::new();
+    super::diff_export_paths(
+        &repository,
+        crate::journal::parse_record_identifier_text(&before).unwrap(),
+        "/content",
+        Some(0),
+        &mut |change| changes.push(change),
+    )
+    .unwrap();
+    assert!(matches!(
+        changes.as_slice(),
+        [super::PathDifference::Node(
+            NodeDifference::PropertyChanged { .. }
+        )]
+    ));
+}
+
+#[cfg(unix)]
+#[test]
 fn diff_revisions_rejects_symlinked_archive_and_journal() {
     let archive_dir = TestDirectory::new("diff-symlink-archive");
     let revision = write_revision(&archive_dir.path, "only", &[]);
     let archive_path = archive_dir.path.join("data00000a.tar");
-    let displaced_archive = archive_dir.path.join("outside.tar");
+    let displaced_archive = archive_dir.path.join("outside");
     std::fs::rename(&archive_path, &displaced_archive).expect("move archive outside");
     std::os::unix::fs::symlink(&displaced_archive, &archive_path).expect("symlink archive");
 
@@ -561,6 +591,16 @@ fn diff_revisions_rejects_symlinked_archive_and_journal() {
         "expected InvalidFormat, got {archive_err:?}"
     );
 
+    let permissive = crate::store::Repository::open(&archive_dir.path).unwrap();
+    let error = super::diff_export_paths(
+        &permissive,
+        permissive.head_record_identifier(),
+        "/content",
+        None,
+        &mut |_| {},
+    )
+    .expect_err("a permissive open cannot bypass the regular archive check");
+    assert!(matches!(error, crate::error::Error::InvalidFormat { .. }));
     let journal_dir = TestDirectory::new("diff-symlink-journal");
     let revision = write_revision(&journal_dir.path, "only", &[]);
     let journal_path = journal_dir.path.join("journal.log");

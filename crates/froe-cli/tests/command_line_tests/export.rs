@@ -179,7 +179,9 @@ pub(crate) fn the_parquet_export_refreshes_in_place() {
     revise(&store);
     let third = parquet_export(&store, &output, &[]);
     assert!(
-        third.contains("refreshed the export") && third.contains("2 changed ranges"),
+        third.contains("refreshed the export")
+            && third.contains("2 changed ranges")
+            && third.contains("6 rows merged"),
         "the third export refreshes: {third}"
     );
     let revision = froe::store::Repository::open(&store)

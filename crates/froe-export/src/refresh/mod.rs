@@ -21,7 +21,7 @@
 //!    scope) or must wait for an explicit rebuild.
 //! 3. **Diff.** The store's head is pinned once
 //!    ([`Repository::head_record_identifier`]), so a live repository
-//!    cannot tear the refresh. The [revision diff](diff_revisions_visiting_paths_with_depth_limit)
+//!    cannot tear the refresh. The [revision diff](diff_export_paths)
 //!    yields changed paths within the stamped depth limit. It prunes unchanged
 //!    subtrees by record identifier and folds each difference into a dirty
 //!    range as it arrives.
@@ -63,12 +63,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use froe::content::node::NodeState;
+#[cfg(test)]
 use froe::progress::DiscardedProgress;
 use froe::segment::record::RecordIdentifier;
 use froe::store::Repository;
-use froe::tooling::diff::{
-    NodeDifference, PathDifference, diff_revisions_visiting_paths_with_depth_limit,
-};
+use froe::tooling::diff::{NodeDifference, PathDifference, diff_export_paths};
 
 use crate::export::{ExportSink, ExportedNode, export_node};
 use crate::output_file::{
@@ -168,53 +167,87 @@ pub fn refresh_parquet_export(
     options: &ParquetExportOptions,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<ParquetRefresh> {
+    refresh_parquet_export_with_stats(
+        repository,
+        root_path,
+        depth,
+        output_directory,
+        options,
+        on_node,
+    )
+    .map(|(outcome, _)| outcome)
+}
+
+/// Like [`refresh_parquet_export`], also returning the number of rows
+/// written by the merge across both tables. A direct replacement of
+/// the whole scope needs no merge and reports zero.
+pub fn refresh_parquet_export_with_stats(
+    repository: &Repository,
+    root_path: &str,
+    depth: Option<usize>,
+    output_directory: &Path,
+    options: &ParquetExportOptions,
+    on_node: &mut dyn FnMut(u64),
+) -> froe::Result<(ParquetRefresh, u64)> {
     create_export_directory(repository.directory(), output_directory)?;
     let _lock = lock_export_directory(output_directory)?;
     let validated = match validate(repository, output_directory, root_path, depth) {
         Ok(base) => base,
         Err(rejection) => {
-            return Ok(ParquetRefresh::NotReusable {
-                reason: rejection.reason,
-                replaceable: rejection.replaceable,
-            });
+            return Ok((
+                ParquetRefresh::NotReusable {
+                    reason: rejection.reason,
+                    replaceable: rejection.replaceable,
+                },
+                0,
+            ));
         }
     };
     let revision = repository.head_record_identifier();
     let revision_text = revision.to_string();
     if validated.provenance.revision() == revision_text {
-        return Ok(ParquetRefresh::Current {
-            revision: revision_text,
-        });
+        return Ok((
+            ParquetRefresh::Current {
+                revision: revision_text,
+            },
+            0,
+        ));
     }
-    let ranges = match replacement_ranges(repository, &validated, &revision_text) {
+    let ranges = match replacement_ranges(repository, &validated) {
         Ok(ranges) => ranges,
         Err(error @ froe::Error::SegmentNotFound { .. }) => {
             // Validation resolved the stamped revision moments ago, so
             // this is a segment vanishing mid-refresh — a compaction
             // racing us. The base is unusable but undeniably ours.
-            return Ok(ParquetRefresh::NotReusable {
-                reason: format!(
-                    "the stamped revision {} no longer resolves ({error}); \
+            return Ok((
+                ParquetRefresh::NotReusable {
+                    reason: format!(
+                        "the stamped revision {} no longer resolves ({error}); \
                      the store was likely compacted since the export",
-                    validated.provenance.revision()
-                ),
-                replaceable: true,
-            });
+                        validated.provenance.revision()
+                    ),
+                    replaceable: true,
+                },
+                0,
+            ));
         }
         Err(error) => return Err(error),
     };
     if ranges.iter().any(|range| {
         range.path == validated.provenance.root_path() && range.replacement == Replacement::Excise
     }) {
-        return Ok(ParquetRefresh::Missing);
+        return Ok((ParquetRefresh::Missing, 0));
     }
     if ranges.is_empty() {
         // The head moved without touching the exported subtree — a
         // commit elsewhere or a checkpoint change — so the exported
         // rows already match the pinned revision's.
-        return Ok(ParquetRefresh::Current {
-            revision: revision_text,
-        });
+        return Ok((
+            ParquetRefresh::Current {
+                revision: revision_text,
+            },
+            0,
+        ));
     }
     apply_ranges(
         repository,
@@ -231,27 +264,34 @@ pub fn refresh_parquet_export(
 fn replacement_ranges(
     repository: &Repository,
     validated: &ValidatedBase,
-    revision_text: &str,
 ) -> froe::Result<Vec<DirtyRange>> {
     let provenance = &validated.provenance;
     let depth = provenance.depth_limit();
-    if validated.prefer_whole_scope(repository)? {
-        return Ok(vec![DirtyRange {
-            path: provenance.root_path().to_owned(),
-            subtree: true,
-            replacement: Replacement::ReExport { depth },
-        }]);
+    let whole_scope = validated.prefer_whole_scope(repository)?;
+    let complete = || DirtyRange {
+        path: provenance.root_path().to_owned(),
+        subtree: true,
+        replacement: Replacement::ReExport { depth },
+    };
+    if whole_scope && depth.is_none() {
+        return Ok(vec![complete()]);
     }
+    // A changed record can reflect only descendants outside the depth
+    // limit. Confirm a visible change before replacing a wide projection.
     let mut ranges = Vec::new();
-    diff_revisions_visiting_paths_with_depth_limit(
-        repository.directory(),
-        provenance.revision(),
-        revision_text,
+    let previous = froe::journal::parse_record_identifier_text(provenance.revision())
+        .expect("validated revision");
+    diff_export_paths(
+        repository,
+        previous,
         provenance.root_path(),
         depth,
-        &mut DiscardedProgress,
         &mut |difference| {
-            if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
+            if whole_scope {
+                if ranges.is_empty() {
+                    ranges.push(complete());
+                }
+            } else if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
                 ranges.push(range);
             }
         },
@@ -269,7 +309,7 @@ fn apply_ranges(
     output_directory: &Path,
     options: &ParquetExportOptions,
     on_node: &mut dyn FnMut(u64),
-) -> froe::Result<ParquetRefresh> {
+) -> froe::Result<(ParquetRefresh, u64)> {
     let ValidatedBase { provenance, base } = validated;
     let depth = provenance.depth_limit();
     let revision = repository.head_record_identifier();
@@ -315,7 +355,9 @@ fn apply_ranges(
         options,
         on_node,
     )?;
-    if !complete {
+    let merged_rows = if complete {
+        0
+    } else {
         let [base_nodes, base_properties] = &base;
         match merge_tables(
             repository,
@@ -333,26 +375,32 @@ fn apply_ranges(
             &new_provenance,
             options,
         )? {
-            MergeVerdict::Done => {}
+            MergeVerdict::Done(rows) => rows,
             MergeVerdict::Unusable(reason) => {
-                return Ok(ParquetRefresh::NotReusable {
-                    reason,
-                    replaceable: true,
-                });
+                return Ok((
+                    ParquetRefresh::NotReusable {
+                        reason,
+                        replaceable: true,
+                    },
+                    0,
+                ));
             }
         }
-    }
+    };
     drop(base);
     replace_export_output(&merged_nodes, &output_directory.join(NODES_FILE_NAME))?;
     replace_export_output(
         &merged_properties,
         &output_directory.join(PROPERTIES_FILE_NAME),
     )?;
-    Ok(ParquetRefresh::Refreshed {
-        revision: revision_text,
-        ranges: ranges.len() as u64,
-        nodes,
-    })
+    Ok((
+        ParquetRefresh::Refreshed {
+            revision: revision_text,
+            ranges: ranges.len() as u64,
+            nodes,
+        },
+        merged_rows,
+    ))
 }
 
 /// Temporary files removed when the guard drops — after success the
@@ -466,6 +514,11 @@ mod tests {
 
     #[test]
     fn wide_shallow_refresh_replaces_one_range_only_when_the_scope_moves() {
+        assert_wide_refresh(None);
+        assert_wide_refresh(Some(1));
+    }
+
+    fn assert_wide_refresh(depth: Option<usize>) {
         let directory = TestDirectory::new("wide");
         let store = directory.store();
         let output = directory.export();
@@ -479,33 +532,55 @@ mod tests {
             first = Some(folder);
             writer.child("folder", folder, &[])
         });
-        full_export(&store, "/folder", None, &output, None);
+        let base = full_export(&store, "/folder", depth, &output, None);
         revise(&store, |writer| writer.child("folder", first.unwrap(), &[]));
         assert_eq!(
-            refresh(&store, "/folder", None, &output),
+            refresh(&store, "/folder", depth, &output),
             ParquetRefresh::Current {
                 revision: head_revision(&store)
             }
         );
 
+        if depth.is_some() {
+            // Only a grandchild is new. The folder record changed but
+            // the exported rows and both footers should stay untouched.
+            revise(&store, |writer| {
+                let deep = writer.leaf(&[]);
+                entries[45].1 = writer.child("outside", deep, &[]);
+                let folder = writer.node(&[], &ChildNodesToWrite::Many(entries.clone()));
+                writer.child("folder", folder, &[])
+            });
+            assert_eq!(
+                refresh(&store, "/folder", depth, &output),
+                ParquetRefresh::Current {
+                    revision: head_revision(&store)
+                }
+            );
+            for name in [NODES_FILE_NAME, PROPERTIES_FILE_NAME] {
+                let stamp = read_export_provenance(&output.join(name)).unwrap().unwrap();
+                assert_eq!(stamp.revision(), base);
+            }
+        }
         revise(&store, |writer| {
             let changed = writer.property("title", PropertyType::String, "new");
             entries[45].1 = writer.leaf(&[changed]);
             let folder = writer.node(&[], &ChildNodesToWrite::Many(entries));
             writer.child("folder", folder, &[])
         });
-        let revision = full_export(&store, "/folder", None, &reference, None);
-        let repository = Repository::open(&store).unwrap();
+        let revision = full_export(&store, "/folder", depth, &reference, None);
+        let repository =
+            Repository::open_regular_with_journal_limit(&store, 0, &mut DiscardedProgress).unwrap();
         let mut reported = 0;
-        let outcome = refresh_parquet_export(
+        let (outcome, merged_rows) = refresh_parquet_export_with_stats(
             &repository,
             "/folder",
-            None,
+            depth,
             &output,
             &ParquetExportOptions::default(),
             &mut |count| reported = count,
         )
         .unwrap();
+        assert_eq!(merged_rows, 0);
         assert_eq!(reported, 4097);
         assert_eq!(
             outcome,
@@ -519,6 +594,7 @@ mod tests {
             let stamp = read_export_provenance(&output.join(name)).unwrap().unwrap();
             assert_eq!(stamp.revision(), revision);
             assert_eq!(stamp.root_path(), "/folder");
+            assert_eq!(stamp.depth_limit(), depth);
         }
         assert_eq!(node_rows(&output), node_rows(&reference));
         assert_eq!(property_rows(&output), property_rows(&reference));

@@ -38,6 +38,18 @@ impl Drop for ReportedStep {
     }
 }
 
+fn refresh_counts(ranges: u64, nodes: u64, merged_rows: u64) -> String {
+    let ranges = output::count_noun(ranges, "range", "changed ranges");
+    let nodes = output::count_noun(nodes, "node", "nodes");
+    let mut counts = format!("{ranges}, {nodes} re-exported");
+    if merged_rows > 0 {
+        counts.push_str(", ");
+        counts.push_str(&output::count_noun(merged_rows, "row", "rows"));
+        counts.push_str(" merged");
+    }
+    counts
+}
+
 /// What an export run did, for the summary the caller prints.
 pub(crate) enum ExportRun {
     /// Rows streamed out; the caller prints the node-count summary.
@@ -248,7 +260,9 @@ pub(crate) fn run_parquet_export(
     mode: ParquetExportMode,
     reporter: &Reporter,
 ) -> froe::Result<ExportRun> {
-    let repository = open_repository(repository_path, reporter)?;
+    let repository =
+        Repository::open_regular_with_journal_limit(repository_path, 0, &mut reporter.clone())?;
+    head::warn_if_older_head(&repository);
     froe_export::create_export_directory(repository_path, output_directory)?;
     if mode == ParquetExportMode::Rebuild {
         let FullExport::Completed(run) = run_full_parquet_export(
@@ -272,9 +286,9 @@ pub(crate) fn run_parquet_export(
     for _attempt in 0..4 {
         let base_snapshot = BaseFilesSnapshot::capture(output_directory);
         let started = std::time::Instant::now();
-        let refresh = {
+        let (refresh, merged_rows) = {
             let _step = ReportedStep::refreshing(reporter);
-            froe_export::refresh_parquet_export(
+            froe_export::refresh_parquet_export_with_stats(
                 &repository,
                 path,
                 depth,
@@ -301,11 +315,10 @@ pub(crate) fn run_parquet_export(
                 ranges,
                 nodes,
             } => {
-                let ranges = output::count_noun(ranges, "range", "changed ranges");
-                let nodes = output::count_noun(nodes, "node", "nodes");
+                let counts = refresh_counts(ranges, nodes, merged_rows);
                 reporter.status(&format!(
                     "refreshed the export in {} to {revision}: \
-                     {ranges}, {nodes} re-exported in {:.1}s",
+                     {counts} in {:.1}s",
                     output::sanitize_terminal_path(output_directory),
                     started.elapsed().as_secs_f64()
                 ));
