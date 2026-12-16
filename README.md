@@ -396,7 +396,9 @@ group. Decoding, compression, and the tree traversal use additional memory.
 
 When you rerun a Parquet export, froe checks both tables' schemas and
 revision stamps. Swapped tables or unexpected columns require an explicit
-`--full` rebuild. Normally froe compares the stamped revision to the head,
+`--full` rebuild. If the source journal falls back to an older revision and
+either table already exists, pass `--allow-older-head` to authorize a
+refresh or a full rebuild. Normally froe compares the stamped revision to the head,
 skips unchanged subtrees and stops at the requested depth. For a wide,
 shallow tree with few properties, froe can instead rewrite the selected
 subtree directly. With a depth limit, it first checks for changes inside

@@ -93,7 +93,7 @@ segment, commands such as `summary`, `query`, `digest`, `export`, `backup` and
 selected revision and counts skipped entries. Lines without a space produce
 no journal entry. A nonempty line of that kind after the newest entry
 triggers a separate torn-journal warning and requires the same explicit
-permission for restore. Blank lines and CRLF separators are harmless.
+permission for copying or replacing an export. Blank lines and CRLF separators are harmless.
 The timestamp in `summary` belongs to the selected entry.
 Opening a head only establishes that its segment exists. Use `froe check`
 to check the tree.
@@ -101,11 +101,21 @@ to check the tree.
 `backup` and `restore` open the source once, before asking for confirmation.
 The prompt and completion line name the source revision. The copy uses that
 same snapshot even if the source journal advances while you decide.
-`backup` can proceed with an older head after the warning. `restore` refuses
-before opening or creating the target unless you pass `--allow-older-head`
+Both commands refuse an older head before opening or creating the target
+unless you pass `--allow-older-head`
 to accept the fallback. This is independent of the usual confirmation.
 For example, after verifying the older revision, a scripted restore can run
 `froe restore BACKUP TARGET --allow-older-head --yes`.
+
+An export from an older head may create fresh Parquet tables. If either
+`nodes.parquet` or `properties.parquet` already exists, both refresh and
+`--full` require `--allow-older-head`. The export checks the table names
+under its output directory lock. JSON lines and SQLite retain their usual
+create-only file behavior.
+
+The library's Parquet refresh functions refuse fallback heads by default.
+After inspecting the pinned head, a caller can use
+`refresh_parquet_export_with_policy` with `SourceHeadPolicy::AllowOlder`.
 
 Checkpoint creation and removal also refuse a fallback head by default,
 even under `--yes`. Inspect the journal first. To accept a verified

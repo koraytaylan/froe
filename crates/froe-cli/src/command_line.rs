@@ -308,6 +308,10 @@ pub(crate) enum Command {
         /// the existing one in place.
         #[arg(long)]
         full: bool,
+        /// Permit replacing existing Parquet tables when the source journal
+        /// falls back to an older revision. Required even with --full.
+        #[arg(long)]
+        allow_older_head: bool,
     },
     /// Find each path's newest consistent revision (read-only). Exits 0
     /// when ANY checked path found a good revision — oak-run's contract
@@ -565,7 +569,7 @@ pub(crate) enum Command {
     },
     /// Copy a repository's head into a target store (modifies the target).
     ///
-    /// Warns if newer journal entries were skipped. Reports the revision copied.
+    /// Reports the source revision and warns if the journal tip is unreadable.
     ///
     /// If repo.lock is absent in a locked store, safe lock publication requires
     /// same-directory hard-link and durable directory-fsync support.
@@ -574,6 +578,10 @@ pub(crate) enum Command {
         source: PathBuf,
         /// The target segment store directory (created if absent).
         target: PathBuf,
+        /// Permit copying an older revision when the source journal tip is
+        /// unreadable. Required even with --yes. Does not confirm the backup.
+        #[arg(long)]
+        allow_older_head: bool,
         /// Proceed without the interactive confirmation.
         #[arg(long)]
         yes: bool,

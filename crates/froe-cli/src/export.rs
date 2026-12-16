@@ -2,6 +2,7 @@
 //! with the step reporting each one shares.
 
 use super::*;
+use froe::writer::backup::SourceHeadPolicy;
 
 /// Begins a reported step and ends it when dropped, so a step closes on
 /// every path out of an export — including the early returns that remove
@@ -75,9 +76,14 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
             format,
             output,
             full,
+            allow_older_head,
         } => {
             if full && format != ExportFormat::Parquet {
                 eprintln!("froe: --full applies only to the parquet format");
+                return Ok(ExitCode::FAILURE);
+            }
+            if allow_older_head && format != ExportFormat::Parquet {
+                eprintln!("froe: --allow-older-head applies only to the parquet format");
                 return Ok(ExitCode::FAILURE);
             }
             let run = match format {
@@ -107,6 +113,7 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
                         depth,
                         output_directory,
                         mode,
+                        mutation::source_head_policy(allow_older_head),
                         reporter,
                     )?
                 }
@@ -241,6 +248,9 @@ pub(crate) enum ParquetExportMode {
 /// existing usable export may be replaced without further authorization.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RebuildReason {
+    /// A fallback head can create tables without permission only while
+    /// neither destination table exists under the export lock.
+    FreshOnly,
     /// The operator passed `--full`, which authorizes the replacement.
     OperatorRequested,
     /// A refresh could not proceed, so replacement needs the directory's
@@ -258,27 +268,47 @@ pub(crate) fn run_parquet_export(
     depth: Option<usize>,
     output_directory: &Path,
     mode: ParquetExportMode,
+    policy: SourceHeadPolicy,
     reporter: &Reporter,
 ) -> froe::Result<ExportRun> {
     let repository =
         Repository::open_regular_with_journal_limit(repository_path, 0, &mut reporter.clone())?;
     head::warn_if_older_head(&repository);
     froe_export::create_export_directory(repository_path, output_directory)?;
-    if mode == ParquetExportMode::Rebuild {
+    let rebuild =
+        if repository.head_requires_confirmation() && policy == SourceHeadPolicy::RequireNewest {
+            Some(RebuildReason::FreshOnly)
+        } else if mode == ParquetExportMode::Rebuild {
+            Some(RebuildReason::OperatorRequested)
+        } else {
+            None
+        };
+    if let Some(reason) = rebuild {
         let FullExport::Completed(run) = run_full_parquet_export(
             &repository,
             path,
             depth,
             output_directory,
-            RebuildReason::OperatorRequested,
+            reason,
             None,
             reporter,
         )?
         else {
-            unreachable!("an operator-requested rebuild never defers to a refresh");
+            unreachable!("only an automatic rebuild after refresh can defer");
         };
         return Ok(run);
     }
+    refresh_or_rebuild_parquet(&repository, path, depth, output_directory, policy, reporter)
+}
+
+fn refresh_or_rebuild_parquet(
+    repository: &Repository,
+    path: &str,
+    depth: Option<usize>,
+    output_directory: &Path,
+    policy: SourceHeadPolicy,
+    reporter: &Reporter,
+) -> froe::Result<ExportRun> {
     let mut refresh_reporter = reporter.clone();
     // A rival writer can turn the directory back into a valid export
     // between the refresh attempt and the fallback's lock; a few
@@ -288,12 +318,13 @@ pub(crate) fn run_parquet_export(
         let started = std::time::Instant::now();
         let (refresh, merged_rows) = {
             let _step = ReportedStep::refreshing(reporter);
-            froe_export::refresh_parquet_export_with_stats(
-                &repository,
+            froe_export::refresh_parquet_export_with_policy(
+                repository,
                 path,
                 depth,
                 output_directory,
                 &froe_export::ParquetExportOptions::default(),
+                policy,
                 &mut |nodes| refresh_reporter.step_advanced(nodes),
             )?
         };
@@ -351,7 +382,7 @@ pub(crate) fn run_parquet_export(
                     reporter.status(&format!("{reason}; exporting from scratch"));
                 }
                 match run_full_parquet_export(
-                    &repository,
+                    repository,
                     path,
                     depth,
                     output_directory,
@@ -477,6 +508,9 @@ pub(crate) fn run_full_parquet_export(
     reporter: &Reporter,
 ) -> froe::Result<FullExport> {
     let _lock = froe_export::lock_export_directory(output_directory)?;
+    if reason == RebuildReason::FreshOnly {
+        require_absent_parquet_tables(output_directory)?;
+    }
     if reason == RebuildReason::RefreshUnavailable
         && !authorize_replacement(repository, output_directory, path, depth)?
     {
@@ -578,6 +612,28 @@ pub(crate) fn run_full_parquet_export(
             Err(error)
         }
     }
+}
+
+/// Called under the same lock as publication. A dangling link is still an
+/// existing directory entry that a rename could replace.
+fn require_absent_parquet_tables(directory: &Path) -> froe::Result<()> {
+    for name in [
+        froe_export::NODES_FILE_NAME,
+        froe_export::PROPERTIES_FILE_NAME,
+    ] {
+        match std::fs::symlink_metadata(directory.join(name)) {
+            Ok(_) => {
+                return Err(froe::Error::InvalidFormat {
+                    details: format!(
+                        "refusing to replace {name} from an older head; pass --allow-older-head to accept this revision"
+                    ),
+                });
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
 }
 
 /// Exports the `SQLite` database into the single file `output_path`.

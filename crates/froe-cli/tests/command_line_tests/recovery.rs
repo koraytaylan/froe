@@ -88,7 +88,7 @@ fn restoring_an_older_head_requires_both_permission_and_confirmation() {
 }
 
 #[test]
-fn backup_and_authorized_restore_report_the_source_revision_they_copied() {
+fn authorized_backup_and_restore_report_the_source_revision_they_copied() {
     let source = TestDirectory::new("copy-older-source");
     let revision = populate_with_older_head(&source.path);
     let before = directory_snapshot(&source.path);
@@ -96,10 +96,7 @@ fn backup_and_authorized_restore_report_the_source_revision_they_copied() {
     for operation in ["backup", "restore"] {
         let target = parent.path.join(operation);
         let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
-        command.args(["--silent", operation, "--yes"]);
-        if operation == "restore" {
-            command.arg("--allow-older-head");
-        }
+        command.args(["--silent", operation, "--yes", "--allow-older-head"]);
         let output = command
             .arg(&source.path)
             .arg(&target)
@@ -195,4 +192,126 @@ fn ordinary_mutation_plans_and_writes_refuse_a_fallback_head() {
             assert_eq!(directory_snapshot(store), before);
         }
     }
+}
+
+#[test]
+fn backup_preserves_a_newer_target_until_the_operator_accepts_the_fallback() {
+    let source = TestDirectory::new("backup-rewind-source");
+    let parent = TestDirectory::new("backup-rewind-target");
+    let target = parent.path.join("backup");
+    populate(&source.path);
+    let journal = source.path.join("journal.log");
+    let older = std::fs::read_to_string(&journal).unwrap();
+    super::revise(&source.path);
+    let backup = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", "backup"])
+            .arg(&source.path)
+            .arg(&target)
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let copied = backup(&["--yes"]);
+    assert!(copied.status.success(), "{copied:?}");
+    let before = directory_snapshot(&target);
+    for tail in [
+        "invalid root 456",
+        "00000000-0000-0007-a000-000000000007:0 root 999",
+        "torn",
+    ] {
+        std::fs::write(&journal, format!("{older}\n{tail}")).unwrap();
+        let refused = backup(&["--yes"]);
+        assert!(!refused.status.success(), "{refused:?}");
+        assert!(String::from_utf8_lossy(&refused.stderr).contains("--allow-older-head"));
+        assert_eq!(directory_snapshot(&target), before);
+    }
+    let unconfirmed = backup(&["--allow-older-head"]);
+    assert!(!unconfirmed.status.success(), "{unconfirmed:?}");
+    assert!(String::from_utf8_lossy(&unconfirmed.stderr).contains("--yes"));
+    assert_eq!(directory_snapshot(&target), before);
+    let accepted = backup(&["--allow-older-head", "--yes"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let copied = froe::Repository::open(&target).unwrap();
+    assert!(copied.node_at_path("/content").unwrap().is_some());
+    assert!(copied.node_at_path("/content/added").unwrap().is_none());
+}
+
+#[test]
+fn parquet_replacement_requires_permission_for_an_unresolved_head_even_with_full() {
+    let source = TestDirectory::new("export-rewind-source");
+    let parent = TestDirectory::new("export-rewind-target");
+    let target = parent.path.join("tables");
+    populate(&source.path);
+    let journal = source.path.join("journal.log");
+    let older = std::fs::read_to_string(&journal).unwrap();
+    super::revise(&source.path);
+    super::parquet_export(&source.path, &target, &[]);
+    let before = directory_snapshot(&target);
+    for tail in [
+        "invalid root 456",
+        "00000000-0000-0007-a000-000000000007:0 root 999",
+        "torn",
+    ] {
+        std::fs::write(&journal, format!("{older}\n{tail}")).unwrap();
+        for flags in [&[][..], &["--full"][..]] {
+            let refused = Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(["--silent", "export", "--format", "parquet", "--output"])
+                .arg(&target)
+                .arg(&source.path)
+                .args(flags)
+                .output()
+                .unwrap();
+            assert!(!refused.status.success(), "{refused:?}");
+            let message = String::from_utf8_lossy(&refused.stderr);
+            assert!(
+                message.contains("--allow-older-head") && message.contains("warning:"),
+                "{message}"
+            );
+            assert_eq!(directory_snapshot(&target), before);
+        }
+    }
+    let fresh = parent.path.join("fresh");
+    let warned = super::parquet_export(&source.path, &fresh, &[]);
+    assert!(warned.contains("unparsed journal tail"), "{warned}");
+    let refreshed = super::parquet_export(&source.path, &target, &["--allow-older-head"]);
+    assert!(refreshed.contains("refreshed"), "{refreshed}");
+    for name in ["nodes.parquet", "properties.parquet"] {
+        let stamp = |directory: &Path| {
+            froe_export::read_export_provenance(&directory.join(name))
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(stamp(&fresh).revision(), stamp(&target).revision());
+    }
+}
+
+#[test]
+fn partial_parquet_output_requires_permission_before_rebuild() {
+    let source = TestDirectory::new("partial-fallback-source");
+    let target = TestDirectory::new("partial-fallback-tables");
+    populate_with_older_head(&source.path);
+    let properties = target.path.join("properties.parquet");
+    std::fs::write(&properties, b"previous properties").unwrap();
+    let export = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", "export", "--format", "parquet", "--output"])
+            .arg(&target.path)
+            .arg(&source.path)
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let refused = export(&["--full"]);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--allow-older-head"));
+    assert_eq!(std::fs::read(&properties).unwrap(), b"previous properties");
+    assert!(!target.path.join("nodes.parquet").exists());
+    let accepted = export(&["--full", "--allow-older-head"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert!(
+        froe_export::read_export_provenance(&properties)
+            .unwrap()
+            .is_some()
+    );
 }

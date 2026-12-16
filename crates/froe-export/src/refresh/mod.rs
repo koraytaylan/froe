@@ -82,6 +82,8 @@ mod assessment;
 mod delta;
 #[cfg(test)]
 mod duplicate_tests;
+#[cfg(test)]
+mod head_tests;
 mod merge;
 mod ranges;
 #[cfg(test)]
@@ -154,7 +156,8 @@ pub enum ParquetRefresh {
 /// shallow tree where a single walk is cheaper than a diff and merge.
 ///
 /// The repository is read at one pinned head revision throughout, so a
-/// live writer cannot tear the refresh. Hard errors (an unreadable
+/// live writer cannot tear the refresh. A fallback head requires explicit
+/// authorization through [`refresh_parquet_export_with_policy`]. Hard errors (an unreadable
 /// store, unwritable output) abort; every content-level surprise —
 /// missing, foreign, or disagreeing files, a compacted-away stamped
 /// revision, rows that do not decode — resolves to
@@ -189,6 +192,39 @@ pub fn refresh_parquet_export_with_stats(
     options: &ParquetExportOptions,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<(ParquetRefresh, u64)> {
+    refresh_parquet_export_with_policy(
+        repository,
+        root_path,
+        depth,
+        output_directory,
+        options,
+        froe::writer::backup::SourceHeadPolicy::RequireNewest,
+        on_node,
+    )
+}
+
+/// Like [`refresh_parquet_export_with_stats`], accepting an explicit
+/// decision about an unresolved journal tip. Inspect the pinned
+/// [`Repository::head_journal_entry`] before allowing an older head.
+pub fn refresh_parquet_export_with_policy(
+    repository: &Repository,
+    root_path: &str,
+    depth: Option<usize>,
+    output_directory: &Path,
+    options: &ParquetExportOptions,
+    policy: froe::writer::backup::SourceHeadPolicy,
+    on_node: &mut dyn FnMut(u64),
+) -> froe::Result<(ParquetRefresh, u64)> {
+    if policy == froe::writer::backup::SourceHeadPolicy::RequireNewest
+        && repository.head_requires_confirmation()
+    {
+        return Err(froe::Error::InvalidFormat {
+            details: format!(
+                "refusing to refresh from older head {}",
+                repository.head_record_identifier()
+            ),
+        });
+    }
     create_export_directory(repository.directory(), output_directory)?;
     let _lock = lock_export_directory(output_directory)?;
     let validated = match validate(repository, output_directory, root_path, depth) {
@@ -434,7 +470,6 @@ mod tests {
     use crate::parquet::read_export_provenance;
     use froe::content::PropertyType;
     use froe::writer::record_writer::{ChildNodesToWrite, PropertyToWrite, PropertyValuesToWrite};
-    use froe::writer::store_writer::WritableRepository;
     use std::path::Path;
 
     #[test]
@@ -599,53 +634,6 @@ mod tests {
         }
         assert_eq!(node_rows(&output), node_rows(&reference));
         assert_eq!(property_rows(&output), property_rows(&reference));
-    }
-
-    #[test]
-    fn an_unchanged_head_reports_current() {
-        let directory = TestDirectory::new("unchanged");
-        populate_first(&directory.store());
-        let revision = full_export(
-            &directory.store(),
-            "/content",
-            None,
-            &directory.export(),
-            None,
-        );
-        let before = std::fs::read(directory.export().join("nodes.parquet")).expect("read");
-
-        assert_eq!(
-            refresh(&directory.store(), "/content", None, &directory.export()),
-            ParquetRefresh::Current { revision },
-        );
-        assert_eq!(
-            std::fs::read(directory.export().join("nodes.parquet")).expect("read"),
-            before,
-            "a current export is not rewritten"
-        );
-    }
-
-    #[test]
-    fn a_checkpoint_only_head_move_reports_current() {
-        let directory = TestDirectory::new("checkpoint-only");
-        populate_first(&directory.store());
-        full_export(
-            &directory.store(),
-            "/content",
-            None,
-            &directory.export(),
-            None,
-        );
-
-        let store = WritableRepository::open(&directory.store()).expect("open");
-        froe::writer::create_checkpoint(&store, 3_600_000, &[]).expect("checkpoint");
-        store.close().expect("close");
-        let revision = head_revision(&directory.store());
-        assert_eq!(
-            refresh(&directory.store(), "/content", None, &directory.export()),
-            ParquetRefresh::Current { revision },
-            "a checkpoint moves the head without touching the content tree"
-        );
     }
 
     #[test]

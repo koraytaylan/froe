@@ -111,15 +111,40 @@ pub(crate) fn report_cancelled(operation: &str, answer: PromptAnswer) {
     }
 }
 
+/// Translate the CLI opt-in once, before opening a copy or export source.
+pub(crate) fn source_head_policy(allow_older_head: bool) -> SourceHeadPolicy {
+    if allow_older_head {
+        SourceHeadPolicy::AllowOlder
+    } else {
+        SourceHeadPolicy::RequireNewest
+    }
+}
+
+fn permit_copy(snapshot: &CopySource, policy: SourceHeadPolicy, operation: &str) -> bool {
+    warn_if_older_head(snapshot.repository());
+    if policy == SourceHeadPolicy::RequireNewest
+        && snapshot.repository().head_requires_confirmation()
+    {
+        eprintln!(
+            "froe: {operation} refused. Use --allow-older-head to accept this older revision."
+        );
+        return false;
+    }
+    true
+}
+
 /// `froe backup`: copy the source repository's head into a target.
 pub(crate) fn run_backup(
     source: &Path,
     target: &Path,
+    policy: SourceHeadPolicy,
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
     let snapshot = CopySource::open_with_progress(source, &mut reporter.clone())?;
-    warn_if_older_head(snapshot.repository());
+    if !permit_copy(&snapshot, policy, "backup") {
+        return Ok(false);
+    }
     let revision = &snapshot.repository().head_journal_entry().revision_text;
     let answer = confirm(
         &format!(
@@ -134,11 +159,7 @@ pub(crate) fn run_backup(
         report_cancelled("backup", answer);
         return Ok(false);
     }
-    snapshot.backup_to_with_progress(
-        target,
-        SourceHeadPolicy::AllowOlder,
-        &mut reporter.clone(),
-    )?;
+    snapshot.backup_to_with_progress(target, policy, &mut reporter.clone())?;
     reporter.finish();
     println!(
         "backup complete: {} -> {} (source revision {revision})",
@@ -157,11 +178,7 @@ pub(crate) fn run_restore(
     reporter: &Reporter,
 ) -> froe::Result<bool> {
     let snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
-    warn_if_older_head(snapshot.repository());
-    if policy == SourceHeadPolicy::RequireNewest
-        && snapshot.repository().head_requires_confirmation()
-    {
-        eprintln!("froe: restore refused. Use --allow-older-head to accept this older revision.");
+    if !permit_copy(&snapshot, policy, "restore") {
         return Ok(false);
     }
     let revision = &snapshot.repository().head_journal_entry().revision_text;

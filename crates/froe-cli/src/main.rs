@@ -444,11 +444,13 @@ pub(crate) fn run_mutating_command(
         Command::Backup {
             source,
             target,
+            allow_older_head,
             yes,
         } => {
             if !mutation::run_backup(
                 &source,
                 &target,
+                mutation::source_head_policy(allow_older_head),
                 Confirmation::from_assume_yes_flag(yes),
                 reporter,
             )? {
@@ -464,11 +466,7 @@ pub(crate) fn run_mutating_command(
             if !mutation::run_restore(
                 &backup,
                 &target,
-                if allow_older_head {
-                    froe::writer::backup::SourceHeadPolicy::AllowOlder
-                } else {
-                    froe::writer::backup::SourceHeadPolicy::RequireNewest
-                },
+                mutation::source_head_policy(allow_older_head),
                 Confirmation::from_assume_yes_flag(yes),
                 reporter,
             )? {
