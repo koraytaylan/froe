@@ -62,7 +62,7 @@ fn name_bytes(name: &str) -> impl Iterator<Item = u8> + '_ {
             b't' => b'\t',
             b'r' => b'\r',
             b'u' => {
-                // The sole Unicode escape in the digest grammar is U+001F.
+                // The sole Unicode escape in digest paths is U+001F.
                 bytes.nth(3)?;
                 0x1f
             }
@@ -134,7 +134,7 @@ impl<B: BufRead> Comparison<B> {
         comparison.advance()?;
         if comparison.line() != strip_line_ending(FORMAT_HEADER).as_bytes() {
             return Err(Error::InvalidFormat {
-                details: "expected a format 2 baseline; regenerate it from the original store"
+                details: "expected a format 3 baseline. Regenerate it from the original store."
                     .to_owned(),
             });
         }
@@ -193,7 +193,7 @@ impl<B: BufRead> Comparison<B> {
 }
 
 /// Renders exactly as [`super::digest_repository_excluding`] and compares
-/// against a format 2 baseline in canonical traversal order. Retains at
+/// against a format 3 baseline in canonical traversal order. Retains at
 /// most `sample_limit` paths per category in addition to the current rows.
 /// An incompatible format or unordered baseline fails the comparison.
 pub fn compare_repository_digest(
@@ -227,17 +227,17 @@ mod tests {
     #[test]
     fn merge_follows_unescaped_depth_first_order_across_sections() {
         let old = concat!(
-            "#froe-digest\t2\r\n#excluded\t/skip\n/\n/a\n/a/x\n/a-b\n/",
+            "#froe-digest\t3\r\n#excluded\t/skip\n/\n/a\n/a/x\n/a-b\n/",
             "\\tname\n"
         );
         // A tab sorts ahead of 'a' before escaping. A reordered baseline
         // must not produce invented additions or removals.
         let mut invalid = Comparison::new(old.as_bytes(), 20).unwrap();
-        invalid.accept("#froe-digest\t2").unwrap();
+        invalid.accept("#froe-digest\t3").unwrap();
         assert!(invalid.finish().is_err());
 
-        let baseline = "#froe-digest\t2\r\n#excluded\t/skip\n/\n/\\tname\n/a\n/a/x\n/a-b\n#super-root\n#checkpoint/b";
-        let current = "#froe-digest\t2\n/\n/\\tname\n/a\n/a/y\n/a-b\tx=Long:1\n#super-root\n#checkpoint/a\n#checkpoint/b\n";
+        let baseline = "#froe-digest\t3\r\n#excluded\t/skip\n/\n/\\tname\n/a\n/a/x\n/a-b\n#super-root\n#checkpoint/b";
+        let current = "#froe-digest\t3\n/\n/\\tname\n/a\n/a/y\n/a-b\tx=Long:1\n#super-root\n#checkpoint/a\n#checkpoint/b\n";
         let mut comparison = Comparison::new(baseline.as_bytes(), 20).unwrap();
         for row in current.lines() {
             comparison.accept(row).unwrap();
@@ -267,7 +267,8 @@ mod tests {
     }
 
     #[test]
-    fn unversioned_baselines_are_refused() {
+    fn incompatible_baselines_are_refused() {
         assert!(Comparison::new(&b"/\n#super-root\n"[..], 20).is_err());
+        assert!(Comparison::new(&b"#froe-digest\t2\n/\n#super-root\n"[..], 20).is_err());
     }
 }

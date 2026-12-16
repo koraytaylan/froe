@@ -1,4 +1,4 @@
-use super::{compare_digests, escape, parse_digest};
+use super::{compare_digests, escape, parse_digest, push_escaped};
 
 #[test]
 fn escaping_is_unambiguous_for_every_reserved_byte() {
@@ -17,6 +17,17 @@ fn escaping_is_unambiguous_for_every_reserved_byte() {
     // The forging case: a literal backslash-t must not decode as a tab,
     // which is exactly what escaping the backslash first prevents.
     assert_ne!(escape("a\\tb"), escape("a\tb"));
+}
+
+#[test]
+fn property_name_escaping_distinguishes_equals_from_a_literal_escape() {
+    let mut equals = String::new();
+    push_escaped(&mut equals, "a=b", true);
+    assert_eq!(equals, r"a\u003db");
+
+    let mut backslash = String::new();
+    push_escaped(&mut backslash, r"a\u003db", true);
+    assert_eq!(backslash, r"a\\u003db");
 }
 
 #[test]
@@ -207,7 +218,7 @@ fn exclude_subtree_matches_unescaped_node_names_with_backslashes() {
     assert!(summary.is_clean());
     let text = String::from_utf8(rendered).expect("utf-8 digest");
     assert!(
-        text.starts_with("#froe-digest\t2\n#excluded\t/foo\\\\bar\n"),
+        text.starts_with("#froe-digest\t3\n#excluded\t/foo\\\\bar\n"),
         "{text}"
     );
     assert!(text.contains("\n/keep\t"), "{text}");
@@ -299,7 +310,7 @@ fn exclude_subtree_normalizes_prefixes_deduplicates_header_and_supports_root_exc
     assert!(summary.is_clean());
     let text = String::from_utf8(rendered).expect("utf-8 digest");
     assert!(
-        text.starts_with("#froe-digest\t2\n#excluded\t/foo\\\\bar\t/oak:index\n"),
+        text.starts_with("#froe-digest\t3\n#excluded\t/foo\\\\bar\t/oak:index\n"),
         "normalized, sorted, deduplicated header expected: {text}"
     );
     assert!(text.contains("\n/keep\t"), "{text}");
@@ -316,7 +327,7 @@ fn exclude_subtree_normalizes_prefixes_deduplicates_header_and_supports_root_exc
     assert!(root_summary.is_clean());
     let root_text = String::from_utf8(root_excluded).expect("utf-8 digest");
     assert!(
-        root_text.starts_with("#froe-digest\t2\n#excluded\t/\n"),
+        root_text.starts_with("#froe-digest\t3\n#excluded\t/\n"),
         "{root_text}"
     );
     assert!(root_text.contains("#super-root"), "{root_text}");
@@ -438,7 +449,7 @@ fn exclude_property_skips_decoding_oversized_string_and_counts_excluded() {
     let text = String::from_utf8(excluded_out).expect("utf-8 digest");
     assert_eq!(
         text,
-        "#froe-digest\t2\n#excluded-properties\t:count_\t:huge\n\
+        "#froe-digest\t3\n#excluded-properties\t:count_\t:huge\n\
          /\n\
          /content\tjcr:mixinTypes=Name[1]:mix:referenceable\tjcr:primaryType=Name:nt:unstructured\tkeep=String:still-here\n\
          #super-root\n"
@@ -460,7 +471,7 @@ fn exclude_property_skips_decoding_oversized_string_and_counts_excluded() {
     let jcr_text = String::from_utf8(jcr_excluded_out).expect("utf-8 digest");
     assert_eq!(
         jcr_text,
-        "#froe-digest\t2\n#excluded-properties\t:\tjcr:\n\
+        "#froe-digest\t3\n#excluded-properties\t:\tjcr:\n\
          /\n\
          /content\tkeep=String:still-here\n\
          #super-root\n"

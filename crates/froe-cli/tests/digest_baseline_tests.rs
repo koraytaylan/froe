@@ -91,7 +91,7 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
     commit_revision(
         &store_path,
         "before_only",
-        &[("prop", PropertyType::String, "v1")],
+        &[("key", PropertyType::String, "part=String:end")],
     );
 
     let baseline_path = directory.path.join("before.digest");
@@ -135,12 +135,15 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
         same_stderr.contains("content is identical to the baseline"),
         "missing identical report:\n{same_stderr}"
     );
+    assert!(
+        String::from_utf8_lossy(&same.stdout).contains("\n/shared\tkey=String:part=String:end\n")
+    );
 
-    // Mutate store and compare against baseline while writing to --output.
+    // These property spellings collided in format 2.
     commit_revision(
         &store_path,
         "after_only",
-        &[("prop", PropertyType::String, "v2")],
+        &[("key=String:part", PropertyType::String, "end")],
     );
     let after_path = directory.path.join("after.digest");
     let diff = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
@@ -161,6 +164,10 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
     assert!(diff.stdout.is_empty(), "--output must keep stdout empty");
     let after_text = std::fs::read_to_string(&after_path).expect("read after digest");
     assert!(after_text.contains("/after_only\n"), "{after_text}");
+    assert!(
+        after_text.contains("\n/shared\tkey\\u003dString:part=String:end\n"),
+        "{after_text}"
+    );
 
     let diff_stderr = String::from_utf8_lossy(&diff.stderr);
     assert!(
@@ -179,6 +186,39 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
 }
 
 #[test]
+fn the_cli_refuses_a_format_2_baseline_before_writing_output() {
+    let directory = TestDirectory::new("format");
+    let store = directory.path.join("store");
+    std::fs::create_dir(&store).unwrap();
+    commit_revision(&store, "existing", &[]);
+    let baseline = directory.path.join("before");
+    std::fs::write(
+        &baseline,
+        b"#froe-digest\t2\n/\n/existing\n/shared\n#super-root\n",
+    )
+    .unwrap();
+
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .arg("digest")
+        .arg(&store)
+        .arg("--baseline")
+        .arg(&baseline)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(
+        result.stdout.is_empty(),
+        "unexpected digest output: {:?}",
+        result.stdout
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("expected a format 3 baseline. Regenerate it from the original store."),
+        "{stderr}"
+    );
+}
+
+#[test]
 fn a_comparison_never_replaces_its_baseline_or_a_hard_link() {
     let directory = TestDirectory::new("alias");
     let store = directory.path.join("store");
@@ -186,7 +226,7 @@ fn a_comparison_never_replaces_its_baseline_or_a_hard_link() {
     commit_revision(&store, "new", &[]);
     let baseline = directory.path.join("before");
     let alias = directory.path.join("alias");
-    let original = b"#froe-digest\t2\n/\n/old\n#super-root\n";
+    let original = b"#froe-digest\t3\n/\n/old\n#super-root\n";
     std::fs::write(&baseline, original).unwrap();
     std::fs::hard_link(&baseline, &alias).unwrap();
     for path in [&baseline, &alias] {
@@ -214,7 +254,7 @@ fn the_cli_counts_all_changes_and_limits_examples_per_category() {
     std::fs::create_dir(&store).unwrap();
     commit_revision(&store, "new", &[]);
     let baseline = directory.path.join("before");
-    let mut rows = String::from("#froe-digest\t2\n/\n");
+    let mut rows = String::from("#froe-digest\t3\n/\n");
     for item in 0..1000 {
         writeln!(rows, "/old{item:03}\ttitle=String:removed").unwrap();
     }

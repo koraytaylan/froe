@@ -389,8 +389,9 @@ What each line covers, and why:
 - **No identity**: record, segment and stable identifiers are all absent,
   because compaction legitimately changes every one of them. What survives
   compaction is exactly what this renders.
-- **Type and arity are explicit.** `tags=String[]:a` and `tags=String:a` are
-  different lines. Arity is invisible to a check that only resolves records.
+- **Property names, types and arities are explicit.** Format 3 escapes `=`
+  in property names as `\u003d`. `tags=String[1]:a` holds an array with one
+  value, and `tags=String:a` holds a scalar.
 - **Binaries are content**: `<declared>/<read>@<crc32>` over the streamed
   bytes, so a changed, truncated or reordered binary is a changed line.
 - **Lookup probes.** Oak reaches a child or property two ways — enumeration,
@@ -408,7 +409,8 @@ What each line covers, and why:
 
 `froe digest --baseline <file>` does the same comparison outside the suite and
 exits non-zero on a difference, which is how an operator answers "did this
-maintenance change my content?".
+maintenance change my content?". Rerun `generate` if the interop baseline
+was recorded in an earlier digest format.
 
 ### What the digest does not prove
 

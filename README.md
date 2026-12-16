@@ -196,9 +196,10 @@ $ froe compact /path/to/segmentstore --yes
 $ froe digest /path/to/segmentstore --baseline before.digest --output after.digest
 ```
 
-Digest format 2 starts with a `#froe-digest` line and records each array's
-length. For example, `String[0]:` is empty and `String[1]:` holds one empty
-string. Regenerate older baselines from the original store before maintenance.
+Digest format 3 starts with a `#froe-digest` line and escapes `=` in property
+names as `\u003d`. It records each array's length, so `String[0]:` is empty
+and `String[1]:` holds one empty string. Baseline comparison requires format 3.
+Regenerate older baselines from the original store before maintenance.
 
 Keep `--output` separate from `--baseline`. Froe refuses aliases of the baseline, including hard links.
 Comparison reads the baseline in the order froe wrote it. It reports exact

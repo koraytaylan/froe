@@ -145,9 +145,10 @@ impl DigestSummary {
 /// <path>\t<name>=<Type>[2]:<value>\x1F<value>\t<name>=<Type>:<value>
 /// ```
 ///
-/// Properties are separated by tabs and multiple values by `\x1F`, with
-/// those bytes — and backslash, newline and carriage return — escaped
-/// inside names and values, so the grammar survives any content.
+/// Properties are separated by tabs and multiple values by `\x1F`. Names
+/// and values escape those bytes, backslashes, newlines and carriage returns.
+/// Property names also escape `=` as `\u003d`, so the first literal `=` in
+/// a property field separates the name from the type.
 ///
 /// Binary values render as `<length>/<bytes read>@<crc32>` over their content, so a
 /// binary that changed is a changed line rather than an unchanged record
@@ -206,7 +207,7 @@ pub fn digest_repository_excluding<Output: Write + ?Sized>(
 mod comparison;
 pub use comparison::{DigestReport, PathSample, compare_repository_digest};
 
-const FORMAT_HEADER: &str = "#froe-digest\t2\n";
+const FORMAT_HEADER: &str = "#froe-digest\t3\n";
 
 fn render_digest(
     repository: &Repository,
@@ -500,7 +501,7 @@ impl Renderer<'_> {
         for property in &properties {
             summary.properties += 1;
             line.push('\t');
-            line.push_str(&escape(&property.name));
+            push_escaped(&mut line, &property.name, true);
             line.push('=');
             line.push_str(property.property_type.jcr_name());
             let values = match &property.values {
@@ -615,17 +616,21 @@ fn display_path(path: &str) -> String {
     }
 }
 
-/// Escapes the bytes the line grammar reserves, so any name or value can
-/// appear in it. The escape character itself is escaped first, which is
-/// what makes the encoding unambiguous.
+/// Escapes a path component, exclusion prefix or property value.
 fn escape(text: &str) -> String {
-    if !text
-        .chars()
-        .any(|character| matches!(character, '\\' | '\t' | '\n' | '\r' | '\u{1F}'))
-    {
-        return text.to_owned();
+    let mut escaped = String::with_capacity(text.len());
+    push_escaped(&mut escaped, text, false);
+    escaped
+}
+
+/// Escapes backslashes and the delimiters reserved for this field.
+fn push_escaped(escaped: &mut String, text: &str, property_name: bool) {
+    if !text.bytes().any(|byte| {
+        matches!(byte, b'\\' | b'\t' | b'\n' | b'\r' | 0x1f) || (property_name && byte == b'=')
+    }) {
+        escaped.push_str(text);
+        return;
     }
-    let mut escaped = String::with_capacity(text.len() + 8);
     for character in text.chars() {
         match character {
             '\\' => escaped.push_str("\\\\"),
@@ -633,10 +638,10 @@ fn escape(text: &str) -> String {
             '\n' => escaped.push_str("\\n"),
             '\r' => escaped.push_str("\\r"),
             '\u{1F}' => escaped.push_str("\\u001f"),
+            '=' if property_name => escaped.push_str("\\u003d"),
             other => escaped.push(other),
         }
     }
-    escaped
 }
 
 fn split_digest_line(line: &str) -> (&str, &str) {
@@ -694,8 +699,8 @@ fn record_mismatch_line(
 
 /// Tees a digest stream to an inner writer while comparing it line-by-line
 /// against a baseline reader in arbitrary path order. Memory grows with
-/// unmatched rows and differences. For canonical digests and a bounded
-/// report use [`compare_repository_digest`].
+/// unmatched rows and differences. For version validation of a baseline
+/// against a repository and a bounded report, use [`compare_repository_digest`].
 ///
 /// Identical lines encountered in lockstep are discarded immediately without
 /// retaining either line; only unmatched lines remain in `pending_baseline`
@@ -884,6 +889,9 @@ impl DigestDifference {
 }
 
 /// Compares two digests, reporting the paths that differ.
+///
+/// Headers participate as ordinary rows. To validate a baseline against
+/// the current digest format before comparing, use [`compare_repository_digest`].
 #[must_use]
 pub fn compare_digests(baseline: &str, current: &str) -> DigestDifference {
     let baseline_nodes = parse_digest(baseline);

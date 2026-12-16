@@ -634,7 +634,7 @@ fn the_property_exclusion_header_names_the_prefixes_and_parses_as_a_line() {
     let prefixes = vec![":count_".to_owned(), ":stat_".to_owned()];
     let (digest, _) = digest_excluding_properties(&directory.path, &prefixes);
     assert!(
-        digest.starts_with("#froe-digest\t2\n#excluded-properties\t:count_\t:stat_\n"),
+        digest.starts_with("#froe-digest\t3\n#excluded-properties\t:count_\t:stat_\n"),
         "sorted, tab-separated, after the version — {digest}"
     );
     let parsed = parse_digest(&digest);
