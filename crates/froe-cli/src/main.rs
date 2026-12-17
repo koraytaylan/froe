@@ -171,8 +171,61 @@ pub(crate) fn run(command: Command, reporter: &Reporter) -> froe::Result<ExitCod
             &flags,
             reporter,
         )),
-        other => run_inspection_command(other, reporter),
+        other => run_content_command(other, reporter),
     }
+}
+
+fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<ExitCode> {
+    match command {
+        Command::Node {
+            repository,
+            path,
+            limit,
+        } => {
+            if !content_display::print_node(&open_repository(&repository, reporter)?, &path, limit)?
+            {
+                eprintln!("froe: no node at {}", output::sanitize_terminal_text(&path));
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        Command::Get {
+            repository,
+            target,
+            depth,
+            checkpoint,
+            revision,
+        } => {
+            let source = match (checkpoint, revision) {
+                (Some(name), _) => content_display::ReadSource::Checkpoint(name),
+                (None, Some(revision)) => content_display::ReadSource::Revision(revision),
+                (None, None) => content_display::ReadSource::Head,
+            };
+            return content_display::print_get(
+                &open_repository(&repository, reporter)?,
+                target.parts(),
+                depth,
+                &source,
+            );
+        }
+        Command::Tree {
+            repository,
+            path,
+            depth,
+            limit,
+        } => {
+            if !content_display::print_tree(
+                &open_repository(&repository, reporter)?,
+                &path,
+                depth,
+                limit,
+            )? {
+                eprintln!("froe: no node at {}", output::sanitize_terminal_text(&path));
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+        other => return run_inspection_command(other, reporter),
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The read-only commands that print what the store already holds.
@@ -214,42 +267,6 @@ pub(crate) fn run_inspection_command(
                 &open_repository(&repository, reporter)?,
                 &archives,
             )?;
-        }
-        Command::Node { repository, path } => {
-            if !content_display::print_node(&open_repository(&repository, reporter)?, &path)? {
-                eprintln!("froe: no node at {}", output::sanitize_terminal_text(&path));
-                return Ok(ExitCode::FAILURE);
-            }
-        }
-        Command::Get {
-            repository,
-            target,
-            depth,
-            checkpoint,
-            revision,
-        } => {
-            let source = match (checkpoint, revision) {
-                (Some(name), _) => content_display::ReadSource::Checkpoint(name),
-                (None, Some(revision)) => content_display::ReadSource::Revision(revision),
-                (None, None) => content_display::ReadSource::Head,
-            };
-            return content_display::print_get(
-                &open_repository(&repository, reporter)?,
-                target.parts(),
-                depth,
-                &source,
-            );
-        }
-        Command::Tree {
-            repository,
-            path,
-            depth,
-        } => {
-            if !content_display::print_tree(&open_repository(&repository, reporter)?, &path, depth)?
-            {
-                eprintln!("froe: no node at {}", output::sanitize_terminal_text(&path));
-                return Ok(ExitCode::FAILURE);
-            }
         }
         Command::Checkpoints { repository } => {
             inspection::print_checkpoints(&open_repository(&repository, reporter)?)?;

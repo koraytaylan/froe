@@ -166,8 +166,8 @@ introduction above):
 | `froe segments REPOSITORY` | Every segment with kind, size, and generation data. |
 | `froe segment REPOSITORY UUID [--hex]` | One segment's summary, or an Oak-compatible `SegmentDump` header, record table, and raw-byte dump that remains available after structural parse failure. |
 | `froe debug REPOSITORY dataNNNNNa.tar…` | Current-head super-root attribution plus one graph row per active-archive segment, with default 250,000 attribution-row, 64-MiB text, 100,000,000-work-unit, 250,000-child-per-node, 16-MiB stored-name-per-node, 250,000-pending-node, 250,000-graph-row, and 1,000,000-graph-edge bounds; each archive argument performs a separate bounded traversal. |
-| `froe node REPOSITORY PATH` | One node: record identifiers, typed properties, children. |
-| `froe tree REPOSITORY [PATH] [--depth N]` | Indented content tree with primary types. |
+| `froe node REPOSITORY PATH [--limit N]` | Record identifiers, typed properties and at most N children when limited. |
+| `froe tree REPOSITORY [PATH] [--depth N] [--limit N]` | Depth-first tree with primary types. The limit counts the root. |
 | `froe checkpoints REPOSITORY` | Checkpoint names with creation and expiry times. |
 | `froe export REPOSITORY [--path P] [--depth N] [--format json-lines\|parquet] [--output FILE\|DIRECTORY]` | Export the subtree as JSON lines (default) or Parquet tables. With an older journal head, an existing Parquet table requires `--allow-older-head` even with `--full`. Parquet refresh verifies table schemas before reuse and limits the revision diff to the exported path and depth. Progress is reported unless the export streams to a terminal's standard output. |
 | `froe check REPOSITORY [--path P]… [--binaries] [--revisions N] [--strict]` | Each path’s newest good revision. Strict mode requires all requested paths at the complete journal tip. |

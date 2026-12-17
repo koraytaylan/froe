@@ -118,6 +118,9 @@ pub(crate) enum Command {
         repository: PathBuf,
         /// The content path, for example /content/dam.
         path: String,
+        /// Show at most this many children. Zero shows properties only.
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Print one node, or one property, in the typed JSON form `froe apply`
     /// accepts (read-only).
@@ -225,6 +228,9 @@ pub(crate) enum Command {
         /// How many levels below the starting node to show.
         #[arg(long, default_value_t = 2)]
         depth: usize,
+        /// Stop after this many nodes in depth-first order, including the root.
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Answer a JCR-SQL2, SQL or XPath query as Oak 1.90.0 answers an admin
     /// session (read-only).

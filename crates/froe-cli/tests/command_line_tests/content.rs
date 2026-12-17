@@ -450,3 +450,27 @@ pub(crate) fn tree_refuses_cyclic_content() {
         "expected cycle error, got stderr: {stderr}"
     );
 }
+
+#[test]
+fn inspection_limits_stop_in_document_order() {
+    let store = store("inspection-limits");
+    let inspect = |command: &str, limit: &str| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .arg(command)
+            .arg(&store.path)
+            .args(["/content", "--limit", limit])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(inspect("tree", "0"), "");
+    assert_eq!(
+        inspect("tree", "2"),
+        "/content  [nt:folder]\n  page  [nt:unstructured]\n"
+    );
+    let properties = inspect("node", "0");
+    assert!(properties.contains("nt:folder"));
+    assert!(!properties.contains("child "));
+    assert!(inspect("node", "1").starts_with(&format!("{properties}child             page  ")));
+}

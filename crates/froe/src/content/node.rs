@@ -227,12 +227,24 @@ impl<'provider> NodeState<'provider> {
 
     /// All child nodes with their names, in storage order.
     pub fn child_node_entries(&self) -> Result<Vec<(String, NodeState<'provider>)>> {
+        self.children()?.collect()
+    }
+
+    /// Streams children in storage order, stopping at the first read error.
+    /// Dropping the iterator skips the rest of the map without decoding it.
+    pub fn children(
+        &self,
+    ) -> Result<impl Iterator<Item = Result<(String, NodeState<'provider>)>> + use<'provider>> {
         let mut cursor = self.child_node_cursor()?;
-        let mut entries = Vec::new();
-        while let Some(entry) = cursor.next_entry()? {
-            entries.push(entry);
-        }
-        Ok(entries)
+        let mut failed = false;
+        Ok(std::iter::from_fn(move || {
+            if failed {
+                return None;
+            }
+            let entry = cursor.next_entry();
+            failed = entry.is_err();
+            entry.transpose()
+        }))
     }
 
     pub(crate) fn child_node_cursor(&self) -> Result<ChildNodeEntries<'provider>> {

@@ -1,7 +1,6 @@
 //! Content commands: showing single nodes and trees.
 
 use froe::content::PropertyValues;
-use froe::content::node::NodeState;
 use froe::content::path::normalized_path;
 use froe::content::property::PropertyValue;
 use froe::journal::parse_record_identifier_text;
@@ -15,7 +14,11 @@ use std::process::ExitCode;
 use crate::output::sanitize_terminal_text;
 
 /// `froe node`: one node's properties and child names.
-pub(crate) fn print_node(repository: &Repository, path: &str) -> froe::Result<bool> {
+pub(crate) fn print_node(
+    repository: &Repository,
+    path: &str,
+    limit: Option<usize>,
+) -> froe::Result<bool> {
     let Some(node) = repository.node_at_path(path)? else {
         return Ok(false);
     };
@@ -38,7 +41,11 @@ pub(crate) fn print_node(repository: &Repository, path: &str) -> froe::Result<bo
             render_values(&property.values),
         );
     }
-    for (name, child) in node.child_node_entries()? {
+    if limit == Some(0) {
+        return Ok(true);
+    }
+    for entry in node.children()?.take(limit.unwrap_or(usize::MAX)) {
+        let (name, child) = entry?;
         println!(
             "child             {}  {}",
             sanitize_terminal_text(&name),
@@ -53,73 +60,64 @@ pub(crate) fn print_node(repository: &Repository, path: &str) -> froe::Result<bo
 /// `--depth` over a deep tree cannot overflow the stack and a corrupt
 /// cyclic pointer returns `Error::InvalidFormat` instead of looping,
 /// while legitimate shared subtrees (DAGs) still render normally.
-pub(crate) fn print_tree(repository: &Repository, path: &str, depth: usize) -> froe::Result<bool> {
-    enum TreeStep<'provider> {
-        Visit {
-            node: NodeState<'provider>,
-            name: String,
-            level: usize,
-        },
-        Leave {
-            record: froe::segment::record::RecordIdentifier,
-        },
-    }
-
+pub(crate) fn print_tree(
+    repository: &Repository,
+    path: &str,
+    depth: usize,
+    limit: Option<usize>,
+) -> froe::Result<bool> {
     let Some(root) = repository.node_at_path(path)? else {
         return Ok(false);
     };
 
-    let mut stack = vec![TreeStep::Visit {
-        node: root,
-        name: normalized_path(path),
-        level: 0,
-    }];
+    let mut stack = Vec::new();
     let mut ancestors = std::collections::HashSet::new();
-    while let Some(step) = stack.pop() {
-        match step {
-            TreeStep::Leave { record } => {
-                ancestors.remove(&record);
-            }
-            TreeStep::Visit { node, name, level } => {
-                let record = node.record_identifier();
-                if !ancestors.insert(record) {
-                    return Err(froe::Error::InvalidFormat {
-                        details: format!(
-                            "the node at {} is its own ancestor, so the tree cannot be \
-                             rendered; this is corruption, not deep content",
-                            sanitize_terminal_text(&name)
-                        ),
-                    });
-                }
-                stack.push(TreeStep::Leave { record });
-
-                let primary_type =
-                    node.property("jcr:primaryType")?
-                        .and_then(|property| match property.values {
-                            PropertyValues::Single(PropertyValue::Name(name)) => Some(name),
-                            _ => None,
-                        });
-                let indentation = level * 2;
-                let display_name = sanitize_terminal_text(&name);
-                match primary_type {
-                    Some(primary_type) => println!(
-                        "{:indentation$}{display_name}  [{}]",
-                        "",
-                        sanitize_terminal_text(&primary_type)
-                    ),
-                    None => println!("{:indentation$}{display_name}", ""),
-                }
-                if level < depth {
-                    for (child_name, child) in node.child_node_entries()?.into_iter().rev() {
-                        stack.push(TreeStep::Visit {
-                            node: child,
-                            name: child_name,
-                            level: level + 1,
-                        });
-                    }
-                }
-            }
+    let mut current = (normalized_path(path), root);
+    for remaining in (0..limit.unwrap_or(usize::MAX)).rev() {
+        let (name, node) = current;
+        let record = node.record_identifier();
+        if !ancestors.insert(record) {
+            return Err(froe::Error::InvalidFormat {
+                details: format!(
+                    "the node at {} is its own ancestor, so the tree cannot be \
+                     rendered; this is corruption, not deep content",
+                    sanitize_terminal_text(&name)
+                ),
+            });
         }
+        let level = stack.len();
+        let indentation = level * 2;
+        let display_name = sanitize_terminal_text(&name);
+        match node
+            .property("jcr:primaryType")?
+            .map(|property| property.values)
+        {
+            Some(PropertyValues::Single(PropertyValue::Name(primary_type))) => println!(
+                "{:indentation$}{display_name}  [{}]",
+                "",
+                sanitize_terminal_text(&primary_type)
+            ),
+            _ => println!("{:indentation$}{display_name}", ""),
+        }
+        if remaining == 0 {
+            break;
+        }
+        if level < depth {
+            stack.push((record, node.children()?));
+        } else {
+            ancestors.remove(&record);
+        }
+        // Only ancestors whose children are still being read stay live.
+        current = loop {
+            let Some((parent, siblings)) = stack.last_mut() else {
+                return Ok(true);
+            };
+            if let Some(child) = siblings.next() {
+                break child?;
+            }
+            ancestors.remove(parent);
+            stack.pop();
+        };
     }
     Ok(true)
 }

@@ -277,7 +277,8 @@ $ cargo build --release
 
 # Read-only — safe against a live repository:
 $ target/release/froe summary /path/to/segmentstore
-$ target/release/froe tree /path/to/segmentstore /content --depth 2
+$ target/release/froe tree /path/to/segmentstore /content --depth 2 --limit 100
+$ target/release/froe node /path/to/segmentstore /content --limit 10
 $ target/release/froe export /path/to/segmentstore --path /content --output content.jsonl
 $ target/release/froe export /path/to/segmentstore --path /content --format parquet --output ./export
 $ target/release/froe check /path/to/segmentstore
