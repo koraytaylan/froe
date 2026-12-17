@@ -17,6 +17,7 @@
 //! shift distances to five bits — the shift becomes `29`, re-reading the
 //! hash's top bits. Both quirks are load-bearing and reproduced here.
 
+pub(crate) mod canonical;
 pub(crate) mod compare;
 pub(crate) mod raw;
 

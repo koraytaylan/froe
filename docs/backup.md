@@ -44,7 +44,10 @@ The comparison runs under the destination lock before writable startup.
 
 Verification costs a read of the snapshot and the relevant target archives.
 It checks shared subtrees once, uses a heap stack to detect cycles and
-compares binary data in 4 KiB chunks. Memory for matching nodes grows with
+compares binary data in 4 KiB chunks. When child maps share storage order,
+froe checks bucket placement and stored hashes as it walks the destination.
+Unusual layouts or reordered names fall back to individual lookups.
+Memory for matching nodes grows with
 distinct source nodes and pending child references. Archive validation
 tracks distinct segments and checks one archive at a time. It does not
 certify unrelated historical archives or the external blob store.

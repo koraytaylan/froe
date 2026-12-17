@@ -11,11 +11,15 @@ use super::{
     Error, HashSet, NodeState, ProgressObserver, Repository, Result, SegmentProvider, Step,
     WorkUnit, source_head_generation,
 };
-use crate::content::node::{ChildNodeEntry, PropertyValues};
-use crate::content::property::PropertyValue;
+use crate::content::list::uncounted_list_entries;
+use crate::content::map::canonical;
+use crate::content::node::PropertyValues;
+use crate::content::property::{PropertyValue, read_property_value};
+use crate::content::template::{ChildNodeArity, Template};
 use crate::content::value::{BinaryValue, read_binary_stream};
 use crate::packed_records::SegmentInterner;
 use crate::progress::{count, observe};
+use crate::segment::RecordIdentifier;
 use crate::writer::compaction::{COPIED_NODE_REPORT_STRIDE, RewrittenNodes};
 use crate::writer::store_writer::certify_active_archive;
 
@@ -106,10 +110,6 @@ fn equal_trees(
     target: &Repository,
     observer: &mut dyn ProgressObserver,
 ) -> Result<bool> {
-    enum Visit {
-        Enter(u64, u64),
-        Finish(u64, u64),
-    }
     let mut segments = SegmentInterner::new();
     let mut verified = RewrittenNodes::new();
     let mut ancestors = HashSet::new();
@@ -146,65 +146,140 @@ fn equal_trees(
         pending.push(Visit::Finish(original, copy));
         let original = source.node(segments.unpack(original));
         let copy = target.node(segments.unpack(copy));
-        if !equal_node(original, copy)? {
+        let original_template = original.template()?;
+        let copy_template = copy.template()?;
+        if !equal_node(original, copy, &original_template, &copy_template)?
+            || !queue_children(
+                original,
+                copy,
+                &original_template.child_arity,
+                &copy_template.child_arity,
+                &mut segments,
+                &mut pending,
+            )?
+        {
             return Ok(false);
-        }
-        // A rewrite can change map layout and enumeration order.
-        let mut children = original.child_node_entries()?;
-        let mut copied = copy.child_node_entries()?;
-        if children.len() != copied.len() {
-            return Ok(false);
-        }
-        children.sort_by(|left, right| left.0.cmp(&right.0));
-        copied.sort_by(|left, right| left.0.cmp(&right.0));
-        if !children_resolve(copy, &copied)? {
-            return Ok(false);
-        }
-        for ((name, child), (copied_name, copied_child)) in children.into_iter().zip(copied) {
-            if name != copied_name {
-                return Ok(false);
-            }
-            pending.push(Visit::Enter(
-                segments.pack(child.record_identifier()),
-                segments.pack(copied_child.record_identifier()),
-            ));
         }
     }
     observer.step_advanced(count(verified.len));
     Ok(true)
 }
 
-/// Enumeration alone misses stale hashes. Oak can store a lone surrogate
-/// as '?' while hashing its original UTF-16 unit (see `crate::java_name`).
-/// The copier rebuilds that map from the decoded keys. Only accept the
-/// destination when its sorted entries already resolve by those names.
-fn children_resolve(parent: NodeState<'_>, children: &[ChildNodeEntry<'_>]) -> Result<bool> {
-    if parent.child_node_count()? != count(children.len())
-        || children.windows(2).any(|pair| pair[0].0 == pair[1].0)
-    {
+enum Visit {
+    Enter(u64, u64),
+    Finish(u64, u64),
+}
+
+fn queue_children(
+    source: NodeState<'_>,
+    target: NodeState<'_>,
+    source_arity: &ChildNodeArity,
+    target_arity: &ChildNodeArity,
+    segments: &mut SegmentInterner,
+    pending: &mut Vec<Visit>,
+) -> Result<bool> {
+    let start = pending.len();
+    let mut enqueue = |source, target| {
+        pending.push(Visit::Enter(segments.pack(source), segments.pack(target)));
+    };
+    match (source_arity, target_arity) {
+        (ChildNodeArity::Zero, ChildNodeArity::Zero) => return Ok(true),
+        (ChildNodeArity::One { child_name }, ChildNodeArity::One { child_name: other }) => {
+            if child_name != other {
+                return Ok(false);
+            }
+            enqueue(
+                source.child_map_identifier()?,
+                target.child_map_identifier()?,
+            );
+            return Ok(true);
+        }
+        (ChildNodeArity::Many, ChildNodeArity::Many) => {
+            let mut original = source.child_node_cursor()?;
+            let resolved = canonical::visit_entries(
+                target.provider(),
+                target.child_map_identifier()?,
+                |name, value| {
+                    let Some((original_name, child)) = original.next_entry()? else {
+                        return Ok(false);
+                    };
+                    if name != original_name {
+                        return Ok(false);
+                    }
+                    enqueue(child.record_identifier(), value);
+                    Ok(true)
+                },
+            )?;
+            if resolved {
+                return Ok(original.next_entry()?.is_none()
+                    && target.child_node_count()? == count(pending.len() - start));
+            }
+        }
+        _ => {}
+    }
+    // Rewrites can normalize stale hashes and reorder the source. A diff or
+    // an unusual trie layout also needs the reader's actual lookup semantics.
+    pending.truncate(start);
+    match_children_by_name(source, target, |original, copy| {
+        pending.push(Visit::Enter(segments.pack(original), segments.pack(copy)));
+    })
+}
+
+fn match_children_by_name(
+    source: NodeState<'_>,
+    target: NodeState<'_>,
+    mut enqueue: impl FnMut(RecordIdentifier, RecordIdentifier),
+) -> Result<bool> {
+    let mut entries = std::collections::HashMap::new();
+    let mut original = source.child_node_cursor()?;
+    while let Some((name, child)) = original.next_entry()? {
+        if entries.insert(name, child.record_identifier()).is_some() {
+            return Ok(false);
+        }
+    }
+    let mut copied = target.child_node_cursor()?;
+    if copied.remaining_declared() != count(entries.len()) {
         return Ok(false);
     }
-    for (name, child) in children {
-        if parent
-            .child_node(name)?
+    while let Some((name, child)) = copied.next_entry()? {
+        let Some(original) = entries.remove(&name) else {
+            return Ok(false);
+        };
+        if target
+            .child_node(&name)?
             .map(|node| node.record_identifier())
             != Some(child.record_identifier())
         {
             return Ok(false);
         }
+        enqueue(original, child.record_identifier());
     }
-    Ok(true)
+    Ok(entries.is_empty())
 }
 
-fn equal_node(source: NodeState<'_>, target: NodeState<'_>) -> Result<bool> {
-    let original = source.template()?;
-    let copy = target.template()?;
+fn equal_node(
+    source: NodeState<'_>,
+    target: NodeState<'_>,
+    original: &Template,
+    copy: &Template,
+) -> Result<bool> {
     if source.stable_identifier_bytes()? != target.stable_identifier_bytes()?
         || original.primary_type != copy.primary_type
         || original.has_mixin_types != copy.has_mixin_types
         || original.mixin_types != copy.mixin_types
     {
         return Ok(false);
+    }
+    if original.properties.is_empty() && copy.properties.is_empty() {
+        return Ok(true);
+    }
+    if original.properties == copy.properties
+        && original
+            .properties
+            .iter()
+            .all(|property| !property.is_multiple)
+    {
+        return equal_scalar_properties(source, target, original, copy);
     }
     // Compare stored properties separately from the template head,
     // including ordinary properties named jcr:primaryType or jcr:mixinTypes.
@@ -235,6 +310,42 @@ fn equal_node(source: NodeState<'_>, target: NodeState<'_>) -> Result<bool> {
                 return Ok(false);
             }
         }
+    }
+    Ok(true)
+}
+
+/// The copier normally retains the property slot order. Compare scalar values
+/// directly from their lists, reusing the result for adjacent references to the
+/// same pair of records interpreted under the same property type.
+fn equal_scalar_properties(
+    source: NodeState<'_>,
+    target: NodeState<'_>,
+    original: &Template,
+    copy: &Template,
+) -> Result<bool> {
+    let size = count(original.properties.len());
+    let left = uncounted_list_entries(
+        source.provider(),
+        source.property_list_identifier(original)?,
+        size,
+    )?;
+    let right = uncounted_list_entries(
+        target.provider(),
+        target.property_list_identifier(copy)?,
+        size,
+    )?;
+    let mut previous = None;
+    for ((left, right), slot) in left.into_iter().zip(right).zip(&original.properties) {
+        let pair = (left, right, slot.property_type);
+        if previous == Some(pair) {
+            continue;
+        }
+        let value = read_property_value(source.provider(), left, slot.property_type)?;
+        let other = read_property_value(target.provider(), right, slot.property_type)?;
+        if !equal_value(source, target, &value, &other)? {
+            return Ok(false);
+        }
+        previous = Some(pair);
     }
     Ok(true)
 }
@@ -468,6 +579,10 @@ mod tests {
         assert!(!resolves(&stale.path));
         backup(&stale.path, &normalized.path).expect("copy using decoded names");
         assert!(resolves(&normalized.path));
+        assert_eq!(
+            run_backup(&stale.path, &normalized.path),
+            BackupOutcome::Unchanged
+        );
         assert_eq!(
             run_backup(&normalized.path, &stale.path),
             BackupOutcome::Copied

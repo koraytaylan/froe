@@ -305,6 +305,56 @@ fn a_map_record_already_handled_in_the_same_enumeration_is_not_walked_again() {
 }
 
 #[test]
+fn canonical_map_visit_requires_correct_bucket_hash_and_strict_collision_order() {
+    let segment = data_segment_identifier(1);
+    let bucket = map_entry_hash("Aa") >> 27;
+    let make_branch = |bucket: u32, leaf| {
+        let mut branch = 33u32.to_be_bytes().to_vec();
+        branch.extend_from_slice(&(1u32 << bucket).to_be_bytes());
+        branch.extend_from_slice(&identifier_bytes(leaf));
+        branch
+    };
+    let mut provider = MemorySegmentProvider::default();
+    provider.insert(
+        segment,
+        synthetic_data_segment(
+            &[],
+            &[
+                (1, 4, small_string_record("Aa")),
+                (2, 4, small_string_record("BB")),
+                (3, 4, small_string_record("child")),
+                (10, 0, leaf_record(1, &[("Aa", 1, 5), ("BB", 2, 6)])),
+                (11, 0, leaf_record(1, &[("Aa", 1, 5), ("BB", 1, 6)])),
+                (12, 0, leaf_record(1, &[("Aa", 2, 5), ("BB", 1, 6)])),
+                (13, 0, leaf_record(1, &[("Aa", 3, 5)])),
+                (20, 1, make_branch(bucket, 10)),
+                (21, 1, make_branch(bucket ^ 1, 10)),
+                (22, 1, make_branch(bucket, 11)),
+                (23, 1, make_branch(bucket, 12)),
+                (24, 1, make_branch(bucket, 13)),
+            ],
+        ),
+    );
+    let map = |number| RecordIdentifier::new(segment, number);
+    let mut names = Vec::new();
+    assert!(
+        super::canonical::visit_entries(&provider, map(20), |name, value| {
+            assert_eq!(map_entry(&provider, map(20), name)?, Some(value));
+            names.push(name.to_owned());
+            Ok(true)
+        })
+        .expect("valid branch")
+    );
+    assert_eq!(names, ["Aa", "BB"]);
+    for record in 21..=24 {
+        assert!(
+            !super::canonical::visit_entries(&provider, map(record), |_, _| Ok(true))
+                .expect("readable branch")
+        );
+    }
+}
+
+#[test]
 fn colliding_hashes_resolve_by_name_within_a_leaf() {
     // "Aa", "BB", "AaAa", and "BBBB" all pairwise collide in Java's
     // string hash (and therefore in the scrambled map hash), driving

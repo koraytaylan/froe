@@ -639,7 +639,7 @@ impl<'provider> NodeState<'provider> {
 
     /// The record identifier of the property value list: slot 2 without
     /// children, slot 3 with children.
-    fn property_list_identifier(&self, template: &Template) -> Result<RecordIdentifier> {
+    pub(crate) fn property_list_identifier(&self, template: &Template) -> Result<RecordIdentifier> {
         if template.properties.is_empty() {
             return Err(Error::InvalidFormat {
                 details: format!(
