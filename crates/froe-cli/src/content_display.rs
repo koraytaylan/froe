@@ -6,7 +6,8 @@ use froe::content::property::PropertyValue;
 use froe::journal::parse_record_identifier_text;
 use froe::store::Repository;
 use froe::writer::content_edit::{
-    ContentPath, node_at, node_spec, print_node_spec, print_property, typed_property,
+    ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_property,
+    typed_property,
 };
 use froe_export::json::append_json_values;
 use std::process::ExitCode;
@@ -176,14 +177,18 @@ pub(crate) fn print_get(
     let Some(node) = node_at(root, &node_path)? else {
         return Ok(refuse(&format!("no node at {node_path}")));
     };
-    match property_name {
-        None => println!("{}", print_node_spec(&node_spec(&node, depth)?)),
+    let line = match property_name {
+        None => print_node_spec(&node_spec(&node, depth)?),
         Some(name) => match node.property(name)? {
-            Some(property) if !name.starts_with(':') => {
-                println!("{}", print_property(&typed_property(property)));
-            }
+            Some(property) if !name.starts_with(':') => print_property(&typed_property(property)),
             _ => return Ok(refuse(&format!("no property {name} at {node_path}"))),
         },
+    };
+    if line.len() > MAXIMUM_LINE_BYTES {
+        return Ok(refuse(&format!(
+            "snapshot exceeds the edit format limit of {MAXIMUM_LINE_BYTES} bytes per line. Reduce --depth or read individual nodes and properties"
+        )));
     }
+    println!("{line}");
     Ok(ExitCode::SUCCESS)
 }

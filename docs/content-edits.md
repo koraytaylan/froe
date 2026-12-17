@@ -55,6 +55,12 @@ unlisted children in storage order. Keep that JSON key order when reusing
 the snapshot with `add-node`. A missing node, property or checkpoint exits
 with status 1 and a message on standard error.
 
+A snapshot must fit the edit reader’s 256 JSON nesting levels and 64 MiB
+line limit. Each child adds two levels. Arrays and binary descriptors
+need extra levels. If the result is too deep or large, `get` exits 1
+before printing it. Reduce `--depth` and read deeper subtrees separately.
+Leave room for the operation and path when adding them to the line.
+
 ## Writing: `froe apply` and the one-shot commands
 
 Every writing command takes the repository lock, so the repository must be

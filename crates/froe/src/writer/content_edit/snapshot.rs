@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 
+use super::format::MAXIMUM_NESTING_DEPTH;
 use super::tree::{CHILD_ORDER, ordered_children};
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
@@ -106,7 +107,43 @@ fn names_of(property: &PropertyState) -> Option<Vec<String>> {
         .collect()
 }
 
-const MAX_NODE_SPEC_DEPTH: usize = 256;
+// Each child is a field in a nested "children" object. The root node
+// and an add-node operation both start at JSON depth zero.
+const CHILD_DEPTH: usize = 2;
+
+fn too_deep(depth: usize) -> Error {
+    Error::InvalidFormat {
+        details: format!(
+            "node at depth {depth} exceeds the edit format limit of {MAXIMUM_NESTING_DEPTH} JSON levels. Reduce --depth or read this subtree separately"
+        ),
+    }
+}
+
+/// Check the fields actually present. A leaf with only a primary type fits
+/// deeper than one with a list of binary descriptors.
+fn check_field_depth(spec: &NodeSpec, depth: usize) -> Result<()> {
+    let remaining = MAXIMUM_NESTING_DEPTH - depth * CHILD_DEPTH;
+    if remaining >= 5 {
+        return Ok(());
+    }
+    if (remaining == 0 && spec.primary_type.is_some()) || (remaining < 2 && !spec.mixins.is_empty())
+    {
+        return Err(too_deep(depth));
+    }
+    for (_, property) in &spec.properties {
+        // properties -> name -> value(s) -> optional array element ->
+        // optional field of the binary descriptor.
+        let populated = !property.values().is_empty();
+        let levels = 3
+            + usize::from(populated && property.is_multiple())
+            + usize::from(populated && property.property_type() == PropertyType::Binary);
+        if levels > remaining {
+            return Err(too_deep(depth));
+        }
+    }
+    Ok(())
+}
+
 const MAX_NODE_SPEC_VISITS: usize = 1_000_000;
 
 /// Reads a node into the edit model, with its children `depth` levels
@@ -124,12 +161,8 @@ fn node_spec_bounded(
     current_depth: usize,
     visits: &mut usize,
 ) -> Result<NodeSpec> {
-    if current_depth >= MAX_NODE_SPEC_DEPTH {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "node snapshot traversal exceeds maximum depth of {MAX_NODE_SPEC_DEPTH}"
-            ),
-        });
+    if current_depth > MAXIMUM_NESTING_DEPTH / CHILD_DEPTH {
+        return Err(too_deep(current_depth));
     }
     *visits += 1;
     if *visits > MAX_NODE_SPEC_VISITS {
@@ -189,6 +222,7 @@ fn node_spec_inner(
                 .push((property.name.clone(), typed_property(property))),
         }
     }
+    check_field_depth(&spec, current_depth)?;
     if remaining_depth > 0 {
         let mut entries = node.child_node_entries()?;
         if let Some(order) = order {
@@ -440,6 +474,60 @@ mod tests {
         let order = clone.property(":childOrder").unwrap().unwrap();
         assert_eq!(super::names_of(&order).unwrap(), ["z", "a", "unlisted"]);
         assert_eq!(node_spec(&clone, 1).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn snapshots_respect_the_edit_parsers_actual_nesting_limit() {
+        // Exercise both recursive readers on a stack sized for debug builds.
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(|| {
+                let mut writer = new_writer();
+                let binary = writer.write_binary_content(b"data").unwrap();
+                let mut child = writer
+                    .write_node(
+                        Some("nt:unstructured"),
+                        &[],
+                        &ChildNodesToWrite::Zero,
+                        &[PropertyToWrite {
+                            name: "files".into(),
+                            property_type: PropertyType::Binary,
+                            values: PropertyValuesToWrite::Multiple(vec![binary]),
+                        }],
+                    )
+                    .unwrap();
+                let mut chain = vec![child];
+                for _ in 0..130 {
+                    child = writer
+                        .write_node(
+                            Some("nt:unstructured"),
+                            &[],
+                            &ChildNodesToWrite::One {
+                                name: "x".into(),
+                                node: child,
+                            },
+                            &[],
+                        )
+                        .unwrap();
+                    chain.push(child);
+                }
+                let store = writer.finish().unwrap();
+                let read = |height, depth| node_spec(&NodeState::new(&store, chain[height]), depth);
+                for (height, depth) in [(125, usize::MAX), (130, 127)] {
+                    let snapshot = read(height, depth).unwrap();
+                    assert_eq!(
+                        parse_node_spec(&print_node_spec(&snapshot)).unwrap(),
+                        snapshot
+                    );
+                }
+                for (height, depth) in [(126, usize::MAX), (130, 128)] {
+                    let error = read(height, depth).unwrap_err();
+                    assert!(error.to_string().contains("Reduce --depth"));
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 
     #[test]
