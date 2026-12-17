@@ -1,6 +1,10 @@
 //! A bounded JSON reader: numbers keep their text, objects their key order.
 
+use std::collections::HashSet;
+
 use super::{Decoded, FormatProblem, Located, MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH};
+
+const LINEAR_KEY_LIMIT: usize = 8;
 
 /// A parsed JSON value. Numbers keep their text so a LONG is read exactly;
 /// objects keep their key order, which is a node's child order.
@@ -220,6 +224,7 @@ impl Reader<'_> {
     fn object(&mut self, depth: usize) -> Decoded<Json> {
         self.at += 1;
         let mut entries: Vec<(String, Json)> = Vec::new();
+        let mut keys = None;
         self.skip_whitespace();
         if self.bytes.get(self.at) == Some(&b'}') {
             self.at += 1;
@@ -233,7 +238,20 @@ impl Reader<'_> {
             let key = self.string()?;
             self.expect(b':', "expected ':'")?;
             let value = self.value(depth + 1)?;
-            if entries.iter().any(|(existing, _)| *existing == key) {
+            // Small objects can scan their entries without allocating a key index.
+            if entries.len() == LINEAR_KEY_LIMIT {
+                keys = Some(
+                    entries
+                        .iter()
+                        .map(|(key, _)| key.clone())
+                        .collect::<HashSet<_>>(),
+                );
+            }
+            let duplicate = match &mut keys {
+                Some(keys) => !keys.insert(key.clone()),
+                None => entries.iter().any(|(existing, _)| *existing == key),
+            };
+            if duplicate {
                 return Err(Located::at("", FormatProblem::DuplicateKey(key)));
             }
             entries.push((key, value));
@@ -265,4 +283,36 @@ pub(super) fn parse_json(text: &str) -> Decoded<Json> {
         return Err(reader.malformed("trailing content after the value"));
     }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::{FormatProblem, Json, parse_json};
+
+    #[test]
+    fn wide_objects_preserve_order_and_reject_escaped_duplicates() {
+        const WIDTH: usize = 100_000;
+
+        let mut text = String::from("{");
+        for index in (0..WIDTH).rev() {
+            write!(text, "\"key{index:06}\":null,").unwrap();
+        }
+        text.pop();
+        text.push('}');
+
+        let Json::Object(entries) = parse_json(&text).unwrap() else {
+            panic!("expected an object");
+        };
+        assert_eq!(entries.len(), WIDTH);
+        for ((key, _), index) in entries.iter().zip((0..WIDTH).rev()) {
+            assert_eq!(key, &format!("key{index:06}"));
+        }
+
+        text.pop();
+        text.push_str(r#", "\u006bey099999": null}"#);
+        let error = parse_json(&text).unwrap_err();
+        assert!(matches!(error.problem, FormatProblem::DuplicateKey(key) if key == "key099999"));
+    }
 }
