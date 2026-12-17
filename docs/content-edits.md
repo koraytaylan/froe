@@ -49,7 +49,10 @@ The path is resolved one segment at a time, so a read costs in proportion
 to the path's depth, not the store's size. Binaries are printed as
 `{"record":…,"length":…}` references, never as content. Hidden
 (`:`-prefixed) properties and children are Oak's bookkeeping and are left
-out; `froe node` shows them. A missing node, property or checkpoint exits
+out. `froe node` shows them. When including children, `get` uses
+`:childOrder` to emit visible children in their declared order, followed by
+unlisted children in storage order. Keep that JSON key order when reusing
+the snapshot with `add-node`. A missing node, property or checkpoint exits
 with status 1 and a message on standard error.
 
 ## Writing: `froe apply` and the one-shot commands

@@ -70,7 +70,7 @@ use crate::writer::content_edit::version::CheckedInPolicy;
 
 pub(crate) use binary::{BinaryFiles, create_binaries, uses_external_blob_store};
 pub(crate) use blob_id_tracker::track_blob_identifiers;
-pub(crate) use child_order::append_to_child_order_of_root_write;
+pub(crate) use child_order::{append_to_child_order_of_root_write, ordered_children};
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
 pub use data_store::{DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions};
 pub(crate) use data_store::{

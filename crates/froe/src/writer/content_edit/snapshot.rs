@@ -11,6 +11,8 @@
 
 use std::collections::HashSet;
 
+use super::tree::{CHILD_ORDER, ordered_children};
+
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
 use crate::content::property::{PropertyType, PropertyValue};
 use crate::content::value::BinaryValue;
@@ -157,7 +159,14 @@ fn node_spec_inner(
     visits: &mut usize,
 ) -> Result<NodeSpec> {
     let mut spec = NodeSpec::default();
+    let mut order = None;
     for property in node.properties()? {
+        if remaining_depth > 0
+            && property.name == CHILD_ORDER
+            && matches!(property.values, PropertyValues::Multiple(_))
+        {
+            order = names_of(&property);
+        }
         if property.name.starts_with(':') {
             continue;
         }
@@ -181,7 +190,11 @@ fn node_spec_inner(
         }
     }
     if remaining_depth > 0 {
-        for (name, child) in node.child_node_entries()? {
+        let mut entries = node.child_node_entries()?;
+        if let Some(order) = order {
+            entries = ordered_children(&order, entries, |(name, _)| name);
+        }
+        for (name, child) in entries {
             if !name.starts_with(':') {
                 spec.children.push((
                     name,
@@ -396,6 +409,37 @@ mod tests {
 
         let printed = print_node_spec(&deep);
         assert_eq!(parse_node_spec(&printed).unwrap(), deep);
+    }
+
+    #[test]
+    fn snapshot_reapplies_visible_children_in_declared_order() {
+        use crate::writer::content_edit::fixture::{Node, apply, node, standard_types, store};
+
+        let leaf = || Node::typed("nt:unstructured");
+        let parent = leaf()
+            .names(":childOrder", &["z", ":hidden", "missing", "a", "z"])
+            .child("a", leaf().string("label", "first"))
+            .child("z", leaf().string("label", "last"))
+            .child(":hidden", leaf())
+            .child("unlisted", leaf());
+        let (mut segments, head) = store(&standard_types(), vec![("source", parent)]);
+        let source = node(&segments, head, "/source").unwrap();
+        let snapshot = node_spec(&source, 1).unwrap();
+        assert_eq!(
+            snapshot
+                .children
+                .iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>(),
+            ["z", "a", "unlisted"]
+        );
+        let json = print_node_spec(&snapshot);
+        let edit = format!(r#"{{"op":"add-node","path":"/clone",{}"#, &json[1..]);
+        let written = apply(&mut segments, head, &[&edit]).unwrap().unwrap();
+        let clone = node(&segments, written.head, "/clone").unwrap();
+        let order = clone.property(":childOrder").unwrap().unwrap();
+        assert_eq!(super::names_of(&order).unwrap(), ["z", "a", "unlisted"]);
+        assert_eq!(node_spec(&clone, 1).unwrap(), snapshot);
     }
 
     #[test]

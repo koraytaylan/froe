@@ -210,10 +210,22 @@ pub(crate) fn start_child_order(
 /// `all`, in list order and each once, then the rest of `all` in its
 /// order.
 pub(crate) fn ordered_child_names(order: &[String], all: Vec<String>) -> Vec<String> {
+    ordered_children(order, all, String::as_str)
+}
+
+/// Reorder entries along with their names, without looking up each child again.
+pub(crate) fn ordered_children<T>(
+    order: &[String],
+    all: Vec<T>,
+    name: impl Fn(&T) -> &str,
+) -> Vec<T> {
+    if order.is_empty() || all.len() < 2 {
+        return all;
+    }
     let mut head: HashMap<&str, usize> = HashMap::with_capacity(all.len());
     let mut next = vec![usize::MAX; all.len()];
-    for (index, name) in all.iter().enumerate().rev() {
-        if let Some(previous) = head.insert(name.as_str(), index) {
+    for (index, entry) in all.iter().enumerate().rev() {
+        if let Some(previous) = head.insert(name(entry), index) {
             next[index] = previous;
         }
     }
@@ -227,7 +239,7 @@ pub(crate) fn ordered_child_names(order: &[String], all: Vec<String>) -> Vec<Str
             }
         }
     }
-    let mut remaining: Vec<Option<String>> = all.into_iter().map(Some).collect();
+    let mut remaining: Vec<Option<T>> = all.into_iter().map(Some).collect();
     let mut names = Vec::with_capacity(remaining.len());
     for index in picked {
         names.extend(remaining[index].take());
