@@ -2,7 +2,7 @@
 //!
 //! A full export decodes the whole content tree; a refresh decodes the
 //! affected nodes or subtrees since the export was taken. For a large,
-//! shallow export with few properties, it can replace the whole scope
+//! shallow export, it can replace the whole scope
 //! as one range, skipping both the diff and merge. The mechanism:
 //!
 //! 1. **Lock.** The output directory's advisory lock
@@ -21,7 +21,7 @@
 //!    scope) or must wait for an explicit rebuild.
 //! 3. **Diff.** The store's head is pinned once
 //!    ([`Repository::head_record_identifier`]), so a live repository
-//!    cannot tear the refresh. The [revision diff](diff_export_paths)
+//!    cannot tear the refresh. The [revision diff](diff_export_paths_until)
 //!    yields changed paths within the stamped depth limit. It prunes unchanged
 //!    subtrees by record identifier and folds each difference into a dirty
 //!    range as it arrives.
@@ -65,7 +65,7 @@ use froe::content::node::NodeState;
 use froe::progress::DiscardedProgress;
 use froe::segment::record::RecordIdentifier;
 use froe::store::Repository;
-use froe::tooling::diff::{NodeDifference, PathDifference, diff_export_paths};
+use froe::tooling::diff::{NodeDifference, PathDifference, diff_export_paths_until};
 
 use crate::export::{ExportSink, ExportedNode, export_node};
 use crate::output_file::{
@@ -84,6 +84,8 @@ mod equivalence;
 #[cfg(test)]
 mod head_tests;
 mod merge;
+mod plan;
+use plan::replacement_ranges;
 mod ranges;
 #[cfg(test)]
 mod test_support;
@@ -323,50 +325,6 @@ pub fn refresh_parquet_export_with_checks(
     )
 }
 
-/// Plan one complete replacement or fold the diff directly into dirty
-/// ranges, without retaining the (potentially much larger) change set.
-fn replacement_ranges(
-    repository: &Repository,
-    validated: &ValidatedBase,
-) -> froe::Result<Vec<DirtyRange>> {
-    #[cfg(test)]
-    head_tests::RANGE_PLANS.set(head_tests::RANGE_PLANS.get() + 1);
-    let provenance = &validated.provenance;
-    let depth = provenance.depth_limit();
-    let whole_scope = validated.prefer_whole_scope(repository)?;
-    let complete = || DirtyRange {
-        path: provenance.root_path().to_owned(),
-        subtree: true,
-        replacement: Replacement::ReExport { depth },
-    };
-    if whole_scope && depth.is_none() && !validated.may_have_inline_binaries() {
-        return Ok(vec![complete()]);
-    }
-    // A changed record can reflect only descendants outside the depth
-    // limit or new inline bytes of the same length. Confirm a visible
-    // change before replacing a wide projection.
-    let mut ranges = Vec::new();
-    let previous = froe::journal::parse_record_identifier_text(provenance.revision())
-        .expect("validated revision");
-    diff_export_paths(
-        repository,
-        previous,
-        provenance.root_path(),
-        depth,
-        &mut |difference| {
-            if whole_scope {
-                if ranges.is_empty() {
-                    ranges.push(complete());
-                }
-            } else if let Some(range) = dirty_range_for(difference, provenance.root_path(), depth) {
-                ranges.push(range);
-            }
-        },
-    )?;
-    normalize_dirty_ranges(&mut ranges);
-    Ok(ranges)
-}
-
 /// Export, merge if necessary, and swap under the same export lock.
 /// Keep the validated readers open from inspection through the merge.
 fn apply_ranges(
@@ -594,7 +552,9 @@ mod tests {
         let mut entries = Vec::new();
         let mut first = None;
         revise(&store, |writer| {
-            let shared = writer.leaf(&[]);
+            let title = writer.property("title", PropertyType::String, "original");
+            let status = writer.property("status", PropertyType::String, "published");
+            let shared = writer.leaf(&[title, status]);
             entries = (0..4096).map(|i| (format!("item{i}"), shared)).collect();
             let folder = writer.node(&[], &ChildNodesToWrite::Many(entries.clone()));
             first = Some(folder);
@@ -614,7 +574,9 @@ mod tests {
             // the exported rows and both footers should stay untouched.
             revise(&store, |writer| {
                 let deep = writer.leaf(&[]);
-                entries[45].1 = writer.child("outside", deep, &[]);
+                let title = writer.property("title", PropertyType::String, "original");
+                let status = writer.property("status", PropertyType::String, "published");
+                entries[45].1 = writer.child("outside", deep, &[title, status]);
                 let folder = writer.node(&[], &ChildNodesToWrite::Many(entries.clone()));
                 writer.child("folder", folder, &[])
             });

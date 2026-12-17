@@ -7,6 +7,7 @@
 //! divergent spine, exactly as Oak's stable-identifier diff does.
 
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 
 use crate::content::node::{ChildNodeEntry, NodeState, PropertyState, PropertyValues};
 use crate::content::provider::SegmentProvider;
@@ -259,21 +260,34 @@ pub fn diff_revisions_visiting_paths_with_depth_limit(
         },
         observer,
         &mut |_| Ok(()),
-        &mut DiffVisitor::Paths(emit),
+        &mut DiffVisitor::Paths(&mut |difference| {
+            emit(difference);
+            ControlFlow::Continue(())
+        }),
     )?;
     Ok(())
 }
 
 enum DiffVisitor<'emit> {
     Nodes(&'emit mut dyn FnMut(NodeDifference)),
-    Paths(&'emit mut dyn FnMut(PathDifference)),
+    Paths(&'emit mut dyn FnMut(PathDifference) -> ControlFlow<()>),
+    Stopped,
 }
 
 impl DiffVisitor<'_> {
     fn emit_node(&mut self, difference: NodeDifference) {
         match self {
             Self::Nodes(emit) => emit(difference),
-            Self::Paths(emit) => emit(PathDifference::Node(difference)),
+            Self::Paths(_) => self.emit_path(PathDifference::Node(difference)),
+            Self::Stopped => {}
+        }
+    }
+
+    fn emit_path(&mut self, difference: PathDifference) {
+        if let Self::Paths(emit) = self
+            && emit(difference).is_break()
+        {
+            *self = Self::Stopped;
         }
     }
 }
@@ -328,6 +342,22 @@ pub fn diff_export_paths(
     path: &str,
     depth_limit: Option<usize>,
     emit: &mut dyn FnMut(PathDifference),
+) -> Result<()> {
+    diff_export_paths_until(repository, before, path, depth_limit, &mut |difference| {
+        emit(difference);
+        ControlFlow::Continue(())
+    })
+}
+
+/// Like [`diff_export_paths`], but a caller that has decided to replace
+/// the entire projection can stop at the first sufficient change.
+/// After [`ControlFlow::Break`] the remaining subtrees are not checked.
+pub fn diff_export_paths_until(
+    repository: &Repository,
+    before: RecordIdentifier,
+    path: &str,
+    depth_limit: Option<usize>,
+    emit: &mut dyn FnMut(PathDifference) -> ControlFlow<()>,
 ) -> Result<()> {
     // A permissive open may have followed links. Retain the directory
     // diff's regular-file checks for these callers.
@@ -515,6 +545,9 @@ fn diff_nodes<'provider>(
     }];
 
     while let Some(work) = stack.pop() {
+        if matches!(visitor, DiffVisitor::Stopped) {
+            break;
+        }
         let (before, after, path, remaining_depth) = match work {
             DiffWork::Leave(pair) => {
                 ancestors.remove(&pair);
@@ -564,6 +597,9 @@ fn diff_nodes<'provider>(
                     &path,
                     &mut |difference| visitor.emit_node(difference),
                 )?;
+                if matches!(visitor, DiffVisitor::Stopped) {
+                    break;
+                }
                 stack.push(DiffWork::Leave(pair));
                 if remaining_depth == Some(0) {
                     continue;
@@ -582,11 +618,9 @@ fn diff_nodes<'provider>(
                         stack.extend(children.into_iter().rev());
                     }
                     None => {
-                        if let DiffVisitor::Paths(emit) = visitor {
-                            emit(PathDifference::SubtreeChanged {
-                                path: display_path(&path),
-                            });
-                        }
+                        visitor.emit_path(PathDifference::SubtreeChanged {
+                            path: display_path(&path),
+                        });
                     }
                 }
             }

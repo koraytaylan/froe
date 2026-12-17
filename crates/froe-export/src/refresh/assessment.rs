@@ -380,20 +380,18 @@ impl ValidatedBase {
         })
     }
 
-    /// For a wide, shallow, property-light export, comparing two child
-    /// maps and decoding *both* old tables costs more than walking one
-    /// map and writing the rows once. Restrict this estimate to large
-    /// bases with at most two property rows per node and at least 90%
-    /// of their rows directly under the export root.
+    /// For a wide base the merge decodes both old tables in addition
+    /// to walking both maps. More property rows make that merge more
+    /// expensive too. Estimate the shape independently of property count.
+    pub(crate) fn node_rows(&self) -> u64 {
+        self.base[0].metadata().file_metadata().num_rows().max(0) as u64
+    }
+
+    /// At least 90% of nodes are direct children of the exported root.
     pub(crate) fn prefer_whole_scope(&self, repository: &Repository) -> froe::Result<bool> {
         const MIN_CHILDREN: u64 = 4096;
-        let [nodes, properties] = &self.base;
-        let rows = nodes.metadata().file_metadata().num_rows();
-        let values = properties.metadata().file_metadata().num_rows();
-        if self.provenance.depth_limit() == Some(0)
-            || rows <= MIN_CHILDREN as i64
-            || values > rows.saturating_mul(2)
-        {
+        let rows = self.node_rows();
+        if self.provenance.depth_limit() == Some(0) || rows <= MIN_CHILDREN {
             return Ok(false);
         }
         let Some(revision) =
@@ -420,7 +418,7 @@ impl ValidatedBase {
             }
         }
         let children = old.child_node_count()?;
-        Ok(children >= MIN_CHILDREN && children >= rows as u64 - rows as u64 / 10)
+        Ok(children >= MIN_CHILDREN && children >= rows - rows / 10)
     }
 }
 

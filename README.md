@@ -407,8 +407,10 @@ unexpected columns require an explicit `--full` rebuild. If the source journal f
 either table already exists, pass `--allow-older-head` to authorize a
 refresh or a full rebuild. Normally froe compares the stamped revision to the head,
 skips unchanged subtrees and stops at the requested depth. For a wide,
-shallow tree with few properties, froe can instead rewrite the selected
-subtree directly. With a depth limit, it first checks for changes inside
+shallow tree, froe can instead rewrite the selected subtree directly.
+A diff also switches to a full rewrite when its range count reaches
+a quarter of the previous node count (at least 1,024 ranges) or its
+estimated range storage reaches 32 MiB. With a depth limit, it first checks for changes inside
 that limit so deeper edits leave the files untouched. When a comparison finds
 the exported rows unchanged, froe records the equivalent head in
 `.froe-parquet-equivalent-head` in the export directory. A repeat refresh
