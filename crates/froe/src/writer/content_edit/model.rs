@@ -541,6 +541,12 @@ impl TypedProperty {
         &self.values
     }
 
+    /// Appends to a NAMES property without rebuilding the preceding values.
+    pub(super) fn push_name(&mut self, name: String) {
+        assert!(self.multiple && self.property_type == PropertyType::Name);
+        self.values.push(TypedValue::Name(name));
+    }
+
     /// Whether the property is multi-valued (`["a"]` and `"a"` differ).
     #[must_use]
     pub fn is_multiple(&self) -> bool {

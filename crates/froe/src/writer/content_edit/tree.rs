@@ -51,7 +51,7 @@ mod structure_tests;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
@@ -192,6 +192,8 @@ pub(crate) struct EditedNode {
     pub(crate) mixins: Option<Option<Vec<String>>>,
     /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
+    /// Membership index for in-place appends to a changed `:childOrder`.
+    pub(crate) child_order_index: Option<Box<child_order::ChildOrderIndex>>,
     /// Children the batch entered, added or removed.
     pub(crate) children: EditedChildren,
 }
@@ -780,15 +782,21 @@ pub(crate) fn present_child_names(
     node: &EditedNode,
 ) -> Result<Vec<String>> {
     let mut names = Vec::new();
+    let mut in_base = HashSet::new();
     if let Some(base) = node.base {
         for (name, _) in NodeState::new(provider, base).child_node_entries()? {
-            if !matches!(node.children.get(&name), Some(EditedChild::Removed)) {
-                names.push(name);
+            match node.children.get_key_value(&name) {
+                Some((_, EditedChild::Removed)) => continue,
+                Some((key, EditedChild::Present(_))) => {
+                    in_base.insert(key.as_str());
+                }
+                None => {}
             }
+            names.push(name);
         }
     }
     for (name, child) in &node.children {
-        if matches!(child, EditedChild::Present(_)) && !names.contains(name) {
+        if matches!(child, EditedChild::Present(_)) && !in_base.contains(name.as_str()) {
             names.push(name.clone());
         }
     }
@@ -847,6 +855,9 @@ pub(crate) fn set_property(
         node.properties.remove(name);
     } else {
         node.properties.insert(name.to_owned(), value);
+    }
+    if name == CHILD_ORDER {
+        node.child_order_index = child_order::ChildOrderIndex::for_parent(node, base.as_ref());
     }
     Ok(existed)
 }

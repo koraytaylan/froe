@@ -12,7 +12,7 @@ use crate::hashing::{compare_utf16_strings, map_entry_hash};
 use crate::java_hash::spread_hash;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::fixture::{Node, apply, node, operations, standard_types, store};
-use crate::writer::content_edit::model::save_segments;
+use crate::writer::content_edit::model::{ContentPath, NodeSpec, Operation, save_segments};
 use crate::writer::content_edit::node_types::value_text;
 use crate::writer::content_edit::problem::{EditError, EditProblem};
 use crate::writer::content_edit::tree::EditTree;
@@ -55,6 +55,129 @@ fn content() -> (MemorySegments, RecordIdentifier) {
                 .child("plain", plain),
         )],
     )
+}
+
+#[test]
+fn wide_nested_and_flat_adds_keep_their_order_across_root_flushes() {
+    const WIDTH: u32 = 4096;
+    let names: Vec<_> = (0..WIDTH).rev().map(|i| format!("n{i}")).collect();
+    let leaf = NodeSpec {
+        primary_type: Some("nt:folder".to_owned()),
+        ..NodeSpec::default()
+    };
+    let (store, head) = content();
+    let mut tree = EditTree::new(&store, head).unwrap();
+    let nested = ContentPath::parse("/content/nested").unwrap();
+    let add = Operation::AddNode {
+        path: nested.clone(),
+        node: NodeSpec {
+            primary_type: Some("nt:unstructured".to_owned()),
+            children: names
+                .iter()
+                .map(|name| (name.clone(), leaf.clone()))
+                .collect(),
+            ..NodeSpec::default()
+        },
+    };
+    tree.apply(0, &add).unwrap();
+    assert_eq!(tree.child_names(&nested).unwrap(), names);
+    // Parent creation, type and empty order, then child creation, order
+    // append and primary type per sibling, including across update.limit.
+    let limit = super::session_builder::UPDATE_LIMIT + 1;
+    assert_eq!(tree.session.flushes(), (3 + 3 * WIDTH) / limit);
+    assert_eq!(tree.session.update_count(), (3 + 3 * WIDTH) % limit);
+
+    let flat = ContentPath::parse("/content/unlisted").unwrap();
+    for (i, name) in names.iter().enumerate() {
+        tree.apply(
+            i + 1,
+            &Operation::AddNode {
+                path: flat.child(name).unwrap(),
+                node: leaf.clone(),
+            },
+        )
+        .unwrap();
+    }
+    let mut expected = vec!["p".to_owned()];
+    expected.extend(names);
+    assert_eq!(tree.child_order_at(&flat).unwrap(), Some(expected));
+    assert_eq!(tree.session.flushes(), (3 + 6 * WIDTH) / limit);
+    assert_eq!(tree.session.update_count(), (3 + 6 * WIDTH) % limit);
+}
+
+#[test]
+fn a_duplicate_nested_child_is_refused_at_its_full_path() {
+    let (store, head) = content();
+    let add = Operation::AddNode {
+        path: ContentPath::parse("/content/nested").unwrap(),
+        node: NodeSpec {
+            primary_type: Some("nt:unstructured".to_owned()),
+            children: ["a", "b", "a"]
+                .into_iter()
+                .map(|name| {
+                    (
+                        name.to_owned(),
+                        NodeSpec {
+                            primary_type: Some("nt:folder".to_owned()),
+                            ..NodeSpec::default()
+                        },
+                    )
+                })
+                .collect(),
+            ..NodeSpec::default()
+        },
+    };
+    assert!(matches!(
+        EditTree::resolve(&store, head, &[add]),
+        Err(EditError::Refused {
+            problem: EditProblem::NodeExists { path },
+            ..
+        }) if path == "/content/nested/a"
+    ));
+}
+
+#[test]
+fn an_append_moves_all_stale_occurrences_and_preserves_other_duplicates() {
+    let (store, head) = store(
+        &standard_types(),
+        vec![(
+            "content",
+            Node::typed("nt:unstructured").names(":childOrder", &["b", "p", "b", "p"]),
+        )],
+    );
+    let ops = operations(&[
+        r#"{"op":"add-node","path":"/content/a","primaryType":"nt:folder"}"#,
+        r#"{"op":"add-node","path":"/content/b","primaryType":"nt:folder"}"#,
+        r#"{"op":"add-node","path":"/content/c","primaryType":"nt:folder"}"#,
+    ]);
+    let tree = EditTree::resolve(&store, head, &ops).unwrap();
+    let path = ContentPath::parse("/content").unwrap();
+    assert_eq!(
+        tree.child_order_at(&path).unwrap().unwrap(),
+        ["p", "p", "a", "b", "c"]
+    );
+}
+
+#[test]
+fn restoring_the_stored_order_clears_the_property_change() {
+    let (store, head) = store(
+        &standard_types(),
+        vec![(
+            "content",
+            Node::typed("nt:unstructured")
+                .child("a", Node::typed("nt:folder"))
+                .child("b", Node::typed("nt:folder"))
+                .ordered(),
+        )],
+    );
+    let ops = operations(&[
+        r#"{"op":"remove-node","path":"/content/b"}"#,
+        r#"{"op":"add-node","path":"/content/b","primaryType":"nt:folder"}"#,
+    ]);
+    let mut tree = EditTree::resolve(&store, head, &ops).unwrap();
+    let path = ContentPath::parse("/content").unwrap();
+    let parent = tree.existing_node_mut(&path).unwrap();
+    assert!(!parent.properties.contains_key(":childOrder"));
 }
 
 fn texts(

@@ -31,18 +31,16 @@ use super::{
 /// any other type lists nothing — the node still has orderable children
 /// (`hasOrderableChildren` asks only whether the property exists), so its
 /// child order is the builder's.
-fn listed_names(property: &TypedProperty) -> Vec<String> {
-    if !property.is_multiple() || property.property_type() != PropertyType::Name {
-        return Vec::new();
-    }
-    property
-        .values()
-        .iter()
-        .filter_map(|value| match value {
-            TypedValue::Name(name) => Some(name.clone()),
-            _ => None,
-        })
-        .collect()
+fn listed_names(property: &TypedProperty) -> impl Iterator<Item = String> {
+    let values = if property.is_multiple() && property.property_type() == PropertyType::Name {
+        property.values()
+    } else {
+        &[]
+    };
+    values.iter().filter_map(|value| match value {
+        TypedValue::Name(name) => Some(name.clone()),
+        _ => None,
+    })
 }
 
 /// The names of a `:childOrder` as `AbstractMutableTree.addChild` and
@@ -154,6 +152,49 @@ pub(crate) fn remove_from_child_order(
     Ok(())
 }
 
+/// Index of an overlay NAMES order, kept in step by `set_property` and
+/// `try_append`. A stored order can list absent children, even repeatedly,
+/// so a new child need not be new to the list.
+#[derive(Clone, Debug)]
+pub(crate) struct ChildOrderIndex {
+    listed: HashSet<String>,
+    base_len: Option<usize>,
+}
+
+impl ChildOrderIndex {
+    pub(super) fn for_parent(
+        parent: &EditedNode,
+        base: Option<&TypedProperty>,
+    ) -> Option<Box<Self>> {
+        let order = parent.properties.get(CHILD_ORDER)?.as_ref()?;
+        let listed: HashSet<_> = listed_names(order).collect();
+        if listed.is_empty() {
+            return None;
+        }
+        Some(Box::new(Self {
+            listed,
+            base_len: base.map(|property| property.values().len()),
+        }))
+    }
+
+    /// Fall back to a full rewrite for moves and when an append could
+    /// restore the original property (and thus remove the overlay entry).
+    fn try_append(parent: &mut EditedNode, name: &str) -> bool {
+        let Some(index) = &mut parent.child_order_index else {
+            return false;
+        };
+        let Some(Some(order)) = parent.properties.get_mut(CHILD_ORDER) else {
+            return false;
+        };
+        if index.base_len == Some(order.values().len() + 1) || !index.listed.insert(name.to_owned())
+        {
+            return false;
+        }
+        order.push_name(name.to_owned());
+        true
+    }
+}
+
 /// `AbstractMutableTree.addChild`'s parent update: a parent with
 /// `:childOrder` is rewritten with the name moved to the end.
 pub(crate) fn append_to_child_order(
@@ -163,7 +204,9 @@ pub(crate) fn append_to_child_order(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
+    if ChildOrderIndex::try_append(parent, name) {
+        session.update(parent_path);
+    } else if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
         let mut order: Vec<String> = order.into_iter().filter(|listed| listed != name).collect();
         order.push(name.to_owned());
         session.update(parent_path);
@@ -181,6 +224,9 @@ pub(crate) fn append_to_child_order_of_root_write(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
+    if ChildOrderIndex::try_append(parent, name) {
+        return Ok(());
+    }
     if let Some(order) = child_order(
         provider,
         parent,
@@ -306,7 +352,7 @@ impl EditTree<'_> {
     pub(crate) fn child_order_at(&self, path: &ContentPath) -> EditResult<Option<Vec<String>>> {
         Ok(self
             .property(path, CHILD_ORDER)?
-            .map(|order| listed_names(&order)))
+            .map(|order| listed_names(&order).collect()))
     }
 
     /// `AbstractTree.getChildNames()` of the node at `path`.

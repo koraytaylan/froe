@@ -14,7 +14,7 @@
 
 use std::rc::Rc;
 
-use crate::content::node::PropertyValues;
+use crate::content::node::{NodeState, PropertyValues};
 use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
 use crate::writer::content_edit::model::{
@@ -33,8 +33,8 @@ use crate::writer::content_edit::snapshot::typed_property;
 use super::child_order::{append_to_child_order, start_child_order};
 use super::session_builder::SessionBuilder;
 use super::{
-    EditTree, EditedChild, EditedNode, NodeView, edited_property, mixins_of, present_child_names,
-    primary_type_of, set_mixins_of, set_property,
+    EditTree, EditedChild, EditedNode, NodeView, edited_property, mixins_of, primary_type_of,
+    set_mixins_of, set_property,
 };
 use super::{ExternalBlobProblem, external_content};
 
@@ -157,6 +157,19 @@ pub(crate) fn autocreate(
     result
 }
 
+/// Checks for a collision with a supplied, autocreated or stored child
+/// without enumerating its siblings.
+fn has_child(provider: &dyn SegmentProvider, node: &EditedNode, name: &str) -> EditResult<bool> {
+    match node.children.get(name) {
+        Some(EditedChild::Present(_)) => Ok(true),
+        Some(EditedChild::Removed) => Ok(false),
+        None => match node.base {
+            Some(base) => Ok(NodeState::new(provider, base).child_node(name)?.is_some()),
+            None => Ok(false),
+        },
+    }
+}
+
 fn autocreate_items(
     session: &mut Session<'_, '_>,
     node: &mut EditedNode,
@@ -237,7 +250,7 @@ fn autocreate_items(
         let Some(definition) = definitions.iter().find(|definition| definition.autocreated) else {
             continue;
         };
-        if present_child_names(provider, node)?.contains(&name) {
+        if has_child(provider, node, &name)? {
             continue;
         }
         let child_path = path.stored_child(&name);
@@ -531,7 +544,7 @@ pub(crate) fn build_added_node(
                 format!("invalid name {name}"),
             )
         })?;
-        if present_child_names(session.provider, &node)?.contains(name) {
+        if has_child(session.provider, &node, name)? {
             return Err(EditError::refused(EditProblem::NodeExists {
                 path: child_path.as_str().to_owned(),
             }));
