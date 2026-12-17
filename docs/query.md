@@ -10,7 +10,7 @@ The answer comes from the store's own indexes, chosen as Oak's planner
 chooses them, and from traversal where Oak traverses.
 
 The command is **read-only**. It takes no repository lock and creates no
-file, so it is safe against a running instance, under the same
+repository file, so it is safe against a running instance, under the same
 never-modify-in-place file protocol as the rest of froe's read path.
 
 > **Status: proven against Oak.** `froe query` matches Oak 1.90.0 in the
@@ -43,7 +43,7 @@ $ froe query -- /path/to/segmentstore "-statement starting with a dash"
 ```text
 froe query [--language sql2|sql|xpath] [--no-literals] [--limit N] [--offset N]
            [--bind NAME=VALUE | --bind NAME=TYPE:VALUE]… [--format text|json]
-           [--data-store DIR] REPOSITORY STATEMENT
+           [--max-row-bytes N] [--data-store DIR] REPOSITORY STATEMENT
 ```
 
 The statement is answered against the store's head.
@@ -79,6 +79,7 @@ where Oak evaluates them so.
 | `--bind NAME=VALUE` | Bind `$NAME` to a `String` value. Repeatable. |
 | `--bind NAME=TYPE:VALUE` | Bind `$NAME` to a value of the JCR type `TYPE`, as `ValueFactory.createValue(VALUE, TYPE)` makes it. See [Bind variables](#bind-variables). |
 | `--format text\|json` | The output format. Default `text`. See [Output](#output). |
+| `--max-row-bytes N` | Stop with exit code 1 before printing a result row larger than `N` encoded bytes. The header and trailing newline do not count. By default there is no size limit. |
 | `--data-store DIR` | The FileDataStore directory holding binaries the store references by identifier: index files a Lucene index keeps there, and binary values of a result column. |
 
 The global `-s`/`--silent` and `--progress` flags are accepted, but there is
@@ -161,13 +162,28 @@ iterating (the read limit of 100,000 nodes, the in-memory limit of 500,000)
 has its earlier rows printed, followed by the exception on standard error,
 because Oak returns those rows before raising it.
 
+The CLI reads binary values in chunks and stages one row at a time. If a
+value cannot be read, stdout contains only the header and earlier rows.
+Rows over 64 KiB spill to an anonymous file in the system temporary
+directory. It holds the entire encoded row and closes after that row.
+Allow enough temporary space for the largest row, including escaping or
+base64 expansion. On systems with a memory-backed temporary directory,
+choose a disk-backed directory with `TMPDIR` on Unix or set
+`--max-row-bytes` to bound the space each row can use.
+
+These bounds apply to output. The engine can still materialize binary
+values used in comparisons and conversions while evaluating the query.
+
 ### Text (`--format text`)
 
 Tab-separated. Each value is printed as `Value.getString()` returns it:
 `Long` in decimal, `Double` as `Double.toString` prints it (`1.0E-4`, `NaN`,
 `Infinity`), `Decimal` as `BigDecimal.toString`, `Boolean` as `true` or
 `false`, `Date` as stored, names and paths in their JCR form, and a `Binary`
-decoded as UTF-8 with U+FFFD for invalid bytes.
+decoded as UTF-8 with U+FFFD for invalid bytes. An external binary raises
+Oak's `IllegalStateException` when read as text, even with `--data-store`.
+This also applies to binary arrays in either format, since JCR joins
+their elements as strings.
 
 Each field, the column names included, is escaped so that it never spans a
 separator or a line and never drives a terminal:
@@ -256,7 +272,7 @@ could otherwise drive the terminal.
 | Code | Meaning |
 | --- | --- |
 | 0 | Answered: every row was printed. A reader that closes standard output early (`froe query … \| head`) ends the command quietly, as for every froe command. |
-| 1 | froe failed: the store could not be read, or standard output could not be written. |
+| 1 | froe could not read the store, stage or print a row, or fit it within `--max-row-bytes`. |
 | 2 | The command line is wrong: an unknown option or language, a malformed `--bind`. |
 | 3 | Oak, or the JCR caller, raised an exception. It is on standard error, after any rows already printed. |
 | 4 | froe refuses to answer: `R-query-stack-depth`, `R-query-external-blob`, `R-query-file-persistence`, or `R-query-store-unreadable`. |

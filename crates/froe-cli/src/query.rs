@@ -2,7 +2,7 @@
 //! admin session of the pinned image (plan 0013, SCOPE § Decisions).
 //!
 //! The command plays the JCR caller: it opens the store read-only (no lock,
-//! no file created), calls `setLimit`, `setOffset` and `bindValue` as given,
+//! no repository file created), calls `setLimit`, `setOffset` and `bindValue` as given,
 //! runs `froe::query::run`, and prints the result through
 //! [`crate::query_output`]. Standard output carries only the columns and
 //! rows; an exception goes to standard error as the caller would print it,
@@ -63,6 +63,8 @@ pub(crate) struct QueryCommandLine {
     pub(crate) bindings: Vec<String>,
     /// The output format.
     pub(crate) format: OutputFormat,
+    /// Optional bound on a rendered row before its line ending.
+    pub(crate) max_row_bytes: Option<u64>,
     /// The `FileDataStore` directory.
     pub(crate) data_store: Option<PathBuf>,
 }
@@ -268,7 +270,8 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         command_line.format,
         std::io::BufWriter::new(stdout.lock()),
         Some(&provider),
-    );
+    )
+    .with_max_row_bytes(command_line.max_row_bytes);
     let outcome = froe::query::run(&repository, &head, &request, &mut sink);
     // Rows already printed reach standard output before the exception.
     let (_, failure) = sink.finish();

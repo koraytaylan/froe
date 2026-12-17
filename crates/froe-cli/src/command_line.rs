@@ -266,6 +266,9 @@ pub(crate) enum Command {
         /// The output format.
         #[arg(long, value_enum, default_value = "text")]
         format: QueryFormat,
+        /// Stop before printing a row larger than N encoded bytes (excluding the newline).
+        #[arg(long, value_name = "N")]
+        max_row_bytes: Option<u64>,
         /// The FileDataStore directory holding binaries the store
         /// references by identifier.
         #[arg(long)]

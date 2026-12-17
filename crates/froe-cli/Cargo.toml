@@ -23,6 +23,9 @@ doc = false
 froe = { version = "0.12.0", path = "../froe" }
 froe-export = { version = "0.12.0", path = "../froe-export", features = ["parquet", "sqlite"] }
 clap = { version = "4.5", features = ["derive"] }
+# Query rows spill to an anonymous file. Cleanup also works on SIGPIPE
+# and other exits that bypass Rust destructors, on Unix and Windows.
+tempfile = "3.27"
 
 [target.'cfg(unix)'.dependencies]
 # Restores default SIGPIPE handling so piping into `head` and friends

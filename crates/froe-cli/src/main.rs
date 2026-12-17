@@ -278,6 +278,7 @@ pub(crate) fn run_inspection_command(
             offset,
             bindings,
             format,
+            max_row_bytes,
             data_store,
             repository,
             statement,
@@ -291,6 +292,7 @@ pub(crate) fn run_inspection_command(
                 offset,
                 bindings,
                 format: format.output_format(),
+                max_row_bytes,
                 data_store,
             });
         }

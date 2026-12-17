@@ -38,7 +38,7 @@ mod query_output;
 )]
 mod query;
 
-use query_output::{OutputFormat, OutputSink, SinkFailure, render_row};
+use query_output::{OutputFormat, OutputSink, SinkFailure};
 
 fn froe_bin() -> &'static str {
     env!("CARGO_BIN_EXE_froe")
@@ -134,6 +134,14 @@ fn rendered(format: OutputFormat, columns: &QueryColumns, rows: &[QueryRow]) -> 
     let (output, failure) = sink.finish();
     assert!(failure.is_none());
     String::from_utf8(output).expect("UTF-8")
+}
+
+fn json_row(row: &QueryRow) -> String {
+    let mut sink = OutputSink::new(OutputFormat::Json, Vec::new(), None);
+    sink.row(row).expect("row");
+    let (output, failure) = sink.finish();
+    assert!(failure.is_none());
+    text(&output).trim_end_matches('\n').to_owned()
 }
 
 /// One row of every value shape: each JCR type, a null and an array.
@@ -237,7 +245,7 @@ fn text_fields_are_escaped_and_sanitized() {
         "x\\ty\tz\na\\tb\\nc\\\\d\\re\\u001B[31m\\u202Ef\t\\\\N\n"
     );
     assert_eq!(
-        render_row(OutputFormat::Json, &row, None).expect("row"),
+        json_row(&row),
         r#"{"values":[{"type":"String","value":"a\tb\nc\\d\re\u001b[31m\u202ef"},{"type":"String","value":"\\N"}]}"#
     );
 }
@@ -269,7 +277,7 @@ fn unpaired_surrogates_print_as_the_image_prints_them() {
         "x\n<strong>ab?</strong>? cd \u{1F600}\n"
     );
     assert_eq!(
-        render_row(OutputFormat::Json, &row, None).expect("row"),
+        json_row(&row),
         r#"{"values":[{"type":"String","value":"<strong>ab?</strong>? cd 😀"}]}"#
     );
 }
@@ -304,6 +312,70 @@ fn explain_prints_the_columns_and_values_it_is_given() {
         "\n",
         "a result with no columns still prints its (empty) column line"
     );
+}
+
+#[test]
+fn binary_arrays_decode_each_member_independently_before_joining_and_escaping() {
+    let mut bytes = vec![b'a'; 8191];
+    bytes.extend([0xed, 0xa0, 0x80, b'\t', b'"', 0x1b]);
+    bytes.extend(vec![b'b'; 65536]);
+    // EOF replaces the incomplete prefix. The next element starts afresh.
+    bytes.extend([0xf0, 0x90]);
+    let row = QueryRow {
+        path: None,
+        values: vec![Some(PropertyValue::array(
+            PropertyType::Binary,
+            vec![
+                Value::Binary(BinaryReference::Bytes(bytes)),
+                Value::Binary(BinaryReference::Created(vec![0x80, 0x80])),
+                Value::Binary(BinaryReference::Created(Vec::new())),
+            ],
+        ))],
+    };
+    let first = "a".repeat(8191);
+    let second = "b".repeat(65536);
+    assert_eq!(
+        rendered(
+            OutputFormat::Text,
+            &columns(&["x"]),
+            std::slice::from_ref(&row)
+        ),
+        format!("x\n{first}�\\t\"\\u001B{second}� �� \n")
+    );
+    assert_eq!(
+        json_row(&row),
+        format!(r#"{{"values":[{{"type":"String","value":"{first}�\t\"\u001b{second}� �� "}}]}}"#)
+    );
+}
+
+#[test]
+fn a_row_limit_failure_keeps_prior_rows_and_stops_the_sink() {
+    let previous = QueryRow {
+        path: None,
+        values: vec![None],
+    };
+    let row = QueryRow {
+        path: None,
+        values: vec![single(
+            PropertyType::Binary,
+            Value::Binary(BinaryReference::Created(vec![0; 100_000])),
+        )],
+    };
+    for format in [OutputFormat::Text, OutputFormat::Json] {
+        let mut sink = OutputSink::new(format, Vec::new(), None).with_max_row_bytes(Some(100_000));
+        sink.row(&previous).expect("first row");
+        assert!(sink.row(&row).is_err());
+        assert!(sink.row(&previous).is_err());
+        let (output, failure) = sink.finish();
+        assert!(matches!(failure, Some(SinkFailure::Output(_))));
+        assert_eq!(
+            text(&output),
+            match format {
+                OutputFormat::Text => "\\N\n",
+                OutputFormat::Json => "{\"values\":[null]}\n",
+            }
+        );
+    }
 }
 
 /// A writer that accepts `budget` bytes, then fails.

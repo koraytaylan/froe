@@ -30,6 +30,8 @@
 //! (`R-query-external-blob`) when none is named or the record is not in
 //! it, as the Lucene index files' reader does (task 1304).
 
+use std::fs::File;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use crate::index::lucene::directory::QUERY_EXTERNAL_BLOB_RULE;
@@ -100,18 +102,92 @@ pub fn read_string_error(blob_identifier: &str) -> QueryError {
 /// names no record of one, or the record is not a file below the named
 /// directory (it may be in an S3 or Azure blob store).
 pub fn content(data_store: Option<&Path>, blob_identifier: &str) -> Result<Vec<u8>, QueryError> {
-    if let Ok(crate::writer::content_edit::ExternalSource::InMemory(content)) =
-        crate::writer::content_edit::external_source(None, blob_identifier)
-    {
-        return Ok(content);
+    let mut stream = open_content(data_store, blob_identifier)?;
+    let mut bytes = Vec::new();
+    let mut buffer = [0u8; 8192];
+    loop {
+        let count = stream.read_chunk(&mut buffer)?;
+        if count == 0 {
+            return Ok(bytes);
+        }
+        bytes.extend_from_slice(&buffer[..count]);
     }
-    let path = record(data_store, blob_identifier)?;
-    std::fs::read(&path).map_err(|error| {
-        refused(
-            blob_identifier,
-            &format!("whose record {} cannot be read: {error}", path.display()),
-        )
+}
+
+/// An external query binary read without materializing the whole record.
+pub struct BlobStream<'identifier> {
+    identifier: &'identifier str,
+    source: Source<'identifier>,
+}
+
+enum Source<'identifier> {
+    Record { path: PathBuf, file: File },
+    Hex(&'identifier str),
+}
+
+/// Opens the same content as [`content`] for a caller that reads in chunks.
+/// A file read failure remains a query refusal, even after earlier chunks.
+pub fn open_content<'identifier>(
+    data_store: Option<&Path>,
+    blob_identifier: &'identifier str,
+) -> Result<BlobStream<'identifier>, QueryError> {
+    let source = if let Some(hex) = in_memory_hex(blob_identifier) {
+        Source::Hex(hex)
+    } else {
+        let path = record(data_store, blob_identifier)?;
+        let file = File::open(&path).map_err(|error| unreadable(blob_identifier, &path, &error))?;
+        Source::Record { path, file }
+    };
+    Ok(BlobStream {
+        identifier: blob_identifier,
+        source,
     })
+}
+
+impl BlobStream<'_> {
+    /// Reads into `buffer`, returning zero at EOF or for an empty buffer.
+    pub fn read_chunk(&mut self, buffer: &mut [u8]) -> Result<usize, QueryError> {
+        match &mut self.source {
+            Source::Record { path, file } => loop {
+                match file.read(buffer) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Err(error) => return Err(unreadable(self.identifier, path, &error)),
+                    Ok(count) => return Ok(count),
+                }
+            },
+            Source::Hex(hex) => {
+                let count = buffer.len().min(hex.len() / 2);
+                for byte in &mut buffer[..count] {
+                    *byte = u8::from_str_radix(&hex[..2], 16)
+                        .map_err(|_| refused(self.identifier, "whose hex content is invalid"))?;
+                    *hex = &hex[2..];
+                }
+                Ok(count)
+            }
+        }
+    }
+}
+
+// Match the in-memory identifiers accepted by content_edit, borrowing
+// even a long identifier rather than allocating its decoded contents.
+fn in_memory_hex(identifier: &str) -> Option<&str> {
+    let name = identifier
+        .split_once('#')
+        .map_or(identifier, |(name, _)| name);
+    let hex = name.strip_prefix("0x")?;
+    (hex.len().is_multiple_of(2)
+        && (0..hex.len()).step_by(2).all(|at| {
+            hex.get(at..at + 2)
+                .is_some_and(|pair| u8::from_str_radix(pair, 16).is_ok())
+        }))
+    .then_some(hex)
+}
+
+fn unreadable(identifier: &str, path: &Path, error: &io::Error) -> QueryError {
+    refused(
+        identifier,
+        &format!("whose record {} cannot be read: {error}", path.display()),
+    )
 }
 
 /// `DataStoreBlobStore.getBlobLength`: the length `#<length>` carries
@@ -138,20 +214,13 @@ pub fn length(data_store: Option<&Path>, blob_identifier: &str) -> Result<u64, Q
             return u64::try_from(parsed).map_err(|_| invalid());
         }
     }
-    if let Ok(crate::writer::content_edit::ExternalSource::InMemory(content)) =
-        crate::writer::content_edit::external_source(None, blob_identifier)
-    {
-        return Ok(content.len() as u64);
+    if let Some(hex) = in_memory_hex(blob_identifier) {
+        return Ok((hex.len() / 2) as u64);
     }
     let path = record(data_store, blob_identifier)?;
     std::fs::metadata(&path)
         .map(|metadata| metadata.len())
-        .map_err(|error| {
-            refused(
-                blob_identifier,
-                &format!("whose record {} cannot be read: {error}", path.display()),
-            )
-        })
+        .map_err(|error| unreadable(blob_identifier, &path, &error))
 }
 
 /// The record file of `blob_identifier` below the canonical `data_store`
@@ -286,6 +355,13 @@ mod tests {
         assert_eq!(length(Some(&root), digest), Ok(12));
         assert_eq!(content(None, "0x616263"), Ok(b"abc".to_vec()));
         assert_eq!(length(None, "0x616263"), Ok(3));
+        let mut stream = open_content(None, "0x6162Ff#3").expect("hex identifier");
+        let mut chunk = [0; 2];
+        assert_eq!(stream.read_chunk(&mut chunk), Ok(2));
+        assert_eq!(chunk, *b"ab");
+        assert_eq!(stream.read_chunk(&mut chunk), Ok(1));
+        assert_eq!(chunk[0], 0xff);
+        assert_eq!(stream.read_chunk(&mut chunk), Ok(0));
         for (data_store, identifier) in [
             (None, PROBED),
             (

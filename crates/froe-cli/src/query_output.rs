@@ -16,17 +16,16 @@
 //! row's values are the plan and the statement (observed in the pinned
 //! image, plan 0013 task 1315), and the sink reproduces that as given.
 //!
-//! This file depends only on `froe` and `std`, so the command's integration
-//! tests include it directly to render synthetic results.
+//! The integration tests include this module to render synthetic results.
 
 use std::fmt::Write as _;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, Write};
 
 use froe::content::SegmentProvider;
-use froe::content::value::{BinaryValue, read_binary_content};
-use froe::java_charset::Charset;
+use froe::content::value::{BinaryValue, read_binary_stream};
+use froe::java_charset::decode_utf8_chunk;
 use froe::java_number::double_to_string;
-use froe::query::model::values::{BinaryReference, PropertyType, PropertyValue, Value};
+use froe::query::model::values::{BinaryReference, PropertyValue, Value};
 use froe::query::{QueryColumns, QueryError, QueryRow, RowSink, blob_store};
 
 /// How a result is printed.
@@ -46,7 +45,7 @@ pub(crate) enum OutputFormat {
 /// reports in place of whatever `run` returned after it.
 #[derive(Debug)]
 pub(crate) enum SinkFailure {
-    /// Standard output could not be written.
+    /// The row buffer or standard output failed, or a row exceeded its limit.
     Output(io::Error),
     /// A value could not be read for printing.
     Value(ValueFailure),
@@ -85,6 +84,7 @@ pub(crate) struct OutputSink<'provider, W: Write> {
     output: W,
     provider: Option<&'provider dyn SegmentProvider>,
     failure: Option<SinkFailure>,
+    max_row_bytes: Option<u64>,
 }
 
 impl<'provider, W: Write> OutputSink<'provider, W> {
@@ -100,7 +100,13 @@ impl<'provider, W: Write> OutputSink<'provider, W> {
             output,
             provider,
             failure: None,
+            max_row_bytes: None,
         }
+    }
+
+    pub(crate) fn with_max_row_bytes(mut self, limit: Option<u64>) -> Self {
+        self.max_row_bytes = limit;
+        self
     }
 
     /// Flushes what was printed and returns the output and any failure;
@@ -140,204 +146,296 @@ impl<'provider, W: Write> OutputSink<'provider, W> {
 
 impl<W: Write> RowSink for OutputSink<'_, W> {
     fn columns(&mut self, columns: &QueryColumns) -> io::Result<()> {
-        let line = match self.format {
-            OutputFormat::Text => columns
-                .column_names
-                .iter()
-                .map(|name| escape_text(&name.printed()))
-                .collect::<Vec<_>>()
-                .join("\t"),
-            OutputFormat::Json => {
-                let mut line = String::from("{\"columns\":[");
-                for (position, name) in columns.column_names.iter().enumerate() {
-                    if position > 0 {
-                        line.push(',');
-                    }
-                    push_json_string(&mut line, &name.printed());
-                }
-                line.push_str("]}");
-                line
+        let json = self.format == OutputFormat::Json;
+        let mut line = String::new();
+        if json {
+            line.push_str("{\"columns\":[");
+        }
+        for (position, name) in columns.column_names.iter().enumerate() {
+            if position > 0 {
+                line.push(if json { ',' } else { '\t' });
             }
-        };
+            if json {
+                line.push('"');
+            }
+            push_escaped(&mut line, self.format, &name.printed());
+            if json {
+                line.push('"');
+            }
+        }
+        if json {
+            line.push_str("]}");
+        }
         self.write_line(&line)
     }
 
     fn row(&mut self, row: &QueryRow) -> io::Result<()> {
-        let line = match render_row(self.format, row, self.provider) {
-            Ok(line) => line,
-            Err(failure) => return Err(self.fail(SinkFailure::Value(failure))),
+        if self.failure.is_some() {
+            return Err(io::Error::other("the output already failed"));
+        }
+        let mut buffer = RowBuffer::new(self.max_row_bytes);
+        buffer
+            .render(self.format, row, self.provider)
+            .and_then(|()| buffer.publish(&mut self.output))
+            .map_err(|failure| self.fail(failure))
+    }
+}
+
+/// Stage only the current row. A read error in its last block or field must
+/// leave no prefix on stdout. The anonymous temporary file also disappears
+/// when a closed pipe terminates the process before destructors run.
+struct RowBuffer {
+    spool: tempfile::SpooledTempFile,
+    size: u64,
+    limit: Option<u64>,
+}
+
+impl RowBuffer {
+    fn new(limit: Option<u64>) -> Self {
+        Self {
+            spool: tempfile::spooled_tempfile(64 * 1024),
+            size: 0,
+            limit,
+        }
+    }
+
+    fn append(&mut self, text: &str) -> Result<(), SinkFailure> {
+        if let Some(limit) = self.limit
+            && text.len() as u64 > limit - self.size
+        {
+            return Err(SinkFailure::Output(io::Error::other(format!(
+                "query result row exceeds --max-row-bytes {limit}"
+            ))));
+        }
+        self.spool
+            .write_all(text.as_bytes())
+            .map_err(SinkFailure::Output)?;
+        self.size += text.len() as u64;
+        Ok(())
+    }
+
+    fn publish(mut self, output: &mut impl Write) -> Result<(), SinkFailure> {
+        self.spool.rewind().map_err(SinkFailure::Output)?;
+        io::copy(&mut self.spool, output).map_err(SinkFailure::Output)?;
+        output.write_all(b"\n").map_err(SinkFailure::Output)
+    }
+
+    fn render(
+        &mut self,
+        format: OutputFormat,
+        row: &QueryRow,
+        provider: Option<&dyn SegmentProvider>,
+    ) -> Result<(), SinkFailure> {
+        let json = format == OutputFormat::Json;
+        if json {
+            self.append("{\"values\":[")?;
+        }
+        for (position, value) in row.values.iter().enumerate() {
+            if position > 0 {
+                self.append(if json { "," } else { "\t" })?;
+            }
+            match value {
+                None => self.append(if json { "null" } else { "\\N" })?,
+                Some(value) if json => self.json_value(value, provider)?,
+                Some(value) => self.jcr_string(format, value, provider)?,
+            }
+        }
+        if json {
+            self.append("]}")?;
+        }
+        Ok(())
+    }
+
+    /// A single binary is base64. Arrays are the one joined STRING JCR
+    /// returns, even if the array holds a single binary.
+    fn json_value(
+        &mut self,
+        value: &PropertyValue,
+        provider: Option<&dyn SegmentProvider>,
+    ) -> Result<(), SinkFailure> {
+        let single = match value.values.as_slice() {
+            [item] if !value.is_array => Some(item),
+            _ => None,
         };
-        self.write_line(&line)
-    }
-}
-
-/// One row in `format`, without its line end.
-pub(crate) fn render_row(
-    format: OutputFormat,
-    row: &QueryRow,
-    provider: Option<&dyn SegmentProvider>,
-) -> Result<String, ValueFailure> {
-    let mut line = String::new();
-    match format {
-        OutputFormat::Text => {
-            for (position, value) in row.values.iter().enumerate() {
-                if position > 0 {
-                    line.push('\t');
-                }
-                match value {
-                    None => line.push_str("\\N"),
-                    Some(value) => line.push_str(&escape_text(&jcr_string(value, provider)?)),
-                }
+        let name = if single.is_some() {
+            value.property_type.jcr_name()
+        } else {
+            "String"
+        };
+        self.append("{\"type\":\"")?;
+        self.append(name)?;
+        self.append("\",\"value\":")?;
+        match single {
+            Some(Value::Long(number)) => self.append(&number.to_string())?,
+            Some(Value::Double(number)) if number.is_finite() => {
+                self.append(&double_to_string(*number))?;
+            }
+            Some(Value::Boolean(truth)) => self.append(if *truth { "true" } else { "false" })?,
+            Some(Value::Binary(binary)) => {
+                self.append("{\"base64\":\"")?;
+                self.binary(binary, provider, Encoding::Base64)?;
+                self.append("\"}")?;
+            }
+            _ => {
+                self.append("\"")?;
+                self.jcr_string(OutputFormat::Json, value, provider)?;
+                self.append("\"")?;
             }
         }
-        OutputFormat::Json => {
-            line.push_str("{\"values\":[");
-            for (position, value) in row.values.iter().enumerate() {
-                if position > 0 {
-                    line.push(',');
-                }
-                match value {
-                    None => line.push_str("null"),
-                    Some(value) => push_json_value(&mut line, value, provider)?,
-                }
+        self.append("}")
+    }
+
+    /// `RowImpl.mvpToString` joins the elements after each `getString()`.
+    fn jcr_string(
+        &mut self,
+        format: OutputFormat,
+        value: &PropertyValue,
+        provider: Option<&dyn SegmentProvider>,
+    ) -> Result<(), SinkFailure> {
+        for (position, item) in value.values.iter().enumerate() {
+            if position > 0 {
+                self.append(" ")?;
             }
-            line.push_str("]}");
+            match item {
+                Value::Binary(binary) => self.binary(binary, provider, Encoding::String(format))?,
+                Value::String(text) => self.escaped(format, &text.printed())?,
+                Value::Date(text) | Value::StoredDecimal(text) => self.escaped(format, text)?,
+                Value::Long(number) => self.append(&number.to_string())?,
+                Value::Double(number) => self.append(&double_to_string(*number))?,
+                Value::Decimal(decimal) => self.append(&decimal.to_string())?,
+                Value::Boolean(truth) => self.append(if *truth { "true" } else { "false" })?,
+            }
         }
+        Ok(())
     }
-    Ok(line)
-}
 
-/// `Row.getValues()[i].getString()`: an array joined with a space
-/// (`RowImpl.mvpToString` over `getValue(Type.STRINGS)`), a single value
-/// as `ValueImpl.getString` returns it. Names and paths are returned as
-/// Oak holds them, which is their JCR form in an admin session without
-/// namespace remappings (SCOPE § Decisions).
-pub(crate) fn jcr_string(
-    value: &PropertyValue,
-    provider: Option<&dyn SegmentProvider>,
-) -> Result<String, ValueFailure> {
-    let mut text = String::new();
-    for (position, item) in value.values.iter().enumerate() {
-        if position > 0 {
-            text.push(' ');
+    fn escaped(&mut self, format: OutputFormat, mut text: &str) -> Result<(), SinkFailure> {
+        let mut escaped = String::new();
+        while !text.is_empty() {
+            let mut end = text.len().min(8192);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            escaped.clear();
+            push_escaped(&mut escaped, format, &text[..end]);
+            self.append(&escaped)?;
+            text = &text[end..];
         }
-        text.push_str(&value_string(item, provider)?);
+        Ok(())
     }
-    Ok(text)
-}
 
-/// `Conversions.convert(…).toString()` of one value.
-fn value_string(
-    value: &Value,
-    provider: Option<&dyn SegmentProvider>,
-) -> Result<String, ValueFailure> {
-    Ok(match value {
-        // What a Java caller prints: an unpaired surrogate as `?`, as the
-        // image's UTF-8 encoder writes it (`JavaText::printed`).
-        Value::String(text) => text.printed().into_owned(),
-        // A stored DECIMAL that is not `BigDecimal.toString()`'s text is
-        // read as its text; only a number read parses it.
-        Value::Date(text) | Value::StoredDecimal(text) => text.clone(),
-        Value::Long(number) => number.to_string(),
-        Value::Double(number) => double_to_string(*number),
-        Value::Decimal(decimal) => decimal.to_string(),
-        Value::Boolean(truth) => truth.to_string(),
-        // `SegmentReader.readString` over the binary's record, which never
-        // reads a blob store (`froe::query::blob_store`).
-        Value::Binary(
+    fn binary(
+        &mut self,
+        binary: &BinaryReference,
+        provider: Option<&dyn SegmentProvider>,
+        encoding: Encoding,
+    ) -> Result<(), SinkFailure> {
+        match binary {
+            BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes) => {
+                let mut source = bytes.as_slice();
+                self.encode(encoding, |buffer| {
+                    source
+                        .read(buffer)
+                        .map_err(|error| SinkFailure::store(&error))
+                })
+            }
             BinaryReference::Stored(BinaryValue::External { blob_identifier })
             | BinaryReference::StoredExternal {
                 blob_identifier, ..
-            },
-        ) => {
-            return Err(ValueFailure::Query(blob_store::read_string_error(
-                blob_identifier,
-            )));
-        }
-        // `new String(in.readAllBytes(), StandardCharsets.UTF_8)`.
-        Value::Binary(binary) => {
-            let bytes = binary_bytes(binary, provider)?;
-            let utf8 = Charset::for_name("UTF-8").expect("the JVM always has UTF-8");
-            String::from_utf16_lossy(&utf8.decode_complete(&bytes))
-        }
-    })
-}
-
-/// The bytes of a `BINARY` value (`Binary.getStream()`): an external one
-/// read from the `FileDataStore` the provider names
-/// ([`SegmentProvider::data_store`]).
-fn binary_bytes(
-    binary: &BinaryReference,
-    provider: Option<&dyn SegmentProvider>,
-) -> Result<Vec<u8>, ValueFailure> {
-    let data_store = provider.and_then(SegmentProvider::data_store);
-    let external = |blob_identifier: &str| {
-        blob_store::content(data_store, blob_identifier).map_err(ValueFailure::Query)
-    };
-    match binary {
-        BinaryReference::Bytes(bytes) | BinaryReference::Created(bytes) => Ok(bytes.clone()),
-        BinaryReference::Stored(BinaryValue::External { blob_identifier })
-        | BinaryReference::StoredExternal {
-            blob_identifier, ..
-        } => external(blob_identifier),
-        BinaryReference::Stored(BinaryValue::Inline {
-            record_identifier, ..
-        }) => {
-            let provider = provider.ok_or_else(|| {
-                ValueFailure::Store("a stored binary with no store to read it from".to_owned())
-            })?;
-            match read_binary_content(provider, *record_identifier) {
-                Ok(content) => Ok(content),
-                Err(froe::Error::ExternalBinaryContentUnavailable { blob_identifier }) => {
-                    external(&blob_identifier)
+            } => {
+                // SegmentReader.readString never follows an external record.
+                if let Encoding::String(_) = encoding {
+                    return Err(SinkFailure::query(blob_store::read_string_error(
+                        blob_identifier,
+                    )));
                 }
-                Err(other) => Err(ValueFailure::Store(other.to_string())),
+                self.external(blob_identifier, provider, encoding)
+            }
+            BinaryReference::Stored(BinaryValue::Inline {
+                record_identifier, ..
+            }) => {
+                let provider = provider.ok_or_else(|| {
+                    SinkFailure::store("a stored binary with no store to read it from")
+                })?;
+                match read_binary_stream(provider, *record_identifier) {
+                    Ok(mut stream) => self.encode(encoding, |buffer| {
+                        stream
+                            .read_chunk(buffer)
+                            .map_err(|error| SinkFailure::store(&error))
+                    }),
+                    Err(froe::Error::ExternalBinaryContentUnavailable { blob_identifier }) => {
+                        self.external(&blob_identifier, Some(provider), encoding)
+                    }
+                    Err(error) => Err(SinkFailure::store(&error)),
+                }
             }
         }
     }
-}
 
-/// One value as JSON: `{"type":"<JCR type name>","value":…}`. Longs,
-/// finite doubles and booleans are JSON numbers and booleans (a double in
-/// `Double.toString` form), a non-finite double and every text-carried
-/// type a string, a binary `{"base64":…}` as `froe get` prints inline
-/// content; an array is the joined `STRING` JCR returns for it.
-fn push_json_value(
-    line: &mut String,
-    value: &PropertyValue,
-    provider: Option<&dyn SegmentProvider>,
-) -> Result<(), ValueFailure> {
-    let single = match value.values.as_slice() {
-        [single] if !value.is_array => Some(single),
-        _ => None,
-    };
-    let Some(single) = single else {
-        line.push_str("{\"type\":\"String\",\"value\":");
-        push_json_string(line, &jcr_string(value, provider)?);
-        line.push('}');
-        return Ok(());
-    };
-    line.push_str("{\"type\":");
-    push_json_string(line, type_name(value.property_type));
-    line.push_str(",\"value\":");
-    match single {
-        Value::Long(number) => line.push_str(&number.to_string()),
-        Value::Double(number) if number.is_finite() => line.push_str(&double_to_string(*number)),
-        Value::Boolean(truth) => line.push_str(if *truth { "true" } else { "false" }),
-        Value::Binary(binary) => {
-            line.push_str("{\"base64\":\"");
-            push_base64(line, &binary_bytes(binary, provider)?);
-            line.push_str("\"}");
-        }
-        other => push_json_string(line, &value_string(other, provider)?),
+    fn external(
+        &mut self,
+        identifier: &str,
+        provider: Option<&dyn SegmentProvider>,
+        encoding: Encoding,
+    ) -> Result<(), SinkFailure> {
+        let directory = provider.and_then(SegmentProvider::data_store);
+        let mut stream =
+            blob_store::open_content(directory, identifier).map_err(SinkFailure::query)?;
+        self.encode(encoding, |buffer| {
+            stream.read_chunk(buffer).map_err(SinkFailure::query)
+        })
     }
-    line.push('}');
-    Ok(())
+
+    /// Carry the incomplete UTF-8 sequence or base64 triple across short
+    /// reads. Only EOF replaces a truncated sequence or pads a triple.
+    fn encode(
+        &mut self,
+        encoding: Encoding,
+        mut read: impl FnMut(&mut [u8]) -> Result<usize, SinkFailure>,
+    ) -> Result<(), SinkFailure> {
+        let mut buffer = [0u8; 8192];
+        let mut pending = 0;
+        let mut base64 = String::new();
+        loop {
+            let count = read(&mut buffer[pending..])?;
+            let end = pending + count;
+            let consumed = match encoding {
+                Encoding::String(format) => {
+                    let (text, consumed) = decode_utf8_chunk(&buffer[..end], count == 0);
+                    self.escaped(format, &text)?;
+                    consumed
+                }
+                Encoding::Base64 => {
+                    let consumed = if count == 0 { end } else { end - end % 3 };
+                    base64.clear();
+                    push_base64(&mut base64, &buffer[..consumed]);
+                    self.append(&base64)?;
+                    consumed
+                }
+            };
+            if count == 0 {
+                return Ok(());
+            }
+            buffer.copy_within(consumed..end, 0);
+            pending = end - consumed;
+        }
+    }
 }
 
-/// `PropertyType.nameFromValue`.
-fn type_name(property_type: PropertyType) -> &'static str {
-    property_type.jcr_name()
+#[derive(Clone, Copy)]
+enum Encoding {
+    String(OutputFormat),
+    Base64,
+}
+
+impl SinkFailure {
+    fn store(error: &(impl ToString + ?Sized)) -> Self {
+        Self::Value(ValueFailure::Store(error.to_string()))
+    }
+
+    fn query(error: QueryError) -> Self {
+        Self::Value(ValueFailure::Query(error))
+    }
 }
 
 /// Whether a character is escaped as `\uXXXX`: a control character, or a
@@ -351,25 +449,30 @@ fn needs_unicode_escape(character: char) -> bool {
         )
 }
 
-/// One text field: `\\`, `\t`, `\n`, `\r`, and `\uXXXX` for any other
-/// control or bidirectional formatting character, so a field never spans
-/// a separator or a line and never drives a terminal. Every escaped
-/// character is in the Basic Multilingual Plane, so four digits suffice.
-pub(crate) fn escape_text(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
+/// Escape field contents, leaving the quotes around a JSON string to
+/// the caller so a streamed array can share one pair of quotes.
+fn push_escaped(buffer: &mut String, format: OutputFormat, text: &str) {
     for character in text.chars() {
         match character {
-            '\\' => escaped.push_str("\\\\"),
-            '\t' => escaped.push_str("\\t"),
-            '\n' => escaped.push_str("\\n"),
-            '\r' => escaped.push_str("\\r"),
+            '"' if format == OutputFormat::Json => buffer.push_str("\\\""),
+            '\\' => buffer.push_str("\\\\"),
+            '\n' => buffer.push_str("\\n"),
+            '\r' => buffer.push_str("\\r"),
+            '\t' => buffer.push_str("\\t"),
             other if needs_unicode_escape(other) => {
-                let _ = write!(escaped, "\\u{:04X}", u32::from(other));
+                let code = u32::from(other);
+                match format {
+                    OutputFormat::Text => {
+                        let _ = write!(buffer, "\\u{code:04X}");
+                    }
+                    OutputFormat::Json => {
+                        let _ = write!(buffer, "\\u{code:04x}");
+                    }
+                }
             }
-            other => escaped.push(other),
+            other => buffer.push(other),
         }
     }
-    escaped
 }
 
 /// An exception's text for standard error: line breaks and tabs kept, so
@@ -387,26 +490,6 @@ pub(crate) fn sanitize_exception_text(text: &str) -> String {
         }
     }
     sanitized
-}
-
-/// A JSON string literal; controls and bidirectional formatting
-/// characters escaped as `\uXXXX`.
-fn push_json_string(buffer: &mut String, text: &str) {
-    buffer.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => buffer.push_str("\\\""),
-            '\\' => buffer.push_str("\\\\"),
-            '\n' => buffer.push_str("\\n"),
-            '\r' => buffer.push_str("\\r"),
-            '\t' => buffer.push_str("\\t"),
-            other if needs_unicode_escape(other) => {
-                let _ = write!(buffer, "\\u{:04x}", u32::from(other));
-            }
-            other => buffer.push(other),
-        }
-    }
-    buffer.push('"');
 }
 
 /// RFC 4648 base64 with padding.

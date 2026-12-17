@@ -51,6 +51,26 @@ pub(crate) use decoder::CharsetDecoder;
 pub(crate) use names::NameError;
 pub use stream::Availability;
 
+/// Decodes the complete UTF-8 sequences in a chunk as Java does, returning
+/// the text and the number of bytes consumed. Prepend the remaining bytes
+/// (at most three) to the next chunk. Set `end_of_input` on the final call
+/// to replace any truncated sequence with a single U+FFFD.
+#[must_use]
+pub fn decode_utf8_chunk(bytes: &[u8], end_of_input: bool) -> (String, usize) {
+    // UTF-8 is stateless between sequences. Even with replacement, each
+    // input byte contributes at most one UTF-16 code unit.
+    let mut units = vec![0; bytes.len()];
+    let (mut consumed, mut written) = (0, 0);
+    Charset::fixed("UTF-8").new_decoder().decode(
+        bytes,
+        &mut consumed,
+        &mut units,
+        &mut written,
+        end_of_input,
+    );
+    (String::from_utf16_lossy(&units[..written]), consumed)
+}
+
 /// What one decoding step stopped at (`java.nio.charset.CoderResult`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CoderResult {

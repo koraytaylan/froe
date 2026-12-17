@@ -73,7 +73,7 @@ fn base64(bytes: &[u8]) -> String {
 enum V {
     Text(&'static str),
     Owned(String),
-    Inline(&'static [u8]),
+    Inline(Vec<u8>),
     External(String),
 }
 
@@ -179,6 +179,10 @@ struct ProbeStore {
 
 impl ProbeStore {
     fn new(name: &str) -> Self {
+        Self::with_inline(name, b"abc")
+    }
+
+    fn with_inline(name: &str, bytes: &[u8]) -> Self {
         let root =
             std::env::temp_dir().join(format!("froe-query-probe-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -201,9 +205,9 @@ impl ProbeStore {
             .multiple(
                 "bigs",
                 PropertyType::Binary,
-                vec![V::Inline(b"xyz"), V::External(external)],
+                vec![V::Inline(b"xyz".to_vec()), V::External(external)],
             )
-            .single("small", PropertyType::Binary, V::Inline(b"abc"))
+            .single("small", PropertyType::Binary, V::Inline(bytes.to_vec()))
             .single("pathp", PropertyType::Path, V::Text("/t/b"))
             .single("namep", PropertyType::Name, V::Text("jcr:title"))
             .single("s", PropertyType::String, V::Owned(format!("[{UUID_B}]")));
@@ -478,6 +482,91 @@ fn external_binary_columns_are_read_as_the_image_reads_them() {
     let (code, _, err) = run(&probe.store(), &[], &condition("x.[big] = 'hello'"));
     assert_eq!(code, 4);
     assert!(err.starts_with("R-query-external-blob: "), "{err}");
+}
+
+// Exercise a real long binary's 4 KiB block boundaries. The first ends
+// inside a supplementary code point, the second inside the malformed
+// encoding of a surrogate (one replacement in Java). EOF cuts off a pair.
+#[test]
+fn long_binary_rows_preserve_java_text_and_base64_across_blocks() {
+    let mut binary = vec![b'a'; 4095];
+    binary.extend("😀".as_bytes());
+    binary.resize(8191, b'b');
+    binary.extend([0xed, 0xa0, 0x80, b'\n', b'\t', b'\\', b'"', 0x1b]);
+    binary.extend(vec![b'c'; 70_000]);
+    binary.extend([0xf0, 0x90]);
+    let probe = ProbeStore::with_inline("long", &binary);
+    let statement = "SELECT x.[small] FROM [nt:unstructured] AS x WHERE x.[small] IS NOT NULL";
+    let (code, out, err) = run(&probe.store(), &[], statement);
+    assert_eq!((code, err), (0, String::new()));
+    let expected = format!(
+        "{}😀{}�\\n\\t\\\\\"\\u001B{}�",
+        "a".repeat(4095),
+        "b".repeat(4092),
+        "c".repeat(70_000)
+    );
+    assert_eq!(out, format!("x.small\n{expected}\n"));
+    let (code, out, err) = run(&probe.store(), &["--format", "json"], statement);
+    assert_eq!((code, err), (0, String::new()));
+    assert_eq!(
+        out,
+        format!(
+            "{{\"columns\":[\"x.small\"]}}\n{{\"values\":[{{\"type\":\"Binary\",\"value\":{{\"base64\":\"{}\"}}}}]}}\n",
+            base64(&binary)
+        )
+    );
+    for (format, size) in [
+        ("text", expected.len()),
+        ("json", out.lines().nth(1).unwrap().len()),
+    ] {
+        let limited = |limit: usize| {
+            run(
+                &probe.store(),
+                &["--format", format, "--max-row-bytes", &limit.to_string()],
+                statement,
+            )
+        };
+        assert_eq!(limited(size).0, 0);
+        let (code, partial, err) = limited(size - 1);
+        assert_eq!(code, 1);
+        assert!(err.contains(&format!("--max-row-bytes {}", size - 1)));
+        assert_eq!(partial.lines().count(), 1);
+    }
+
+    // The first column has spilled before reading the second one throws.
+    let late_failure =
+        "SELECT x.[small], x.[big] FROM [nt:unstructured] AS x WHERE x.[small] IS NOT NULL";
+    assert_eq!(
+        run(&probe.store(), &[], late_failure),
+        (3, "x.small\tx.big\n".to_owned(), TOO_LONG.to_owned())
+    );
+    let (code, partial, err) = run(&probe.store(), &["--format", "json"], late_failure);
+    assert_eq!(code, 4);
+    assert!(err.starts_with("R-query-external-blob: "));
+    assert_eq!(partial, "{\"columns\":[\"x.small\",\"x.big\"]}\n");
+}
+
+// A missing temporary directory affects only rows that cross the memory
+// threshold. The sink must stop instead of buffering the rest in memory.
+#[cfg(unix)]
+#[test]
+fn a_row_that_cannot_spill_stops_before_printing_its_first_field() {
+    let probe = ProbeStore::with_inline("spill", &vec![b'a'; 70_000]);
+    let query = |field: &str| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .env("TMPDIR", probe.root.join("absent"))
+            .arg("query")
+            .arg(probe.store())
+            .arg(format!(
+                "SELECT x.[s], x.[{field}] FROM [nt:unstructured] AS x WHERE x.[small] IS NOT NULL"
+            ))
+            .output()
+            .expect("run query")
+    };
+    assert!(query("namep").status.success());
+    let failure = query("small");
+    assert_eq!(failure.status.code(), Some(1));
+    assert_eq!(failure.stdout, b"x.s\tx.small\n");
 }
 
 // Probe follow-up 2, item 2: `[uuid]` of an existing node is no path to
