@@ -141,20 +141,31 @@ fn checkpoint_commands_reject_missing_content_root_records_before_writable_start
 #[cfg(unix)]
 #[test]
 fn a_closed_stdout_cannot_interrupt_checkpoint_archive_finalization() {
-    use std::os::unix::process::ExitStatusExt as _;
-
     let directory = TestDirectory::new("checkpoint-closed-stdout");
     populate(&directory.path);
-    assert!(checkpoint(&directory.path, "create", &[]).status.success());
-    let (reader, writer) = std::io::pipe().expect("stdout pipe");
-    drop(reader);
-    let result = Command::new(env!("CARGO_BIN_EXE_froe"))
-        .args(["checkpoint", "remove-all", "--yes"])
-        .arg(&directory.path)
-        .stdout(writer)
-        .output()
-        .expect("remove checkpoints with closed stdout");
-    assert_eq!(result.status.signal(), Some(libc::SIGPIPE), "{result:?}");
+    let run = |action: &str| {
+        let (reader, writer) = std::io::pipe().expect("stdout pipe");
+        drop(reader);
+        let result = Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["checkpoint", action, "--yes", "--silent"])
+            .arg(&directory.path)
+            .stdout(writer)
+            .output()
+            .expect("run with closed stdout");
+        assert!(result.status.success(), "{result:?}");
+        let warning = String::from_utf8(result.stderr).unwrap();
+        assert!(warning.contains("Could not write the result"), "{warning}");
+        warning
+    };
+    let receipt = run("create");
+    {
+        let repository = froe::Repository::open(&directory.path).unwrap();
+        let checkpoints = repository.checkpoints().unwrap();
+        assert_eq!(checkpoints.len(), 1);
+        assert!(receipt.contains(&checkpoints[0].0));
+        assert!(receipt.contains(&repository.head_record_identifier().to_string()));
+    }
+    assert!(run("remove-all").contains("removed 1 checkpoints"));
     let repository = froe::Repository::open(&directory.path).expect("reopen");
     assert!(repository.checkpoints().unwrap().is_empty());
     for archive in repository.archives() {

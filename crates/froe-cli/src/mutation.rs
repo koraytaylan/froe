@@ -7,6 +7,9 @@
 //! each requires explicit confirmation — either an interactive `yes` or
 //! the `--yes` flag — before proceeding.
 
+mod report;
+pub(crate) use report::{Report, diagnostic};
+
 use std::io::Write;
 use std::path::Path;
 
@@ -166,11 +169,12 @@ pub(crate) fn run_backup(
         BackupOutcome::Unchanged => "backup verified, already current",
     };
     reporter.finish();
-    println!(
+    let mut report = Report::Completed(format!("{status} (source revision {revision})"));
+    report.line(format_args!(
         "{status}: {} -> {} (source revision {revision})",
         crate::output::sanitize_terminal_path(source),
         crate::output::sanitize_terminal_path(target)
-    );
+    ));
     Ok(true)
 }
 
@@ -205,11 +209,12 @@ pub(crate) fn run_restore(
     }
     snapshot.restore_to_with_progress(target, policy, &mut reporter.clone())?;
     reporter.finish();
-    println!(
+    let mut report = Report::Completed(format!("restore complete (source revision {revision})"));
+    report.line(format_args!(
         "restore complete: {} -> {} (source revision {revision})",
         crate::output::sanitize_terminal_path(backup_directory),
         crate::output::sanitize_terminal_path(target)
-    );
+    ));
     Ok(true)
 }
 
@@ -233,15 +238,16 @@ pub(crate) fn run_recover_journal(
     }
     let outcome = recover_journal_with_progress(repository, &mut reporter.clone())?;
     reporter.finish();
-    println!(
+    let mut report = Report::Completed(format!("journal recovered at {}", outcome.recovered_head));
+    report.line(format_args!(
         "recovered head {} from {} candidates",
         outcome.recovered_head, outcome.candidates_examined
-    );
+    ));
     if let Some(backup_path) = outcome.previous_journal_backup {
-        println!(
+        report.line(format_args!(
             "previous journal backed up at {}",
             crate::output::sanitize_terminal_path(&backup_path)
-        );
+        ));
     }
     Ok(true)
 }
@@ -347,11 +353,13 @@ pub(crate) fn run_checkpoint_create(
         return Ok(false);
     };
     let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
+    let head = store.head();
     store.close()?;
-    println!(
+    let mut report = Report::Completed(format!("created checkpoint {name} at {head}"));
+    report.line(format_args!(
         "created checkpoint {}",
         crate::output::sanitize_terminal_text(&name)
-    );
+    ));
     Ok(true)
 }
 
@@ -385,10 +393,11 @@ pub(crate) fn run_checkpoint_remove(
             format!("removed {removed} unreferenced checkpoints")
         }
     };
-    // A closed stdout may terminate the process on the first write.
     // Seal the archive, including its index, before reporting success.
+    let head = store.head();
     store.close()?;
-    println!("{result}");
+    let mut report = Report::Completed(format!("{result} at {head}"));
+    report.line(format_args!("{result}"));
     Ok(true)
 }
 

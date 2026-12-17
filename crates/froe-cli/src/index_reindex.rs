@@ -140,12 +140,15 @@ pub(crate) fn run_reindex(
     let checkpoints = checkpoint_summary(&prepared);
     let outcome = prepared.apply_with_progress(&mut reporter.clone())?;
     reporter.finish();
+    let mut report =
+        crate::mutation::Report::Completed(format!("reindex finished at {}", outcome.head_after));
     print_summary(
+        &mut report,
         &outcome,
         command.binary_text == Some(crate::command_line::index::BinaryTextChoice::Oak),
     );
     if outcome.moved_the_head() {
-        println!("{checkpoints}");
+        report.line(format_args!("{checkpoints}"));
     }
     Ok(true)
 }
@@ -338,26 +341,26 @@ fn render_state(state: &IndexingState) -> String {
 }
 
 /// Prints what the run actually did.
-fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
+fn print_summary(report: &mut crate::mutation::Report, outcome: &ReindexOutcome, extracted: bool) {
     let mut rebuilt = 0u64;
     let mut reset = 0u64;
     let mut nothing = 0u64;
     let mut rebuilt_a_lucene_index = false;
-    for (path, report) in &outcome.definitions {
+    for (path, definition) in &outcome.definitions {
         let sanitized_path = sanitize_terminal_text(path);
-        match report {
+        match definition {
             DefinitionReport::Rebuilt {
                 entries,
                 distinct_keys,
                 nodes_written,
             } => {
                 rebuilt += 1;
-                println!(
+                report.line(format_args!(
                     "  {sanitized_path}: {}, {}, {}",
                     count_noun(*entries, "entry", "entries"),
                     count_noun(*distinct_keys, "distinct key", "distinct keys"),
                     count_noun(*nodes_written, "index node", "index nodes"),
-                );
+                ));
             }
             DefinitionReport::RebuiltIndex {
                 documents,
@@ -367,13 +370,13 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
             } => {
                 rebuilt += 1;
                 rebuilt_a_lucene_index = true;
-                println!(
+                report.line(format_args!(
                     "  {sanitized_path}: {}, {} visited, {} in {}",
                     count_noun(*documents, "document", "documents"),
                     count_noun(*nodes_visited, "node", "nodes"),
                     froe::format_byte_size(*segment_bytes),
                     count_noun(files.len() as u64, "index file", "index files"),
-                );
+                ));
             }
             DefinitionReport::Reset {
                 removed_hidden_children,
@@ -394,19 +397,19 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
                         .join(", ");
                     let _ = write!(line, ", kept {retained}");
                 }
-                println!("{line}");
+                report.line(format_args!("{line}"));
             }
             DefinitionReport::NothingToDo { reason } => {
                 nothing += 1;
-                println!(
+                report.line(format_args!(
                     "  {sanitized_path}: nothing to do: {}",
                     sanitize_terminal_text(&reason.to_string())
-                );
+                ));
             }
-            other => println!(
+            other => report.line(format_args!(
                 "  {sanitized_path}: {}",
                 sanitize_terminal_text(&format!("{other:?}"))
-            ),
+            )),
         }
     }
 
@@ -415,10 +418,10 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
         // `--yes` in a script nobody reads it. This is the line that
         // survives in a run log, so it states the consequence rather than
         // the mechanism.
-        println!(
+        report.line(format_args!(
             "  binary text was not extracted: fulltext queries over the binaries in these \
              indexes do not match what Oak's own index matches"
-        );
+        ));
     }
     let mut line = format!("reindexed {}", count_noun(rebuilt, "index", "indexes"));
     if reset > 0 {
@@ -436,5 +439,5 @@ fn print_summary(outcome: &ReindexOutcome, extracted: bool) {
     } else {
         line.push_str("; the head did not move");
     }
-    println!("{line}");
+    report.line(format_args!("{line}"));
 }

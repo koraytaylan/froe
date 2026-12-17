@@ -192,7 +192,11 @@ pub(crate) fn print_cleanup_summary(
     outcome: &froe::CompactionOutcome,
     context: &CompletionContext,
 ) {
-    println!(
+    let mut report = crate::mutation::Report::Completed(format!(
+        "maintenance finished at {}",
+        outcome.head_after
+    ));
+    report.line(format_args!(
         "{}",
         completion_line(
             outcome.is_complete(),
@@ -200,8 +204,8 @@ pub(crate) fn print_cleanup_summary(
             outcome.removed_checkpoints,
             outcome.removed_journal_lines as u64,
         )
-    );
-    println!(
+    ));
+    report.line(format_args!(
         "{}",
         archives_line(
             outcome.rewritten_archives as u64,
@@ -211,22 +215,24 @@ pub(crate) fn print_cleanup_summary(
             outcome.archive_bytes_before,
             outcome.archive_bytes_after,
         )
-    );
+    ));
     if context.retained_reclaimable_segments != 0 {
-        println!(
+        report.line(format_args!(
             "identified but retained: {} segments / {} of reclaimable garbage were left in archives that cannot be rewritten; see the warnings above",
             format_count(context.retained_reclaimable_segments as u64),
             froe::format_byte_size(context.retained_reclaimable_bytes),
-        );
+        ));
     }
     if outcome.repaired_archives != 0 {
         if outcome.repaired_archives == 1 {
-            println!("archive indexes rebuilt: 1 (the original is retained under a .bak name)");
+            report.line(format_args!(
+                "archive indexes rebuilt: 1 (the original is retained under a .bak name)"
+            ));
         } else {
-            println!(
+            report.line(format_args!(
                 "archive indexes rebuilt: {} (the originals are retained under .bak names)",
                 format_count(outcome.repaired_archives as u64)
-            );
+            ));
         }
     }
     let journal_backup_bytes = outcome
@@ -238,7 +244,7 @@ pub(crate) fn print_cleanup_summary(
         journal_backup_bytes,
         context.backups_skipped,
     ) {
-        println!("{line}");
+        report.line(format_args!("{line}"));
     }
     let mut removed_files = Vec::new();
     if outcome.removed_temporaries != 0 {
@@ -256,20 +262,23 @@ pub(crate) fn print_cleanup_summary(
         ));
     }
     if !removed_files.is_empty() {
-        println!("files removed: {}", removed_files.join(" and "));
+        report.line(format_args!(
+            "files removed: {}",
+            removed_files.join(" and ")
+        ));
     }
     if let Some(backup_path) = outcome.journal_backup_path() {
-        println!(
+        report.line(format_args!(
             "journal recovery backup: {}",
             crate::output::sanitize_terminal_path(backup_path)
-        );
+        ));
     }
     if outcome.is_complete()
         && outcome.compacted.is_some()
         && let Some(purge) = &context.purge
     {
         for line in purge_lines(purge) {
-            println!("{line}");
+            report.line(format_args!("{line}"));
         }
     }
     if outcome.is_complete() && context.full_copy_planned && outcome.compacted.is_some() {
@@ -279,11 +288,13 @@ pub(crate) fn print_cleanup_summary(
         // still touch, so a store still holding any gets the narrower
         // promise.
         if outcome.retained_recovery_backup_bytes == 0 {
-            println!("the store is now fully compacted; a repeat run will report nothing to do");
+            report.line(format_args!(
+                "the store is now fully compacted; a repeat run will report nothing to do"
+            ));
         } else {
-            println!(
+            report.line(format_args!(
                 "the store is now fully compacted; a repeat run has only recovery backups left to remove"
-            );
+            ));
         }
     }
 }
@@ -292,10 +303,13 @@ pub(crate) fn print_cleanup_summary(
 /// itself, and the partial-result summary they add up to.
 pub(crate) fn print_deletion_failures(outcome: &froe::CompactionOutcome) {
     for failure in outcome.deletion_failures() {
-        eprintln!("{}", cleanup_deletion_warning(failure));
+        crate::mutation::diagnostic(format_args!("{}", cleanup_deletion_warning(failure)));
     }
     if !outcome.is_complete() {
-        eprintln!("{}", cleanup_partial_summary(outcome.deletion_failures()));
+        crate::mutation::diagnostic(format_args!(
+            "{}",
+            cleanup_partial_summary(outcome.deletion_failures())
+        ));
     }
 }
 

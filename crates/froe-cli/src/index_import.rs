@@ -163,8 +163,10 @@ fn print_planned_import(import: &PlannedImport) {
 
 /// Prints what the run actually did.
 fn print_summary(outcome: &LuceneImportOutcome) {
+    let mut report =
+        crate::mutation::Report::Completed(format!("import finished at {}", outcome.head_after));
     for index in &outcome.indexes {
-        print_imported_index(index);
+        print_imported_index(index, &mut report);
     }
     let mut line = format!(
         "imported {} at checkpoint {}",
@@ -180,20 +182,20 @@ fn print_summary(outcome: &LuceneImportOutcome) {
     } else {
         line.push_str("; the head did not move");
     }
-    println!("{line}");
+    report.line(format_args!("{line}"));
 }
 
 /// One definition's summary lines.
-fn print_imported_index(index: &ImportedIndex) {
+fn print_imported_index(index: &ImportedIndex, report: &mut crate::mutation::Report) {
     let bytes: u64 = index.files.iter().map(|(_, length)| *length).sum();
-    println!(
+    report.line(format_args!(
         "  {}: {}, {}, reindexCount {}, uid {}",
         sanitize_terminal_text(&index.path),
         count_noun(index.files.len() as u64, "file", "files"),
         froe::format_byte_size(bytes),
         index.reindex_count,
         sanitize_terminal_text(&index.unique_identifier),
-    );
+    ));
     if !index.dropped_hidden_children.is_empty() {
         let dropped = index
             .dropped_hidden_children
@@ -201,13 +203,15 @@ fn print_imported_index(index: &ImportedIndex) {
             .map(|child| sanitize_terminal_text(child))
             .collect::<Vec<_>>()
             .join(", ");
-        println!("    dropped {dropped}, as Oak's own definition updater drops them");
+        report.line(format_args!(
+            "    dropped {dropped}, as Oak's own definition updater drops them"
+        ));
     }
     for (jcr_name, reason) in &index.skipped_mappings {
-        println!(
+        report.line(format_args!(
             "    {}: skipped, {}",
             sanitize_terminal_text(jcr_name),
             sanitize_terminal_text(reason)
-        );
+        ));
     }
 }

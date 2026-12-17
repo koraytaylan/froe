@@ -35,7 +35,7 @@ often enough — `froe compact --yes 2>&1 | less`, quit early — and `main`
 restores SIGPIPE to its terminating disposition so that piping *data*
 into `head` ends quietly. Those two facts together once let a progress
 line kill a destructive run between its mutations. The reporter's
-writes, and only the reporter's, therefore suppress that signal: a closed
+writes therefore suppress that signal: a closed
 stream yields `EPIPE` and the reporter falls silent for the rest of the
 run, rather than felling the process.
 
@@ -52,18 +52,17 @@ afterwards, including on unwind, so the conventional
 terminate-on-closed-*standard-output* behaviour the CLI deliberately
 keeps is untouched.
 
-**The Darwin path is unverified on Darwin**: no macOS machine was
-available, and `froe-cli` cannot even be cross-checked for that target
-because its dependency graph bundles zstd and SQLite C sources. It was
-nonetheless compiled, linted under `--deny warnings`, and run on this
-host by copying the arm into a scratch crate carrying the workspace's
-lint table with `target_vendor = "apple"` flipped to the host — enough to
-establish that it builds, types, and passes the gate, but not that the
-kernel behaves as `bsd/sys/fcntl.h` and `bsd/kern/sys_generic.c` say it
-does. CI's `macos-latest` job is that evidence, and it fails loudly
-either way: a wrong `fcntl` constant leaves `F_GETNOSIGPIPE` returning
--1 so no guard is built, and an ineffective suppression fails
-`a_closed_standard_error_cannot_kill_a_destructive_compaction` there.
+### Completed operations and closed pipes
+
+After checkpoint changes, backup, restore, journal recovery, edits,
+compaction, index import or reindexing, froe preserves the operation's
+exit status if the result cannot be written. It attempts one warning on
+standard error, including the revision or checkpoint details, even with
+`--silent`. Check the repository before retrying. A missing receipt does
+not imply rollback. An incomplete cleanup still exits unsuccessfully.
+
+Only final result writes get this treatment on standard output. Read-only
+streams and plans shown before confirmation retain normal pipe behaviour.
 
 Reporting is deliberately conservative about the terminal:
 

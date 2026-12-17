@@ -509,15 +509,20 @@ fn print_staged(
     dry_run: bool,
     output: EditOutput,
 ) {
+    let mut report = published.map_or(crate::mutation::Report::Preview, |head| {
+        crate::mutation::Report::Completed(format!("edit committed at {head}"))
+    });
     if output == EditOutput::Json {
-        println!("{}", json_report(staged, published, dry_run));
+        report.line(format_args!("{}", json_report(staged, published, dry_run)));
         return;
     }
     if staged.head_after.is_none() {
         // What Oak reports without writing — members it skipped, an
         // impersonation not granted — is an outcome even then.
-        print_users(staged);
-        println!("nothing to do: every operation leaves the content as it is");
+        print_users(staged, &mut report);
+        report.line(format_args!(
+            "nothing to do: every operation leaves the content as it is"
+        ));
         return;
     }
     if published.is_none() {
@@ -527,106 +532,110 @@ fn print_staged(
         if delta.added.is_empty() && delta.removed.is_empty() {
             continue;
         }
-        println!(
+        report.line(format_args!(
             "index    {}: {} added, {} removed",
             sanitize_terminal_text(&delta.path),
             delta.added.len(),
             delta.removed.len()
-        );
+        ));
         if dry_run {
             for entry in &delta.removed {
-                println!(
+                report.line(format_args!(
                     "  - {} {}",
                     sanitize_terminal_text(&entry.key),
                     sanitize_terminal_text(&entry.path)
-                );
+                ));
             }
             for entry in &delta.added {
-                println!(
+                report.line(format_args!(
                     "  + {} {}",
                     sanitize_terminal_text(&entry.key),
                     sanitize_terminal_text(&entry.path)
-                );
+                ));
             }
         }
     }
     for (path, lane) in &staged.index.on_lane {
-        println!(
+        report.line(format_args!(
             "lane     {} catches up on lane {}",
             sanitize_terminal_text(path),
             sanitize_terminal_text(lane)
-        );
+        ));
     }
-    print_index_lifecycle(staged);
-    for binary in &staged.binaries {
-        let stored = binary
-            .blob_identifier
-            .as_deref()
-            .map(|identifier| format!(", blob {}", sanitize_terminal_text(identifier)))
-            .unwrap_or_default();
-        println!(
-            "binary   {}/@{}: {} bytes, crc32 {:08x}{stored}",
-            sanitize_terminal_text(binary.path.as_str()),
-            sanitize_terminal_text(&binary.property),
-            binary.length,
-            binary.crc32
-        );
-    }
+    print_index_lifecycle(staged, &mut report);
+    print_binaries(staged, &mut report);
     for event in &staged.versioning {
         let detail = event
             .detail
             .as_deref()
             .map(|detail| format!(" {}", sanitize_terminal_text(detail)))
             .unwrap_or_default();
-        println!(
+        report.line(format_args!(
             "version  {} {}{detail}",
             event.kind.name(),
             sanitize_terminal_text(&event.path)
-        );
+        ));
     }
-    print_permissions(staged);
-    print_users(staged);
+    print_permissions(staged, &mut report);
+    print_users(staged, &mut report);
     for value in &staged.generated {
         let property = if value.property.is_empty() {
             String::new()
         } else {
             format!("/@{}", sanitize_terminal_text(&value.property))
         };
-        println!(
+        report.line(format_args!(
             "generated {}{property} {}: {}",
             sanitize_terminal_text(value.path.as_str()),
             value.kind.name(),
             sanitize_terminal_text(&value.value)
-        );
+        ));
     }
     match published {
-        Some(head) => println!("head moved: {} -> {head}", staged.head_before),
-        None if dry_run => println!(
+        Some(head) => report.line(format_args!("head moved: {} -> {head}", staged.head_before)),
+        None if dry_run => report.line(format_args!(
             "dry-run: repository was not modified (head {})",
             staged.head_before
-        ),
+        )),
         None => {}
+    }
+}
+
+fn print_binaries(staged: &StagedBatch, report: &mut crate::mutation::Report) {
+    for binary in &staged.binaries {
+        let stored = binary
+            .blob_identifier
+            .as_deref()
+            .map(|identifier| format!(", blob {}", sanitize_terminal_text(identifier)))
+            .unwrap_or_default();
+        report.line(format_args!(
+            "binary   {}/@{}: {} bytes, crc32 {:08x}{stored}",
+            sanitize_terminal_text(binary.path.as_str()),
+            sanitize_terminal_text(&binary.property),
+            binary.length,
+            binary.crc32
+        ));
     }
 }
 
 /// The rebuilds the commit makes, each a traversal of its owner's
 /// subtree, and what `IndexUpdate` writes into definitions.
-fn print_index_lifecycle(staged: &StagedBatch) {
+fn print_index_lifecycle(staged: &StagedBatch, report: &mut crate::mutation::Report) {
     for rebuilt in &staged.index.rebuilt {
-        println!(
+        report.line(format_args!(
             "rebuild  {} over {}: {} nodes traversed, {} entries",
             sanitize_terminal_text(&rebuilt.path),
             sanitize_terminal_text(&rebuilt.owner),
             rebuilt.nodes_visited,
             rebuilt.entries
-        );
+        ));
     }
     for action in &staged.index.actions {
-        println!(
+        report.line(format_args!(
             "index    {}: {}",
             sanitize_terminal_text(&action.path),
             sanitize_terminal_text(&action.action)
-        );
+        ));
     }
 }
 
@@ -686,7 +695,7 @@ fn json_binaries(json: &mut String, staged: &StagedBatch) {
 
 /// What `PermissionHook` wrote into the permission store: one line per
 /// principal and access-controlled path (`write-access-control.md` §3).
-fn print_permissions(staged: &StagedBatch) {
+fn print_permissions(staged: &StagedBatch, report: &mut crate::mutation::Report) {
     for change in &staged.permissions {
         let path = if change.path.is_empty() {
             "(repository)"
@@ -699,31 +708,31 @@ fn print_permissions(staged: &StagedBatch) {
             }
             froe::writer::content_edit::PermissionChangeKind::Removed => String::new(),
         };
-        println!(
+        report.line(format_args!(
             "permission {} {} at {}{entries}",
             change.kind.name(),
             sanitize_terminal_text(&change.principal),
             sanitize_terminal_text(path)
-        );
+        ));
     }
 }
 
 /// What the user-management calls reported (`write-user-management.md`
 /// §9): one line per creation, removal, and call Oak answered without
 /// writing.
-fn print_users(staged: &StagedBatch) {
+fn print_users(staged: &StagedBatch, report: &mut crate::mutation::Report) {
     for event in &staged.users {
         let detail = event
             .detail
             .as_deref()
             .map(|detail| format!(" {}", sanitize_terminal_text(detail)))
             .unwrap_or_default();
-        println!(
+        report.line(format_args!(
             "user     {} {} at {}{detail}",
             event.kind.name(),
             sanitize_terminal_text(&event.id),
             sanitize_terminal_text(&event.path)
-        );
+        ));
     }
 }
 

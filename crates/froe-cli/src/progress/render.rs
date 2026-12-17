@@ -45,8 +45,7 @@ impl RenderState {
     /// quit early — and `main` restores SIGPIPE to its terminating
     /// disposition so that piping *data* into `head` ends quietly. Those
     /// two facts together once let a progress line kill a destructive
-    /// cleanup between its mutations. So the reporter's writes, and only
-    /// the reporter's writes, run with SIGPIPE blocked: a closed stream
+    /// cleanup between its mutations. So the reporter's writes run with SIGPIPE blocked: a closed stream
     /// returns `EPIPE` here instead of felling the process, and the
     /// reporter falls silent for the rest of the run.
     pub(crate) fn write_line(&mut self, text: &str) {

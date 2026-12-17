@@ -108,6 +108,11 @@ pub(crate) struct Reporter {
 /// CLI deliberately keeps is untouched.
 #[cfg(unix)]
 pub(crate) fn without_sigpipe<Value>(work: impl FnOnce() -> Value) -> Value {
+    without_sigpipe_on(libc::STDERR_FILENO, work)
+}
+
+#[cfg(unix)]
+pub(crate) fn without_sigpipe_on<Value>(fd: libc::c_int, work: impl FnOnce() -> Value) -> Value {
     #[cfg(target_vendor = "apple")]
     {
         /// Darwin's per-file-description SIGPIPE disposition, from
@@ -125,19 +130,20 @@ pub(crate) fn without_sigpipe<Value>(work: impl FnOnce() -> Value) -> Value {
         const F_GETNOSIGPIPE: libc::c_int = 74;
         const F_SETNOSIGPIPE: libc::c_int = 73;
 
-        /// Restores standard error's no-SIGPIPE flag to what it was.
+        /// Restores the descriptor's no-SIGPIPE flag to what it was.
         struct RestoreNoSigpipe {
+            fd: libc::c_int,
             previous: libc::c_int,
         }
 
         impl Drop for RestoreNoSigpipe {
             fn drop(&mut self) {
                 // SAFETY: `F_SETNOSIGPIPE` takes an int by value and only
-                // sets a flag on the already-open standard error
+                // sets a flag on the already-open file
                 // description; the value written is the one just read
                 // from it.
                 unsafe {
-                    libc::fcntl(libc::STDERR_FILENO, F_SETNOSIGPIPE, self.previous);
+                    libc::fcntl(self.fd, F_SETNOSIGPIPE, self.previous);
                 }
             }
         }
@@ -145,19 +151,20 @@ pub(crate) fn without_sigpipe<Value>(work: impl FnOnce() -> Value) -> Value {
         // SAFETY: `F_GETNOSIGPIPE` only reads the flag of an open
         // descriptor and returns -1 on failure, in which case nothing is
         // changed and no guard is built.
-        let previous = unsafe { libc::fcntl(libc::STDERR_FILENO, F_GETNOSIGPIPE) };
+        let previous = unsafe { libc::fcntl(fd, F_GETNOSIGPIPE) };
         let _restore = (previous >= 0).then(|| {
             // SAFETY: as above; this sets the flag for the duration of
             // the guard only.
             unsafe {
-                libc::fcntl(libc::STDERR_FILENO, F_SETNOSIGPIPE, 1);
+                libc::fcntl(fd, F_SETNOSIGPIPE, 1);
             }
-            RestoreNoSigpipe { previous }
+            RestoreNoSigpipe { fd, previous }
         });
         without_sigpipe_masked(work)
     }
     #[cfg(not(target_vendor = "apple"))]
     {
+        let _ = fd;
         without_sigpipe_masked(work)
     }
 }
