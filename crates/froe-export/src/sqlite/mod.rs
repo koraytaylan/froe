@@ -56,22 +56,12 @@
 //! NaN doubles as `NULL` (infinities survive), and `binary_length` is
 //! saturated at `i64::MAX`.
 //!
-//! The file is written in a single transaction with the rollback
-//! journal disabled — it is a build artifact, not a live database, and
-//! on failure the partially written file is deleted.
-//!
-//! [`SqliteSink::create`] upholds the export's safety guarantees end to
-//! end. The output file is created exclusively (never overwriting, never
-//! inside the repository) and held open for the whole export. On Unix,
-//! `SQLite` opens the guard file's own descriptor (`/proc/self/fd` on
-//! Linux, `/dev/fd` elsewhere), so no pathname race — rename, swap, or
-//! symlink — can redirect a single byte into a replacement file; on
-//! Windows the guard is created without delete-share, which pins the
-//! pathname to the created file while the export holds it. `finish`
-//! verifies the path still names the created file, and dropping an
-//! unfinished sink removes that file — again only while it provably
-//! names it — so a failed or abandoned export leaves neither a partial
-//! database nor anyone else's file behind.
+//! [`SqliteSink::create`] builds the database in a private temporary
+//! beside the requested destination. On Unix, `SQLite` opens the guard's
+//! own descriptor. On Windows, the guard denies delete-sharing to pin the
+//! name. `finish` commits, builds indexes, runs `ANALYZE` and closes the
+//! connection before [`StagedExport::publish`] makes the database visible.
+//! A crash can leave a temporary but never publishes an incomplete database.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -81,6 +71,7 @@ use froe::content::{PropertyType, PropertyValue, PropertyValues};
 use rusqlite::{Connection, OpenFlags, params};
 
 use crate::export::{ExportSink, ExportedNode};
+use crate::output_file::StagedExport;
 
 mod schema;
 mod target;
@@ -103,7 +94,7 @@ pub struct SqliteExportOptions {
 /// An [`ExportSink`] writing the interned `SQLite` schema described in the
 /// [module documentation](self).
 pub struct SqliteSink {
-    pub(crate) connection: Option<Connection>,
+    database: Option<OpenDatabase>,
     /// Recently interned strings, so the common repeats — primary types,
     /// property names — do not round-trip to `SQLite` on every row.
     ///
@@ -119,29 +110,18 @@ pub struct SqliteSink {
     pub(crate) ancestry: Vec<i64>,
     pub(crate) node_count: i64,
     pub(crate) create_indexes: bool,
-    /// The exclusively created output file, held for the whole export:
-    /// on Unix it is what `SQLite` writes to (through the descriptor),
-    /// and everywhere it is the identity cleanup compares against.
-    pub(crate) guard: Option<std::fs::File>,
-    pub(crate) output_path: PathBuf,
-    /// Set by `finish` — an unfinished export is a partial file whose
-    /// cleanup the drop implementation owns.
-    pub(crate) completed: bool,
+}
+
+// Field order closes SQLite before the stage tries to unlink its file
+// on an abandoned export, including on Windows.
+struct OpenDatabase {
+    connection: Connection,
+    stage: StagedExport,
 }
 
 impl SqliteSink {
-    /// Creates a sink writing a new database at `path`.
-    ///
-    /// The file is created exclusively through
-    /// [`crate::create_export_output`] — never overwriting an existing
-    /// file, never inside `repository_path`, with owner-only
-    /// permissions — and held open for the whole export. What `SQLite`
-    /// then writes is anchored to that created file rather than to the
-    /// mutable pathname (see the [module documentation](self)): on Unix
-    /// the connection opens the guard's own descriptor, on Windows the
-    /// guard's missing delete-share pins the pathname. On failure the
-    /// fresh file is removed when, and only when, the path still names
-    /// it.
+    /// Starts a new database outside `repository_path`. The destination
+    /// must be absent and is created only by a successful publication.
     ///
     /// # Panics
     ///
@@ -152,44 +132,15 @@ impl SqliteSink {
         path: &Path,
         options: SqliteExportOptions,
     ) -> froe::Result<Self> {
-        let guard = crate::create_export_output(repository_path, path)?;
-        match Self::open_anchored(path, guard, options) {
-            Ok(sink) => Ok(sink),
-            Err((guard, error)) => {
-                // Remove the fresh file only when the path still names
-                // it — otherwise it may name someone else's file.
-                let still_ours = path_still_names(path, &guard);
-                drop(guard);
-                if still_ours {
-                    let _ = std::fs::remove_file(path);
-                }
-                Err(error)
-            }
-        }
-    }
-
-    /// Opens the database for [`SqliteSink::create`], anchored to the
-    /// `guard` file, and initializes the schema. On failure the guard
-    /// comes back with the error, so the caller can tell whether the
-    /// output path still names it.
-    pub(super) fn open_anchored(
-        path: &Path,
-        guard: std::fs::File,
-        options: SqliteExportOptions,
-    ) -> Result<Self, (std::fs::File, froe::Error)> {
-        match Self::initialize(path, &guard) {
-            Ok(connection) => Ok(Self {
-                connection: Some(connection),
-                strings: BoundedStringCache::new(STRING_DICTIONARY_BUDGET_BYTES),
-                ancestry: Vec::new(),
-                node_count: 0,
-                create_indexes: options.create_indexes,
-                guard: Some(guard),
-                output_path: path.to_path_buf(),
-                completed: false,
-            }),
-            Err(error) => Err((guard, error)),
-        }
+        let stage = StagedExport::create(repository_path, path)?;
+        let connection = Self::initialize(&stage.path, stage.file())?;
+        Ok(Self {
+            database: Some(OpenDatabase { connection, stage }),
+            strings: BoundedStringCache::new(STRING_DICTIONARY_BUDGET_BYTES),
+            ancestry: Vec::new(),
+            node_count: 0,
+            create_indexes: options.create_indexes,
+        })
     }
 
     /// The fallible opening sequence: returns the connection with the
@@ -212,7 +163,7 @@ impl SqliteSink {
             connection
                 .execute_batch("SELECT count(*) FROM sqlite_master;")
                 .map_err(sqlite_error)?;
-            if !path_still_names(path, guard) {
+            if !crate::path_still_names(path, guard) {
                 return Err(froe::Error::InvalidFormat {
                     details: format!(
                         "output file {} was replaced while opening; the export never touches \
@@ -222,9 +173,8 @@ impl SqliteSink {
                 });
             }
         }
-        // A build artifact, not a live database: no rollback journal, no
-        // fsync contract — a crash leaves a partial file to delete, and
-        // everything runs in one transaction for speed and consistency.
+        // The stage is disposable until publication, which syncs it once
+        // after SQLite closes. No intermediate journal or sync is needed.
         // The journal must stay off on Unix for a second reason: with
         // the descriptor-based open, the derived journal path
         // ("/proc/self/fd/N-journal") cannot be created at all.
@@ -244,11 +194,17 @@ impl SqliteSink {
         Ok(connection)
     }
 
-    /// The connection, present until the drop implementation takes it.
-    pub(super) fn connection(&self) -> &Connection {
-        self.connection
+    fn finished() -> froe::Error {
+        froe::Error::InvalidFormat {
+            details: "the SQLite export has already finished".to_owned(),
+        }
+    }
+
+    fn connection(&self) -> froe::Result<&Connection> {
+        self.database
             .as_ref()
-            .expect("the connection is taken only by the drop implementation")
+            .map(|database| &database.connection)
+            .ok_or_else(Self::finished)
     }
 
     /// Returns the dictionary id of `text`, inserting it into the
@@ -263,7 +219,7 @@ impl SqliteSink {
         // then `SELECT` is two statements rather than one, but both are
         // cached and served from SQLite's own bounded page cache, so the
         // dictionary can outgrow memory without the process doing so.
-        let connection = self.connection();
+        let connection = self.connection()?;
         connection
             .prepare_cached("INSERT OR IGNORE INTO strings (value) VALUES (?)")
             .and_then(|mut statement| statement.execute(params![text]))
@@ -320,7 +276,7 @@ impl SqliteSink {
                 binary_reference_id = Some(self.intern(blob_identifier)?);
             }
         }
-        self.connection()
+        self.connection()?
             .prepare_cached(
                 "INSERT INTO properties (node_id, name_id, type_id, multiple, position, \
                  value_id, long_value, double_value, boolean_value, binary_length, \
@@ -364,7 +320,7 @@ impl ExportSink for SqliteSink {
         let parent_id = if node.depth == 0 {
             // The export root: record its full path as the anchor the
             // node_paths view reconstructs every path from.
-            self.connection()
+            self.connection()?
                 .prepare_cached("INSERT INTO export (root_path) VALUES (?)")
                 .and_then(|mut statement| statement.execute(params![node.path]))
                 .map_err(sqlite_error)?;
@@ -390,7 +346,7 @@ impl ExportSink for SqliteSink {
             Some(name) => Some(self.intern(name)?),
             None => None,
         };
-        self.connection()
+        self.connection()?
             .prepare_cached(
                 "INSERT INTO nodes (id, parent_id, name_id, depth, primary_type_id) \
                  VALUES (?, ?, ?, ?, ?)",
@@ -449,11 +405,11 @@ impl ExportSink for SqliteSink {
     }
 
     fn finish(&mut self) -> froe::Result<()> {
-        self.connection()
-            .execute_batch("COMMIT;")
-            .map_err(sqlite_error)?;
+        let database = self.database.take().ok_or_else(Self::finished)?;
+        let connection = &database.connection;
+        connection.execute_batch("COMMIT;").map_err(sqlite_error)?;
         if self.create_indexes {
-            self.connection()
+            connection
                 .execute_batch(
                     "CREATE INDEX nodes_by_parent ON nodes(parent_id);
                      CREATE INDEX properties_by_name ON properties(name_id, type_id);",
@@ -461,50 +417,12 @@ impl ExportSink for SqliteSink {
                 .map_err(sqlite_error)?;
         }
         // Statistics after the indexes, so sqlite_stat1 covers them.
-        self.connection()
-            .execute_batch("ANALYZE;")
-            .map_err(sqlite_error)?;
-        // The export is complete; confirm it landed where the caller
-        // asked. On Unix the bytes went through the descriptor either
-        // way — this only reports a pathname displaced mid-export. On
-        // Windows the guard's share mode makes displacement impossible.
-        let still_ours = self
-            .guard
-            .as_ref()
-            .is_some_and(|guard| path_still_names(&self.output_path, guard));
-        if !still_ours {
-            return Err(froe::Error::InvalidFormat {
-                details: format!(
-                    "output file {} was replaced during the export; the completed database \
-                     is not at that path, and the replacement was never touched",
-                    self.output_path.display()
-                ),
-            });
-        }
-        self.completed = true;
-        Ok(())
-    }
-}
-
-impl Drop for SqliteSink {
-    /// An unfinished export leaves no file behind — but removes the
-    /// output only while the path still names the file this sink
-    /// created, never a replacement.
-    fn drop(&mut self) {
-        if self.completed {
-            return;
-        }
-        let still_ours = self
-            .guard
-            .as_ref()
-            .is_some_and(|guard| path_still_names(&self.output_path, guard));
-        // Release the handles first: on Windows their sharing mode would
-        // otherwise block the removal itself.
-        drop(self.connection.take());
-        drop(self.guard.take());
-        if still_ours {
-            let _ = std::fs::remove_file(&self.output_path);
-        }
+        connection.execute_batch("ANALYZE;").map_err(sqlite_error)?;
+        database
+            .connection
+            .close()
+            .map_err(|(_, error)| sqlite_error(error))?;
+        database.stage.publish()
     }
 }
 

@@ -1,6 +1,10 @@
 //! Safe creation of export output files.
 
 use std::path::Path;
+
+mod staged;
+pub use staged::StagedExport;
+
 /// Creates the export output directory, parents included, refusing a
 /// directory inside the repository — even a stray *directory* in the
 /// segment store is a surprise the next administrator must investigate.
@@ -69,19 +73,27 @@ pub fn create_export_output(
         // rename or delete it out from under the pathname.
         options.share_mode(0x0001 | 0x0002);
     }
-    options.open(output_path).map_err(|error| {
-        if error.kind() == std::io::ErrorKind::AlreadyExists {
-            froe::Error::InvalidFormat {
-                details: format!(
-                    "output file {} already exists; the export never overwrites — choose a \
-                     fresh path or remove the file first",
-                    output_path.display()
-                ),
-            }
-        } else {
-            froe::Error::InputOutput(error)
-        }
-    })
+    options
+        .open(output_path)
+        .map_err(|error| output_error(output_path, error))
+}
+
+fn output_error(output_path: &Path, error: std::io::Error) -> froe::Error {
+    if error.kind() == std::io::ErrorKind::AlreadyExists {
+        already_exists(output_path)
+    } else {
+        froe::Error::InputOutput(error)
+    }
+}
+
+fn already_exists(output_path: &Path) -> froe::Error {
+    froe::Error::InvalidFormat {
+        details: format!(
+            "output file {} already exists; the export never overwrites — choose a \
+             fresh path or remove the file first",
+            output_path.display()
+        ),
+    }
 }
 
 /// The file name an export writes into before [`replace_export_output`]
@@ -313,13 +325,14 @@ pub(crate) fn sync_parent_directory(_path: &Path) -> froe::Result<()> {
     Ok(())
 }
 
-/// Whether `path` still names `file`: same device and inode on Unix. A
+/// Whether `path` itself still names `file`: same device and inode on Unix.
+/// A replacement symlink, even one pointing at the original, fails the check. A
 /// vanished or unreadable path counts as "not ours".
 #[cfg(unix)]
 #[must_use]
 pub fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
+    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::symlink_metadata(path)) else {
         return false;
     };
     created.dev() == named.dev() && created.ino() == named.ino()
@@ -333,7 +346,7 @@ pub fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
 #[cfg(not(unix))]
 #[must_use]
 pub fn path_still_names(path: &Path, file: &std::fs::File) -> bool {
-    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::metadata(path)) else {
+    let (Ok(created), Ok(named)) = (file.metadata(), std::fs::symlink_metadata(path)) else {
         return false;
     };
     named.is_file() && named.len() == created.len()

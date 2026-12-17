@@ -40,6 +40,14 @@ Exporting is read-only and safe against a live repository. Binary
 *content* is never embedded — binaries appear as an inline length or an
 external blob reference.
 
+The CLI publishes JSON lines files and `SqliteSink` publishes databases
+only after finishing and syncing a temporary in the output directory.
+Publication requires hard links and refuses to replace an existing file,
+even if it appeared during the export. Unix also syncs the directory.
+An interruption can leave a hidden `.froe-export-*.tmp` file. Once the
+export has stopped, you can safely remove its temporary and retry if the
+destination is absent. JSON lines on stdout still stream as they are read.
+
 ```rust
 use froe::store::Repository;
 use froe_export::{JsonLinesSink, export_subtree};

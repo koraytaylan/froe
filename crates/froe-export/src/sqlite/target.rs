@@ -3,7 +3,6 @@
 //! someone else's file.
 
 use super::{Path, PathBuf};
-pub(crate) use crate::output_file::path_still_names;
 
 /// Where `SQLite` should open the database. On Unix, the guard file's
 /// own descriptor: reopening `/proc/self/fd/N` (Linux) or `/dev/fd/N`
@@ -77,11 +76,11 @@ mod tests {
         std::fs::File::create_new(&second).expect("create second");
 
         assert!(
-            crate::sqlite::path_still_names(&first, &guard),
+            crate::path_still_names(&first, &guard),
             "the created file is named by its path"
         );
         assert!(
-            !crate::sqlite::path_still_names(&second, &guard),
+            !crate::path_still_names(&second, &guard),
             "a different file at the path must be detected"
         );
     }
@@ -108,24 +107,20 @@ mod tests {
         )
         .expect("sink");
 
-        // The swap: our freshly created file aside, a victim at the
-        // pathname.
-        std::fs::rename(&database, &aside).expect("aside");
+        let temporary = sink.database.as_ref().expect("open").stage.path.clone();
+        assert!(!database.exists());
+        std::fs::rename(&temporary, &aside).expect("aside");
         std::fs::write(&victim, b"precious original content").expect("victim seed");
-        std::fs::rename(&victim, &database).expect("victim into place");
+        std::fs::rename(&victim, &temporary).expect("victim into place");
 
         let result = export_subtree(&repository, "/", None, &mut sink);
         assert!(result.is_err(), "finish must report the displacement");
-        assert_eq!(
-            std::fs::read(&database).expect("victim read"),
-            b"precious original content",
-            "the replacement must be unmodified"
-        );
         drop(sink);
+        assert!(!database.exists(), "a displaced stage must not publish");
         assert_eq!(
-            std::fs::read(&database).expect("victim read"),
+            std::fs::read(&temporary).expect("victim read"),
             b"precious original content",
-            "and must not be deleted by cleanup either"
+            "the replacement must survive both export and cleanup"
         );
 
         // Our file kept receiving the export through the descriptor.

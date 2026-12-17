@@ -459,7 +459,10 @@ compacted since, or the export belongs to a different repository —
 the two are indistinguishable) is rebuilt only with an explicit
 `--full`; files froe did not write, or an export of a different root
 path or depth, are likewise never replaced uninvited. The `json-lines`
-and `sqlite` formats keep the strict never-overwrite contract instead.
+and `sqlite` formats never overwrite an existing file. Both publish a
+completed file using a same-directory hard link. An interruption can
+leave a hidden `.froe-export-*.tmp` file. If the requested path is still
+absent, retry using that path. JSON lines sent to stdout stream directly.
 
 `froe --help` lists every command.
 

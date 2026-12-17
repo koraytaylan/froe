@@ -159,20 +159,7 @@ pub(crate) fn run_export_command(command: Command, reporter: &Reporter) -> froe:
     Ok(ExitCode::SUCCESS)
 }
 
-/// Unlinks an unfinished JSON lines output file only if `output_path` still
-/// names the file handle created by this export, closing `guard` before the
-/// unlink so an open handle never blocks removal on Windows.
-fn cleanup_uncompleted_output(output_path: &Path, guard: std::fs::File) {
-    let still_ours = froe_export::path_still_names(output_path, &guard);
-    drop(guard);
-    if still_ours {
-        let _ = std::fs::remove_file(output_path);
-    }
-}
-
-/// Streams a JSON lines export to `output`, or to standard output when
-/// `output` is `None`; a freshly created output file never lingers
-/// after either failure shape.
+/// Publishes a complete JSON lines file, or streams directly to stdout.
 pub(crate) fn run_json_lines_export(
     repository_path: &Path,
     path: &str,
@@ -182,35 +169,22 @@ pub(crate) fn run_json_lines_export(
 ) -> froe::Result<ExportRun> {
     let repository = open_repository(repository_path, reporter)?;
     if let Some(output_path) = output {
-        let file = froe_export::create_export_output(repository_path, output_path)?;
-        let guard = file.try_clone()?;
+        let stage = froe_export::output_file::StagedExport::create(repository_path, output_path)?;
         let _step = ReportedStep::exporting(reporter);
         let mut sink = progress::ProgressSink::new(
-            froe_export::JsonLinesSink::new(std::io::BufWriter::with_capacity(1 << 20, file)),
+            froe_export::JsonLinesSink::new(std::io::BufWriter::with_capacity(
+                1 << 20,
+                stage.file(),
+            )),
             reporter.clone(),
         );
-        match froe_export::export_subtree(&repository, path, depth, &mut sink) {
-            Ok(written) => {
-                let elapsed = sink.elapsed();
-                if written.is_none() {
-                    // Nothing was exported: the freshly created, empty
-                    // output file must not linger either.
-                    drop(sink);
-                    cleanup_uncompleted_output(output_path, guard);
-                }
-                Ok(match written {
-                    Some(nodes) => ExportRun::Exported { nodes, elapsed },
-                    None => ExportRun::Missing,
-                })
-            }
-            Err(error) => {
-                // The file was freshly created above; a partial export
-                // must not linger as if complete.
-                drop(sink);
-                cleanup_uncompleted_output(output_path, guard);
-                Err(error)
-            }
-        }
+        let Some(nodes) = froe_export::export_subtree(&repository, path, depth, &mut sink)? else {
+            return Ok(ExportRun::Missing);
+        };
+        let elapsed = sink.elapsed();
+        drop(sink);
+        stage.publish()?;
+        Ok(ExportRun::Exported { nodes, elapsed })
     } else {
         let standard_output = std::io::stdout();
         // An export streaming to a terminal shares the screen with the
@@ -660,8 +634,7 @@ fn require_absent_parquet_tables(directory: &Path) -> froe::Result<()> {
 }
 
 /// Exports the `SQLite` database into the single file `output_path`.
-/// A freshly created file never lingers after either failure shape —
-/// the sink's drop implementation owns that cleanup.
+/// The sink publishes the database only after closing the connection.
 pub(crate) fn run_sqlite_export(
     repository_path: &Path,
     path: &str,
@@ -691,12 +664,12 @@ pub(crate) fn run_sqlite_export(
 
 #[cfg(test)]
 mod tests {
-    use super::{ExportRun, cleanup_uncompleted_output, run_json_lines_export};
+    use super::{ExportRun, run_json_lines_export, run_sqlite_export};
     use crate::progress::Reporter;
     use froe::writer::store_writer::WritableRepository;
 
     #[test]
-    fn json_lines_export_removes_its_own_missing_path_file_but_preserves_swapped_replacement() {
+    fn single_file_exports_leave_no_files_for_missing_paths() {
         let directory =
             std::env::temp_dir().join(format!("froe-cli-jsonl-identity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&directory);
@@ -722,22 +695,20 @@ mod tests {
             "missing-path export must remove the empty output file it created"
         );
 
-        let swapped_output = directory.join("swapped.jsonl");
-        let file =
-            froe_export::create_export_output(&repo_dir, &swapped_output).expect("create output");
-        let guard = file.try_clone().expect("clone guard");
-        drop(file);
-
-        // Simulate another process replacing the pathname before cleanup runs.
-        let aside = directory.join("aside.jsonl");
-        std::fs::rename(&swapped_output, &aside).expect("move aside");
-        std::fs::write(&swapped_output, b"victim content").expect("write victim");
-
-        cleanup_uncompleted_output(&swapped_output, guard);
+        let database = directory.join("missing.db");
+        let run = run_sqlite_export(
+            &repo_dir,
+            "/does-not-exist",
+            None,
+            &database,
+            &Reporter::silent(),
+        )
+        .expect("missing path returns ExportRun::Missing");
+        assert!(matches!(run, ExportRun::Missing));
         assert_eq!(
-            std::fs::read(&swapped_output).expect("victim survives"),
-            b"victim content",
-            "cleanup must not unlink a file replaced at the output path"
+            std::fs::read_dir(&directory).expect("entries").count(),
+            1,
+            "only the repository should remain"
         );
 
         let _ = std::fs::remove_dir_all(&directory);
