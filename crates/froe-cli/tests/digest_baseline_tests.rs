@@ -277,3 +277,123 @@ fn the_cli_counts_all_changes_and_limits_examples_per_category() {
     assert!(report.contains("... and 980 more removed"));
     assert!(report.contains("  added /new"));
 }
+
+#[test]
+fn missing_newest_archive_cannot_pass_strict_comparison_or_replace_an_existing_digest() {
+    use std::fs;
+    use std::process::Command;
+
+    let directory = TestDirectory::new("missing-archive");
+    let store = directory.path.join("store");
+    fs::create_dir(&store).unwrap();
+    let digest = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .current_dir(&directory.path)
+            .args(["--silent", "digest", "store"])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    commit_revision(&store, "before", &[]);
+    let older = froe::Repository::open(&store)
+        .unwrap()
+        .head_record_identifier();
+    let pinned = digest(&[
+        "--strict",
+        "--expect-head",
+        &older.to_string(),
+        "--output",
+        "before",
+    ]);
+    assert!(pinned.status.success(), "{pinned:?}");
+    commit_revision(&store, "after", &[]);
+    let repository = froe::Repository::open(&store).unwrap();
+    let newest = repository.head_record_identifier();
+    let archive = repository
+        .archives()
+        .iter()
+        .find(|archive| archive.contains_segment(newest.segment))
+        .unwrap()
+        .file_name();
+    let archive = store.join(archive);
+    drop(repository);
+
+    let mismatch = digest(&["--expect-head", &older.to_string()]);
+    assert!(!mismatch.status.success());
+    assert_eq!(mismatch.stdout, b"");
+    assert!(String::from_utf8_lossy(&mismatch.stderr).contains("--expect-head"));
+    assert!(digest(&["--output", "after"]).status.success());
+    let after = directory.path.join("after");
+    let newer_digest = fs::read(&after).unwrap();
+    fs::remove_file(archive).unwrap();
+
+    let comparison = digest(&["--baseline", "before"]);
+    assert!(comparison.status.success(), "{comparison:?}");
+    let report = String::from_utf8(comparison.stderr).unwrap();
+    assert!(report.contains("warning: using older head") && report.contains("identical"));
+    let newest = newest.to_string();
+    for flags in [
+        &["--baseline", "before", "--strict"][..],
+        &["--baseline", "before", "--expect-head", &newest],
+        &["--output", "fresh", "--strict"],
+    ] {
+        let refusal = digest(flags);
+        assert!(!refusal.status.success(), "{refusal:?}");
+        assert_eq!(refusal.stdout, b"");
+        assert!(!String::from_utf8_lossy(&refusal.stderr).contains("identical"));
+        assert!(!directory.path.join("fresh").exists());
+    }
+
+    let refused = digest(&[
+        "--output",
+        "after",
+        "--baseline",
+        "before",
+        "--expect-head",
+        &older.to_string(),
+    ]);
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("--allow-older-head"));
+    assert_eq!(fs::read(&after).unwrap(), newer_digest);
+    assert!(digest(&["--output", "fresh"]).status.success());
+    let accepted = digest(&[
+        "--output",
+        "after",
+        "--allow-older-head",
+        "--baseline",
+        "before",
+    ]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert_eq!(fs::read(&after).unwrap(), comparison.stdout);
+    assert_eq!(
+        fs::read(directory.path.join("fresh")).unwrap(),
+        comparison.stdout
+    );
+}
+
+#[test]
+fn a_torn_tail_requires_strict_refusal_even_when_the_record_matches() {
+    use std::io::Write as _;
+    let directory = TestDirectory::new("torn");
+    let store = directory.path.join("store");
+    std::fs::create_dir(&store).unwrap();
+    commit_revision(&store, "before", &[]);
+    let expected = froe::Repository::open(&store)
+        .unwrap()
+        .head_record_identifier();
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(store.join("journal.log"))
+        .unwrap()
+        .write_all(b"torn")
+        .unwrap();
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .arg("digest")
+        .arg(&store)
+        .args(["--strict", "--expect-head", &expected.to_string()])
+        .output()
+        .unwrap();
+    assert!(!result.status.success(), "{result:?}");
+    assert_eq!(result.stdout, b"");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unparsed journal tail"));
+}

@@ -43,6 +43,23 @@ pub(crate) struct CommandLine {
 }
 
 #[derive(Debug, clap::Args)]
+pub(crate) struct DigestHeadFlags {
+    /// Refuse a skipped journal entry or an unparsed journal tail before rendering.
+    #[arg(long)]
+    pub(crate) strict: bool,
+    /// Require the selected revision to equal this record identifier.
+    #[arg(long, value_name = "RECORD", value_parser = parse_digest_head)]
+    pub(crate) expect_head: Option<froe::RecordIdentifier>,
+    /// Permit replacing an existing output file from an older journal head.
+    #[arg(long, requires = "output", conflicts_with = "strict")]
+    pub(crate) allow_older_head: bool,
+}
+
+fn parse_digest_head(text: &str) -> Result<froe::RecordIdentifier, &'static str> {
+    froe::journal::parse_record_identifier_text(text).ok_or("expected a record identifier")
+}
+
+#[derive(Debug, clap::Args)]
 pub(crate) struct ContentTarget {
     /// The node's path, optionally followed by /@NAME to select a property.
     path: String,
@@ -366,6 +383,8 @@ pub(crate) enum Command {
         /// that differ. Exits non-zero when anything differs.
         #[arg(long)]
         baseline: Option<PathBuf>,
+        #[command(flatten)]
+        head: DigestHeadFlags,
         /// Omit a content subtree from the rendering; repeatable. The
         /// digest then opens with a header naming every exclusion, so it
         /// can never be compared blind against a full one. This is how a

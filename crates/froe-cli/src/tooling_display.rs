@@ -314,6 +314,7 @@ pub(crate) fn print_digest(
     repository_path: &Path,
     output_path: Option<&Path>,
     baseline_path: Option<&Path>,
+    head: &crate::command_line::DigestHeadFlags,
     exclude_subtrees: &[String],
     exclude_property_prefixes: &[String],
 ) -> froe::Result<bool> {
@@ -323,6 +324,7 @@ pub(crate) fn print_digest(
     let repository =
         Repository::open_with_journal_limit(repository_path, 0, &mut froe::DiscardedProgress)?;
     crate::head::warn_if_older_head(&repository);
+    let publication = digest_output::publication_for_head(&repository, head)?;
 
     // Streamed straight to its destination unless it has to be compared.
     // A digest is roughly 200 bytes per node, so a large production
@@ -333,6 +335,7 @@ pub(crate) fn print_digest(
         let Some(summary) = stream_digest(
             &repository,
             output_path,
+            publication,
             exclude_subtrees,
             exclude_property_prefixes,
         )?
@@ -362,6 +365,7 @@ pub(crate) fn print_digest(
             repository_path,
             path,
             Some(&baseline),
+            publication,
             |file| {
                 let mut buffered = io::BufWriter::new(file);
                 run(&mut buffered)
@@ -426,21 +430,23 @@ use digest_output::{validate_digest_output_path, write_digest_via_temp};
 fn stream_digest(
     repository: &Repository,
     output_path: Option<&Path>,
+    publication: digest_output::Publication,
     exclude_subtrees: &[String],
     exclude_property_prefixes: &[String],
 ) -> froe::Result<Option<DigestSummary>> {
     if let Some(path) = output_path {
-        let summary = write_digest_via_temp(repository.directory(), path, None, |file| {
-            let mut buffered = io::BufWriter::new(file);
-            let summary = digest_repository_excluding(
-                repository,
-                exclude_subtrees,
-                exclude_property_prefixes,
-                &mut buffered,
-            )?;
-            buffered.flush()?;
-            Ok(summary)
-        })?;
+        let summary =
+            write_digest_via_temp(repository.directory(), path, None, publication, |file| {
+                let mut buffered = io::BufWriter::new(file);
+                let summary = digest_repository_excluding(
+                    repository,
+                    exclude_subtrees,
+                    exclude_property_prefixes,
+                    &mut buffered,
+                )?;
+                buffered.flush()?;
+                Ok(summary)
+            })?;
         return Ok(Some(summary));
     }
     let stdout = io::stdout();

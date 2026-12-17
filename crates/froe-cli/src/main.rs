@@ -332,6 +332,7 @@ pub(crate) fn run_diagnostic_command(
             repository,
             output,
             baseline,
+            head,
             exclude_subtrees,
             exclude_property_prefixes,
         } => {
@@ -339,6 +340,7 @@ pub(crate) fn run_diagnostic_command(
                 &repository,
                 output.as_deref(),
                 baseline.as_deref(),
+                &head,
                 &exclude_subtrees,
                 &exclude_property_prefixes,
             )? {

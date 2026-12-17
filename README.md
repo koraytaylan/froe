@@ -194,15 +194,18 @@ drawn from a random generator, so two indexes built from identical content
 never match until those are excused. Take one before a maintenance run and compare after:
 
 ```console
-$ froe digest /path/to/segmentstore --output before.digest
+$ froe digest /path/to/segmentstore --strict --output before.digest
 $ froe compact /path/to/segmentstore --yes
-$ froe digest /path/to/segmentstore --baseline before.digest --output after.digest
+$ froe digest /path/to/segmentstore --strict --baseline before.digest --output after.digest
 ```
 
 Digest format 3 starts with a `#froe-digest` line and escapes `=` in property
 names as `\u003d`. It records each array's length, so `String[0]:` is empty
 and `String[1]:` holds one empty string. Baseline comparison requires format 3.
 Regenerate older baselines from the original store before maintenance.
+
+Use `--strict` to require a complete journal tip and `--expect-head RECORD`
+to pin the selected revision. See the [automation example](docs/cli-output.md#older-journal-heads).
 
 Keep `--output` separate from `--baseline`. Froe refuses aliases of the baseline, including hard links.
 Comparison reads the baseline in the order froe wrote it. It reports exact

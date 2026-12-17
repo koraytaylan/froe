@@ -4,6 +4,46 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Publication {
+    Replace,
+    CreateOnly,
+}
+
+pub(super) fn publication_for_head(
+    repository: &froe::Repository,
+    flags: &crate::command_line::DigestHeadFlags,
+) -> froe::Result<Publication> {
+    let selected = repository.head_record_identifier();
+    if let Some(expected) = flags.expect_head
+        && expected != selected
+    {
+        return Err(froe::Error::InvalidFormat {
+            details: format!("--expect-head required {expected}, but digest selected {selected}"),
+        });
+    }
+    if repository.head_requires_confirmation() {
+        if flags.strict {
+            return Err(froe::Error::InvalidFormat {
+                details: "--strict digest refused a fallback journal head".into(),
+            });
+        }
+        if !flags.allow_older_head {
+            return Ok(Publication::CreateOnly);
+        }
+    }
+    Ok(Publication::Replace)
+}
+
+fn older_head_replacement_error(output: &Path) -> froe::Error {
+    froe::Error::InvalidFormat {
+        details: format!(
+            "refusing to replace {} from an older journal head. Pass --allow-older-head to accept this revision",
+            output.display()
+        ),
+    }
+}
+
 #[cfg(unix)]
 fn same_file(baseline: &File, output: &Path) -> io::Result<bool> {
     use std::os::unix::fs::MetadataExt;
@@ -147,11 +187,15 @@ pub(super) fn write_digest_via_temp<T>(
     repository_path: &Path,
     output_path: &Path,
     baseline: Option<&File>,
+    publication: Publication,
     write: impl FnOnce(&mut std::fs::File) -> froe::Result<T>,
 ) -> froe::Result<T> {
     validate_digest_output_path(repository_path, output_path)?;
     if let Some(source) = baseline {
         protect_baseline(source, output_path)?;
+    }
+    if publication == Publication::CreateOnly && output_path.try_exists()? {
+        return Err(older_head_replacement_error(output_path));
     }
     let (mut file, mut guard) = create_digest_temp_file(output_path)?;
     let value = write(&mut file)?;
@@ -160,7 +204,51 @@ pub(super) fn write_digest_via_temp<T>(
     if let Some(source) = baseline {
         protect_baseline(source, output_path)?;
     }
-    std::fs::rename(&guard.path, output_path)?;
-    guard.armed = false;
+    match publication {
+        Publication::CreateOnly => {
+            // A concurrent creator can claim the output name after preflight.
+            // A hard link publishes the complete digest only if the name is free.
+            std::fs::hard_link(&guard.path, output_path).map_err(|error| {
+                if error.kind() == io::ErrorKind::AlreadyExists {
+                    older_head_replacement_error(output_path)
+                } else {
+                    error.into()
+                }
+            })?;
+        }
+        Publication::Replace => {
+            validate_digest_output_path(repository_path, output_path)?;
+            std::fs::rename(&guard.path, output_path)?;
+            guard.armed = false;
+        }
+    }
     Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Publication, write_digest_via_temp};
+    use std::io::Write as _;
+
+    #[test]
+    fn fallback_publication_preserves_a_destination_created_during_rendering() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = directory.path().join("store");
+        std::fs::create_dir(&store).unwrap();
+        let output = directory.path().join("digest");
+        let result =
+            write_digest_via_temp(&store, &output, None, Publication::CreateOnly, |file| {
+                std::fs::write(&output, b"concurrent result")?;
+                file.write_all(b"fallback result")?;
+                Ok(())
+            });
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("--allow-older-head")
+        );
+        assert_eq!(std::fs::read(output).unwrap(), b"concurrent result");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
+    }
 }

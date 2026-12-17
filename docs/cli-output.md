@@ -106,6 +106,28 @@ to accept the fallback. This is independent of the usual confirmation.
 For example, after verifying the older revision, a scripted restore can run
 `froe restore BACKUP TARGET --allow-older-head --yes`.
 
+For maintenance verification, use `digest --strict` for both the baseline
+and the comparison. A skipped newer entry or an unparsed journal tail
+then fails the command before it writes digest bytes or compares content.
+If automation records the intended revision for each step, add
+`--expect-head RECORD` to require that exact record in the snapshot being
+digested. Compaction can change record identifiers, so use the revision
+expected at each step.
+
+```sh
+froe digest STORE --strict --expect-head "$before_head" --output before.digest
+# Run maintenance and obtain its expected new head.
+froe digest STORE --strict --expect-head "$after_head" --baseline before.digest --output after.digest
+```
+
+By default, a digest from a fallback head warns even under `--silent`.
+A matching baseline can still exit zero. A fresh output file can be
+created from this revision on a filesystem supporting hard links.
+Replacing an existing output from a fallback requires `--allow-older-head`,
+even when `--expect-head` matches the selected record. Verify the revision
+named in the warning before authorizing replacement. Choose an output
+separate from the baseline.
+
 An export from an older head may create fresh Parquet tables. If either
 `nodes.parquet` or `properties.parquet` already exists, both refresh and
 `--full` require `--allow-older-head`. The export checks the table names
