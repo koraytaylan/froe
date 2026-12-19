@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use super::{Error, ProgressObserver, RecordIdentifier, Repository, RepositoryLock, Result};
+use crate::tooling::output_directory::refuse_output_inside_repository;
 
 // Use the directory itself, independent of whether repo.lock exists.
 #[cfg(unix)]
@@ -20,6 +21,57 @@ pub(super) fn directory_identity(path: &Path) -> std::io::Result<DirectoryIdenti
     }
     #[cfg(not(unix))]
     fs::canonicalize(path)
+}
+
+fn same_repository(target: &Path) -> Error {
+    Error::InvalidFormat {
+        details: format!(
+            "source and target directories refer to the same repository: {}",
+            target.display()
+        ),
+    }
+}
+
+pub(super) fn validate_location(
+    target: &Path,
+    source_path: &Path,
+    source_identity: &DirectoryIdentity,
+) -> Result<()> {
+    if directory_identity(target).is_ok_and(|identity| &identity == source_identity) {
+        return Err(same_repository(target));
+    }
+    // Even a new directory in the read-only source could be interpreted as
+    // an archive on its next open. Resolve aliases and missing components
+    // before any directory creation.
+    refuse_output_inside_repository(source_path, target)?;
+    // realpath can give two paths for one directory (for example macOS
+    // firmlinks). Check the ancestry of the nearest existing directory
+    // after resolving symlinks and .., before creating even the first child.
+    #[cfg(unix)]
+    for prefix in target.ancestors() {
+        let path = if prefix.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            prefix
+        };
+        let existing = match fs::canonicalize(path) {
+            Ok(path) => path,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for ancestor in existing.ancestors() {
+            if &directory_identity(ancestor)? == source_identity {
+                return Err(Error::InvalidFormat {
+                    details: format!(
+                        "copy target {} is inside the repository directory",
+                        target.display()
+                    ),
+                });
+            }
+        }
+        break;
+    }
+    Ok(())
 }
 
 pub(super) struct Expectation {
@@ -126,12 +178,7 @@ pub(super) fn create_and_lock(
         return Err(changed());
     }
     if &identity == source {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "source and target directories refer to the same repository: {}",
-                target.display()
-            ),
-        });
+        return Err(same_repository(target));
     }
     let lock = RepositoryLock::acquire(target)?;
     if directory_identity(target)? != identity {

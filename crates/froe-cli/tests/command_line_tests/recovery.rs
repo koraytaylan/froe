@@ -336,6 +336,31 @@ fn backup_and_restore_refuse_unresolved_parent_traversal_without_touching_the_so
 }
 
 #[test]
+fn backup_and_restore_refuse_relative_descendants_with_or_without_confirmation() {
+    let source = TestDirectory::new("copy-relative-descendants");
+    populate(&source.path);
+    let before = directory_snapshot(&source.path);
+    for operation in ["backup", "restore"] {
+        for flags in [&[][..], &["--yes"][..]] {
+            let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+                .current_dir(&source.path)
+                .args(["--silent", operation])
+                .args(flags)
+                .args([".", "data12345a.tar"])
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("inside the repository"),
+                "{output:?}"
+            );
+            assert_eq!(directory_snapshot(&source.path), before);
+            froe::Repository::open(&source.path).unwrap();
+        }
+    }
+}
+
+#[test]
 fn stale_copy_confirmation_cannot_roll_back_a_concurrent_backup() {
     for operation in ["backup", "restore"] {
         for initial in ["absent", "empty", "populated"] {

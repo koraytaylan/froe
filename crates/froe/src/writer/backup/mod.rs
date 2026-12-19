@@ -50,7 +50,8 @@ pub(crate) use scan::*;
 
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
-/// is created when absent. A verified match leaves the destination head,
+/// must be outside the source repository and is created when absent.
+/// A verified match leaves the destination head,
 /// archives and journal untouched. Refuses a fallback to an older journal entry.
 /// To inspect and accept one explicitly, use [`CopySource`].
 pub fn backup(source_directory: &Path, target_directory: &Path) -> Result<()> {
@@ -74,6 +75,7 @@ pub fn backup_with_progress(
 /// Restores a backup into a new or existing store. The backup's head is copied
 /// into `target_directory` and becomes the new head. The target's earlier
 /// revisions remain in the journal until later compaction reclaims them.
+/// The target must be outside the backup repository.
 /// Refuses a fallback to an older journal entry. To inspect and accept
 /// one explicitly, use [`CopySource`].
 pub fn restore(backup_directory: &Path, target_directory: &Path) -> Result<()> {
@@ -146,6 +148,7 @@ impl CopySource {
         target: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
+        target::validate_location(target, self.repository.directory(), &self.identity)?;
         self.expected_target = Some(target::Expectation::capture(target, observer)?);
         Ok(())
     }
@@ -220,6 +223,7 @@ impl CopySource {
                 ),
             });
         }
+        target::validate_location(target, source.directory(), &self.identity)?;
         target::create_and_lock(target, &self.identity, self.expected_target.as_ref())
     }
 
@@ -610,6 +614,87 @@ mod tests {
         }
 
         assert_content(&store.path, "Backup Source");
+    }
+
+    #[test]
+    fn backup_and_restore_refuse_descendants_before_creating_directories() {
+        let source = TestDirectory::new("nested-copy-source");
+        populate(&source.path);
+        let existing = source.path.join("existing");
+        std::fs::create_dir(&existing).unwrap();
+        let missing = source.path.join("new");
+        let archive = source.path.join("data12345a.tar");
+        for copy in [backup, restore] {
+            for target in [
+                archive.clone(),
+                existing.clone(),
+                missing.join("nested"),
+                missing.join("..").join("..").join("outside"),
+            ] {
+                let error = copy(&source.path, &target).expect_err("must refuse nested target");
+                assert!(
+                    error.to_string().contains("inside the repository"),
+                    "{error}"
+                );
+            }
+            assert!(!archive.exists());
+            assert!(!missing.exists());
+            assert_eq!(std::fs::read_dir(&existing).unwrap().count(), 0);
+            assert_content(&source.path, "Backup Source");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_and_restore_refuse_aliased_descendants() {
+        let source = TestDirectory::new("nested-copy-alias-source");
+        let aliases = TestDirectory::new("nested-copy-aliases");
+        populate(&source.path);
+        std::fs::create_dir(&aliases.path).unwrap();
+        let existing = source.path.join("existing");
+        std::fs::create_dir(&existing).unwrap();
+        let alias = aliases.path.join("alias");
+        std::os::unix::fs::symlink(&existing, &alias).unwrap();
+        let missing = source.path.join("missing");
+        let dangling = aliases.path.join("dangling");
+        std::os::unix::fs::symlink(&missing, &dangling).unwrap();
+        for copy in [backup, restore] {
+            for target in [
+                alias.clone(),
+                alias.join("..").join("data12345a.tar"),
+                dangling.clone(),
+            ] {
+                let error = copy(&source.path, &target).expect_err("must refuse aliased target");
+                assert!(
+                    error.to_string().contains("inside the repository"),
+                    "{error}"
+                );
+            }
+            assert!(!missing.exists());
+            assert!(!source.path.join("data12345a.tar").exists());
+            assert_eq!(std::fs::read_dir(&existing).unwrap().count(), 0);
+            assert_content(&source.path, "Backup Source");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn missing_target_through_data_volume_alias_cannot_create_a_source_archive() {
+        use super::target::directory_identity;
+        let source = TestDirectory::new("copy-firmlink");
+        populate(&source.path);
+        let canonical = source.path.canonicalize().unwrap();
+        let alias =
+            std::path::Path::new("/System/Volumes/Data").join(canonical.strip_prefix("/").unwrap());
+        if directory_identity(&alias).ok() != Some(directory_identity(&source.path).unwrap()) {
+            return; // TMPDIR is outside the firmlinked volume on this host.
+        }
+        for copy in [backup, restore] {
+            let target = alias.join("data12345a.tar");
+            assert!(copy(&source.path, &target).is_err());
+            assert!(!target.exists());
+            assert_content(&source.path, "Backup Source");
+        }
     }
 
     fn populate_with_dangling_root(directory: &std::path::Path) {
