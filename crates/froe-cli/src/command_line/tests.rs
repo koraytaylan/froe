@@ -477,6 +477,7 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
     let Command::Get {
         repository,
         target,
+        additional_paths,
         depth,
         checkpoint,
         revision,
@@ -485,6 +486,10 @@ fn get_parses_its_retained_state_flags_and_refuses_both_at_once() {
         panic!("get must dispatch to get");
     };
     assert_eq!(repository, std::path::PathBuf::from("/store"));
+    assert!(
+        additional_paths.is_empty(),
+        "unexpected extra paths {additional_paths:?}"
+    );
     assert_eq!(target.parts(), ("/content", Some("title")));
     assert_eq!(depth, 2);
     assert_eq!(checkpoint.as_deref(), Some("cp"));

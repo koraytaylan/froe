@@ -145,17 +145,13 @@ fn refuse(message: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// `froe get`: one node or property in the edit format, on one line.
-pub(crate) fn print_get(
+/// Resolve the snapshot once and emit each requested item in the edit format.
+pub(crate) fn print_get<'a>(
     repository: &Repository,
-    (node_path, property_name): (&str, Option<&str>),
+    targets: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     depth: usize,
     source: &ReadSource,
 ) -> froe::Result<ExitCode> {
-    let node_path = match ContentPath::parse(node_path) {
-        Ok(parsed) => parsed,
-        Err(problem) => return Ok(refuse(&format!("{node_path}: {problem}"))),
-    };
     let root = match source {
         ReadSource::Head => Some(repository.content_root()?),
         ReadSource::Checkpoint(name) => match repository
@@ -174,21 +170,28 @@ pub(crate) fn print_get(
     let Some(root) = root else {
         return Ok(refuse("that state has no content root"));
     };
-    let Some(node) = node_at(root, &node_path)? else {
-        return Ok(refuse(&format!("no node at {node_path}")));
-    };
-    let line = match property_name {
-        None => print_node_spec(&node_spec(&node, depth)?),
-        Some(name) => match node.property(name)? {
-            Some(property) if !name.starts_with(':') => print_snapshot_property(property)?,
-            _ => return Ok(refuse(&format!("no property {name} at {node_path}"))),
-        },
-    };
-    if line.len() > MAXIMUM_LINE_BYTES {
-        return Ok(refuse(&format!(
-            "snapshot exceeds the edit format limit of {MAXIMUM_LINE_BYTES} bytes per line. Reduce --depth or read individual nodes and properties"
-        )));
+    let mut output = std::io::stdout().lock();
+    for (node_path, property_name) in targets {
+        let node_path = match ContentPath::parse(node_path) {
+            Ok(parsed) => parsed,
+            Err(problem) => return Ok(refuse(&format!("{node_path}: {problem}"))),
+        };
+        let Some(node) = node_at(root, &node_path)? else {
+            return Ok(refuse(&format!("no node at {node_path}")));
+        };
+        let line = match property_name {
+            None => print_node_spec(&node_spec(&node, depth)?),
+            Some(name) => match node.property(name)? {
+                Some(property) if !name.starts_with(':') => print_snapshot_property(property)?,
+                _ => return Ok(refuse(&format!("no property {name} at {node_path}"))),
+            },
+        };
+        if line.len() > MAXIMUM_LINE_BYTES {
+            return Ok(refuse(&format!(
+                "snapshot exceeds the edit format limit of {MAXIMUM_LINE_BYTES} bytes per line. Reduce --depth or read individual nodes and properties"
+            )));
+        }
+        writeln!(output, "{line}")?;
     }
-    println!("{line}");
     Ok(ExitCode::SUCCESS)
 }

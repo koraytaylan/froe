@@ -95,8 +95,9 @@ query interop phases and the full 27-phase interop chain. See the
 [query guide](docs/query.md).
 
 **Read and fix one property without booting the instance.** `froe get`
-prints any node or property by path in a typed JSON form; `froe set`,
-`remove`, `move`, `copy` and `froe apply` (a batch of edits) change a
+reads one or more paths from a single snapshot and prints a typed JSON line for each.
+For example, `froe get STORE /content/page /content/page/@jcr:title` reads both at the same revision.
+`froe set`, `remove`, `move`, `copy` and `froe apply` (a batch of edits) change a
 stopped repository in one head move, written as an administrative Oak
 session would write it: properties and nodes, locks, namespace, node type
 and privilege registration, versions (a changed versionable node gets a

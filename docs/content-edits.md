@@ -40,13 +40,20 @@ $ froe get /path/to/segmentstore /content/site/en --checkpoint <name>
 $ froe get /path/to/segmentstore /content/site/en --revision <record from froe journal>
 ```
 
+Pass several paths to open the store and select the revision once. For example,
+`froe get STORE /content/page /content/page/@jcr:title` prints two JSON lines
+in argument order. Every path uses the same head, checkpoint or revision.
+Flags apply to the whole batch. Repeated paths yield repeated lines. On the
+first failure, earlier complete lines remain on stdout and the command exits
+with status 1. Check the exit status before consuming a batch as complete.
+
 Only a final path segment beginning with `@` selects a property. Earlier
 segments such as `@team` in `/@team/jcr:content` are node names. Use
 `--node` to read a node whose own name starts with `@`, or
 `--property NAME` to read a property on the node at the literal path.
 
-The path is resolved one segment at a time, so a read costs in proportion
-to the path's depth, not the store's size. Binaries are printed as
+After opening the archives and validating the journal, froe resolves each
+path one segment at a time. Binaries are printed as
 `{"record":…,"length":…}` references, never as content. Hidden
 (`:`-prefixed) properties and children are Oak's bookkeeping and are left
 out. `froe node` shows them. When including children, `get` uses

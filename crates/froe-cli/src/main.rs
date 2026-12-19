@@ -191,6 +191,7 @@ fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<Ex
         Command::Get {
             repository,
             target,
+            additional_paths,
             depth,
             checkpoint,
             revision,
@@ -202,7 +203,8 @@ fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<Ex
             };
             return content_display::print_get(
                 &open_repository(&repository, reporter)?,
-                target.parts(),
+                std::iter::once(target.parts())
+                    .chain(additional_paths.iter().map(|path| target.parts_for(path))),
                 depth,
                 &source,
             );

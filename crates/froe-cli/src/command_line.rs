@@ -75,14 +75,18 @@ pub(crate) struct ContentTarget {
 impl ContentTarget {
     /// Splits a terminal property selector, or uses the explicit target.
     pub(crate) fn parts(&self) -> (&str, Option<&str>) {
+        self.parts_for(&self.path)
+    }
+
+    pub(crate) fn parts_for<'a>(&'a self, path: &'a str) -> (&'a str, Option<&'a str>) {
         if !self.node
             && self.property.is_none()
-            && let Some((parent, leaf)) = self.path.rsplit_once('/')
+            && let Some((parent, leaf)) = path.rsplit_once('/')
             && let Some(name) = leaf.strip_prefix('@')
         {
             return (if parent.is_empty() { "/" } else { parent }, Some(name));
         }
-        (&self.path, self.property.as_deref())
+        (path, self.property.as_deref())
     }
 }
 
@@ -140,8 +144,10 @@ pub(crate) enum Command {
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// Print one node, or one property, in the typed JSON form `froe apply`
-    /// accepts (read-only).
+    /// Read nodes or properties from one snapshot, one typed JSON line per path.
+    ///
+    /// Paths are read in argument order. The first failure stops the batch
+    /// and leaves earlier complete lines on stdout. All flags apply to every path.
     ///
     /// `PATH/@NAME` prints the property NAME of a node. Use `--node` for a
     /// literal node path or `--property NAME` to read a property on that path.
@@ -153,6 +159,9 @@ pub(crate) enum Command {
         repository: PathBuf,
         #[command(flatten)]
         target: ContentTarget,
+        /// Additional nodes or properties from the same revision.
+        #[arg(value_name = "PATH")]
+        additional_paths: Vec<String>,
         /// Include children this many levels deep.
         #[arg(long, default_value_t = 0)]
         depth: usize,

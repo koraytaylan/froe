@@ -517,3 +517,33 @@ pub(crate) fn get_refuses_oversized_escaped_snapshots_without_partial_stdout() {
         );
     }
 }
+
+#[test]
+fn get_batches_preserve_order_repetitions_and_selected_revision() {
+    let store = store("get-batch");
+    let page = "/content/page";
+    let title = "/content/page/@jcr:title";
+    for flags in [
+        &[][..],
+        &["--checkpoint", store.checkpoint.as_str()],
+        &["--revision", store.first_revision.as_str()],
+    ] {
+        let (ok, node, err) = get(&store, &[&[page], flags].concat());
+        assert!(ok, "{err}");
+        let (ok, property, err) = get(&store, &[&[title], flags].concat());
+        assert!(ok, "{err}");
+        let (ok, batch, err) = get(&store, &[&[title, page, title], flags].concat());
+        assert!(ok, "{err}");
+        assert_eq!(batch, format!("{property}{node}{property}"));
+        let (ok, batch, err) = get(
+            &store,
+            &[&[page, page, "--property", "jcr:title"], flags].concat(),
+        );
+        assert!(ok, "{err}");
+        assert_eq!(batch, property.repeat(2));
+    }
+    let (ok, prefix, err) = get(&store, &[title, "/missing", page]);
+    assert!(!ok);
+    assert!(err.contains("/missing"), "{err}");
+    assert_eq!(prefix, get(&store, &[title]).1);
+}
