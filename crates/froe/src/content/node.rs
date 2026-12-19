@@ -327,6 +327,13 @@ impl<'provider> NodeState<'provider> {
         self.properties_matching(|_, _| true)
     }
 
+    /// Visits the same properties as [`Self::properties`] in order, decoding
+    /// one property at a time. A multi-valued property still holds its entire
+    /// array. A read or visitor error stops the walk immediately.
+    pub fn visit_properties(&self, visit: impl FnMut(PropertyState) -> Result<()>) -> Result<()> {
+        self.visit_properties_matching(|_, _| true, visit)
+    }
+
     /// Reads only the properties whose `(name, property_type)` satisfy
     /// `include`, in the same order as [`Self::properties`] (including
     /// synthesized `jcr:primaryType` and `jcr:mixinTypes` when matched).
@@ -334,33 +341,28 @@ impl<'provider> NodeState<'provider> {
         &self,
         include: impl Fn(&str, PropertyType) -> bool,
     ) -> Result<Vec<PropertyState>> {
-        let template = self.template()?;
         let mut properties = Vec::new();
-        if let Some(primary_type) = &template.primary_type
-            && include("jcr:primaryType", PropertyType::Name)
-        {
-            properties.push(PropertyState {
-                name: "jcr:primaryType".to_owned(),
-                property_type: PropertyType::Name,
-                values: PropertyValues::Single(PropertyValue::Name(primary_type.clone())),
-            });
-        }
-        if template.has_mixin_types && include("jcr:mixinTypes", PropertyType::Name) {
-            properties.push(PropertyState {
-                name: "jcr:mixinTypes".to_owned(),
-                property_type: PropertyType::Name,
-                values: PropertyValues::Multiple(
-                    template
-                        .mixin_types
-                        .iter()
-                        .cloned()
-                        .map(PropertyValue::Name)
-                        .collect(),
-                ),
-            });
-        }
-        self.push_matching_stored_properties(&template, include, &mut properties)?;
+        self.visit_properties_matching(include, |property| {
+            properties.push(property);
+            Ok(())
+        })?;
         Ok(properties)
+    }
+
+    fn visit_properties_matching(
+        &self,
+        include: impl Fn(&str, PropertyType) -> bool,
+        mut visit: impl FnMut(PropertyState) -> Result<()>,
+    ) -> Result<()> {
+        let template = self.template()?;
+        for name in ["jcr:primaryType", "jcr:mixinTypes"] {
+            if include(name, PropertyType::Name)
+                && let Some(property) = Self::property_from_template_head(&template, name)
+            {
+                visit(property)?;
+            }
+        }
+        self.visit_matching_stored_properties(&template, include, visit)
     }
 
     /// The node's *stored* properties, in template order, **without** the
@@ -372,18 +374,25 @@ impl<'provider> NodeState<'provider> {
     pub fn stored_properties(&self) -> Result<Vec<PropertyState>> {
         let template = self.template()?;
         let mut properties = Vec::with_capacity(template.properties.len());
-        self.push_matching_stored_properties(&template, |_, _| true, &mut properties)?;
+        self.visit_matching_stored_properties(
+            &template,
+            |_, _| true,
+            |property| {
+                properties.push(property);
+                Ok(())
+            },
+        )?;
         Ok(properties)
     }
 
     /// Walks the property-value list once, decoding only matching slots. A
     /// per-slot descent would re-walk the same bucket records for every
     /// property of the node.
-    fn push_matching_stored_properties(
+    fn visit_matching_stored_properties(
         &self,
         template: &Template,
         include: impl Fn(&str, PropertyType) -> bool,
-        properties: &mut Vec<PropertyState>,
+        mut visit: impl FnMut(PropertyState) -> Result<()>,
     ) -> Result<()> {
         if !template
             .properties
@@ -394,7 +403,7 @@ impl<'provider> NodeState<'provider> {
         }
         self.visit_stored_property_records(template, |property, record| {
             if include(&property.name, property.property_type) {
-                properties.push(self.property_from_value(property, record)?);
+                visit(self.property_from_value(property, record)?)?;
             }
             Ok(())
         })
@@ -445,7 +454,10 @@ impl<'provider> NodeState<'provider> {
         }
     }
 
-    fn property_from_template_head(template: &Template, name: &str) -> Option<PropertyState> {
+    pub(crate) fn property_from_template_head(
+        template: &Template,
+        name: &str,
+    ) -> Option<PropertyState> {
         if name == "jcr:primaryType"
             && let Some(primary_type) = &template.primary_type
         {

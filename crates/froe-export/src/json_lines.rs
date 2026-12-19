@@ -12,43 +12,53 @@
 
 use std::io::Write;
 
-use crate::export::{ExportSink, ExportedNode};
-use crate::json::{append_json_string, append_json_values};
+use froe::content::VisitedNode;
+
+use crate::export::{ExportSink, ExportedNode, Properties};
+use crate::json::{JsonString, JsonValues};
 
 /// An [`ExportSink`] writing one JSON object per node to a writer.
+/// A failed read or write can leave a partial line in the writer.
 pub struct JsonLinesSink<W: Write> {
     writer: W,
-    line_buffer: String,
 }
 
 impl<W: Write> JsonLinesSink<W> {
     /// Creates a sink writing to `writer`. Wrap files in a
-    /// [`std::io::BufWriter`]; the sink issues one write per line.
+    /// [`std::io::BufWriter`] to combine the writes within each line.
     pub fn new(writer: W) -> Self {
-        Self {
-            writer,
-            line_buffer: String::with_capacity(1024),
-        }
+        Self { writer }
+    }
+
+    fn write_line(&mut self, path: &str, properties: &Properties<'_>) -> froe::Result<()> {
+        write!(
+            self.writer,
+            "{{\"path\":{},\"properties\":{{",
+            JsonString(path)
+        )?;
+        let mut separator = "";
+        properties.visit(|property| {
+            write!(
+                self.writer,
+                "{separator}{}:{}",
+                JsonString(&property.name),
+                JsonValues(&property.values)
+            )?;
+            separator = ",";
+            Ok(())
+        })?;
+        self.writer.write_all(b"}}\n")?;
+        Ok(())
     }
 }
 
 impl<W: Write> ExportSink for JsonLinesSink<W> {
     fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
-        self.line_buffer.clear();
-        self.line_buffer.push_str("{\"path\":");
-        append_json_string(&mut self.line_buffer, node.path);
-        self.line_buffer.push_str(",\"properties\":{");
-        for (position, property) in node.properties.iter().enumerate() {
-            if position > 0 {
-                self.line_buffer.push(',');
-            }
-            append_json_string(&mut self.line_buffer, &property.name);
-            self.line_buffer.push(':');
-            append_json_values(&mut self.line_buffer, &property.values);
-        }
-        self.line_buffer.push_str("}}\n");
-        self.writer.write_all(self.line_buffer.as_bytes())?;
-        Ok(())
+        self.write_line(node.path, &Properties::Decoded(node.properties))
+    }
+
+    fn write_visited(&mut self, visited: &VisitedNode<'_, '_>) -> froe::Result<()> {
+        self.write_line(visited.path, &Properties::Stored(visited.node))
     }
 
     fn finish(&mut self) -> froe::Result<()> {

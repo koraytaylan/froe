@@ -488,39 +488,51 @@ impl Renderer<'_> {
     ) -> Result<()> {
         summary.nodes += 1;
 
-        let mut properties = if self.excluded_property_prefixes.is_empty() {
-            node.properties()?
-        } else {
-            let is_excluded = |name: &str| {
-                self.excluded_property_prefixes
-                    .iter()
-                    .any(|prefix| name.starts_with(prefix.as_str()))
-            };
-            // Counted rather than dropped silently: the summary line says
-            // how much the run excused, so an exclusion that matched more
-            // than it was meant to is visible without a second digest.
-            // Counting from the template avoids decoding excluded values.
-            let template = node.template()?;
-            let mut excluded_count = 0u64;
-            if template.primary_type.is_some() && is_excluded("jcr:primaryType") {
-                excluded_count += 1;
-            }
-            if template.has_mixin_types && is_excluded("jcr:mixinTypes") {
-                excluded_count += 1;
-            }
-            for prop in &template.properties {
-                if is_excluded(&prop.name) {
-                    excluded_count += 1;
-                }
-            }
-            summary.excluded_properties += excluded_count;
-            node.properties_matching(|name, _| !is_excluded(name))?
+        // Sort lightweight slot descriptors. The value and its lookup
+        // probe live only until this property has been emitted.
+        let template = node.template()?;
+        let mut slots = Vec::with_capacity(template.properties.len() + 2);
+        if template.primary_type.is_some() {
+            slots.push(("jcr:primaryType", None));
+        }
+        if template.has_mixin_types {
+            slots.push(("jcr:mixinTypes", None));
+        }
+        let excluded = |name: &str| {
+            self.excluded_property_prefixes
+                .iter()
+                .any(|prefix| name.starts_with(prefix))
         };
-        properties.sort_by(|left, right| left.name.as_bytes().cmp(right.name.as_bytes()));
-
+        if template.properties.iter().any(|p| !excluded(&p.name)) {
+            let mut index = 0;
+            node.visit_stored_property_records(&template, |_, record| {
+                slots.push((
+                    template.properties[index].name.as_str(),
+                    Some((index, record)),
+                ));
+                index += 1;
+                Ok(())
+            })?;
+        } else {
+            summary.excluded_properties += template.properties.len() as u64;
+        }
+        slots.retain(|(name, _)| {
+            let skip = excluded(name);
+            summary.excluded_properties += u64::from(skip);
+            !skip
+        });
+        slots.sort_by_key(|(name, _)| *name);
+        output(display_path(path))?;
         let mut line = String::with_capacity(64);
-        line.push_str(display_path(path));
-        for property in &properties {
+        for (name, slot) in slots {
+            let property = match slot {
+                Some((index, record)) => {
+                    node.property_from_value(&template.properties[index], record)?
+                }
+                None => NodeState::property_from_template_head(&template, name)
+                    .expect("only populated template fields are scheduled"),
+            };
+            line.clear();
             summary.properties += 1;
             line.push('\t');
             push_escaped(&mut line, &property.name, true);
@@ -537,19 +549,13 @@ impl Renderer<'_> {
                 }
             };
             line.push(':');
+            output(&line)?;
             for (index, value) in values.iter().enumerate() {
                 if index > 0 {
-                    line.push('\u{1F}');
+                    output("\u{1F}")?;
                 }
-                line.push_str(&self.render_value(value, summary)?);
+                output(&self.render_value(value, summary)?)?;
             }
-        }
-        line.push('\n');
-        output(&line)?;
-
-        // Lookup probes, after the line is emitted so the digest is
-        // complete even when a probe reports a disagreement.
-        for property in &properties {
             let found = node.property(&property.name)?;
             let agrees = found.as_ref().is_some_and(|found| {
                 found.property_type == property.property_type
@@ -569,7 +575,7 @@ impl Renderer<'_> {
             }
         }
 
-        Ok(())
+        output("\n")
     }
 
     fn render_value(

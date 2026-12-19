@@ -116,8 +116,41 @@ impl<W: Write + Send> ExportSink for DepthOffsetSink<'_, W> {
         Ok(())
     }
 
+    fn write_visited(&mut self, visited: &froe::content::VisitedNode<'_, '_>) -> froe::Result<()> {
+        self.inner.write_visited(&froe::content::VisitedNode {
+            depth: visited.depth + self.offset,
+            ..*visited
+        })?;
+        *self.written += 1;
+        (self.on_node)(*self.written);
+        Ok(())
+    }
+
     fn finish(&mut self) -> froe::Result<()> {
         // The inner sink finishes once, after the last range.
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_delta_streams_earlier_properties_without_counting_a_failed_node() {
+    let directory = super::TestDirectory::new("partial-node");
+    let store = froe::writer::WritableRepository::open(&directory.store()).expect("store");
+    let node = crate::export::node_with_invalid_last_property(&store);
+    let mut sink =
+        ParquetSink::new(Vec::new(), Vec::new(), &ParquetExportOptions::default()).expect("sink");
+    let mut written = 0;
+    let mut offset = DepthOffsetSink {
+        inner: &mut sink,
+        offset: 2,
+        written: &mut written,
+        on_node: &mut |_| panic!("incomplete node"),
+    };
+    let error = export_node(node, "/a/b", None, &mut offset).expect_err("invalid long");
+    assert!(matches!(error, froe::Error::InvalidFormat { .. }));
+    assert_eq!(sink.nodes.depths, [2]);
+    assert_eq!(sink.properties.row_count(), 256);
+    assert_eq!(written, 0);
+    store.close().expect("close");
 }

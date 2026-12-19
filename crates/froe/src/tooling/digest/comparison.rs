@@ -114,7 +114,15 @@ fn compare_paths(left: &str, right: &str) -> Result<Ordering> {
     }
 }
 
+enum Current {
+    Start,
+    Added,
+    EqualPrefix(usize),
+    Changed,
+}
+
 struct Comparison<B> {
+    current: Current,
     baseline: B,
     row: Vec<u8>,
     previous: String,
@@ -125,6 +133,7 @@ struct Comparison<B> {
 impl<B: BufRead> Comparison<B> {
     fn new(baseline: B, limit: usize) -> Result<Self> {
         let mut comparison = Self {
+            current: Current::Start,
             baseline,
             limit,
             row: Vec::new(),
@@ -162,25 +171,56 @@ impl<B: BufRead> Comparison<B> {
         Ok(())
     }
 
-    fn accept(&mut self, line: &str) -> Result<()> {
-        let path = split_digest_line(line).0;
+    fn position_at(&mut self, path: &str) -> Result<bool> {
         while !self.row.is_empty() {
             match compare_paths(&self.previous, path)? {
                 Ordering::Less => {
                     self.report.removed.record(&self.previous, self.limit);
                     self.advance()?;
                 }
-                Ordering::Equal => {
-                    if self.line() != line.as_bytes() {
-                        self.report.changed.record(path, self.limit);
-                    }
-                    return self.advance();
-                }
+                Ordering::Equal => return Ok(true),
                 Ordering::Greater => break,
             }
         }
         self.report.added.record(path, self.limit);
+        Ok(false)
+    }
+
+    // The renderer begins a row with its entire escaped path (or a
+    // complete header) and terminates it with LF. Compare the intervening
+    // fragments in place, retaining only the baseline row.
+    fn fragment(&mut self, part: &str) -> Result<()> {
+        let text = strip_line_ending(part);
+        if matches!(self.current, Current::Start) {
+            self.current = if self.position_at(split_digest_line(text).0)? {
+                Current::EqualPrefix(0)
+            } else {
+                Current::Added
+            };
+        }
+        if let Current::EqualPrefix(offset) = self.current {
+            self.current = if self.line()[offset..].starts_with(text.as_bytes()) {
+                Current::EqualPrefix(offset + text.len())
+            } else {
+                Current::Changed
+            };
+        }
+        if part.ends_with('\n') {
+            if !matches!(self.current, Current::Added) {
+                if !matches!(self.current, Current::EqualPrefix(n) if n == self.line().len()) {
+                    self.report.changed.record(&self.previous, self.limit);
+                }
+                self.advance()?;
+            }
+            self.current = Current::Start;
+        }
         Ok(())
+    }
+
+    #[cfg(test)]
+    fn accept(&mut self, line: &str) -> Result<()> {
+        self.fragment(line)?;
+        self.fragment("\n")
     }
 
     fn finish(mut self) -> Result<DigestReport> {
@@ -210,7 +250,7 @@ pub fn compare_repository_digest(
         excluded_content_prefixes,
         excluded_property_prefixes,
         &mut |line| {
-            comparison.accept(strip_line_ending(line))?;
+            comparison.fragment(line)?;
             output.write_all(line.as_bytes())?;
             Ok(())
         },
@@ -270,5 +310,20 @@ mod tests {
     fn incompatible_baselines_are_refused() {
         assert!(Comparison::new(&b"/\n#super-root\n"[..], 20).is_err());
         assert!(Comparison::new(&b"#froe-digest\t2\n/\n#super-root\n"[..], 20).is_err());
+    }
+
+    #[test]
+    fn fragmented_rows_match_only_when_both_end_at_the_same_byte() {
+        let baseline = "#froe-digest\t3\n/a\tx=String:one\n/b\tx=String:two\n/c\tx=String:three\n";
+        let mut comparison = Comparison::new(baseline.as_bytes(), 10).unwrap();
+        comparison.fragment(FORMAT_HEADER).unwrap();
+        for (path, value) in [("/a", "one"), ("/b", "tw"), ("/c", "three!"), ("/d", "")] {
+            for fragment in [path, "\tx=String:", value, "\n"] {
+                comparison.fragment(fragment).unwrap();
+            }
+        }
+        let report = comparison.finish().unwrap();
+        assert_eq!(report.changed.paths, ["/b", "/c"]);
+        assert_eq!(report.added.paths, ["/d"]);
     }
 }

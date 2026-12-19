@@ -43,6 +43,13 @@ impl<Sink: froe_export::ExportSink> froe_export::ExportSink for ProgressSink<Sin
         Ok(())
     }
 
+    fn write_visited(&mut self, visited: &froe::content::VisitedNode<'_, '_>) -> froe::Result<()> {
+        self.inner.write_visited(visited)?;
+        self.written += 1;
+        self.reporter.step_advanced(self.written);
+        Ok(())
+    }
+
     fn finish(&mut self) -> froe::Result<()> {
         self.inner.finish()?;
         self.reporter.step_advanced(self.written);

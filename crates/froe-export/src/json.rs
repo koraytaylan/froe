@@ -6,7 +6,7 @@
 //! command line's node and tree displays, for example — must emit the
 //! exact same JSON forms.
 
-use std::fmt::Write;
+use std::fmt::{self, Display, Formatter, Write};
 
 use froe::content::value::BinaryValue;
 use froe::content::{PropertyValue, PropertyValues};
@@ -17,21 +17,39 @@ use froe::content::{PropertyValue, PropertyValues};
 /// C1 bytes as control sequences and bidi overrides can visually
 /// reorder surrounding text.
 pub fn append_json_string(buffer: &mut String, text: &str) {
-    buffer.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => buffer.push_str("\\\""),
-            '\\' => buffer.push_str("\\\\"),
-            '\n' => buffer.push_str("\\n"),
-            '\r' => buffer.push_str("\\r"),
-            '\t' => buffer.push_str("\\t"),
-            control if control.is_control() || is_bidi_format_char(control) => {
-                let _ = write!(buffer, "\\u{:04x}", control as u32);
-            }
-            other => buffer.push(other),
+    let _ = write!(buffer, "{}", JsonString(text));
+}
+
+/// Writes borrowed runs of unescaped text without copying or allocating
+/// for the escaped representation, even when the caller is an I/O writer.
+pub(crate) struct JsonString<'a>(pub(crate) &'a str);
+
+impl Display for JsonString<'_> {
+    fn fmt(&self, output: &mut Formatter<'_>) -> fmt::Result {
+        output.write_char('"')?;
+        let mut start = 0;
+        for (index, character) in self.0.char_indices() {
+            let escape = match character {
+                '"' => "\\\"",
+                '\\' => "\\\\",
+                '\n' => "\\n",
+                '\r' => "\\r",
+                '\t' => "\\t",
+                control if control.is_control() || is_bidi_format_char(control) => {
+                    output.write_str(&self.0[start..index])?;
+                    write!(output, "\\u{:04x}", control as u32)?;
+                    start = index + character.len_utf8();
+                    continue;
+                }
+                _ => continue,
+            };
+            output.write_str(&self.0[start..index])?;
+            output.write_str(escape)?;
+            start = index + character.len_utf8();
         }
+        output.write_str(&self.0[start..])?;
+        output.write_char('"')
     }
-    buffer.push('"');
 }
 
 fn is_bidi_format_char(character: char) -> bool {
@@ -45,64 +63,70 @@ fn is_bidi_format_char(character: char) -> bool {
 /// finite doubles as numbers, booleans as booleans, binaries as objects
 /// describing their length or external identifier.
 pub fn append_json_value(buffer: &mut String, value: &PropertyValue) {
-    match value {
-        PropertyValue::String(text)
-        | PropertyValue::Date(text)
-        | PropertyValue::Name(text)
-        | PropertyValue::Path(text)
-        | PropertyValue::Reference(text)
-        | PropertyValue::WeakReference(text)
-        | PropertyValue::Uri(text)
-        | PropertyValue::Decimal(text) => append_json_string(buffer, text),
-        PropertyValue::Long(number) => buffer.push_str(&number.to_string()),
-        PropertyValue::Double(number) => {
-            if number.is_finite() {
-                buffer.push_str(&number.to_string());
+    let _ = write!(buffer, "{}", JsonValue(value));
+}
+
+struct JsonValue<'a>(&'a PropertyValue);
+
+impl Display for JsonValue<'_> {
+    fn fmt(&self, output: &mut Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            PropertyValue::String(text)
+            | PropertyValue::Date(text)
+            | PropertyValue::Name(text)
+            | PropertyValue::Path(text)
+            | PropertyValue::Reference(text)
+            | PropertyValue::WeakReference(text)
+            | PropertyValue::Uri(text)
+            | PropertyValue::Decimal(text) => JsonString(text).fmt(output),
+            PropertyValue::Long(number) => write!(output, "{number}"),
+            PropertyValue::Double(number) if number.is_finite() => write!(output, "{number}"),
+            // JSON has no NaN or infinity. Use the Java spellings as strings.
+            PropertyValue::Double(number) => JsonString(if number.is_nan() {
+                "NaN"
+            } else if number.is_sign_positive() {
+                "Infinity"
             } else {
-                // JSON has no NaN or infinity; fall back to the Java
-                // spellings as strings.
-                append_json_string(buffer, &non_finite_double_text(*number));
+                "-Infinity"
+            })
+            .fmt(output),
+            PropertyValue::Boolean(truth) => write!(output, "{truth}"),
+            PropertyValue::Binary(BinaryValue::Inline { length, .. }) => {
+                write!(output, "{{\"binary_length\":{length}}}")
             }
-        }
-        PropertyValue::Boolean(truth) => buffer.push_str(if *truth { "true" } else { "false" }),
-        PropertyValue::Binary(BinaryValue::Inline { length, .. }) => {
-            buffer.push_str("{\"binary_length\":");
-            buffer.push_str(&length.to_string());
-            buffer.push('}');
-        }
-        PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
-            buffer.push_str("{\"binary_reference\":");
-            append_json_string(buffer, blob_identifier);
-            buffer.push('}');
+            PropertyValue::Binary(BinaryValue::External { blob_identifier }) => {
+                write!(
+                    output,
+                    "{{\"binary_reference\":{}}}",
+                    JsonString(blob_identifier)
+                )
+            }
         }
     }
 }
 
 /// Appends a property's value or value array.
 pub fn append_json_values(buffer: &mut String, values: &PropertyValues) {
-    match values {
-        PropertyValues::Single(value) => append_json_value(buffer, value),
-        PropertyValues::Multiple(values) => {
-            buffer.push('[');
-            for (position, value) in values.iter().enumerate() {
-                if position > 0 {
-                    buffer.push(',');
-                }
-                append_json_value(buffer, value);
-            }
-            buffer.push(']');
-        }
-    }
+    let _ = write!(buffer, "{}", JsonValues(values));
 }
 
-/// The Java spelling of a non-finite double.
-fn non_finite_double_text(number: f64) -> String {
-    if number.is_nan() {
-        "NaN".to_owned()
-    } else if number.is_sign_positive() {
-        "Infinity".to_owned()
-    } else {
-        "-Infinity".to_owned()
+pub(crate) struct JsonValues<'a>(pub(crate) &'a PropertyValues);
+
+impl Display for JsonValues<'_> {
+    fn fmt(&self, output: &mut Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            PropertyValues::Single(value) => JsonValue(value).fmt(output),
+            PropertyValues::Multiple(values) => {
+                output.write_char('[')?;
+                for (position, value) in values.iter().enumerate() {
+                    if position > 0 {
+                        output.write_char(',')?;
+                    }
+                    JsonValue(value).fmt(output)?;
+                }
+                output.write_char(']')
+            }
+        }
     }
 }
 

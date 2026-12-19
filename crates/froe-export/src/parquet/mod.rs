@@ -40,9 +40,9 @@ use ::parquet::file::properties::WriterProperties;
 use ::parquet::file::writer::{SerializedFileWriter, SerializedRowGroupWriter};
 use ::parquet::schema::parser::parse_message_type;
 use froe::content::value::BinaryValue;
-use froe::content::{PropertyValue, PropertyValues};
+use froe::content::{PropertyValue, PropertyValues, VisitedNode};
 
-use crate::export::{ExportSink, ExportedNode};
+use crate::export::{ExportSink, ExportedNode, Properties};
 
 mod provenance;
 mod row;
@@ -406,44 +406,39 @@ impl<W: Write + Send> ParquetSink<W> {
         self.property_bytes = 0;
         Ok(())
     }
-}
 
-impl<W: Write + Send> ExportSink for ParquetSink<W> {
-    fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
+    fn write_rows(
+        &mut self,
+        path: &str,
+        depth: usize,
+        properties: &Properties<'_>,
+    ) -> froe::Result<()> {
         // The export root has no parent within the export; every other
         // path splits into its parent and its own name.
-        let (parent_path, name) = if node.depth == 0 {
-            (None, node.path.rsplit('/').next().unwrap_or(""))
+        let (parent_path, name) = if depth == 0 {
+            (None, path.rsplit('/').next().unwrap_or(""))
         } else {
-            match node.path.rsplit_once('/') {
+            match path.rsplit_once('/') {
                 Some(("", name)) => (Some("/"), name),
                 Some((parent, name)) => (Some(parent), name),
-                None => (None, node.path),
+                None => (None, path),
             }
         };
-        let primary_type = node.properties.iter().find_map(|property| {
-            if property.name != "jcr:primaryType" {
-                return None;
-            }
-            match &property.values {
-                PropertyValues::Single(PropertyValue::Name(name)) => Some(name.as_str()),
-                _ => None,
-            }
-        });
+        let primary_type = properties.primary_type()?;
         self.append_node_row(
-            node.path,
+            path,
             parent_path,
             name,
-            node.depth as i32,
-            primary_type,
+            depth as i32,
+            primary_type.as_deref(),
         )?;
 
-        for property in node.properties {
+        properties.visit(|property| {
             let property_type = property.property_type.jcr_name();
             match &property.values {
                 PropertyValues::Single(value) => {
                     self.append_property_row(
-                        node.path,
+                        path,
                         &property.name,
                         property_type,
                         false,
@@ -455,7 +450,7 @@ impl<W: Write + Send> ExportSink for ParquetSink<W> {
                     // The marker row: without it, an empty multi-valued
                     // property would vanish from the export entirely.
                     self.append_property_row(
-                        node.path,
+                        path,
                         &property.name,
                         property_type,
                         true,
@@ -466,7 +461,7 @@ impl<W: Write + Send> ExportSink for ParquetSink<W> {
                 PropertyValues::Multiple(values) => {
                     for (position, value) in values.iter().enumerate() {
                         self.append_property_row(
-                            node.path,
+                            path,
                             &property.name,
                             property_type,
                             true,
@@ -476,8 +471,22 @@ impl<W: Write + Send> ExportSink for ParquetSink<W> {
                     }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+    }
+}
+
+impl<W: Write + Send> ExportSink for ParquetSink<W> {
+    fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
+        self.write_rows(node.path, node.depth, &Properties::Decoded(node.properties))
+    }
+
+    fn write_visited(&mut self, visited: &VisitedNode<'_, '_>) -> froe::Result<()> {
+        self.write_rows(
+            visited.path,
+            visited.depth,
+            &Properties::Stored(visited.node),
+        )
     }
 
     fn finish(&mut self) -> froe::Result<()> {

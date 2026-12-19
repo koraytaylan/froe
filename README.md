@@ -465,7 +465,10 @@ path or depth, are likewise never replaced uninvited. The `json-lines`
 and `sqlite` formats never overwrite an existing file. Both publish a
 completed file using a same-directory hard link. An interruption can
 leave a hidden `.froe-export-*.tmp` file. If the requested path is still
-absent, retry using that path. JSON lines sent to stdout stream directly.
+absent, retry using that path. The built-in exporters decode one property
+at a time, including all elements of an array. JSON lines sent to stdout
+stream directly. If the command fails, the final line may be incomplete.
+Use `--output` when the destination must contain only a complete export.
 
 `froe --help` lists every command.
 

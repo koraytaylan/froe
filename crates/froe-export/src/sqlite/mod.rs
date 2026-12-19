@@ -67,10 +67,10 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use froe::content::value::BinaryValue;
-use froe::content::{PropertyType, PropertyValue, PropertyValues};
+use froe::content::{PropertyType, PropertyValue, PropertyValues, VisitedNode};
 use rusqlite::{Connection, OpenFlags, params};
 
-use crate::export::{ExportSink, ExportedNode};
+use crate::export::{ExportSink, ExportedNode, Properties};
 use crate::output_file::StagedExport;
 
 mod schema;
@@ -300,49 +300,44 @@ impl SqliteSink {
             .map_err(sqlite_error)?;
         Ok(())
     }
-}
 
-impl ExportSink for SqliteSink {
-    fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
-        if node.depth > self.ancestry.len() {
+    fn write_rows(
+        &mut self,
+        path: &str,
+        depth: usize,
+        properties: &Properties<'_>,
+    ) -> froe::Result<()> {
+        if depth > self.ancestry.len() {
             return Err(froe::Error::InvalidFormat {
                 details: format!(
                     "node {} has depth {} without an ancestor at depth {}",
-                    node.path,
-                    node.depth,
-                    node.depth - 1
+                    path,
+                    depth,
+                    depth - 1
                 ),
             });
         }
         self.node_count += 1;
         let node_id = self.node_count;
-        self.ancestry.truncate(node.depth);
-        let parent_id = if node.depth == 0 {
+        self.ancestry.truncate(depth);
+        let parent_id = if depth == 0 {
             // The export root: record its full path as the anchor the
             // node_paths view reconstructs every path from.
             self.connection()?
                 .prepare_cached("INSERT INTO export (root_path) VALUES (?)")
-                .and_then(|mut statement| statement.execute(params![node.path]))
+                .and_then(|mut statement| statement.execute(params![path]))
                 .map_err(sqlite_error)?;
             None
         } else {
-            Some(self.ancestry[node.depth - 1])
+            Some(self.ancestry[depth - 1])
         };
         self.ancestry.push(node_id);
 
         // The name is the path's last segment ("" for "/").
-        let name = node.path.rsplit('/').next().unwrap_or(node.path);
+        let name = path.rsplit('/').next().unwrap_or(path);
         let name_id = self.intern(name)?;
-        let primary_type = node.properties.iter().find_map(|property| {
-            if property.name != "jcr:primaryType" {
-                return None;
-            }
-            match &property.values {
-                PropertyValues::Single(PropertyValue::Name(name)) => Some(name.as_str()),
-                _ => None,
-            }
-        });
-        let primary_type_id = match primary_type {
+        let primary_type = properties.primary_type()?;
+        let primary_type_id = match primary_type.as_deref() {
             Some(name) => Some(self.intern(name)?),
             None => None,
         };
@@ -356,13 +351,13 @@ impl ExportSink for SqliteSink {
                     node_id,
                     parent_id,
                     name_id,
-                    node.depth as i64,
+                    depth as i64,
                     primary_type_id,
                 ])
             })
             .map_err(sqlite_error)?;
 
-        for property in node.properties {
+        properties.visit(|property| {
             let type_id = i64::from(property.property_type as u8);
             match &property.values {
                 PropertyValues::Single(value) => {
@@ -400,8 +395,22 @@ impl ExportSink for SqliteSink {
                     }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
+    }
+}
+
+impl ExportSink for SqliteSink {
+    fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
+        self.write_rows(node.path, node.depth, &Properties::Decoded(node.properties))
+    }
+
+    fn write_visited(&mut self, visited: &VisitedNode<'_, '_>) -> froe::Result<()> {
+        self.write_rows(
+            visited.path,
+            visited.depth,
+            &Properties::Stored(visited.node),
+        )
     }
 
     fn finish(&mut self) -> froe::Result<()> {
@@ -437,6 +446,30 @@ pub(crate) const EMPTY_MULTI_POSITION: i64 = -1;
 #[cfg(test)]
 mod tests {
     use crate::sqlite::test_support::{TestDirectory, export, export_with_indexes, populate};
+
+    #[test]
+    fn a_late_property_error_leaves_earlier_rows_unpublished() {
+        let directory = TestDirectory::new("partial-node");
+        let store = froe::writer::WritableRepository::open(&directory.store()).expect("store");
+        let node = crate::export::node_with_invalid_last_property(&store);
+        let mut sink = super::SqliteSink::create(
+            &directory.store(),
+            &directory.database(),
+            super::SqliteExportOptions::default(),
+        )
+        .expect("sink");
+        let error = crate::export_node(node, "/", None, &mut sink).expect_err("invalid long");
+        assert!(matches!(error, froe::Error::InvalidFormat { .. }));
+        let count: i64 = sink
+            .connection()
+            .expect("database")
+            .query_row("SELECT COUNT(*) FROM properties", [], |row| row.get(0))
+            .expect("rows");
+        assert_eq!(count, 256);
+        drop(sink);
+        assert!(!directory.database().exists());
+        store.close().expect("close");
+    }
 
     #[test]
     fn the_node_paths_view_reconstructs_full_paths() {

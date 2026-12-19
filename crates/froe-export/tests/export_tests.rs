@@ -223,3 +223,110 @@ fn the_output_file_is_owner_only() {
     drop(file);
     let _ = std::fs::remove_file(&output);
 }
+
+#[test]
+fn json_lines_streams_shared_values_and_propagates_the_first_output_error() {
+    use froe::content::NodeState;
+    use std::io::{self, Write};
+
+    // Accept exactly the expected prefix. The writer must see it before
+    // the corrupt final property can be read, with no full-line buffer.
+    struct PrefixWriter<'a>(&'a [u8]);
+
+    impl Write for PrefixWriter<'_> {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            if self.0.is_empty() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let accepted = bytes.len().min(self.0.len());
+            assert_eq!(self.0[..accepted], bytes[..accepted]);
+            self.0 = &self.0[accepted..];
+            Ok(accepted)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let directory = TestDirectory::new("shared-values");
+    let store = WritableRepository::open(&directory.path).expect("store");
+    let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+    let shared = writer
+        .write_string(&"a\n\u{1}💡".repeat(4096))
+        .expect("shared");
+    let mut properties: Vec<_> = (0..256)
+        .map(|index| PropertyToWrite {
+            name: format!("p{index:03}"),
+            property_type: PropertyType::String,
+            values: PropertyValuesToWrite::Single(shared),
+        })
+        .collect();
+    properties.push(PropertyToWrite {
+        name: "p256".to_owned(),
+        property_type: PropertyType::Long,
+        values: PropertyValuesToWrite::Single(writer.write_string("invalid").expect("bad long")),
+    });
+    let record = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &properties)
+        .expect("node");
+    writer.finish().expect("finish");
+    let node = NodeState::new(&store, record);
+    let prefix = format!(
+        r#"{{"path":"/","properties":{{"p000":"{}","p001":"a"#,
+        r"a\n\u0001💡".repeat(4096)
+    );
+    let mut output = PrefixWriter(prefix.as_bytes());
+    let error = froe_export::export_node(node, "/", None, &mut JsonLinesSink::new(&mut output))
+        .expect_err("broken pipe");
+    assert!(
+        matches!(error, froe::Error::InputOutput(error) if error.kind() == io::ErrorKind::BrokenPipe)
+    );
+    assert_eq!(output.0, b"");
+    store.close().expect("close");
+}
+
+#[test]
+fn a_slice_only_sink_receives_the_same_properties_as_the_visitor() {
+    use froe_export::{ExportSink, ExportedNode};
+
+    #[derive(Default)]
+    struct Collected(Vec<froe::content::PropertyState>);
+
+    impl ExportSink for Collected {
+        fn write_node(&mut self, node: &ExportedNode<'_>) -> froe::Result<()> {
+            assert_eq!((node.path, node.depth), ("/content", 0));
+            self.0.extend_from_slice(node.properties);
+            Ok(())
+        }
+
+        fn finish(&mut self) -> froe::Result<()> {
+            Ok(())
+        }
+    }
+
+    let directory = TestDirectory::new("slice-sink");
+    populate(&directory.path);
+    let repository = Repository::open(&directory.path).expect("open");
+    let node = repository
+        .node_at_path("/content")
+        .expect("read")
+        .expect("content");
+    let mut expected = Vec::new();
+    node.visit_properties(|property| {
+        expected.push(property);
+        Ok(())
+    })
+    .expect("visit properties");
+    assert_eq!(
+        expected
+            .iter()
+            .map(|property| property.name.as_str())
+            .collect::<Vec<_>>(),
+        ["jcr:primaryType", "title"]
+    );
+    let mut sink = Collected::default();
+    let written = export_subtree(&repository, "/content", Some(0), &mut sink).expect("export");
+    assert_eq!(written, Some(1));
+    assert_eq!(sink.0, expected);
+}
