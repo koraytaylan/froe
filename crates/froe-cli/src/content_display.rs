@@ -49,6 +49,7 @@ pub(crate) fn print_node(
         Ok(())
     })?;
     if limit == Some(0) {
+        output.flush()?;
         return Ok(true);
     }
     for entry in node.children()?.take(limit.unwrap_or(usize::MAX)) {
@@ -60,6 +61,7 @@ pub(crate) fn print_node(
             child.record_identifier()
         )?;
     }
+    output.flush()?;
     Ok(true)
 }
 
@@ -78,6 +80,7 @@ pub(crate) fn print_tree(
         return Ok(false);
     };
 
+    let mut output = std::io::stdout().lock();
     let mut stack = Vec::new();
     let mut ancestors = std::collections::HashSet::new();
     let mut current = (normalized_path(path), root);
@@ -100,12 +103,13 @@ pub(crate) fn print_tree(
             .property("jcr:primaryType")?
             .map(|property| property.values)
         {
-            Some(PropertyValues::Single(PropertyValue::Name(primary_type))) => println!(
+            Some(PropertyValues::Single(PropertyValue::Name(primary_type))) => writeln!(
+                output,
                 "{:indentation$}{display_name}  [{}]",
                 "",
                 sanitize_terminal_text(&primary_type)
-            ),
-            _ => println!("{:indentation$}{display_name}", ""),
+            )?,
+            _ => writeln!(output, "{:indentation$}{display_name}", "")?,
         }
         if remaining == 0 {
             break;
@@ -118,6 +122,7 @@ pub(crate) fn print_tree(
         // Only ancestors whose children are still being read stay live.
         current = loop {
             let Some((parent, siblings)) = stack.last_mut() else {
+                output.flush()?;
                 return Ok(true);
             };
             if let Some(child) = siblings.next() {
@@ -127,6 +132,7 @@ pub(crate) fn print_tree(
             stack.pop();
         };
     }
+    output.flush()?;
     Ok(true)
 }
 
@@ -193,5 +199,6 @@ pub(crate) fn print_get<'a>(
         }
         writeln!(output, "{line}")?;
     }
+    output.flush()?;
     Ok(ExitCode::SUCCESS)
 }

@@ -2,6 +2,7 @@
 //! history, search, segment dumps, and archive attribution.
 
 mod journal;
+mod search;
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -19,7 +20,6 @@ use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
 use froe::tooling::history::{HistoryRoot, visit_node_history_with_diagnostics};
-use froe::tooling::search::{SearchQuery, search_nodes_visiting_with_limit};
 use froe::tooling::{BinaryCheck, dump_segment};
 
 use froe_export::json::append_json_values;
@@ -28,6 +28,8 @@ use crate::output::{
     format_timestamp, sanitize_terminal_text, write_diagnostic_handling_observed_broken_pipe,
 };
 use crate::progress::Reporter;
+
+pub(crate) use search::print_search;
 
 /// `froe segment --hex`: Oak-compatible `SegmentDump` output.
 pub(crate) fn print_segment_dump(
@@ -47,6 +49,7 @@ fn write_segment_dump(
     write_diagnostic_handling_observed_broken_pipe(output, |output| {
         let dump = dump_segment(repository, identifier)?;
         output.write_all(dump.as_bytes())?;
+        output.flush()?;
         Ok(())
     })
 }
@@ -69,7 +72,9 @@ fn write_archive_debug(
     archive_file_names: &[String],
 ) -> froe::Result<()> {
     write_diagnostic_handling_observed_broken_pipe(output, |output| {
-        render_archive_debug(output, repository, archive_file_names)
+        render_archive_debug(output, repository, archive_file_names)?;
+        output.flush()?;
+        Ok(())
     })
 }
 
@@ -246,11 +251,13 @@ pub(crate) fn print_check(
         &mut reporter.clone(),
     )?;
     let selection = tip.selection;
-    println!(
+    let mut output = io::stdout().lock();
+    writeln!(
+        output,
         "searched through {} revisions and {} checkpoints",
         report.checked_revisions,
         report.checkpoints.len()
-    );
+    )?;
     journal::warn_selection(selection);
     if report.skipped_revisions > 0
         && (selection.record.is_none()
@@ -262,37 +269,42 @@ pub(crate) fn print_check(
             report.skipped_revisions
         );
     }
-    println!("head");
+    writeln!(output, "head")?;
     for verdict in &report.head_paths {
-        print_path_verdict(verdict, "  ");
+        write_path_verdict(&mut output, verdict, "  ")?;
     }
     if !report.checkpoints.is_empty() {
-        println!("checkpoints");
+        writeln!(output, "checkpoints")?;
         for (checkpoint, verdicts) in &report.checkpoint_paths {
-            println!("- {}", sanitize_terminal_text(checkpoint));
+            writeln!(output, "- {}", sanitize_terminal_text(checkpoint))?;
             for verdict in verdicts {
-                print_path_verdict(verdict, "    ");
+                write_path_verdict(&mut output, verdict, "    ")?;
             }
         }
     }
-    println!("overall");
+    writeln!(output, "overall")?;
     match report.jointly_verified_revision() {
-        Some(revision) => println!(
+        Some(revision) => writeln!(
+            output,
             "  latest good revision for all checked paths is {}",
             sanitize_terminal_text(revision)
-        ),
-        None => println!("  no single revision was verified for all checked paths"),
+        )?,
+        None => writeln!(
+            output,
+            "  no single revision was verified for all checked paths"
+        )?,
     }
     if strict && (!tip.has_complete_tip || report.jointly_verified_revision().is_none()) {
+        output.flush()?;
         eprintln!("froe: strict check failed. Every path must verify at a complete journal tip.");
         return Ok(false);
     }
-    if report.has_good_revision() {
-        Ok(true)
-    } else {
-        println!("no good revision found");
-        Ok(false)
+    let has_good_revision = report.has_good_revision();
+    if !has_good_revision {
+        writeln!(output, "no good revision found")?;
     }
+    output.flush()?;
+    Ok(has_good_revision)
 }
 
 /// `froe digest`: the canonical content rendering, optionally compared
@@ -515,23 +527,29 @@ fn format_digest_summary(summary: &DigestSummary) -> String {
     report
 }
 
-fn print_path_verdict(verdict: &froe::tooling::PathVerdict, indent: &str) {
+fn write_path_verdict(
+    output: &mut dyn io::Write,
+    verdict: &froe::tooling::PathVerdict,
+    indent: &str,
+) -> io::Result<()> {
     if let Some(revision) = &verdict.latest_good_revision {
         let timestamp = verdict
             .latest_good_timestamp_milliseconds
             .map_or_else(|| "unknown time".to_owned(), format_timestamp);
-        println!(
+        writeln!(
+            output,
             "{indent}latest good revision for path {} is {} from {timestamp}",
             sanitize_terminal_text(&verdict.path),
             sanitize_terminal_text(revision)
-        );
+        )
     } else {
         let reason = verdict.newest_failure.as_deref().unwrap_or("never checked");
-        println!(
+        writeln!(
+            output,
             "{indent}latest good revision for path {} is none ({})",
             sanitize_terminal_text(&verdict.path),
             sanitize_terminal_text(reason)
-        );
+        )
     }
 }
 
@@ -711,63 +729,6 @@ pub(crate) fn print_history(
         journal::warn_history(result?);
         Ok(())
     })
-}
-
-/// `froe search-nodes`: print nodes matching the given predicates.
-pub(crate) fn print_search(
-    repository: &Path,
-    has_properties: &[String],
-    has_children: &[String],
-    property_values: &[(String, String)],
-    limit: usize,
-    reporter: &Reporter,
-) -> froe::Result<()> {
-    let query = SearchQuery {
-        has_properties: has_properties.to_vec(),
-        has_children: has_children.to_vec(),
-        property_values: property_values.to_vec(),
-    };
-    if query.is_empty() {
-        // An error, not a quiet return: scripts must see a failure exit
-        // code when the search never ran.
-        return Err(froe::Error::InvalidFormat {
-            details: "search-nodes needs at least one predicate".to_owned(),
-        });
-    }
-    // Streamed, not collected: the scan visits every node record in the
-    // store, so a broad predicate would otherwise buffer every match before
-    // printing the first. Printing as they are found also means the operator
-    // sees results during the scan rather than after it.
-    let mut found = 0usize;
-    let unreadable_nodes = search_nodes_visiting_with_limit(
-        repository,
-        &query,
-        limit,
-        &mut reporter.clone(),
-        &mut |node_match| {
-            found += 1;
-            reporter.while_suspended(|| {
-                println!(
-                    "{}  stable {}",
-                    node_match.record, node_match.stable_identifier
-                );
-            });
-            std::ops::ControlFlow::Continue(())
-        },
-    )?;
-    reporter.finish();
-    println!("{found} matching nodes");
-    if limit != 0 && found >= limit {
-        eprintln!(
-            "froe: stopped at the --limit of {limit}; raise it or pass --limit 0 for every match"
-        );
-    }
-    if unreadable_nodes > 0 {
-        eprintln!(
-            "froe: {unreadable_nodes} record table entries could not be read and were skipped"
-        );
-    }
-    Ok(())
 }
 
 #[cfg(test)]

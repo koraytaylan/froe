@@ -689,6 +689,96 @@ fn debug_cli_uses_conventional_sigpipe_for_a_preclosed_stdout() {
     assert!(!store_path.join("repo.lock").exists());
 }
 
+/// A regular file with a zero-byte size limit fails writes with EFBIG
+/// instead of SIGPIPE. Check the real CLI error path rather than a mock
+/// writer, and keep the limit and signal disposition local to each child.
+#[cfg(unix)]
+#[test]
+fn read_only_cli_reports_stdout_write_failures_without_panicking() {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+
+    let directory = TestDirectory::new("stdout-write-failure");
+    let store_path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store_path).expect("create segment store");
+    populate(&store_path);
+    std::fs::remove_file(store_path.join("repo.lock")).expect("remove bootstrap lock file");
+    let repository = froe::Repository::open(&store_path).expect("open repository");
+    let segment = repository.head_record_identifier().segment.to_string();
+    let archive = repository.archives()[0].file_name().to_owned();
+    drop(repository);
+    let before = directory_snapshot(&store_path);
+    let store = store_path.to_str().expect("store path");
+    let commands: &[&[&str]] = &[
+        &["--help"],
+        &["--version"],
+        &["summary", store],
+        &["journal", store],
+        &["archives", store],
+        &["segments", store],
+        &["segment", store, &segment],
+        &["segment", store, &segment, "--hex"],
+        &["debug", store, &archive],
+        &["checkpoints", store],
+        &["checkpoint", "list", store],
+        &["node", store, "/content", "--limit", "0"],
+        &["get", store, "/content/@title"],
+        &["tree", store],
+        &["check", store],
+        &["search-nodes", store, "--has-property", "title"],
+        &["search-nodes", store, "--has-property", "missing-property"],
+    ];
+
+    for arguments in commands {
+        let normal = Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(*arguments)
+            .output()
+            .expect("run command with writable stdout");
+        assert!(
+            normal.status.success() && !normal.stdout.is_empty(),
+            "{arguments:?} did not produce output: {}",
+            String::from_utf8_lossy(&normal.stderr)
+        );
+
+        let file = std::fs::File::create(directory.path.join("limited-output"))
+            .expect("open limited output file");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+        command.args(*arguments).stdout(Stdio::from(file));
+        // SAFETY: before exec, call only async-signal-safe libc functions,
+        // with the resource limit and ignored signal confined to the child.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::signal(libc::SIGXFSZ, libc::SIG_IGN) == libc::SIG_ERR
+                    || libc::setrlimit(
+                        libc::RLIMIT_FSIZE,
+                        &libc::rlimit {
+                            rlim_cur: 0,
+                            rlim_max: 0,
+                        },
+                    ) != 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let failed = command
+            .output()
+            .expect("run command with unwritable stdout");
+        let diagnostic = String::from_utf8_lossy(&failed.stderr);
+        assert_eq!(failed.status.code(), Some(1), "{arguments:?}: {diagnostic}");
+        assert!(
+            diagnostic.contains("froe: input/output error:"),
+            "{arguments:?}: {diagnostic}"
+        );
+        assert!(
+            !diagnostic.contains("panicked"),
+            "{arguments:?}: {diagnostic}"
+        );
+    }
+    assert_eq!(directory_snapshot(&store_path), before);
+}
+
 #[test]
 fn segment_hex_cli_dumps_raw_bytes_when_structural_parsing_fails() {
     let mut bytes = independently_encoded_info_segment("Oak");

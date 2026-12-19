@@ -27,7 +27,7 @@ mod query;
 mod query_output;
 mod tooling_display;
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -66,7 +66,14 @@ pub(crate) fn main() -> ExitCode {
             if error.use_stderr() {
                 eprint!("{diagnostic}");
             } else {
-                print!("{diagnostic}");
+                let mut stdout = std::io::stdout().lock();
+                if let Err(error) = write!(stdout, "{diagnostic}").and_then(|()| stdout.flush()) {
+                    eprintln!(
+                        "froe: {}",
+                        output::sanitize_terminal_text(&froe::Error::from(error).to_string())
+                    );
+                    return ExitCode::FAILURE;
+                }
             }
             return exit_code;
         }
@@ -240,13 +247,13 @@ pub(crate) fn run_inspection_command(
             inspection::print_summary(&open_repository(&repository, reporter)?)?;
         }
         Command::Journal { repository, limit } => {
-            inspection::print_journal(&open_repository_with_limit(&repository, limit, reporter)?);
+            inspection::print_journal(&open_repository_with_limit(&repository, limit, reporter)?)?;
         }
         Command::Archives { repository } => {
-            inspection::print_archives(&open_repository(&repository, reporter)?);
+            inspection::print_archives(&open_repository(&repository, reporter)?)?;
         }
         Command::Segments { repository } => {
-            inspection::print_segments(&open_repository(&repository, reporter)?);
+            inspection::print_segments(&open_repository(&repository, reporter)?)?;
         }
         Command::Segment {
             repository,
