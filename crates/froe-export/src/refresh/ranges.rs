@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use super::{HashSet, NodeDifference, PathDifference};
+use super::{ExportDifference, HashSet};
 
 /// One dirty path range: the old rows it replaces and the replacement
 /// to re-export, if any.
@@ -43,16 +43,14 @@ pub(crate) fn path_depth(path: &str) -> usize {
 /// added subtree inside the limit re-exports with its remaining depth.
 #[cfg(test)]
 pub(crate) fn dirty_ranges(
-    differences: &[NodeDifference],
+    differences: &[ExportDifference],
     root_path: &str,
     depth_limit: Option<usize>,
 ) -> Vec<DirtyRange> {
     let mut ranges: Vec<DirtyRange> = differences
         .iter()
         .cloned()
-        .filter_map(|difference| {
-            dirty_range_for(PathDifference::Node(difference), root_path, depth_limit)
-        })
+        .filter_map(|difference| dirty_range_for(difference, root_path, depth_limit))
         .collect();
     normalize_dirty_ranges(&mut ranges);
     ranges
@@ -60,27 +58,18 @@ pub(crate) fn dirty_ranges(
 
 /// The dirty range one difference implies, or `None` when the change falls
 /// outside the export's depth limit.
-///
-/// Split out from [`dirty_ranges`] so a refresh can fold each difference as
-/// the diff produces it. Holding the whole change set only to reduce it to
-/// ranges meant both collections were live at once, and the change set is
-/// far the larger of the two — every entry carries full before and after
-/// property state.
 pub(crate) fn dirty_range_for(
-    difference: PathDifference,
+    difference: ExportDifference,
     root_path: &str,
     depth_limit: Option<usize>,
 ) -> Option<DirtyRange> {
-    let same_name_children = matches!(&difference, PathDifference::SubtreeChanged { .. });
+    let same_name_children = matches!(&difference, ExportDifference::SubtreeChanged { .. });
     let (path, subtree, replacement) = match difference {
-        PathDifference::Node(NodeDifference::NodeAdded { path })
-        | PathDifference::SubtreeChanged { path } => {
+        ExportDifference::NodeAdded { path } | ExportDifference::SubtreeChanged { path } => {
             (path, true, Replacement::ReExport { depth: None })
         }
-        PathDifference::Node(NodeDifference::NodeRemoved { path }) => {
-            (path, true, Replacement::Excise)
-        }
-        PathDifference::Node(NodeDifference::PropertyChanged { path, .. }) => {
+        ExportDifference::NodeRemoved { path } => (path, true, Replacement::Excise),
+        ExportDifference::PropertiesChanged { path } => {
             (path, false, Replacement::ReExport { depth: Some(0) })
         }
     };
@@ -246,19 +235,11 @@ impl<'ranges> RangeIndex<'ranges> {
 #[cfg(test)]
 mod tests {
     use super::{DirtyRange, RangeIndex, Replacement, dirty_ranges, path_in_range, path_under};
-    use froe::content::{PropertyState, PropertyType, PropertyValue, PropertyValues};
-    use froe::tooling::diff::{NodeDifference, PropertyChange};
+    use froe::tooling::diff::ExportDifference;
 
-    // ---- pure-logic unit tests --------------------------------------
-
-    fn property_change(path: &str) -> NodeDifference {
-        NodeDifference::PropertyChanged {
+    fn property_change(path: &str) -> ExportDifference {
+        ExportDifference::PropertiesChanged {
             path: path.to_owned(),
-            change: PropertyChange::Added(PropertyState {
-                name: "p".to_owned(),
-                property_type: PropertyType::String,
-                values: PropertyValues::Single(PropertyValue::String("v".to_owned())),
-            }),
         }
     }
 
@@ -273,10 +254,10 @@ mod tests {
     fn dirty_ranges_map_the_difference_kinds() {
         let differences = vec![
             property_change("/root/b"),
-            NodeDifference::NodeRemoved {
+            ExportDifference::NodeRemoved {
                 path: "/root/a".to_owned(),
             },
-            NodeDifference::NodeAdded {
+            ExportDifference::NodeAdded {
                 path: "/root/c".to_owned(),
             },
         ];
@@ -295,10 +276,10 @@ mod tests {
     #[test]
     fn dirty_ranges_apply_the_depth_limit() {
         let differences = vec![
-            NodeDifference::NodeAdded {
+            ExportDifference::NodeAdded {
                 path: "/root/a".to_owned(),
             },
-            NodeDifference::NodeAdded {
+            ExportDifference::NodeAdded {
                 path: "/root/a/b".to_owned(),
             },
             property_change("/root/a/b/c"),
@@ -322,7 +303,7 @@ mod tests {
 
     #[test]
     fn dirty_ranges_drop_out_of_depth_removals() {
-        let differences = vec![NodeDifference::NodeRemoved {
+        let differences = vec![ExportDifference::NodeRemoved {
             path: "/root/a/b".to_owned(),
         }];
         assert!(
@@ -339,7 +320,7 @@ mod tests {
     #[test]
     fn dirty_ranges_fold_duplicates_defensively() {
         let differences = vec![
-            NodeDifference::NodeRemoved {
+            ExportDifference::NodeRemoved {
                 path: "/root/a".to_owned(),
             },
             property_change("/root/a"),

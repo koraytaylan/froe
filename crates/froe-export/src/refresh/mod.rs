@@ -21,7 +21,7 @@
 //!    scope) or must wait for an explicit rebuild.
 //! 3. **Diff.** The store's head is pinned once
 //!    ([`Repository::head_record_identifier`]), so a live repository
-//!    cannot tear the refresh. The [revision diff](diff_export_paths_until)
+//!    cannot tear the refresh. The [revision diff](diff_export_dirty_paths_until)
 //!    yields changed paths within the stamped depth limit. It prunes unchanged
 //!    subtrees by record identifier and folds each difference into a dirty
 //!    range as it arrives.
@@ -65,7 +65,7 @@ use froe::content::node::NodeState;
 use froe::progress::DiscardedProgress;
 use froe::segment::record::RecordIdentifier;
 use froe::store::Repository;
-use froe::tooling::diff::{NodeDifference, PathDifference, diff_export_paths_until};
+use froe::tooling::diff::{ExportDifference, diff_export_dirty_paths_until};
 
 use crate::export::{ExportSink, ExportedNode, export_node};
 use crate::output_file::{

@@ -2,8 +2,8 @@
 #[cfg(test)]
 use super::head_tests;
 use super::{
-    DirtyRange, Replacement, Repository, ValidatedBase, diff_export_paths_until, dirty_range_for,
-    normalize_dirty_ranges,
+    DirtyRange, Replacement, Repository, ValidatedBase, diff_export_dirty_paths_until,
+    dirty_range_for, normalize_dirty_ranges,
 };
 use std::ops::ControlFlow;
 
@@ -38,7 +38,7 @@ pub(super) fn replacement_ranges(
     let mut ranges: Vec<DirtyRange> = Vec::new();
     let previous = froe::journal::parse_record_identifier_text(provenance.revision())
         .expect("validated revision");
-    diff_export_paths_until(
+    diff_export_dirty_paths_until(
         repository,
         previous,
         provenance.root_path(),
@@ -51,11 +51,6 @@ pub(super) fn replacement_ranges(
             if range.path == provenance.root_path() && range.replacement == Replacement::Excise {
                 ranges.push(range);
                 return ControlFlow::Break(());
-            }
-            // Properties are adjacent. A namesake subtree replacement
-            // reported after them must still supersede the node-only range.
-            if !range.subtree && ranges.last().is_some_and(|last| last.path == range.path) {
-                return ControlFlow::Continue(());
             }
             bytes = bytes.saturating_add(size_of::<DirtyRange>() + range.path.capacity());
             if whole_scope || ranges.len() as u64 + 1 >= limit || bytes >= 32 * 1024 * 1024 {
@@ -75,6 +70,70 @@ mod tests {
     use super::super::*;
     use froe::content::PropertyType;
     use froe::writer::record_writer::ChildNodesToWrite;
+
+    #[test]
+    fn dirty_paths_skip_later_values_but_replacement_still_validates_them() {
+        use froe::tooling::diff::{diff_export_paths, diff_export_paths_until};
+        use std::ops::ControlFlow;
+
+        let directory = TestDirectory::new("dirty-paths");
+        let store = directory.store();
+        let output = directory.export();
+        let write = |number: &str, last: &str| {
+            revise(&store, |writer| {
+                let child_value = writer.property("value", PropertyType::String, number);
+                let child = writer.leaf(&[child_value]);
+                let first = writer.property("a", PropertyType::Double, number);
+                let last = writer.property("z", PropertyType::Long, last);
+                writer.child("child", child, &[first, last])
+            });
+        };
+        write("-0.0", "1");
+        full_export(&store, "/", None, &output, None);
+        let previous = Repository::open(&store).unwrap().head_record_identifier();
+        let original = property_rows(&output);
+        write("0.0", "bad");
+        let repository = Repository::open(&store).unwrap();
+        let mut paths = Vec::new();
+        diff_export_dirty_paths_until(&repository, previous, "/", None, &mut |change| {
+            paths.push(change);
+            ControlFlow::Continue(())
+        })
+        .unwrap();
+        assert_eq!(
+            paths,
+            [
+                ExportDifference::PropertiesChanged {
+                    path: "/".to_owned()
+                },
+                ExportDifference::PropertiesChanged {
+                    path: "/child".to_owned()
+                },
+            ]
+        );
+        // The full event stream can stop before the corrupt value too.
+        let mut count = 0;
+        diff_export_paths_until(&repository, previous, "/", None, &mut |_| {
+            count += 1;
+            ControlFlow::Break(())
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert!(matches!(
+            diff_export_paths(&repository, previous, "/", None, &mut |_| {}),
+            Err(froe::Error::InvalidFormat { .. })
+        ));
+        let outcome = refresh_parquet_export(
+            &repository,
+            "/",
+            None,
+            &output,
+            &ParquetExportOptions::default(),
+            &mut |_| {},
+        );
+        assert!(outcome.is_err(), "{outcome:?}");
+        assert_eq!(property_rows(&output), original);
+    }
 
     #[test]
     fn dense_changes_below_a_narrow_root_switch_to_one_replacement() {

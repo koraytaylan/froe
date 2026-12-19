@@ -420,11 +420,15 @@ fn build_wide_property_nodes(
     property_count: usize,
 ) -> (
     crate::writer::memory_segments::MemorySegments,
+    crate::segment::SegmentIdentifier,
     crate::segment::record::RecordIdentifier,
     crate::segment::record::RecordIdentifier,
 ) {
     let mut writer = new_writer();
     let shared_value = writer.write_string("same").expect("write shared");
+    // Isolate the common record so its reads are observable independently
+    // of all template, list, and other value records.
+    writer.flush_current_segment().unwrap();
     let before_changed = writer.write_string("old").expect("write old");
     let after_changed = writer.write_string("new").expect("write new");
     let removed_value = writer.write_string("gone").expect("write removed");
@@ -481,30 +485,30 @@ fn build_wide_property_nodes(
             &after_props,
         )
         .expect("write after");
-    (writer.finish().expect("finish"), before_node, after_node)
+    (
+        writer.finish().expect("finish"),
+        shared_value.segment,
+        before_node,
+        after_node,
+    )
 }
 
 #[test]
-fn diff_properties_handles_wide_nodes_in_linear_time() {
-    let (store, before_node, after_node) = build_wide_property_nodes(5_000);
+fn wide_property_diff_skips_shared_values() {
+    let (segments, shared_segment, before_node, after_node) = build_wide_property_nodes(5_000);
+    let store = crate::content::provider::tests::CountingSegmentProvider::new(&segments);
     let before_state = NodeState::new(&store, before_node);
     let after_state = NodeState::new(&store, after_node);
     let mut differences = Vec::new();
-    let started = std::time::Instant::now();
     diff_properties(
         super::InlineComparison::Content(&store),
         &before_state,
         &after_state,
         "/wide",
-        &mut |difference| differences.push(difference),
+        &mut super::DiffVisitor::Nodes(&mut |difference| differences.push(difference)),
     )
     .expect("diff wide properties");
-    let elapsed = started.elapsed();
-
-    assert!(
-        elapsed < std::time::Duration::from_secs(2),
-        "wide property diff should run in linear time, took {elapsed:?}"
-    );
+    assert_eq!(store.segment_reads_for(shared_segment), 0);
     assert_eq!(differences.len(), 3, "{differences:?}");
     assert!(differences.iter().any(|difference| {
         matches!(
@@ -634,4 +638,129 @@ fn sibling_paths_restore_the_scoped_prefix_after_visits_and_removals() {
         paths,
         ["/content/a", "/content/b", "/content/c", "/content/longer"]
     );
+}
+
+fn property_changes(before: &NodeState<'_>, after: &NodeState<'_>) -> Vec<PropertyChange> {
+    let mut changes = Vec::new();
+    diff_properties(
+        super::InlineComparison::Content(before.provider()),
+        before,
+        after,
+        "/",
+        &mut super::DiffVisitor::Nodes(&mut |difference| {
+            let NodeDifference::PropertyChanged { change, .. } = difference else {
+                panic!("unexpected node event");
+            };
+            changes.push(change);
+        }),
+    )
+    .unwrap();
+    changes
+}
+
+#[test]
+fn duplicate_slots_match_by_occurrence_even_when_records_swap() {
+    let mut writer = new_writer();
+    let first = writer.write_string("first").unwrap();
+    let second = writer.write_string("second").unwrap();
+    let property = |name: &str, value| PropertyToWrite {
+        name: name.to_owned(),
+        property_type: PropertyType::String,
+        values: PropertyValuesToWrite::Single(value),
+    };
+    let old = writer
+        .write_node(
+            Some("old"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[
+                property("a", first),
+                property("a", second),
+                property("b", first),
+                property("c", first),
+                property("jcr:primaryType", first),
+            ],
+        )
+        .unwrap();
+    let new = writer
+        .write_node(
+            Some("new"),
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[
+                property("a", second),
+                property("a", first),
+                property("a", second),
+                property("jcr:primaryType", second),
+            ],
+        )
+        .unwrap();
+    let store = writer.finish().unwrap();
+    let before = NodeState::new(&store, old);
+    let after = NodeState::new(&store, new);
+    let original = before.properties().unwrap();
+    let updated = after.properties().unwrap();
+    let changed = |old: usize, new: usize| PropertyChange::Changed {
+        before: original[old].clone(),
+        after: updated[new].clone(),
+    };
+    // The synthetic primary type occurs first. The stored one follows
+    // the single-letter slots in Java hash order.
+    assert_eq!(
+        property_changes(&before, &after),
+        [
+            changed(0, 0),
+            changed(1, 1),
+            changed(2, 2),
+            PropertyChange::Added(updated[3].clone()),
+            changed(5, 4),
+            PropertyChange::Removed(original[3].clone()),
+            PropertyChange::Removed(original[4].clone()),
+        ]
+    );
+}
+
+#[test]
+fn the_same_record_requires_matching_type_and_arity() {
+    let mut writer = new_writer();
+    // Four zero bytes are both a counted list of size zero and a string
+    // with length zero, depending on the template.
+    let empty = writer.write_counted_list(&[]).unwrap();
+    let write = |property_type, values| PropertyToWrite {
+        name: "value".to_owned(),
+        property_type,
+        values,
+    };
+    let mut node = |property| {
+        writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[property])
+            .unwrap()
+    };
+    let single = node(write(
+        PropertyType::String,
+        PropertyValuesToWrite::Single(empty),
+    ));
+    let multiple = node(write(
+        PropertyType::String,
+        PropertyValuesToWrite::PreservedSlot {
+            value_slot: empty,
+            is_multiple: true,
+        },
+    ));
+    let name = node(write(
+        PropertyType::Name,
+        PropertyValuesToWrite::Single(empty),
+    ));
+    let store = writer.finish().unwrap();
+    let before = NodeState::new(&store, single);
+    for other in [multiple, name] {
+        let after = NodeState::new(&store, other);
+        assert_eq!(
+            property_changes(&before, &after),
+            [PropertyChange::Changed {
+                before: before.property("value").unwrap().unwrap(),
+                after: after.property("value").unwrap().unwrap(),
+            }]
+        );
+    }
 }

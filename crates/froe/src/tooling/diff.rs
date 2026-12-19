@@ -5,11 +5,15 @@
 //! compared by record identifier first — an unchanged subtree shares its
 //! record and is skipped in one step — so the diff visits only the
 //! divergent spine, exactly as Oak's stable-identifier diff does.
+//! Properties pair by name and occurrence in template order. Matching
+//! type, arity, and record identifier let the diff skip a value without
+//! validating its contents. Otherwise the walk decodes one pair at a
+//! time, including any arrays belonging to that pair.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 
-use crate::content::node::{ChildNodeEntry, NodeState, PropertyState, PropertyValues};
+use crate::content::node::{ChildNodeEntry, NodeState, PropertyState};
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
 use crate::journal::{
@@ -18,6 +22,9 @@ use crate::journal::{
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
 use crate::store::{ArchiveSet, Repository};
+
+mod properties;
+use properties::diff_properties;
 
 /// The total node pairs one diff may visit. A depth bound alone cannot
 /// stop corrupt records shaped as a wide DAG, whose distinct paths grow
@@ -295,6 +302,7 @@ pub fn diff_revisions_visiting_paths_with_depth_limit(
 enum DiffVisitor<'emit> {
     Nodes(&'emit mut dyn FnMut(NodeDifference)),
     Paths(&'emit mut dyn FnMut(PathDifference) -> ControlFlow<()>),
+    Dirty(&'emit mut dyn FnMut(ExportDifference) -> ControlFlow<()>),
     Stopped,
 }
 
@@ -302,13 +310,36 @@ impl DiffVisitor<'_> {
     fn emit_node(&mut self, difference: NodeDifference) {
         match self {
             Self::Nodes(emit) => emit(difference),
-            Self::Paths(_) => self.emit_path(PathDifference::Node(difference)),
+            Self::Paths(emit) => {
+                if emit(PathDifference::Node(difference)).is_break() {
+                    *self = Self::Stopped;
+                }
+            }
+            Self::Dirty(_) => self.emit_dirty(match difference {
+                NodeDifference::NodeAdded { path } => ExportDifference::NodeAdded { path },
+                NodeDifference::NodeRemoved { path } => ExportDifference::NodeRemoved { path },
+                NodeDifference::PropertyChanged { path, .. } => {
+                    ExportDifference::PropertiesChanged { path }
+                }
+            }),
             Self::Stopped => {}
         }
     }
 
-    fn emit_path(&mut self, difference: PathDifference) {
-        if let Self::Paths(emit) = self
+    fn emit_subtree(&mut self, path: String) {
+        match self {
+            Self::Paths(emit) => {
+                if emit(PathDifference::SubtreeChanged { path }).is_break() {
+                    *self = Self::Stopped;
+                }
+            }
+            Self::Dirty(_) => self.emit_dirty(ExportDifference::SubtreeChanged { path }),
+            Self::Nodes(_) | Self::Stopped => {}
+        }
+    }
+
+    fn emit_dirty(&mut self, difference: ExportDifference) {
+        if let Self::Dirty(emit) = self
             && emit(difference).is_break()
         {
             *self = Self::Stopped;
@@ -383,6 +414,67 @@ pub fn diff_export_paths_until(
     depth_limit: Option<usize>,
     emit: &mut dyn FnMut(PathDifference) -> ControlFlow<()>,
 ) -> Result<()> {
+    visit_export_differences(
+        repository,
+        before,
+        path,
+        depth_limit,
+        &mut DiffVisitor::Paths(emit),
+    )
+}
+
+/// An affected path in a projected export, without property values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportDifference {
+    /// A new subtree.
+    NodeAdded {
+        /// The subtree root.
+        path: String,
+    },
+    /// A removed subtree.
+    NodeRemoved {
+        /// The subtree root.
+        path: String,
+    },
+    /// One or more changes to this node's own properties.
+    PropertiesChanged {
+        /// The affected node.
+        path: String,
+    },
+    /// A group of same-name children changed. Replace their parent subtree.
+    SubtreeChanged {
+        /// The unambiguous parent.
+        path: String,
+    },
+}
+
+/// Like [`diff_export_paths_until`], but report at most one property event per
+/// node. Once a change is known, skip the remaining values and continue with
+/// the children. A subtree event may therefore follow a property event at the
+/// same path. The caller must re-read affected nodes to export their rows.
+pub fn diff_export_dirty_paths_until(
+    repository: &Repository,
+    before: RecordIdentifier,
+    path: &str,
+    depth_limit: Option<usize>,
+    emit: &mut dyn FnMut(ExportDifference) -> ControlFlow<()>,
+) -> Result<()> {
+    visit_export_differences(
+        repository,
+        before,
+        path,
+        depth_limit,
+        &mut DiffVisitor::Dirty(emit),
+    )
+}
+
+fn visit_export_differences(
+    repository: &Repository,
+    before: RecordIdentifier,
+    path: &str,
+    depth_limit: Option<usize>,
+    visitor: &mut DiffVisitor<'_>,
+) -> Result<()> {
     // A permissive open may have followed links. Retain the directory
     // diff's regular-file checks for these callers.
     let archives;
@@ -402,7 +494,7 @@ pub fn diff_export_paths_until(
         DiffScope { path, depth_limit },
         InlineComparison::Length,
         &mut DiscardedProgress,
-        &mut DiffVisitor::Paths(emit),
+        visitor,
     )
 }
 
@@ -626,13 +718,7 @@ fn diff_nodes<'provider>(
                         ),
                     });
                 }
-                diff_properties(
-                    binaries,
-                    &before_node,
-                    &after_node,
-                    &path,
-                    &mut |difference| visitor.emit_node(difference),
-                )?;
+                diff_properties(binaries, &before_node, &after_node, &path, visitor)?;
                 if matches!(visitor, DiffVisitor::Stopped) {
                     break;
                 }
@@ -644,7 +730,7 @@ fn diff_nodes<'provider>(
                     &before_node,
                     &after_node,
                     path.len(),
-                    matches!(visitor, DiffVisitor::Paths(_)),
+                    matches!(visitor, DiffVisitor::Paths(_) | DiffVisitor::Dirty(_)),
                     remaining_depth.map(|depth| depth - 1),
                 )?;
                 count_visits(visits, skipped as u64, observer)?;
@@ -653,11 +739,7 @@ fn diff_nodes<'provider>(
                         // Push in reverse so they are visited in storage order.
                         stack.extend(children.into_iter().rev());
                     }
-                    None => {
-                        visitor.emit_path(PathDifference::SubtreeChanged {
-                            path: display_path(&path),
-                        });
-                    }
+                    None => visitor.emit_subtree(display_path(&path)),
                 }
             }
         }
@@ -817,154 +899,6 @@ fn child_pairs_to_visit<'provider>(
 enum InlineComparison<'a> {
     Content(&'a dyn SegmentProvider),
     Length,
-}
-
-/// Diffs the properties of two nodes.
-fn diff_properties(
-    binaries: InlineComparison<'_>,
-    before: &NodeState<'_>,
-    after: &NodeState<'_>,
-    path: &str,
-    emit: &mut dyn FnMut(NodeDifference),
-) -> Result<()> {
-    let before_properties = before.properties()?;
-    let after_properties = after.properties()?;
-    // Pair occurrences in storage order. Decoded names can repeat, so each
-    // old property must be consumed at most once. Link equal names by index
-    // to avoid allocating a separate vector for every unique property.
-    let mut first = std::collections::HashMap::with_capacity(before_properties.len());
-    let mut next = vec![None; before_properties.len()];
-    for (index, property) in before_properties.iter().enumerate().rev() {
-        next[index] = first.insert(property.name.as_str(), index);
-    }
-
-    let mut matched = vec![false; before_properties.len()];
-    for after_property in &after_properties {
-        let name = after_property.name.as_str();
-        let previous = first.remove(name).map(|index| {
-            matched[index] = true;
-            if let Some(following) = next[index] {
-                first.insert(name, following);
-            }
-            &before_properties[index]
-        });
-        match previous {
-            None => emit(NodeDifference::PropertyChanged {
-                path: display_path(path),
-                change: PropertyChange::Added(after_property.clone()),
-            }),
-            Some(before_property)
-                if before_property.property_type != after_property.property_type
-                    || !property_values_equal(
-                        binaries,
-                        &before_property.values,
-                        &after_property.values,
-                    )? =>
-            {
-                emit(NodeDifference::PropertyChanged {
-                    path: display_path(path),
-                    change: PropertyChange::Changed {
-                        before: before_property.clone(),
-                        after: after_property.clone(),
-                    },
-                });
-            }
-            Some(_) => {}
-        }
-    }
-    for (before_property, paired) in before_properties.into_iter().zip(matched) {
-        if !paired {
-            emit(NodeDifference::PropertyChanged {
-                path: display_path(path),
-                change: PropertyChange::Removed(before_property),
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Compare in storage order, applying the same binary policy to each
-/// element of a multi-valued property as to a single-valued property.
-fn property_values_equal(
-    binaries: InlineComparison<'_>,
-    before: &PropertyValues,
-    after: &PropertyValues,
-) -> Result<bool> {
-    match (before, after) {
-        (PropertyValues::Single(before_value), PropertyValues::Single(after_value)) => {
-            property_value_equal(binaries, before_value, after_value)
-        }
-        (PropertyValues::Multiple(before_values), PropertyValues::Multiple(after_values)) => {
-            if before_values.len() != after_values.len() {
-                return Ok(false);
-            }
-            for (before_value, after_value) in before_values.iter().zip(after_values) {
-                if !property_value_equal(binaries, before_value, after_value)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        _ => Ok(false),
-    }
-}
-
-/// Whether two values are equal for this comparison.
-fn property_value_equal(
-    binaries: InlineComparison<'_>,
-    before: &crate::content::property::PropertyValue,
-    after: &crate::content::property::PropertyValue,
-) -> Result<bool> {
-    use crate::content::property::PropertyValue;
-    use crate::content::value::BinaryValue;
-    if let (
-        PropertyValue::Binary(BinaryValue::Inline {
-            length: before_length,
-            record_identifier: before_record,
-        }),
-        PropertyValue::Binary(BinaryValue::Inline {
-            length: after_length,
-            record_identifier: after_record,
-        }),
-    ) = (before, after)
-    {
-        if before_length != after_length {
-            return Ok(false);
-        }
-        let InlineComparison::Content(provider) = binaries else {
-            return Ok(true);
-        };
-        return crate::content::value::inline_binary_contents_equal(
-            provider,
-            *before_record,
-            *after_record,
-            *before_length,
-        );
-    }
-    // Doubles compare like Java's Double.equals — by bits, so NaN equals
-    // NaN and -0.0 differs from 0.0 — where the derived f64 equality
-    // would report a NaN property as perpetually changed and a sign flip
-    // of zero as unchanged.
-    if let (PropertyValue::Double(before_value), PropertyValue::Double(after_value)) =
-        (before, after)
-    {
-        return Ok(
-            double_bits_for_equality(*before_value) == double_bits_for_equality(*after_value)
-        );
-    }
-    Ok(before == after)
-}
-
-/// The bit pattern Java's `Double.equals` compares: `doubleToLongBits`,
-/// which collapses every NaN payload to the canonical quiet NaN. Stored
-/// text can only ever parse to the canonical NaN, but exactness costs
-/// nothing.
-fn double_bits_for_equality(value: f64) -> u64 {
-    if value.is_nan() {
-        0x7FF8_0000_0000_0000
-    } else {
-        value.to_bits()
-    }
 }
 
 /// Renders a path, using `/` for the empty root path.
