@@ -9,7 +9,7 @@ use froe::writer::content_edit::{
     ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_snapshot_property,
 };
 use froe_export::json::append_json_values;
-use std::io::Write as _;
+use std::io::{BufWriter, IsTerminal as _, Write as _};
 use std::process::ExitCode;
 
 use crate::output::sanitize_terminal_text;
@@ -80,7 +80,11 @@ pub(crate) fn print_tree(
         return Ok(false);
     };
 
-    let mut output = std::io::stdout().lock();
+    // Preserve line-at-a-time terminal output. For files and pipes, batch
+    // the short lines and propagate flush failures on both success exits.
+    let stdout = std::io::stdout().lock();
+    let capacity = if stdout.is_terminal() { 0 } else { 64 * 1024 };
+    let mut output = BufWriter::with_capacity(capacity, stdout);
     let mut stack = Vec::new();
     let mut ancestors = std::collections::HashSet::new();
     let mut current = (normalized_path(path), root);

@@ -724,6 +724,7 @@ fn read_only_cli_reports_stdout_write_failures_without_panicking() {
         &["node", store, "/content", "--limit", "0"],
         &["get", store, "/content/@title"],
         &["tree", store],
+        &["tree", store, "--limit", "1"],
         &["check", store],
         &["search-nodes", store, "--has-property", "title"],
         &["search-nodes", store, "--has-property", "missing-property"],
