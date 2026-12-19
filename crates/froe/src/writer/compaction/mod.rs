@@ -6,8 +6,8 @@
 //! rewritten super-root and reclaims the now-unreferenced old generations.
 //! An exact source-record-keyed memo preserves the sharing of the content
 //! graph: a checkpoint whose `root` shares records with the live root stays
-//! shared after compaction, and each distinct node is copied exactly once,
-//! so the compacted output never exceeds the source through duplication.
+//! shared after compaction. Property values use a separate bounded cache,
+//! so a value evicted before its next use may be written again.
 //! The walk carries its own stack on the heap and imposes no depth limit —
 //! tree depth is a property of the repository, not something this code may
 //! choose — and terminates on a corrupt self-referential graph by refusing
@@ -25,7 +25,7 @@
 //! compacted head — matching Oak's offline `compact` tool — so a
 //! subsequent AEM start resolves the compacted state directly.
 
-use crate::content::node::{NodeState, PropertyState, PropertyValues};
+use crate::content::node::NodeState;
 use crate::content::property::{PropertyType, PropertyValue};
 use crate::content::provider::SegmentProvider;
 use crate::content::value::BinaryValue;
@@ -80,7 +80,7 @@ pub(crate) struct CompactionOutcome {
 }
 
 /// Deep-copies a node tree from a source provider into a record writer,
-/// rewriting every reachable record exactly once, so the content DAG's
+/// rewriting every reachable node once, so the content DAG's
 /// sharing is preserved exactly: a subtree the live root and a checkpoint
 /// both reference is copied once and referenced twice. Returns the rewritten
 /// root and the number of nodes copied, which equals the number of distinct
@@ -265,6 +265,7 @@ pub fn deep_copy_super_root_omitting_subtrees<Sink: SegmentSink>(
         bulk_sharing,
         segments: SegmentInterner::new(),
         rewritten_nodes: RewrittenNodes::new(),
+        rewritten_values: crate::cache::BoundedCache::new(REWRITTEN_VALUE_BUDGET_BYTES),
         nodes_on_path: std::collections::HashSet::new(),
         compacted_nodes: 0,
         reported_nodes: 0,

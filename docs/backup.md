@@ -16,6 +16,21 @@ Any target prefix ending in `..` must already resolve before froe creates
 directories. See [older journal heads](cli-output.md#older-journal-heads) for
 the source selection and confirmation rules.
 
+## Repeated property values
+
+Backup, restore and compaction reuse a completed destination value when
+the source record and property type match. The cache belongs to one copy
+and holds identifiers and decoded sizes with an 8 MiB accounting budget.
+Eviction can cause a later reference to write the value again. Each array
+element still counts against the decoded property limit.
+
+Cross-store copies always write inline binary blocks into the destination
+before caching the destination record. Only within-store compaction may
+retain existing bulk blocks. External blob identifiers still refer to the
+external store. Node identity, generation selection, publication ordering
+and recovery follow the same rules with or without a cache hit. See
+[compaction and record reuse](analysis/write-compaction.md#34-deduplication-semantics--required-vs-optional).
+
 ## Repeating a backup
 
 Repeat the same command to verify an existing backup. When the current

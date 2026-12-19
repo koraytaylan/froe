@@ -24,7 +24,7 @@ use crate::content::map::{
 };
 use crate::content::property::{PropertyType, PropertyValue, read_property_value};
 use crate::content::provider::SegmentProvider;
-use crate::content::template::{ChildNodeArity, Template};
+use crate::content::template::{ChildNodeArity, PropertyTemplate, Template};
 use crate::content::value::{
     BinaryValue, read_binary_stream, read_string_stored_length,
     read_string_with_stored_byte_budget, verify_binary_content, verify_string_content,
@@ -385,31 +385,41 @@ impl<'provider> NodeState<'provider> {
         include: impl Fn(&str, PropertyType) -> bool,
         properties: &mut Vec<PropertyState>,
     ) -> Result<()> {
-        if template.properties.is_empty()
-            || !template
-                .properties
-                .iter()
-                .any(|prop| include(&prop.name, prop.property_type))
+        if !template
+            .properties
+            .iter()
+            .any(|property| include(&property.name, property.property_type))
         {
             return Ok(());
         }
-        let list_identifier = self.property_list_identifier(template)?;
-        let mut property_index = 0usize;
+        self.visit_stored_property_records(template, |property, record| {
+            if include(&property.name, property.property_type) {
+                properties.push(self.property_from_value(property, record)?);
+            }
+            Ok(())
+        })
+    }
+
+    /// Visit the stored slots in template order, preserving their identity
+    /// even for duplicate names. A slot names a scalar or a counted list
+    /// according to its own template entry (node-layer.md §2.3).
+    pub(crate) fn visit_stored_property_records(
+        &self,
+        template: &Template,
+        mut visit: impl FnMut(&PropertyTemplate, RecordIdentifier) -> Result<()>,
+    ) -> Result<()> {
+        if template.properties.is_empty() {
+            return Ok(());
+        }
+        let mut property_index = 0;
         visit_uncounted_list_entries(
             self.provider,
-            list_identifier,
+            self.property_list_identifier(template)?,
             template.properties.len() as u64,
             |value_identifier| {
-                let prop = &template.properties[property_index];
-                if include(&prop.name, prop.property_type) {
-                    properties.push(self.property_from_value(
-                        template,
-                        property_index,
-                        value_identifier,
-                    )?);
-                }
+                let property = &template.properties[property_index];
                 property_index += 1;
-                Ok(())
+                visit(property, value_identifier)
             },
         )
     }
@@ -552,77 +562,74 @@ impl<'provider> NodeState<'provider> {
             template.properties.len() as u64,
             property_index as u64,
         )?;
-        self.property_from_value(template, property_index, value_identifier)
+        self.property_from_value(&template.properties[property_index], value_identifier)
     }
 
-    fn property_from_value(
+    pub(crate) fn property_from_value(
         &self,
-        template: &Template,
-        property_index: usize,
+        property: &PropertyTemplate,
         value_identifier: RecordIdentifier,
     ) -> Result<PropertyState> {
-        let property_template = &template.properties[property_index];
-        let values = if property_template.is_multiple {
-            let counted = read_counted_list(self.provider, value_identifier)?;
-            let projected_slots =
-                (counted.size as usize).saturating_mul(size_of::<PropertyValue>());
-            check_property_budget(
-                projected_slots,
-                &property_template.name,
-                self.record_identifier,
-            )?;
-            let mut values = Vec::with_capacity((counted.size as usize).min(1 << 16));
-            if let Some(body) = counted.body {
-                let mut materialized_bytes = 0usize;
-                visit_uncounted_list_entries(
-                    self.provider,
-                    body,
-                    u64::from(counted.size),
-                    |element| {
-                        let slot_plus_stored =
-                            if property_template.property_type == PropertyType::Binary {
-                                size_of::<PropertyValue>()
-                            } else {
-                                let stored = read_string_stored_length(self.provider, element)?;
-                                size_of::<PropertyValue>()
-                                    .saturating_add(usize::try_from(stored).unwrap_or(usize::MAX))
-                            };
-                        let projected = materialized_bytes.saturating_add(slot_plus_stored);
-                        check_property_budget(
-                            projected,
-                            &property_template.name,
-                            self.record_identifier,
-                        )?;
-                        let value = read_property_value(
-                            self.provider,
-                            element,
-                            property_template.property_type,
-                        )?;
-                        materialized_bytes =
-                            materialized_bytes.saturating_add(decoded_property_value_bytes(&value));
-                        check_property_budget(
-                            materialized_bytes,
-                            &property_template.name,
-                            self.record_identifier,
-                        )?;
-                        values.push(value);
-                        Ok(())
-                    },
-                )?;
-            }
-            PropertyValues::Multiple(values)
-        } else {
-            PropertyValues::Single(read_property_value(
-                self.provider,
+        let decode = |record| read_property_value(self.provider, record, property.property_type);
+        let values = if property.is_multiple {
+            PropertyValues::Multiple(self.map_multiple_values(
+                property,
                 value_identifier,
-                property_template.property_type,
+                |record| {
+                    let value = decode(record)?;
+                    let bytes = decoded_property_value_bytes(&value);
+                    Ok((value, bytes))
+                },
             )?)
+        } else {
+            PropertyValues::Single(decode(value_identifier)?)
         };
         Ok(PropertyState {
-            name: property_template.name.clone(),
-            property_type: property_template.property_type,
+            name: property.name.clone(),
+            property_type: property.property_type,
             values,
         })
+    }
+
+    /// Map one counted list, charging each occurrence for its decoded size
+    /// even if the caller already has a rewritten copy of the element.
+    pub(crate) fn map_multiple_values<Value>(
+        &self,
+        property: &PropertyTemplate,
+        list: RecordIdentifier,
+        mut map: impl FnMut(RecordIdentifier) -> Result<(Value, usize)>,
+    ) -> Result<Vec<Value>> {
+        let counted = read_counted_list(self.provider, list)?;
+        let check = |bytes| check_property_budget(bytes, &property.name, self.record_identifier);
+        check((counted.size as usize).saturating_mul(size_of::<PropertyValue>()))?;
+        let mut values = Vec::with_capacity((counted.size as usize).min(1 << 16));
+        if let Some(body) = counted.body {
+            let mut materialized_bytes = 0usize;
+            visit_uncounted_list_entries(
+                self.provider,
+                body,
+                u64::from(counted.size),
+                |element| {
+                    let stored = if property.property_type == PropertyType::Binary {
+                        0
+                    } else {
+                        usize::try_from(read_string_stored_length(self.provider, element)?)
+                            .unwrap_or(usize::MAX)
+                    };
+                    check(
+                        materialized_bytes
+                            .saturating_add(size_of::<PropertyValue>())
+                            .saturating_add(stored),
+                    )?;
+                    let (value, bytes) = map(element)?;
+                    materialized_bytes = materialized_bytes.saturating_add(bytes);
+                    check(materialized_bytes)?;
+                    values.push(value);
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(values)
     }
 
     /// The record identifier in slot 2: the child map for many children,
@@ -692,7 +699,7 @@ fn verify_property_record(
     }
 }
 
-fn decoded_property_value_bytes(value: &PropertyValue) -> usize {
+pub(crate) fn decoded_property_value_bytes(value: &PropertyValue) -> usize {
     size_of::<PropertyValue>().saturating_add(match value {
         PropertyValue::String(text)
         | PropertyValue::Date(text)

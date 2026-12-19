@@ -540,3 +540,185 @@ fn tail_compaction_keeps_bulk_segments_referenced_by_retained_data_segments() {
         PropertyValues::Single(PropertyValue::String("bulk-backed-value ".repeat(20_000)))
     );
 }
+
+/// Distinct child nodes all point to the same value as two elements of
+/// their parent's array. Every node must still be copied separately.
+fn build_shared_value_store(
+    directory: &TestDirectory,
+    property_type: PropertyType,
+    bytes: &[u8],
+    children: usize,
+) {
+    let store = WritableRepository::open(&directory.path).expect("bootstrap");
+    let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+    // Both types have the same VALUE encoding for inline bytes.
+    let shared = writer.write_binary_content(bytes).expect("value");
+    let scalar = PropertyToWrite {
+        name: "data".to_owned(),
+        property_type,
+        values: PropertyValuesToWrite::Single(shared),
+    };
+    let entries = (0..children)
+        .map(|index| {
+            let child = writer
+                .write_node(
+                    None,
+                    &[],
+                    &ChildNodesToWrite::Zero,
+                    std::slice::from_ref(&scalar),
+                )
+                .expect("child");
+            (format!("child{index}"), child)
+        })
+        .collect();
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(entries),
+            &[PropertyToWrite {
+                values: PropertyValuesToWrite::Multiple(vec![shared, shared]),
+                ..scalar
+            }],
+        )
+        .expect("root");
+    let head = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "root".to_owned(),
+                node: root,
+            },
+            &[],
+        )
+        .expect("super-root");
+    writer.finish().expect("finish");
+    assert!(store.compare_and_set_head(store.head(), head));
+    store.close().expect("close");
+}
+
+fn shared_value_record(repository: &Repository, children: usize) -> RecordIdentifier {
+    let size: u64 = repository
+        .archives()
+        .iter()
+        .map(crate::tar_archive::archive::TarArchiveReader::file_size)
+        .sum();
+    assert!(size < 2 * 1024 * 1024, "copy wrote {size} bytes");
+    let root = repository.content_root().expect("root");
+    let records = |node: NodeState<'_>| {
+        node.property_value_records("data")
+            .expect("read")
+            .expect("data")
+    };
+    let array = records(root);
+    let shared = array[0];
+    assert_eq!(array, [shared, shared]);
+    let entries = root.child_node_entries().expect("children");
+    assert_eq!(entries.len(), children);
+    for (_, node) in entries {
+        assert_eq!(records(node), [shared]);
+    }
+    shared
+}
+
+#[test]
+fn full_compaction_preserves_shared_long_strings_across_distinct_nodes() {
+    let directory = TestDirectory::new("shared-long-string");
+    let text = "a".repeat(64 * 1024);
+    build_shared_value_store(&directory, PropertyType::String, text.as_bytes(), 4096);
+    let mut store = WritableRepository::open(&directory.path).expect("open");
+    let outcome = compact(&mut store, CompactionKind::Full).expect("compact");
+    assert_eq!(outcome.compacted_nodes, 4098);
+    store.close().expect("close");
+
+    let repository = Repository::open(&directory.path).expect("reopen");
+    let record = shared_value_record(&repository, 4096);
+    assert_eq!(
+        crate::content::value::read_string(&repository, record).expect("text"),
+        text
+    );
+}
+
+#[test]
+fn backup_copies_shared_inline_binary_once_and_resolves_every_block_locally() {
+    let source = TestDirectory::new("shared-binary");
+    let target = TestDirectory::new("shared-binary-backup");
+    let bytes: Vec<u8> = (0..1024 * 1024).map(|index| (index % 251) as u8).collect();
+    build_shared_value_store(&source, PropertyType::Binary, &bytes, 64);
+    crate::writer::backup::backup(&source.path, &target.path).expect("backup");
+    drop(source);
+
+    let repository = Repository::open(&target.path).expect("reopen target");
+    let record = shared_value_record(&repository, 64);
+    let copied = crate::content::value::read_binary_content(&repository, record).expect("binary");
+    assert_eq!(copied, bytes);
+}
+
+#[test]
+fn shared_value_cache_preserves_type_specific_rendering() {
+    use crate::writer::record_writer::test_support::new_writer;
+
+    let mut writer = new_writer();
+    let shared = writer.write_string("001").expect("value");
+    let properties = [
+        ("number", PropertyType::Long),
+        ("text", PropertyType::String),
+    ]
+    .map(|(name, property_type)| PropertyToWrite {
+        name: name.to_owned(),
+        property_type,
+        values: PropertyValuesToWrite::Single(shared),
+    });
+    let root = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &properties)
+        .expect("node");
+    let source = writer.finish().expect("finish");
+    let mut writer = new_writer();
+    let (copied, _) = deep_copy_tree(&source, &mut writer, root).expect("copy");
+    let target = writer.finish().expect("finish");
+    let node = NodeState::new(&target, copied);
+    for (name, expected) in [("number", "1"), ("text", "001")] {
+        let records = node
+            .property_value_records(name)
+            .expect("read")
+            .expect("present");
+        assert_eq!(
+            crate::content::value::read_string(&target, records[0]).expect("stored text"),
+            expected
+        );
+    }
+}
+
+#[test]
+fn shared_value_cache_charges_every_occurrence_against_the_property_budget() {
+    use crate::content::node::MAX_PROPERTY_MATERIALIZED_BYTES;
+    use crate::writer::record_writer::test_support::new_writer;
+
+    let length = MAX_PROPERTY_MATERIALIZED_BYTES / 1024 - size_of::<PropertyValue>();
+    let mut writer = new_writer();
+    let shared = writer.write_string(&"s".repeat(length)).expect("value");
+    let larger = writer.write_string(&"s".repeat(length + 1)).expect("value");
+    let [at_limit, over_limit] = [shared, larger].map(|first| {
+        let mut records = vec![shared; 1024];
+        records[0] = first;
+        writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "data".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Multiple(records),
+                }],
+            )
+            .expect("node")
+    });
+    let source = writer.finish().expect("finish");
+    deep_copy_tree(&source, &mut new_writer(), at_limit).expect("exactly at the limit");
+    let error = deep_copy_tree(&source, &mut new_writer(), over_limit).expect_err("one byte over");
+    assert!(
+        matches!(error, Error::InvalidFormat { details } if details.contains("maximum materialized size"))
+    );
+}

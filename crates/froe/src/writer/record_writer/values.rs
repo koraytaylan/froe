@@ -19,8 +19,8 @@ pub(crate) const BLOCK_SIZE: usize = 4096;
 /// repeated vocabulary of a tree rather than a sample of it.
 pub(crate) const VALUE_DEDUP_BUDGET_BYTES: usize = 32 * 1024 * 1024;
 
-/// The largest value worth remembering for reuse. Repetition lives in short
-/// values; a long one neither repeats nor earns its place in the budget.
+/// The largest value to cache by content. Compaction separately reuses
+/// long values by source record without keeping their bytes.
 pub(crate) const MAXIMUM_DEDUPLICATED_VALUE_BYTES: usize = 1024;
 
 /// Lengths below this use the one-byte small value encoding.
@@ -52,9 +52,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
     /// Writes a value record, returning an existing identical one instead
     /// when this writer has already written it.
     ///
-    /// Only short values are worth remembering: the cache exists to collapse
-    /// the endlessly repeated ones — primary types, property names, small
-    /// flags — and a large value neither repeats nor fits a budget usefully.
+    /// Limit byte keys to short values such as primary types, property
+    /// names and flags so large payloads cannot displace that vocabulary.
     pub(super) fn write_deduplicated_value(&mut self, bytes: &[u8]) -> Result<RecordIdentifier> {
         if bytes.len() > MAXIMUM_DEDUPLICATED_VALUE_BYTES {
             return self.write_value_bytes(bytes);

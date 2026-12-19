@@ -2,15 +2,36 @@
 //! tree depth is a property of the repository rather than a limit this
 //! code imposes, and a cycle is refused at the record that closes it.
 
+use crate::cache::{BoundedCache, CacheWeight};
+use crate::content::node::decoded_property_value_bytes;
+use crate::content::property::read_property_value;
+use crate::content::template::PropertyTemplate;
+
 use super::{
     BinaryValue, BulkBlockSharing, ChildNodesToWrite, Error, NodeState, ProgressObserver,
-    PropertyState, PropertyToWrite, PropertyType, PropertyValue, PropertyValues,
-    PropertyValuesToWrite, RecordIdentifier, RecordWriter, Result, RewrittenNodes, SegmentInterner,
-    SegmentProvider, SegmentSink, sort_properties_for_template,
+    PropertyToWrite, PropertyType, PropertyValue, PropertyValuesToWrite, RecordIdentifier,
+    RecordWriter, Result, RewrittenNodes, SegmentInterner, SegmentProvider, SegmentSink,
+    sort_properties_for_template,
 };
 
 /// How many nodes a deep copy rewrites between progress reports.
 pub(crate) const COPIED_NODE_REPORT_STRIDE: u64 = 512;
+
+/// Only record identifiers and decoded sizes are retained, independent of
+/// payload size. Eviction repeats one value write, never a subtree walk.
+pub(super) const REWRITTEN_VALUE_BUDGET_BYTES: usize = 8 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(super) struct RewrittenValue {
+    target: RecordIdentifier,
+    decoded_bytes: usize,
+}
+
+impl CacheWeight for RewrittenValue {
+    fn cache_weight(&self) -> usize {
+        size_of::<Self>()
+    }
+}
 
 /// Deep-copies nodes into a fresh generation, sharing rewritten records
 /// through an exact source-record memo.
@@ -47,6 +68,10 @@ pub(crate) struct Compactor<'writer, Sink: SegmentSink> {
     /// Source record to its rewritten copy — exact, so each distinct node is
     /// copied once and `compacted_nodes` equals the distinct reachable count.
     pub(crate) rewritten_nodes: RewrittenNodes,
+    /// One source, destination generation and bulk-sharing policy per walk.
+    /// Omission scope changes node children only. The type matters because
+    /// a string like "001" can also be read and rewritten as the long 1.
+    pub(super) rewritten_values: BoundedCache<(RecordIdentifier, PropertyType), RewrittenValue>,
     /// The records currently being expanded — the ancestor path, packed the
     /// same way the memo packs. Exact and unbounded: it carries termination,
     /// so it is never budgeted. One entry per live level, not per node.
@@ -249,10 +274,11 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         // the synthesized jcr:primaryType/jcr:mixinTypes, and never a
         // name filter (which would drop an ordinary property of one of
         // those names). The head types come from the template.
-        let mut properties = Vec::new();
-        for property in node.stored_properties()? {
-            properties.push(self.rewrite_property(&property)?);
-        }
+        let mut properties = Vec::with_capacity(template.properties.len());
+        node.visit_stored_property_records(&template, |property, record| {
+            properties.push(self.rewrite_property(&node, property, record)?);
+            Ok(())
+        })?;
         sort_properties_for_template(&mut properties);
 
         let rewritten = self.writer.write_node_with_types(
@@ -280,60 +306,64 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         Ok(rewritten)
     }
 
-    /// Rewrites one property's values into fresh value records.
-    pub(crate) fn rewrite_property(&mut self, property: &PropertyState) -> Result<PropertyToWrite> {
-        let values = match &property.values {
-            PropertyValues::Single(value) => {
-                PropertyValuesToWrite::Single(self.rewrite_value(property.property_type, value)?)
-            }
-            PropertyValues::Multiple(values) => {
-                let mut rewritten = Vec::with_capacity(values.len());
-                for value in values {
-                    rewritten.push(self.rewrite_value(property.property_type, value)?);
-                }
-                PropertyValuesToWrite::Multiple(rewritten)
-            }
+    fn rewrite_property(
+        &mut self,
+        node: &NodeState<'_>,
+        property: &PropertyTemplate,
+        record: RecordIdentifier,
+    ) -> Result<PropertyToWrite> {
+        let property_type = property.property_type;
+        let values = if property.is_multiple {
+            let elements = node.map_multiple_values(property, record, |element| {
+                let value = self.rewrite_value(property_type, element)?;
+                Ok((value.target, value.decoded_bytes))
+            })?;
+            PropertyValuesToWrite::Multiple(elements)
+        } else {
+            PropertyValuesToWrite::Single(self.rewrite_value(property_type, record)?.target)
         };
         Ok(PropertyToWrite {
             name: property.name.clone(),
-            property_type: property.property_type,
+            property_type,
             values,
         })
     }
 
-    /// Writes a fresh value record for one decoded property value.
-    pub(crate) fn rewrite_value(
+    /// Oak skips long strings in its content cache (write-record-writers.md
+    /// §3.4). Reuse only a completed target record by typed source identity
+    /// instead, as permitted by write-compaction.md §3.4. Even a binary hit
+    /// therefore references a copy made with this walk's bulk policy.
+    fn rewrite_value(
         &mut self,
         property_type: PropertyType,
-        value: &PropertyValue,
-    ) -> Result<RecordIdentifier> {
-        if property_type == PropertyType::Binary {
-            return match value {
-                PropertyValue::Binary(BinaryValue::External { blob_identifier }) => self
-                    .writer
-                    .write_external_binary_identifier(blob_identifier),
-                PropertyValue::Binary(BinaryValue::Inline {
-                    record_identifier, ..
-                }) => {
-                    // Copy the binary streaming, block by block, so a
-                    // multi-gigabyte inline binary never has to fit in
-                    // memory at once.
-                    self.writer.copy_binary_value(
-                        self.source,
-                        *record_identifier,
-                        self.bulk_sharing,
-                    )
-                }
-                _ => Err(Error::InvalidFormat {
-                    details: "binary property did not decode to a binary value".to_owned(),
-                }),
-            };
+        record: RecordIdentifier,
+    ) -> Result<RewrittenValue> {
+        let key = (record, property_type);
+        if let Some(written) = self.rewritten_values.get(&key) {
+            return Ok(written);
         }
-        // Every non-binary value is stored as its string form.
-        let text = value.as_text().ok_or_else(|| Error::InvalidFormat {
-            details: format!("property value {value:?} has no string form"),
-        })?;
-        self.writer.write_string(&text)
+        let value = read_property_value(self.source, record, property_type)?;
+        let target = match &value {
+            PropertyValue::Binary(BinaryValue::External { blob_identifier }) => self
+                .writer
+                .write_external_binary_identifier(blob_identifier)?,
+            PropertyValue::Binary(BinaryValue::Inline { .. }) => {
+                self.writer
+                    .copy_binary_value(self.source, record, self.bulk_sharing)?
+            }
+            _ => {
+                let text = value.as_text().ok_or_else(|| Error::InvalidFormat {
+                    details: format!("property value {value:?} has no string form"),
+                })?;
+                self.writer.write_string(&text)?
+            }
+        };
+        let written = RewrittenValue {
+            target,
+            decoded_bytes: decoded_property_value_bytes(&value),
+        };
+        self.rewritten_values.insert(key, written);
+        Ok(written)
     }
 }
 
