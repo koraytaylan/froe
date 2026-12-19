@@ -151,8 +151,10 @@ The text report uses one line per effect.
 | `data store updated, head unchanged: A` | The batch wrote or reused records without publishing a journal entry. |
 
 With `--output json` the same is one object on standard output:
-`dry_run`, `head_before`, `head_after` (`null` for a dry run, which adds
-`would_change` and `planned_head`), and the arrays `changes`
+`dry_run`, `head_before`, `head_after` (`null` unless a new head was published),
+`would_change` (the plan moves the head), `would_write_storage` (the plan
+moves the head or writes or reuses data store records), `planned_head`
+and the arrays `changes`
 (`{path, change}`), `indexes` (`{path, added, removed}`, entries as
 `[key, path]`), `lanes` (`{path, lane}`), `rebuilds`
 (`{path, owner, nodes_visited, entries}`), `index_actions`
@@ -163,6 +165,11 @@ including repeats), `binaries` (`{path, property, length, crc32, blob_id}`),
 and `generated` (`{path, property, kind, value}`). Prompts, progress and
 errors go to standard error, as for every command
 ([output conventions](cli-output.md)).
+
+These fields are present even on a no-op. The legacy `planned_head` is
+always `null`. Earlier releases printed a temporary record id that changed
+on every run. Pin `head_before` with `--expect-head` and compare the effects.
+Use `--generated` to replay generated values across runs.
 
 For example, with `--data-store` and its default settings, setting a
 22,000-byte binary on a new property and then removing that property in

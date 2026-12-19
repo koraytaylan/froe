@@ -859,18 +859,19 @@ fn json_report(
         "\"dry_run\":{dry_run},\"head_before\":\"{}\"",
         staged.head_before
     );
-    match (published, staged.head_after) {
-        (Some(head), _) => {
-            let _ = write!(json, ",\"head_after\":\"{head}\"");
-        }
-        (None, Some(head)) if dry_run => {
-            let _ = write!(
-                json,
-                ",\"head_after\":null,\"would_change\":true,\"planned_head\":\"{head}\""
-            );
-        }
-        _ => json.push_str(",\"head_after\":null"),
+    if let Some(head) = published {
+        let _ = write!(json, ",\"head_after\":\"{head}\"");
+    } else {
+        json.push_str(",\"head_after\":null");
     }
+    // A staging record belongs to a temporary writer and cannot identify
+    // the future commit. Retain the key for consumers of earlier reports.
+    let _ = write!(
+        json,
+        ",\"would_change\":{},\"would_write_storage\":{},\"planned_head\":null",
+        staged.head_after.is_some(),
+        has_writes(staged)
+    );
     json.push_str(",\"changes\":[");
     for (index, change) in staged.changes.iter().enumerate() {
         if index > 0 {

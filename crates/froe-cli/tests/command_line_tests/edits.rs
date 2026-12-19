@@ -686,6 +686,10 @@ fn a_transient_binary_requires_confirmation_even_without_a_head_move() {
     let plan = run(&["--dry-run", "--output", "json"], None);
     assert!(plan.success, "{}", plan.stderr);
     assert!(plan.stdout.contains(&created));
+    assert!(
+        plan.stdout
+            .contains(r#""would_change":false,"would_write_storage":true"#)
+    );
     assert_eq!(directory_snapshot(&store), repository_before);
 
     let cancelled = run(&["--output", "json"], Some("n\n"));
@@ -752,6 +756,8 @@ fn a_transient_binary_is_reported_separately_from_published_content() {
     assert_eq!(title.stdout, "{\"type\":\"String\",\"value\":\"Draft\"}\n");
     assert!(!froe(&["get", "/content/page/@data"], &store, None).success);
 }
+
+mod json_effects;
 
 #[test]
 fn a_transient_inline_binary_needs_no_confirmation_and_exposes_no_bytes() {
