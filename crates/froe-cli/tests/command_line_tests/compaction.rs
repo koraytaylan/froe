@@ -62,6 +62,10 @@ pub(crate) fn compact_dry_run_plans_the_whole_pipeline_without_taking_the_lock_o
         stdout.contains("00000000-0000-0007-a000-000000000007:0"),
         "{stdout}"
     );
+    assert!(
+        stdout.contains("estimated peak additional space:"),
+        "{stdout}"
+    );
     assert!(stdout.contains("repository was not modified"), "{stdout}");
     assert!(!store.join("repo.lock").exists());
     let mut after: Vec<_> = std::fs::read_dir(&store)

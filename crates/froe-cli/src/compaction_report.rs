@@ -409,6 +409,12 @@ fn print_plan_totals(plan: &CompactionPlan, purge_skipped: Option<SkipReason>) {
             "the sweep reclaims about {} of archives and entries",
             froe::format_byte_size(reclaimable)
         );
+        let working_space =
+            copy_output.saturating_add(plan.estimated_archive_rewrite_source_bytes());
+        println!(
+            "estimated peak additional space: about {} for the copy and archive rewrites (allow extra for record layout, archive overhead and backups)",
+            froe::format_byte_size(working_space)
+        );
         if reclaimable >= copy_output {
             println!(
                 "estimated net change: about {} reclaimed",
@@ -420,6 +426,8 @@ fn print_plan_totals(plan: &CompactionPlan, purge_skipped: Option<SkipReason>) {
                 froe::format_byte_size(copy_output - reclaimable)
             );
         }
+    } else if plan.effective_compaction_kind().is_some() {
+        println!("copy size, peak space and net change unknown until archive recovery");
     } else {
         println!(
             "estimated reclaimable: {}",

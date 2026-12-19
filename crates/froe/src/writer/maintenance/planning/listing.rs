@@ -4,8 +4,8 @@
 use super::{
     CheckpointPlan, CompactionAction, JournalAnalysis, MaintenanceTask, Path, PlannedArchiveSweep,
     PlannedFileRemoval, RawJournal, RepositoryState, Result, RetainedReclaimable, SegmentWork,
-    StandaloneSegmentCompactionPlan, add_estimate, available_filesystem_bytes,
-    compaction_target_generation, retained_reclaimable_from,
+    StandaloneSegmentCompactionPlan, add_estimate, compaction_target_generation,
+    retained_reclaimable_from,
 };
 
 /// What planning found, in the order the action listing reports it.
@@ -48,7 +48,7 @@ pub(crate) struct SweepAccounting<'accounting> {
     pub(crate) retained: &'accounting mut RetainedReclaimable,
 }
 
-/// Lists what a standalone segment plan does to each archive, and why it
+/// Lists what a predicted or standalone segment plan does to each archive, and why it
 /// keeps whatever it declines to reclaim.
 pub(crate) fn list_segment_plan_actions(
     directory: &Path,
@@ -89,43 +89,7 @@ pub(crate) fn list_segment_plan_actions(
                 });
                 add_estimate(accounting.reclaimable_bytes, *eligible_entry_bytes)?;
             }
-            PlannedArchiveSweep::DeferredBySavings {
-                file_name,
-                segment_count,
-                eligible_entry_bytes,
-            } => {
-                accounting.retained.below_savings_gate += segment_count;
-                add_estimate(&mut accounting.retained.bytes, *eligible_entry_bytes)?;
-                warnings.push(format!(
-                    "{file_name}: {segment_count} reclaimable segments ({}) retained because savings do not exceed Oak's 25% rewrite gate",
-                    crate::units::format_byte_size(*eligible_entry_bytes)
-                ));
-            }
-            PlannedArchiveSweep::DeferredAtLastGeneration {
-                file_name,
-                segment_count,
-                eligible_entry_bytes,
-            } => {
-                accounting.retained.at_last_generation += segment_count;
-                add_estimate(&mut accounting.retained.bytes, *eligible_entry_bytes)?;
-                warnings.push(format!(
-                    "{file_name}: {segment_count} reclaimable segments ({}) retained because archive generation z cannot be rewritten",
-                    crate::units::format_byte_size(*eligible_entry_bytes)
-                ));
-            }
-            PlannedArchiveSweep::BlockedByOccupiedGeneration {
-                file_name,
-                occupied_name,
-                segment_count,
-                eligible_entry_bytes,
-            } => {
-                accounting.retained.blocked_by_occupied_generation += segment_count;
-                add_estimate(&mut accounting.retained.bytes, *eligible_entry_bytes)?;
-                warnings.push(format!(
-                    "{file_name}: {segment_count} reclaimable segments ({}) retained because {occupied_name} already exists",
-                    crate::units::format_byte_size(*eligible_entry_bytes)
-                ));
-            }
+            other => retained_reclaimable_from(other, accounting.retained, warnings)?,
         }
     }
     Ok(())
@@ -135,10 +99,10 @@ pub(crate) fn list_segment_plan_actions(
 /// a compaction's own reclaim pass predicts, and the ones a standalone
 /// segment plan names.
 ///
-/// Warns where the filesystem may not have room for the rewrites, and
-/// where publication's hard-link requirement cannot be preflighted.
+/// Warns where publication's hard-link requirement cannot be preflighted.
 pub(crate) fn list_sweep_actions(
     directory: &Path,
+    residue_sweep: Option<&StandaloneSegmentCompactionPlan>,
     predicted_sweep: Option<&StandaloneSegmentCompactionPlan>,
     segment_plan: Option<&StandaloneSegmentCompactionPlan>,
     actions: &mut Vec<CompactionAction>,
@@ -147,40 +111,20 @@ pub(crate) fn list_sweep_actions(
     let mut estimated_reclaimable_bytes = 0u64;
     let mut estimated_archive_rewrite_source_bytes = 0u64;
     let mut retained_reclaimable = RetainedReclaimable::default();
-    if let Some(predicted) = predicted_sweep {
-        for archive in &predicted.archives {
-            match archive {
-                PlannedArchiveSweep::Remove {
-                    file_name,
-                    segment_count,
-                    file_bytes,
-                } => {
-                    actions.push(CompactionAction::RemoveReclaimableArchive {
-                        file_name: file_name.clone(),
-                        segments: *segment_count,
-                        bytes: *file_bytes,
-                    });
-                    add_estimate(&mut estimated_reclaimable_bytes, *file_bytes)?;
-                }
-                PlannedArchiveSweep::Rewrite {
-                    file_name,
-                    replacement_name,
-                    segment_count,
-                    eligible_entry_bytes,
-                } => {
-                    actions.push(CompactionAction::RewriteArchive {
-                        file_name: file_name.clone(),
-                        replacement_name: replacement_name.clone(),
-                        segments: *segment_count,
-                        eligible_bytes: *eligible_entry_bytes,
-                    });
-                    add_estimate(&mut estimated_reclaimable_bytes, *eligible_entry_bytes)?;
-                }
-                other => retained_reclaimable_from(other, &mut retained_reclaimable, warnings)?,
+    // Residue retirement runs before the copy. Its replacement TAR needs
+    // space even if the later sweep removes that archive in its entirety.
+    // The final sweep already accounts for reclamation.
+    if let Some(residue) = residue_sweep {
+        for archive in &residue.archives {
+            if let PlannedArchiveSweep::Rewrite { file_name, .. } = archive {
+                add_estimate(
+                    &mut estimated_archive_rewrite_source_bytes,
+                    std::fs::symlink_metadata(directory.join(file_name))?.len(),
+                )?;
             }
         }
     }
-    if let Some(plan) = segment_plan {
+    for plan in predicted_sweep.into_iter().chain(segment_plan) {
         list_segment_plan_actions(
             directory,
             plan,
@@ -192,15 +136,6 @@ pub(crate) fn list_sweep_actions(
                 retained: &mut retained_reclaimable,
             },
         )?;
-    }
-    if estimated_archive_rewrite_source_bytes != 0
-        && available_filesystem_bytes(directory)
-            .is_some_and(|available| available < estimated_archive_rewrite_source_bytes)
-    {
-        warnings.push(
-            "available filesystem space is below the cumulative source size of planned archive rewrites; cleanup remains prefix-safe on ENOSPC, but may need a rerun after space is freed"
-                .to_owned(),
-        );
     }
     if estimated_archive_rewrite_source_bytes != 0 {
         warnings.push(
@@ -351,6 +286,7 @@ pub(crate) fn list_planned_actions(
     }
     let sweeps = list_sweep_actions(
         directory,
+        residue_sweep,
         predicted_sweep,
         segment_plan,
         &mut actions,

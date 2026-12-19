@@ -141,9 +141,11 @@ fn residue_sweep_rewrite_upgrades_version_one_manifest_to_version_two() {
         record_writer.finish().expect("finish gen 0");
         assert!(writer.compare_and_set_head(writer.head(), head));
 
+        // An interrupted tail. The later full sweep removes the whole
+        // archive, so only the preceding residue sweep needs a rewrite.
         let gen_one = GarbageCollectionGeneration {
             generation: 1,
-            full_generation: 1,
+            full_generation: 0,
             is_compacted: true,
         };
         let mut residue_writer = writer.record_writer(gen_one);
@@ -157,6 +159,10 @@ fn residue_sweep_rewrite_upgrades_version_one_manifest_to_version_two() {
 
     let options = CompactionOptions::default().with_compaction(CompactionKind::Full);
     let plan = plan_compaction(&store, &options).expect("plan with residue sweep");
+    let source_bytes = std::fs::metadata(store.join("data00000a.tar"))
+        .unwrap()
+        .len();
+    assert_eq!(plan.estimated_archive_rewrite_source_bytes(), source_bytes);
     assert!(
         plan.actions()
             .iter()

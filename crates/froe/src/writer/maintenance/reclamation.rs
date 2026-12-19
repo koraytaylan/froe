@@ -124,7 +124,7 @@ pub(super) fn predict_shared_bulk_segments(
     head: RecordIdentifier,
     omitted_checkpoints: &BTreeSet<String>,
     observer: &mut dyn ProgressObserver,
-) -> Result<HashSet<SegmentIdentifier>> {
+) -> Result<(HashSet<SegmentIdentifier>, u64)> {
     crate::progress::observe(
         observer,
         &Step::new("predicting the shared binary content", WorkUnit::Nodes),
@@ -192,8 +192,9 @@ pub(super) fn predict_shared_bulk_segments(
             // The single number that explains a store whose binaries live
             // inline: how much of it the copy will not touch. Stated even
             // when it is nothing, so its absence is a fact and not a gap.
-            if shared.is_empty() {
+            let bulk_bytes = if shared.is_empty() {
                 observer.step_concluded("no pre-existing bulk segments will be shared in place");
+                0
             } else {
                 let (_, bulk_bytes) = indexed_bytes_by_kind(repository, &shared);
                 observer.step_concluded(&format!(
@@ -201,8 +202,9 @@ pub(super) fn predict_shared_bulk_segments(
                     crate::units::format_count(crate::progress::count(shared.len())),
                     crate::units::format_byte_size(bulk_bytes),
                 ));
-            }
-            Ok(shared)
+                bulk_bytes
+            };
+            Ok((shared, bulk_bytes))
         },
     )
 }

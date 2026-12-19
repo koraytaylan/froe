@@ -555,15 +555,10 @@ impl CompactionPlan {
     /// The bytes the planned copy is expected to write into the fresh
     /// generation, when a copy is planned and the head closure was traced.
     ///
-    /// This is the head closure's indexed data bytes — exact for a head a
-    /// previous compaction wrote (the deterministic copy is a fixed point),
-    /// an upper bound for a fragmented head (the dense copy writes less),
-    /// and slightly low only for the first compaction of a store another
-    /// writer produced, whose nodes gain stable-identifier blocks in the
-    /// copy. Reported so an estimate can state the run's net effect rather
-    /// than only its reclaimed side: a swap that removes one generation and
-    /// writes an equal one has a net effect of nothing, and an estimate
-    /// that hides the written side over-promises by exactly this figure.
+    /// Counts indexed data and bulk bytes, excluding bulk blocks retained
+    /// by inline binaries and the estimated data share of purged histories.
+    /// This is a sizing estimate. Fragmentation, omitted checkpoints, value
+    /// sharing, record encoding and archive overhead can change the result.
     #[must_use]
     pub fn predicted_copy_output_bytes(&self) -> Option<u64> {
         self.predicted_copy_output_bytes

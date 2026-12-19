@@ -275,3 +275,63 @@ fn the_gate_requires_a_converged_journal() {
     assert!(converged.already_fully_compacted());
     assert!(converged.is_empty());
 }
+
+/// Both fixtures put the same amount of payload in bulk segments. A
+/// binary keeps those segments, while a string must write fresh ones.
+#[test]
+fn copy_cost_discounts_only_bulk_that_the_writer_can_reuse() {
+    const SIZE: usize = 1024 * 1024;
+    for ty in [PropertyType::String, PropertyType::Binary] {
+        let directory = TestDirectory::new("bulk-copy-cost");
+        let store = WritableRepository::open(&directory.path).unwrap();
+        let mut writer = store.record_writer(store.writing_generation().unwrap());
+        let text = "x".repeat(SIZE);
+        let record = if ty == PropertyType::String {
+            writer.write_string(&text).unwrap()
+        } else {
+            writer.write_binary_content(text.as_bytes()).unwrap()
+        };
+        let root = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "payload".to_owned(),
+                    property_type: ty,
+                    values: PropertyValuesToWrite::Single(record),
+                }],
+            )
+            .unwrap();
+        let head = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "root".to_owned(),
+                    node: root,
+                },
+                &[],
+            )
+            .unwrap();
+        writer.finish().unwrap();
+        publish(&store, head);
+        store.close().unwrap();
+        for kind in [CompactionKind::Full, CompactionKind::Tail] {
+            let plan = plan_compaction(
+                &directory.path,
+                &CompactionOptions::new().with_compaction(kind),
+            )
+            .unwrap();
+            let bytes = plan.predicted_copy_output_bytes().unwrap();
+            if ty == PropertyType::String {
+                assert!(
+                    (SIZE as u64..2 * SIZE as u64).contains(&bytes),
+                    "{kind:?} estimated {bytes}"
+                );
+            } else {
+                assert!(bytes < SIZE as u64, "{kind:?} estimated {bytes}");
+            }
+        }
+    }
+}

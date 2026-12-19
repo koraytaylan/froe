@@ -748,6 +748,30 @@ pub(super) fn build_plan_collecting(
         },
         warnings,
     )?;
+    // A long string is rewritten even when its blocks live in bulk
+    // segments. Discount only the blocks retained by the binary walk.
+    let predicted_copy_output_bytes = segment_work
+        .effective_compaction_kind
+        .and(segment_work.closure_indexed_bytes)
+        .map(|(data, bulk)| {
+            let omitted = if version_history_purge.is_some() {
+                orphaned_version_histories.node_record_bytes_estimate
+            } else {
+                0
+            };
+            data.saturating_sub(omitted)
+                .saturating_add(bulk.saturating_sub(segment_work.shared_bulk_bytes))
+        });
+    let working_space = estimated_archive_rewrite_source_bytes
+        .saturating_add(predicted_copy_output_bytes.unwrap_or_default());
+    if working_space != 0
+        && available_filesystem_bytes(directory).is_some_and(|available| available < working_space)
+    {
+        warnings.push(
+            "available filesystem space is below the estimated space for the fresh generation and archive rewrites; free space before applying"
+                .to_owned(),
+        );
+    }
     let fingerprint_after = require_directory_unchanged(directory, &fingerprint_before)?;
 
     let mut plan = CompactionPlan {
@@ -774,24 +798,7 @@ pub(super) fn build_plan_collecting(
         reference_generation: segment_work.reference_generation,
         protected_history_segments: segment_work.protected_history_segments,
         manifest_upgrade,
-        // Known exactly when the trace ran and a copy is selected: the copy
-        // rewrites the closure's data bytes and shares its bulk bytes in
-        // place, so the data figure bounds what the fresh generation costs.
-        // A selected purge omits its histories from that rewrite, so its
-        // node-record share comes off the prediction.
-        predicted_copy_output_bytes: match (
-            segment_work.effective_compaction_kind,
-            segment_work.closure_indexed_bytes,
-        ) {
-            (Some(_), Some((data_bytes, _))) => Some(data_bytes.saturating_sub(
-                if version_history_purge.is_some() {
-                    orphaned_version_histories.node_record_bytes_estimate
-                } else {
-                    0
-                },
-            )),
-            _ => None,
-        },
+        predicted_copy_output_bytes,
         external_binary_footprint: content_census.external_binaries.footprint(),
         effective_compaction_kind: segment_work.effective_compaction_kind,
         already_fully_compacted: segment_work.already_fully_compacted,

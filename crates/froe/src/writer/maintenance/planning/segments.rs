@@ -34,8 +34,7 @@ pub(crate) struct HeadClosure {
     /// interrupted run left behind.
     pub(crate) residue_segments: usize,
     /// The closure's indexed bytes as `(data, bulk)`, or `None` when the
-    /// trace did not run. Data bytes bound what a copy writes; bulk bytes
-    /// are shared in place and never copied.
+    /// trace did not run. Bulk segments can hold strings as well as binaries.
     pub(crate) indexed_bytes: Option<(u64, u64)>,
     /// Whether every data segment the head reaches carries the head
     /// segment's own compacted generation triple — the store-side half of
@@ -88,9 +87,7 @@ pub(crate) fn trace_head_closure(
                     &mut current_closure,
                     observer,
                 )?;
-                // The closure's composition is what an operator needs to
-                // read a store at a glance: how much is node data the copy
-                // rewrites, and how much is binary blocks it shares.
+                // Only the later binary walk establishes which blocks are shared.
                 let (data_bytes, bulk_bytes) =
                     crate::writer::maintenance::reclamation::indexed_bytes_by_kind(
                         repository,
@@ -104,7 +101,7 @@ pub(crate) fn trace_head_closure(
                     ));
                 } else {
                     observer.step_concluded(&format!(
-                        "the head reaches {} of node data and {} of shared binary blocks",
+                        "the head reaches {} of node data and {} of bulk blocks",
                         crate::units::format_byte_size(data_bytes),
                         crate::units::format_byte_size(bulk_bytes),
                     ));
@@ -157,19 +154,22 @@ pub(crate) struct PredictedSweepInputs<'inputs> {
     pub(crate) stale_archives: &'inputs [StaleArchive],
 }
 
+struct SweepPrediction {
+    residue_sweep: Option<StandaloneSegmentCompactionPlan>,
+    predicted_sweep: Option<StandaloneSegmentCompactionPlan>,
+    shared_bulk_bytes: u64,
+}
+
 /// Predicts the residue sweep and, when a copy is selected, the sweep that
 /// copy's own reclaim pass will perform.
 ///
 /// Both are planned read-only so the operator sees which archives go before
 /// authorizing the run — exact rather than estimated, using the same mark
 /// and per-archive planner the run itself uses.
-pub(crate) fn predict_sweeps(
+fn predict_sweeps(
     inputs: &PredictedSweepInputs<'_>,
     observer: &mut dyn ProgressObserver,
-) -> Result<(
-    Option<StandaloneSegmentCompactionPlan>,
-    Option<StandaloneSegmentCompactionPlan>,
-)> {
+) -> Result<SweepPrediction> {
     let &PredictedSweepInputs {
         directory,
         repository,
@@ -210,11 +210,13 @@ pub(crate) fn predict_sweeps(
     // operator sees which archives go before authorizing the run. Exact rather
     // than estimated: the same mark and the same per-archive planner the run
     // itself uses, seeded with the bulk segments the copy will share in place.
+    let mut shared_bulk_bytes = 0;
     let predicted_sweep = match compaction_kind {
         Some(kind) if index_available => {
             let omitted: BTreeSet<String> = checkpoints.names.iter().cloned().collect();
-            let shared =
+            let (shared, bytes) =
                 predict_shared_bulk_segments(repository, current_head, &omitted, observer)?;
+            shared_bulk_bytes = bytes;
             let target = compaction_target_generation(reference_generation, kind);
             let absent: HashSet<String> = stale_archives
                 .iter()
@@ -246,7 +248,11 @@ pub(crate) fn predict_sweeps(
         }
         _ => None,
     };
-    Ok((residue_sweep, predicted_sweep))
+    Ok(SweepPrediction {
+        residue_sweep,
+        predicted_sweep,
+        shared_bulk_bytes,
+    })
 }
 
 /// One clause summarizing a predicted sweep, for its step's completion
@@ -477,6 +483,8 @@ pub(crate) struct SegmentWork {
     pub(crate) protected_history_segments: HashSet<SegmentIdentifier>,
     pub(crate) history_protection: HistoryProtection,
     pub(crate) residue_segments: usize,
+    /// Bulk blocks that the binary copy will retain in place.
+    pub(crate) shared_bulk_bytes: u64,
     /// The head closure's `(data, bulk)` bytes, when the trace ran.
     pub(crate) closure_indexed_bytes: Option<(u64, u64)>,
     /// The compaction this run will actually perform: the selected kind,
@@ -607,7 +615,7 @@ pub(crate) fn plan_segment_work(
         indexed_bytes: closure_indexed_bytes,
         ..
     } = closure;
-    let (residue_sweep, predicted_sweep) = predict_sweeps(
+    let sweeps = predict_sweeps(
         &PredictedSweepInputs {
             directory,
             repository,
@@ -649,11 +657,12 @@ pub(crate) fn plan_segment_work(
         stale_archives,
         reference_generation,
         segment_plan,
-        residue_sweep,
-        predicted_sweep,
+        residue_sweep: sweeps.residue_sweep,
+        predicted_sweep: sweeps.predicted_sweep,
         protected_history_segments,
         history_protection,
         residue_segments,
+        shared_bulk_bytes: sweeps.shared_bulk_bytes,
         closure_indexed_bytes,
         effective_compaction_kind,
         already_fully_compacted,

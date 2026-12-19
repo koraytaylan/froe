@@ -109,7 +109,13 @@ and does not create or acquire `repo.lock`. It validates the repository and
 prints the exact actions, warnings, verified head, and the run's byte
 estimates — what the sweep reclaims (conservative) and what the copy writes
 into the fresh generation, so a run that trades a large rewrite for a small
-reclaim says so before it is confirmed. Journal removals include the one-based physical
+reclaim says so before it is confirmed. The copy estimate includes data
+segments and bulk blocks, subtracting the bulk segments that inline
+binaries retain in place. Long strings use bulk storage too and are
+rewritten. The figures are approximate. Omitted checkpoints, fragmentation,
+record sharing and archive overhead can all affect the actual size.
+
+Journal removals include the one-based physical
 line, structured reason, optional record identifier, and an exact bounded
 byte-string prefix; non-ASCII and control bytes are escaped rather than decoded
 or sent to the terminal.
@@ -730,9 +736,10 @@ inspect the warning or error, and rerun the same dry-run before applying again.
 
 Archive readers remain mapped until the store-wide sweep finishes, so an
 unlinked source does not necessarily release its blocks in time to fund the
-next rewrite. The plan therefore prints the cumulative size of rewrite source
-files as a working-space proxy and warns when reported filesystem availability
-is lower. It is not a strict bound: journal backup/replacement files, a
+next rewrite. For a copy, the peak additional space estimate combines the
+fresh generation with the cumulative size of archive rewrite sources. The
+plan warns if available space falls below that estimate. A standalone sweep
+uses the rewrite sources alone. It is not a strict bound: journal backup/replacement files, a
 checkpoint head TAR, manifest staging, filesystem metadata, sparse allocation,
 quotas, and concurrent users of the same filesystem can all change the real
 requirement. An orderly archive build, close, metadata-copy, or validation
