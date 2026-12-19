@@ -51,8 +51,9 @@ pub(crate) use scan::*;
 /// Copies the source repository's head into `target_directory`,
 /// overwriting the target's head with the copied super-root. The target
 /// must be outside the source repository and is created when absent.
-/// A verified match leaves the destination head,
-/// archives and journal untouched. Refuses a fallback to an older journal entry.
+/// A verified match requires a complete destination journal tip and leaves
+/// the destination head, archives and journal untouched. Refuses a fallback
+/// to an older source journal entry.
 /// To inspect and accept one explicitly, use [`CopySource`].
 pub fn backup(source_directory: &Path, target_directory: &Path) -> Result<()> {
     backup_with_progress(source_directory, target_directory, &mut DiscardedProgress)

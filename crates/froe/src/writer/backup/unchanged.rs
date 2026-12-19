@@ -24,14 +24,14 @@ mod properties;
 mod property_tests;
 use properties::VerifiedValues;
 
-/// Called with the destination lock held. Never accept a reader's
-/// fallback to an older head.
+/// Called with the destination lock held. Require a complete journal tip
+/// even when an incomplete entry resolves to the matching head.
 pub(super) fn matches_backup(
     source: &Repository,
     target: &Repository,
     observer: &mut dyn ProgressObserver,
 ) -> Result<bool> {
-    if target.head_requires_confirmation()
+    if !target.has_complete_journal_tip()
         || source_head_generation(source, source.head_record_identifier())?
             != source_head_generation(target, target.head_record_identifier())?
         || source.head().stable_identifier_bytes()? != target.head().stable_identifier_bytes()?
@@ -378,6 +378,59 @@ mod tests {
             assert!(!current.head_requires_confirmation());
             assert_content(&target.path, "Backup Source");
         }
+    }
+
+    #[test]
+    fn incomplete_matching_journal_tip_requires_a_copy() {
+        let source = TestDirectory::new("unchanged-incomplete-source");
+        populate(&source.path);
+        for suffix in [" ro", " ro\n", " root 12", " root \n", " root"] {
+            let target = TestDirectory::new("unchanged-incomplete-target");
+            assert_eq!(
+                run_backup(&source.path, &target.path),
+                BackupOutcome::Copied
+            );
+            let head = Repository::open(&target.path)
+                .expect("target")
+                .head_record_identifier();
+            fs::write(target.path.join("journal.log"), format!("{head}{suffix}"))
+                .expect("interrupt final journal line");
+            let current = Repository::open(&target.path).expect("read interrupted tip");
+            assert_eq!(current.head_record_identifier(), head);
+            assert!(!current.has_complete_journal_tip());
+            drop(current);
+
+            assert_eq!(
+                run_backup(&source.path, &target.path),
+                BackupOutcome::Copied
+            );
+            let repaired = Repository::open(&target.path).expect("reopen");
+            assert!(repaired.has_complete_journal_tip());
+            assert_content(&target.path, "Backup Source");
+            assert_eq!(
+                run_backup(&source.path, &target.path),
+                BackupOutcome::Unchanged
+            );
+        }
+    }
+
+    #[test]
+    fn complete_two_field_journal_tip_can_verify_unchanged() {
+        let source = TestDirectory::new("unchanged-historical-source");
+        let target = TestDirectory::new("unchanged-historical-target");
+        populate(&source.path);
+        backup(&source.path, &target.path).expect("first backup");
+        let head = Repository::open(&target.path)
+            .expect("target")
+            .head_record_identifier();
+        fs::write(target.path.join("journal.log"), format!("{head} root\n"))
+            .expect("historical journal form");
+        let before = files(&target.path);
+        assert_eq!(
+            run_backup(&source.path, &target.path),
+            BackupOutcome::Unchanged
+        );
+        assert_eq!(files(&target.path), before);
     }
 
     #[test]

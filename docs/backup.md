@@ -41,8 +41,10 @@ full copy. Earlier target revisions can take up space until you
 
 The comparison runs under the destination lock before writable startup.
 
-1. The destination journal must resolve without falling back. An unresolved
-   or torn suffix disqualifies a match. The normal writer can append a
+1. The destination journal must end at a complete, resolved revision. An
+   unresolved or torn suffix, incomplete fields, or a missing line terminator
+   disqualifies a match, even if the revision still resolves. A complete
+   historical two-field line is accepted. The normal writer can append a
    complete revision if it can still open the store.
 2. The heads must have the same garbage collection generation and stable
    node identity. A compaction that changes the generation requires a copy.
