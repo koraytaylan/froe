@@ -25,6 +25,21 @@ pub(crate) struct JournalReader {
 pub(crate) struct JournalSummary {
     pub(crate) count: usize,
     pub(crate) has_unparsed_tail: bool,
+    has_incomplete_tip: bool,
+}
+
+impl JournalSummary {
+    pub(crate) fn tip_selection(
+        &self,
+        selection: super::HeadSelection,
+    ) -> super::JournalTipSelection {
+        super::JournalTipSelection {
+            selection,
+            has_complete_tip: selection.record.is_some()
+                && !selection.requires_confirmation()
+                && !self.has_incomplete_tip,
+        }
+    }
 }
 
 impl JournalReader {
@@ -111,14 +126,21 @@ impl JournalReader {
     ) -> Result<JournalSummary> {
         let mut budget = JournalLineBudget::default();
         let mut summary = JournalSummary::default();
+        // The first reverse line is the suffix after the last separator,
+        // possibly empty. Every subsequent line ended with CR or LF.
+        let mut terminated = false;
         while let Some(bytes) = self.previous_line()? {
             if let Some(line) = JournalLine::parse(bytes) {
+                if summary.count == 0 {
+                    summary.has_incomplete_tip = !terminated || !line.has_complete_fields();
+                }
                 budget.charge(bytes.len())?;
                 visit(summary.count, line)?;
                 summary.count += 1;
             } else if summary.count == 0 && !bytes.is_empty() {
                 summary.has_unparsed_tail = true;
             }
+            terminated = true;
         }
         Ok(summary)
     }
@@ -205,6 +227,37 @@ mod tests {
             let mut reader = JournalReader::open(&path, true).unwrap();
             reader.block.truncate(size);
             assert_eq!(collect_journal(reader).unwrap(), expected, "size {size}");
+        }
+    }
+
+    #[test]
+    fn strict_tip_completeness_survives_split_lines_and_separators() {
+        let directory = TestDirectory::new("strict-tip");
+        let path = directory.path.join("journal.log");
+        for (suffix, incomplete, unparsed) in [
+            ("new root 12\r\n\n", false, false),
+            ("new root\r", false, false),
+            ("new root 12", true, false),
+            ("new root", true, false),
+            ("new \n", true, false),
+            ("new root \n", true, false),
+            ("new root 12\ntorn", false, true),
+        ] {
+            let contents = format!("old \n{suffix}");
+            std::fs::write(&path, &contents).unwrap();
+            for size in 1..=contents.len() {
+                let mut reader = JournalReader::open(&path, true).unwrap();
+                reader.block.truncate(size);
+                let summary = reader.scan(|_, _| Ok(())).unwrap();
+                assert_eq!(
+                    summary.has_incomplete_tip, incomplete,
+                    "{suffix:?}, size {size}"
+                );
+                assert_eq!(
+                    summary.has_unparsed_tail, unparsed,
+                    "{suffix:?}, size {size}"
+                );
+            }
         }
     }
 

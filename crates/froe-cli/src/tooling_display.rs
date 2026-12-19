@@ -14,7 +14,7 @@ use froe::store::Repository;
 use froe::tooling::archive_debug::{
     ArchiveDebugState, ArchiveGraphReferences, ArchivePathReference, debug_archive,
 };
-use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_selection};
+use froe::tooling::diff::{NodeDifference, PropertyChange, diff_revisions_visiting_with_tip};
 use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
@@ -238,13 +238,14 @@ pub(crate) fn print_check(
     } else {
         BinaryCheck::RecordsOnly
     };
-    let (report, selection) = froe::tooling::check::check_consistency_with_selection(
+    let (report, tip) = froe::tooling::check::check_consistency_with_tip(
         repository,
         paths,
         binary_check,
         revision_limit,
         &mut reporter.clone(),
     )?;
+    let selection = tip.selection;
     println!(
         "searched through {} revisions and {} checkpoints",
         report.checked_revisions,
@@ -282,8 +283,7 @@ pub(crate) fn print_check(
         ),
         None => println!("  no single revision was verified for all checked paths"),
     }
-    if strict && (selection.requires_confirmation() || report.jointly_verified_revision().is_none())
-    {
+    if strict && (!tip.has_complete_tip || report.jointly_verified_revision().is_none()) {
         eprintln!("froe: strict check failed. Every path must verify at a complete journal tip.");
         return Ok(false);
     }
@@ -550,17 +550,22 @@ pub(crate) fn print_difference(
         let mut saw_difference = false;
         let mut write_error: Option<io::Error> = None;
         let mut progress = reporter.clone();
-        diff_revisions_visiting_with_selection(
+        diff_revisions_visiting_with_tip(
             repository,
             before,
             after,
             path,
             &mut progress,
-            &mut |selection| {
-                reporter.while_suspended(|| journal::warn_difference_head(selection));
-                if strict && selection.requires_confirmation() {
+            &mut |tip| {
+                reporter.while_suspended(|| journal::warn_difference_head(tip.selection));
+                if strict && !tip.has_complete_tip {
                     return Err(froe::Error::InvalidFormat {
-                        details: "strict comparison refused a fallback journal head".to_owned(),
+                        details: if tip.selection.requires_confirmation() {
+                            "strict comparison refused a fallback journal head"
+                        } else {
+                            "strict comparison requires a complete journal tip"
+                        }
+                        .to_owned(),
                     });
                 }
                 Ok(())

@@ -107,8 +107,13 @@ For example, after verifying the older revision, a scripted restore can run
 `froe restore BACKUP TARGET --allow-older-head --yes`.
 
 For maintenance verification, use `digest --strict` for both the baseline
-and the comparison. A skipped newer entry or an unparsed journal tail
-then fails the command before it writes digest bytes or compares content.
+and the comparison. A skipped newer entry, unparsed journal tail, or
+incomplete newest journal line then fails the command before it writes
+digest bytes or compares content. A complete line ends with LF, CRLF or
+CR and has the fields `RECORD root TIMESTAMP` (a signed 64-bit decimal
+timestamp), or the historical `RECORD root` form. An unterminated line
+can contain a truncated timestamp even when its fields parse, so strict
+diagnostics refuse it. Ordinary reads continue to tolerate these lines.
 If automation records the intended revision for each step, add
 `--expect-head RECORD` to require that exact record in the snapshot being
 digested. Compaction can change record identifiers, so use the revision
@@ -299,8 +304,8 @@ needs scratch space up to the journal size limit.
 already printed is partial. It reports invalid identifiers, missing head
 segments and an unparsed journal tail on standard error. The `head` argument
 to `difference` warns on the same issues at the tip and names the selected
-revision. With `difference --strict`, a fallback exits 1 before printing any
-changes. Two explicit revisions do not consult the journal.
+revision. With `difference --strict`, a fallback or incomplete tip exits 1
+before printing any changes. Two explicit revisions do not consult the journal.
 If the indexed head is malformed, both commands report the read error.
 `search-nodes --limit 0` streams every match in archive order. Search reuses
 its workers across windows and buffers at most one window of segment results.
@@ -317,10 +322,10 @@ zero by default means that at least one path verified. A warning about an
 unparsed tail is independent of the number of revisions examined.
 
 Use `froe check --strict STORE` to require every requested path at the
-newest entry, including each checkpoint. It examines just that entry even
-when a larger revision limit was given. A torn tail, invalid or missing
-head, or any unverified path exits 1. Add `--binaries` to read the binary
-blocks as well.
+newest complete entry, including each checkpoint. It examines just the newest
+entry even when a larger revision limit was given. A torn tail, incomplete
+line, invalid or missing head, or any unverified path exits 1. Add `--binaries`
+to read the binary blocks as well.
 
 `check` gets one step *per revision* rather than one bar across all of
 them, because a healthy store pins every path at the first revision: a

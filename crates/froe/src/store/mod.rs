@@ -73,6 +73,7 @@ pub struct Repository {
     journal_entries: OnceLock<Vec<JournalEntry>>,
     journal_entry_count: usize,
     has_unparsed_journal_tail: bool,
+    has_complete_journal_tip: bool,
     head_entry: JournalEntry,
     /// Position of the entry that supplied the head in the full journal.
     head_entry_index: usize,
@@ -214,6 +215,7 @@ impl Repository {
             journal_entries: OnceLock::new(),
             journal_entry_count: summary.count,
             has_unparsed_journal_tail: summary.has_unparsed_tail,
+            has_complete_journal_tip: summary.tip_selection(selection).has_complete_tip,
             head_entry,
             head_entry_index,
             head_record_identifier,
@@ -271,6 +273,13 @@ impl Repository {
     #[must_use]
     pub fn head_requires_confirmation(&self) -> bool {
         self.skipped_journal_entries() != 0 || self.has_unparsed_journal_tail()
+    }
+
+    /// Whether the pinned journal tip is complete and its revision resolves.
+    /// Includes line termination and the historical two-field journal form.
+    #[must_use]
+    pub fn has_complete_journal_tip(&self) -> bool {
+        self.has_complete_journal_tip
     }
 
     /// The exact journal entry that supplied the head, including its timestamp.

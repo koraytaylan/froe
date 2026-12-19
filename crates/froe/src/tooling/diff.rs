@@ -12,7 +12,9 @@ use std::ops::ControlFlow;
 use crate::content::node::{ChildNodeEntry, NodeState, PropertyState, PropertyValues};
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
-use crate::journal::{HeadSelection, JournalReader, parse_record_identifier_text};
+use crate::journal::{
+    HeadSelection, JournalReader, JournalTipSelection, parse_record_identifier_text,
+};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
 use crate::store::{ArchiveSet, Repository};
@@ -198,6 +200,28 @@ pub fn diff_revisions_visiting_with_selection(
     inspect: &mut dyn FnMut(HeadSelection) -> Result<()>,
     emit: &mut dyn FnMut(NodeDifference),
 ) -> Result<()> {
+    diff_revisions_visiting_with_tip(
+        directory,
+        before_revision,
+        after_revision,
+        filter_path,
+        observer,
+        &mut |tip| inspect(tip.selection),
+        emit,
+    )
+}
+
+/// Streams differences as [`diff_revisions_visiting_with_selection`] does,
+/// including the completeness of the symbolic head in the pinned snapshot.
+pub fn diff_revisions_visiting_with_tip(
+    directory: &std::path::Path,
+    before_revision: &str,
+    after_revision: &str,
+    filter_path: &str,
+    observer: &mut dyn ProgressObserver,
+    inspect: &mut dyn FnMut(JournalTipSelection) -> Result<()>,
+    emit: &mut dyn FnMut(NodeDifference),
+) -> Result<()> {
     visit_revision_differences(
         directory,
         before_revision,
@@ -304,7 +328,7 @@ fn visit_revision_differences(
     after_revision: &str,
     scope: DiffScope<'_>,
     observer: &mut dyn ProgressObserver,
-    inspect: &mut dyn FnMut(HeadSelection) -> Result<()>,
+    inspect: &mut dyn FnMut(JournalTipSelection) -> Result<()>,
     visitor: &mut DiffVisitor<'_>,
 ) -> Result<()> {
     let archives =
@@ -428,21 +452,23 @@ fn resolve_revision(
     directory: &std::path::Path,
     revision: &str,
     provider: &ArchiveSet,
-    journal_head: &mut Option<HeadSelection>,
+    journal_head: &mut Option<JournalTipSelection>,
 ) -> Result<RecordIdentifier> {
     if revision.eq_ignore_ascii_case("head") {
-        let selection = if let Some(selection) = *journal_head {
-            selection
+        let tip = if let Some(tip) = *journal_head {
+            tip
         } else {
-            let (_, selection, _) = JournalReader::open(&directory.join("journal.log"), true)?
-                .select_head(
+            let (summary, selection, _) =
+                JournalReader::open(&directory.join("journal.log"), true)?.select_head(
                     |record| provider.contains_segment(record.segment),
                     |_, _| {},
                 )?;
-            *journal_head = Some(selection);
-            selection
+            let tip = summary.tip_selection(selection);
+            *journal_head = Some(tip);
+            tip
         };
-        return selection
+        return tip
+            .selection
             .record
             .ok_or_else(|| crate::error::Error::InvalidFormat {
                 details: "the journal has no resolvable head".to_owned(),

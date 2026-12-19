@@ -39,7 +39,7 @@ pub struct HeadSelection {
 }
 
 impl HeadSelection {
-    /// Whether the journal ends with unresolved or incomplete data.
+    /// Whether the ordinary reader encountered unresolved revisions or an unparsed tail.
     #[must_use]
     pub fn requires_confirmation(&self) -> bool {
         self.has_unparsed_tail || self.invalid_revisions != 0 || self.missing_revisions != 0
@@ -57,6 +57,16 @@ impl HeadSelection {
             Some(_) => self.missing_revisions += 1,
         }
     }
+}
+
+/// The ordinary head selection and the additional completeness check used
+/// by strict diagnostics, both from the same journal snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JournalTipSelection {
+    /// The ordinary head resolution and fallback information.
+    pub selection: HeadSelection,
+    /// The newest journal line is complete and its revision resolves.
+    pub has_complete_tip: bool,
 }
 
 /// One line of the journal.
@@ -246,6 +256,17 @@ impl<'a> JournalLine<'a> {
 
     pub(crate) fn record_identifier(&self) -> Option<RecordIdentifier> {
         parse_record_identifier_text(std::str::from_utf8(&self.bytes[..self.space]).ok()?)
+    }
+
+    /// Strict diagnostics recognize current and historical journal fields
+    /// (filestore-layer.md §5.1). Oak's ordinary reader deliberately ignores
+    /// the tag and tolerates missing or malformed timestamps (§5.3).
+    pub(crate) fn has_complete_fields(&self) -> bool {
+        let fields = &self.bytes[self.space + 1..];
+        fields == b"root"
+            || fields.strip_prefix(b"root ").is_some_and(|timestamp| {
+                std::str::from_utf8(timestamp).is_ok_and(|text| text.parse::<i64>().is_ok())
+            })
     }
 
     pub(crate) fn entry(&self) -> JournalEntry {

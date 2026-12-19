@@ -18,7 +18,7 @@ use std::collections::HashSet;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
-use crate::journal::{HeadSelection, JournalReader};
+use crate::journal::{HeadSelection, JournalReader, JournalTipSelection};
 use crate::packed_records::PackedRecordSet;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, StrideCounter, WorkUnit};
 use crate::segment::record::RecordIdentifier;
@@ -177,6 +177,25 @@ pub fn check_consistency_with_selection(
     revision_limit: usize,
     observer: &mut dyn ProgressObserver,
 ) -> Result<(ConsistencyReport, HeadSelection)> {
+    check_consistency_with_tip(
+        directory,
+        filter_paths,
+        binary_check,
+        revision_limit,
+        observer,
+    )
+    .map(|(report, tip)| (report, tip.selection))
+}
+
+/// Checks as [`check_consistency_with_selection`] does, also reporting
+/// whether the newest journal line is complete in the pinned snapshot.
+pub fn check_consistency_with_tip(
+    directory: &std::path::Path,
+    filter_paths: &[String],
+    binary_check: BinaryCheck,
+    revision_limit: usize,
+    observer: &mut dyn ProgressObserver,
+) -> Result<(ConsistencyReport, JournalTipSelection)> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, exactly like Java's check.
@@ -296,7 +315,7 @@ pub fn check_consistency_with_selection(
         checkpoint_paths,
         overall_revision,
     };
-    Ok((report, selection))
+    Ok((report, journal.summary.tip_selection(selection)))
 }
 
 type CheckpointVerdicts = Vec<(String, Vec<PathVerdict>)>;

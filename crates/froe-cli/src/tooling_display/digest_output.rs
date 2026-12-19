@@ -22,15 +22,18 @@ pub(super) fn publication_for_head(
             details: format!("--expect-head required {expected}, but digest selected {selected}"),
         });
     }
-    if repository.head_requires_confirmation() {
-        if flags.strict {
-            return Err(froe::Error::InvalidFormat {
-                details: "--strict digest refused a fallback journal head".into(),
-            });
-        }
-        if !flags.allow_older_head {
-            return Ok(Publication::CreateOnly);
-        }
+    if flags.strict && !repository.has_complete_journal_tip() {
+        return Err(froe::Error::InvalidFormat {
+            details: if repository.head_requires_confirmation() {
+                "--strict digest refused a fallback journal head"
+            } else {
+                "--strict digest requires a complete journal tip"
+            }
+            .into(),
+        });
+    }
+    if repository.head_requires_confirmation() && !flags.allow_older_head {
+        return Ok(Publication::CreateOnly);
     }
     Ok(Publication::Replace)
 }

@@ -559,3 +559,102 @@ fn strict_diagnostics_require_a_complete_tip_and_all_paths() {
         assert!(String::from_utf8_lossy(&refused.stderr).contains("strict comparison"));
     }
 }
+
+#[test]
+fn strict_diagnostics_accept_complete_current_and_legacy_tip_lines() {
+    let store = TestDirectory::new("strict-complete-fields");
+    populate(&store.path);
+    let journal = store.path.join("journal.log");
+    let original = std::fs::read_to_string(&journal).unwrap();
+    let revision = original.split_whitespace().next().unwrap();
+    for fields in [" root 42\n", " root 42\r\n\n", " root -1\r", " root\n"] {
+        // Older malformed fields do not make the current tip incomplete.
+        std::fs::write(&journal, format!("{revision} \n{revision}{fields}")).unwrap();
+        for (command, arguments) in [
+            ("check", &[][..]),
+            ("digest", &[][..]),
+            ("difference", &[revision, "head"][..]),
+        ] {
+            let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(["--silent", command, "--strict"])
+                .arg(&store.path)
+                .args(arguments)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{command} {fields:?}: {output:?}");
+        }
+    }
+}
+
+#[test]
+fn strict_diagnostics_reject_truncated_and_malformed_fields_even_for_resolvable_head() {
+    let store = TestDirectory::new("strict-incomplete-fields");
+    let destination = TestDirectory::new("strict-incomplete-fields-digest");
+    let digest_path = destination.path.join("before.digest");
+    std::fs::write(&digest_path, b"previous digest").unwrap();
+    populate(&store.path);
+    let journal = store.path.join("journal.log");
+    let original = std::fs::read_to_string(&journal).unwrap();
+    super::revise(&store.path);
+    let latest = std::fs::read_to_string(&journal).unwrap();
+    let revision = latest
+        .lines()
+        .last()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap();
+    let run = |command: &str, arguments: &[&str], mode: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", command])
+            .arg(&store.path)
+            .args(mode)
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    for fields in [
+        " ",
+        " \n",
+        " ro\n",
+        " root",
+        " root ",
+        " root \n",
+        " root 12",
+        " root -\n",
+        " root 9223372036854775808\n",
+        " other 12\n",
+    ] {
+        std::fs::write(&journal, format!("{original}{revision}{fields}")).unwrap();
+        let ordinary = froe::Repository::open(&store.path).unwrap();
+        assert_eq!(ordinary.head_journal_entry().revision_text, revision);
+        for (command, arguments) in [
+            ("check", &[][..]),
+            ("digest", &[][..]),
+            ("difference", &[revision, "head"][..]),
+        ] {
+            let output = run(command, arguments, &[]);
+            assert!(output.status.success(), "{command} {fields:?}: {output:?}");
+            let refused = run(command, arguments, &["--strict"]);
+            assert_eq!(
+                refused.status.code(),
+                Some(1),
+                "{command} {fields:?}: {refused:?}"
+            );
+            assert!(String::from_utf8_lossy(&refused.stderr).contains("complete journal tip"));
+            if command != "check" {
+                assert!(
+                    refused.stdout.is_empty(),
+                    "{command} must refuse before rendering"
+                );
+            }
+        }
+        let refused = run(
+            "digest",
+            &["--output", digest_path.to_str().unwrap()],
+            &["--strict", "--expect-head", revision],
+        );
+        assert_eq!(refused.status.code(), Some(1), "{fields:?}: {refused:?}");
+        assert_eq!(std::fs::read(&digest_path).unwrap(), b"previous digest");
+    }
+}
