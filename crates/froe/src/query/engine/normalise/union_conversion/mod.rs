@@ -188,6 +188,8 @@ impl JavaHashed for BudgetedOperandRef<'_> {
     }
 
     fn java_equals(&self, other: &Self) -> bool {
+        #[cfg(test)]
+        crate::query::model::ast::work::tick();
         if self.work_steps.get() > MAX_UNION_WORK_STEPS {
             return true;
         }
@@ -465,6 +467,8 @@ impl JavaHashed for Key<'_> {
     }
 
     fn java_equals(&self, other: &Self) -> bool {
+        #[cfg(test)]
+        crate::query::model::ast::work::tick();
         if self.shared.record_work(1) {
             return true;
         }

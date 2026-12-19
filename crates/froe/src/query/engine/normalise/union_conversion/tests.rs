@@ -32,6 +32,22 @@ fn parse_query(statement: &str) -> Query {
     }
 }
 
+// Count hashes, comparisons, rendering and expansion on the normalisation
+// worker. The limits allow roughly twice the measured operations, independent
+// of scheduling delays in a parallel debug build.
+#[track_caller]
+fn bounded_alternative(query: &Query, limit: u64) -> Result<Option<Statement>, QueryError> {
+    use crate::query::model::ast::work;
+    work::take();
+    let result = alternative(query, &Settings::IMAGE);
+    let operations = work::take();
+    assert!(
+        (1..=limit).contains(&operations),
+        "{operations} operations, limit {limit}"
+    );
+    result
+}
+
 #[test]
 fn add_to_union_list_bounds_exponential_step_blowup() {
     fn flatten_and(constraint: Constraint, out: &mut Vec<Constraint>) {
@@ -51,15 +67,9 @@ fn add_to_union_list_bounds_exponential_step_blowup() {
     let sql = format!("select * from [nt:base] where {}", factors.join(" and "));
     let mut parsed = parse_query(&sql);
 
-    let start = std::time::Instant::now();
     // Left-deep binary `AND` from SQL-2 parsing hits `MAX_UNION_EXPANSION_STEPS`
     // at an inner `AND` (`Oversized`), which its parent `AND` turns into `Ok(None)`.
-    assert!(alternative(&parsed, &Settings::IMAGE).unwrap().is_none());
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(10),
-        "left-deep union expansion took {:?}",
-        start.elapsed()
-    );
+    assert!(bounded_alternative(&parsed, 2_000_000).unwrap().is_none());
 
     // Flatten the `AND` spine into one 31-child `Constraint::And`: hits the
     // step cap directly in `add_to_union_list` and returns `STACK_DEPTH`.
@@ -67,17 +77,11 @@ fn add_to_union_list_bounds_exponential_step_blowup() {
     flatten_and(parsed.constraint.take().unwrap(), &mut flat);
     parsed.constraint = Some(Constraint::And(flat));
 
-    let start = std::time::Instant::now();
-    let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
+    let err = bounded_alternative(&parsed, 2_000_000).unwrap_err();
     assert_eq!(err.refusal, Some(STACK_DEPTH));
     assert!(
         err.message.lossy().contains("expansion budget exceeded"),
         "{err}"
-    );
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(15),
-        "flat union expansion took {:?}",
-        start.elapsed()
     );
 }
 
@@ -255,33 +259,21 @@ fn left_deep_in_query(terms: usize, operands_per_in: usize) -> Query {
 }
 
 #[test]
-fn left_deep_in_or_chain_completes_quickly_without_cubic_blowup() {
+fn left_deep_in_or_chain_bounds_work_without_cubic_blowup() {
     // 500 distinct IN terms on the same property (50 operands each) stay within
     // the work budget and convert to a 500-branch union without copying or
     // operand cloning.
     let small = left_deep_in_query(500, 50);
-    let started_small = std::time::Instant::now();
-    let union = alternative(&small, &Settings::IMAGE)
+    let union = bounded_alternative(&small, 260_000)
         .expect("500-term IN OR stays within work budget")
         .expect("produces a union");
-    assert!(
-        started_small.elapsed() < std::time::Duration::from_secs(2),
-        "500-term left-deep IN OR took {:?}",
-        started_small.elapsed()
-    );
     assert_eq!(union_branch_count(&union), 500);
 
     // 2,000 distinct IN terms on the same property (50 operands each): completes
     // quickly without O(N^3 * M) blowup and stops cleanly at the work budget.
     let large = left_deep_in_query(2_000, 50);
-    let started_large = std::time::Instant::now();
-    let err = alternative(&large, &Settings::IMAGE).unwrap_err();
+    let err = bounded_alternative(&large, 950_000).unwrap_err();
     assert_eq!(err.refusal, Some(STACK_DEPTH));
-    assert!(
-        started_large.elapsed() < std::time::Duration::from_secs(2),
-        "2000-term left-deep IN OR took {:?}",
-        started_large.elapsed()
-    );
 }
 
 #[test]
@@ -322,14 +314,13 @@ fn crafted_hash_colliding_or_chain_returns_stack_depth() {
     let mut parsed = parse_query("select * from [nt:base] where [a] = 'x'");
     parsed.constraint = Some(expr);
 
-    let started = std::time::Instant::now();
-    let err = alternative(&parsed, &Settings::IMAGE).unwrap_err();
-    assert_eq!(err.refusal, Some(STACK_DEPTH));
+    let err = bounded_alternative(&parsed, 1_400_000).unwrap_err();
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(2),
-        "hash-colliding OR chain took {:?}",
-        started.elapsed()
+        err.message
+            .lossy()
+            .contains("conversion work budget exceeded")
     );
+    assert_eq!(err.refusal, Some(STACK_DEPTH));
 }
 
 #[test]
@@ -428,28 +419,27 @@ fn colliding_5000_element_in_list_refuses_in_alternative() {
 
     let mut or_query = parse_query("select * from [nt:base] where [a] = 'x'");
     or_query.constraint = Some(Constraint::Or(vec![big_in.clone(), other.clone()]));
-    let started = std::time::Instant::now();
-    let err = alternative(&or_query, &Settings::IMAGE).unwrap_err();
-    assert_eq!(err.refusal, Some(STACK_DEPTH));
+    let err = bounded_alternative(&or_query, 1_000_000).unwrap_err();
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(2),
-        "5000-element colliding IN in OR took {:?}",
-        started.elapsed()
+        err.message
+            .lossy()
+            .contains("conversion work budget exceeded")
     );
+    assert_eq!(err.refusal, Some(STACK_DEPTH));
 
     let mut and_or_query = parse_query("select * from [nt:base] where [a] = 'x'");
     and_or_query.constraint = Some(Constraint::And(vec![
         Constraint::Or(vec![big_in, other.clone()]),
         other,
     ]));
-    let started_and = std::time::Instant::now();
-    let err_and = alternative(&and_or_query, &Settings::IMAGE).unwrap_err();
-    assert_eq!(err_and.refusal, Some(STACK_DEPTH));
+    let err_and = bounded_alternative(&and_or_query, 1_000_000).unwrap_err();
     assert!(
-        started_and.elapsed() < std::time::Duration::from_secs(2),
-        "5000-element colliding IN under AND took {:?}",
-        started_and.elapsed()
+        err_and
+            .message
+            .lossy()
+            .contains("conversion work budget exceeded")
     );
+    assert_eq!(err_and.refusal, Some(STACK_DEPTH));
 }
 
 #[test]
@@ -490,20 +480,14 @@ fn equal_size_colliding_in_subsets_in_or_reject_in_o1_via_strong_header() {
     let mut parsed = parse_query("select * from [nt:base] where [a] = 'x'");
     parsed.constraint = Some(expr);
 
-    let started = std::time::Instant::now();
-    let union = alternative(&parsed, &Settings::IMAGE)
+    let union = bounded_alternative(&parsed, 50_000)
         .expect("normalises cleanly")
         .expect("produces a union");
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(2),
-        "equal-size colliding IN subsets took {:?}",
-        started.elapsed()
-    );
     assert_eq!(union_branch_count(&union), 120);
 }
 
 #[test]
-fn colliding_large_literal_comparisons_in_or_and_and_refuse_quickly() {
+fn colliding_large_literal_comparisons_in_or_and_and_exhaust_work_budget() {
     let prop_a = DynamicOperand::PropertyValue {
         selector_name: "nt:base".into(),
         property_name: "a".into(),
@@ -531,8 +515,7 @@ fn colliding_large_literal_comparisons_in_or_and_and_refuse_quickly() {
     let or_terms: Vec<Constraint> = (0..200).map(make_cmp).collect();
     let mut or_query = parse_query("select * from [nt:base] where [a] = 'x'");
     or_query.constraint = Some(Constraint::Or(or_terms.clone()));
-    let started_or = std::time::Instant::now();
-    let err_or = alternative(&or_query, &Settings::IMAGE).unwrap_err();
+    let err_or = bounded_alternative(&or_query, 3_000).unwrap_err();
     assert_eq!(err_or.refusal, Some(STACK_DEPTH));
     assert!(
         err_or
@@ -541,7 +524,6 @@ fn colliding_large_literal_comparisons_in_or_and_and_refuse_quickly() {
             .contains("conversion work budget exceeded"),
         "{err_or}"
     );
-    assert!(started_or.elapsed() < std::time::Duration::from_secs(2));
 
     // Colliding large-literal AND terms inside OR (`convert_and` -> `Empty` -> `Or`).
     let and_in_or: Vec<Constraint> = or_terms
@@ -550,8 +532,6 @@ fn colliding_large_literal_comparisons_in_or_and_and_refuse_quickly() {
         .collect();
     let mut and_query = parse_query("select * from [nt:base] where [a] = 'x'");
     and_query.constraint = Some(Constraint::Or(and_in_or));
-    let started_and = std::time::Instant::now();
-    let err_and = alternative(&and_query, &Settings::IMAGE).unwrap_err();
+    let err_and = bounded_alternative(&and_query, 3_000).unwrap_err();
     assert_eq!(err_and.refusal, Some(STACK_DEPTH));
-    assert!(started_and.elapsed() < std::time::Duration::from_secs(2));
 }
