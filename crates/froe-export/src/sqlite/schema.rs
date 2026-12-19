@@ -2,6 +2,7 @@
 //! bounded dictionary that stores each distinct string once.
 
 use super::{HashMap, VecDeque};
+use std::sync::Arc;
 
 /// Tables and views, created inside the export's single transaction.
 pub(crate) const SCHEMA: &str = "
@@ -76,8 +77,8 @@ pub(crate) const STRING_DICTIONARY_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 /// cheap. Eviction in insertion order costs a round-trip to `SQLite`, never a
 /// wrong id, because a miss re-reads the row the first insert created.
 pub(crate) struct BoundedStringCache {
-    pub(crate) entries: HashMap<String, i64>,
-    pub(crate) insertion_order: VecDeque<String>,
+    pub(crate) entries: HashMap<Arc<str>, i64>,
+    pub(crate) insertion_order: VecDeque<Arc<str>>,
     pub(crate) used_bytes: usize,
     pub(crate) budget_bytes: usize,
 }
@@ -96,20 +97,29 @@ impl BoundedStringCache {
         self.entries.get(text).copied()
     }
 
-    pub(crate) fn insert(&mut self, text: String, id: i64) {
-        let weight = text.len() + 64;
-        if self.entries.insert(text.clone(), id).is_none() {
-            self.insertion_order.push_back(text);
-            self.used_bytes = self.used_bytes.saturating_add(weight);
+    pub(crate) fn insert(&mut self, text: &str, id: i64) {
+        // One shared payload plus an allowance for both handles, the
+        // reference counts and the map entry. Skip oversized values
+        // before allocating or displacing the existing vocabulary.
+        const OVERHEAD: usize = 64;
+        let weight = text.len().saturating_add(OVERHEAD);
+        if weight > self.budget_bytes {
+            return;
         }
-        while self.used_bytes > self.budget_bytes {
-            let Some(oldest) = self.insertion_order.pop_front() else {
-                break;
-            };
-            let oldest_weight = oldest.len() + 64;
+        let text: Arc<str> = Arc::from(text);
+        if self.entries.insert(Arc::clone(&text), id).is_some() {
+            return;
+        }
+        while self.used_bytes > self.budget_bytes - weight {
+            let oldest = self
+                .insertion_order
+                .pop_front()
+                .expect("charged cache entry");
             self.entries.remove(&oldest);
-            self.used_bytes = self.used_bytes.saturating_sub(oldest_weight);
+            self.used_bytes -= oldest.len() + OVERHEAD;
         }
+        self.insertion_order.push_back(text);
+        self.used_bytes += weight;
     }
 }
 
@@ -126,18 +136,43 @@ mod tests {
         // wrong would silently split one string across two dictionary rows
         // and corrupt every foreign key pointing at it.
         let mut cache = BoundedStringCache::new(0);
-        cache.insert("jcr:primaryType".to_owned(), 7);
+        cache.insert("jcr:primaryType", 7);
         assert_eq!(cache.get("jcr:primaryType"), None, "a zero budget evicts");
 
         let mut cache = BoundedStringCache::new(1024);
-        cache.insert("nt:unstructured".to_owned(), 3);
+        cache.insert("nt:unstructured", 3);
         assert_eq!(cache.get("nt:unstructured"), Some(3));
-        cache.insert("nt:unstructured".to_owned(), 3);
+        cache.insert("nt:unstructured", 3);
         assert_eq!(
             cache.get("nt:unstructured"),
             Some(3),
             "reinsertion is idempotent"
         );
+    }
+
+    #[test]
+    fn dictionary_shares_payloads_and_skips_oversized_values_without_eviction() {
+        let mut cache = BoundedStringCache::new(2 * (64 + 1024));
+        let first = "a".repeat(1024);
+        let second = "b".repeat(1024);
+        cache.insert(&first, 1);
+        cache.insert(&second, 2);
+        cache.insert(&first, 1);
+        assert_eq!(cache.used_bytes, cache.budget_bytes);
+        assert_eq!(cache.insertion_order.len(), 2);
+        for queued in &cache.insertion_order {
+            let (key, _) = cache.entries.get_key_value(queued).unwrap();
+            assert!(std::sync::Arc::ptr_eq(key, queued));
+        }
+        let oversized = "x".repeat(cache.budget_bytes - 64 + 1);
+        cache.insert(&oversized, 3);
+        assert_eq!(cache.get(&oversized), None);
+        assert_eq!(cache.get(&first), Some(1));
+        assert_eq!(cache.get(&second), Some(2));
+        cache.insert("next", 4);
+        assert_eq!(cache.get(&first), None);
+        assert_eq!(cache.get(&second), Some(2));
+        assert_eq!(cache.get("next"), Some(4));
     }
 
     #[test]

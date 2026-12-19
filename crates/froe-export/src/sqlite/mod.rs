@@ -228,7 +228,7 @@ impl SqliteSink {
             .prepare_cached("SELECT id FROM strings WHERE value = ?")
             .and_then(|mut statement| statement.query_row(params![text], |row| row.get(0)))
             .map_err(sqlite_error)?;
-        self.strings.insert(text.to_owned(), string_identifier);
+        self.strings.insert(text, string_identifier);
         Ok(string_identifier)
     }
 
