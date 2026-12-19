@@ -23,7 +23,7 @@ use froe::writer::content_edit::{
     parse_time_zone, plan_edit,
 };
 
-use crate::mutation::{Confirmation, PromptAnswer, confirm, report_cancelled};
+use crate::mutation::{Confirmation, PromptAnswer, Report, confirm, report_cancelled};
 use crate::output::{count_noun, sanitize_terminal_path, sanitize_terminal_text};
 use crate::progress::Reporter;
 
@@ -448,8 +448,18 @@ fn run_edit_inner(
         print_staged(&prepared.plan().staged, None, false, flags.output);
         return Ok(true);
     }
-    if flags.output == EditOutput::Text {
-        print_changes(&prepared.plan().staged);
+    let staged = &prepared.plan().staged;
+    if flags.yes {
+        if flags.output == EditOutput::Text {
+            print_changes(staged, &mut Report::Preview);
+        }
+    } else {
+        let mut report = match flags.output {
+            EditOutput::Text => Report::Preview,
+            EditOutput::Json => Report::Prompt,
+        };
+        print_changes(staged, &mut report);
+        print_effects(staged, false, &mut report);
     }
     let answer = confirm(
         &format!(
@@ -469,12 +479,19 @@ fn run_edit_inner(
         return Ok(false);
     }
     let outcome = prepared.apply()?;
-    print_staged(
-        &outcome.staged,
-        Some(outcome.head_after),
-        false,
-        flags.output,
-    );
+    if !flags.yes && flags.output == EditOutput::Text {
+        // The locked preview already reported the staged effects.
+        let head = outcome.head_after;
+        let mut report = Report::Completed(format!("edit committed at {head}"));
+        print_receipt(&outcome.staged, head, &mut report);
+    } else {
+        print_staged(
+            &outcome.staged,
+            Some(outcome.head_after),
+            false,
+            flags.output,
+        );
+    }
     Ok(true)
 }
 
@@ -487,9 +504,9 @@ fn scope_name(before: bool, after: bool, scope: ChangeScope) -> &'static str {
     }
 }
 
-fn print_changes(staged: &StagedBatch) {
+fn print_changes(staged: &StagedBatch, report: &mut Report) {
     for change in &staged.changes {
-        println!(
+        report.line(format_args!(
             "{:<9}{}",
             scope_name(
                 change.before.is_some(),
@@ -497,7 +514,7 @@ fn print_changes(staged: &StagedBatch) {
                 change.scope
             ),
             sanitize_terminal_text(change.path.as_str())
-        );
+        ));
     }
 }
 
@@ -526,8 +543,28 @@ fn print_staged(
         return;
     }
     if published.is_none() {
-        print_changes(staged);
+        print_changes(staged, &mut report);
     }
+    print_effects(staged, dry_run, &mut report);
+    match published {
+        Some(head) => print_receipt(staged, head, &mut report),
+        None if dry_run => report.line(format_args!(
+            "dry-run: repository was not modified (head {})",
+            staged.head_before
+        )),
+        None => {}
+    }
+}
+
+fn print_receipt(
+    staged: &StagedBatch,
+    head: froe::segment::record::RecordIdentifier,
+    report: &mut Report,
+) {
+    report.line(format_args!("head moved: {} -> {head}", staged.head_before));
+}
+
+fn print_effects(staged: &StagedBatch, dry_run: bool, report: &mut Report) {
     for delta in &staged.index.maintained {
         if delta.added.is_empty() && delta.removed.is_empty() {
             continue;
@@ -562,8 +599,8 @@ fn print_staged(
             sanitize_terminal_text(lane)
         ));
     }
-    print_index_lifecycle(staged, &mut report);
-    print_binaries(staged, &mut report);
+    print_index_lifecycle(staged, report);
+    print_binaries(staged, report);
     for event in &staged.versioning {
         let detail = event
             .detail
@@ -576,8 +613,16 @@ fn print_staged(
             sanitize_terminal_text(&event.path)
         ));
     }
-    print_permissions(staged, &mut report);
-    print_users(staged, &mut report);
+    print_permissions(staged, report);
+    print_users(staged, report);
+    // Keep replay values on stdout. The JSON prompt only needs the count.
+    if matches!(report, Report::Prompt) && !staged.generated.is_empty() {
+        report.line(format_args!(
+            "generated {}",
+            count_noun(staged.generated.len() as u64, "value", "values")
+        ));
+        return;
+    }
     for value in &staged.generated {
         let property = if value.property.is_empty() {
             String::new()
@@ -590,14 +635,6 @@ fn print_staged(
             value.kind.name(),
             sanitize_terminal_text(&value.value)
         ));
-    }
-    match published {
-        Some(head) => report.line(format_args!("head moved: {} -> {head}", staged.head_before)),
-        None if dry_run => report.line(format_args!(
-            "dry-run: repository was not modified (head {})",
-            staged.head_before
-        )),
-        None => {}
     }
 }
 

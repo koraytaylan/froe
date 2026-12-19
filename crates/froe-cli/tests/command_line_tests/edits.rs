@@ -786,3 +786,37 @@ pub(crate) fn set_handles_special_doubles_and_rejects_comma_injection() {
         injected.stdout
     );
 }
+
+#[test]
+fn binary_effects_are_visible_before_confirmation_in_both_formats() {
+    let (directory, store) = edit_store("edit-confirm-binary");
+    let original = head(&store);
+    let file = directory.path.join("payload");
+    std::fs::write(&file, b"image bytes\n").unwrap();
+    let arguments = [
+        "set",
+        "/content/page",
+        "file",
+        file.to_str().unwrap(),
+        "--type",
+        "Binary",
+    ];
+    let binary = "binary   /content/page/@file: 12 bytes, crc32 fb878e6d";
+    let text = froe(&arguments, &store, Some("n\n"));
+    assert!(!text.success);
+    assert!(text.stdout.contains(binary), "{}", text.stdout);
+    let mut json = arguments.to_vec();
+    json.extend(["--output", "json"]);
+    let refused = froe(&json, &store, Some("n\n"));
+    assert!(!refused.success);
+    assert_eq!(refused.stdout, "");
+    let (preview, _) = refused.stderr.split_once("Continue?").expect("prompt");
+    assert!(preview.contains("changed  /content/page"));
+    assert!(preview.contains(binary));
+    assert_eq!(head(&store), original);
+    let accepted = froe(&arguments, &store, Some("y\n"));
+    assert!(accepted.success, "{}", accepted.stderr);
+    assert_eq!(accepted.stdout.matches(binary).count(), 1);
+    assert!(accepted.stdout.contains("head moved:"));
+    assert_ne!(head(&store), original);
+}

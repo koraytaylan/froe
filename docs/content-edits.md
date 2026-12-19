@@ -115,8 +115,14 @@ rejected before the repository is opened.
 
 ### What the outcome reports
 
-The plan (before the confirmation, and with `--dry-run`) and the outcome
-report every effect of the batch. In text, one line per effect:
+An interactive edit shows the effects of the locked plan before asking for
+confirmation. Text mode prints each effect once and reports the new head
+after committing. With `--output json`, the preview goes to standard error
+and summarizes generated values by count. Standard output stays empty on
+cancellation and carries the full JSON result on success. Use `--dry-run`
+for the individual index entries or `--yes` to skip the prompt.
+
+The text report uses one line per effect.
 
 | Line | Effect |
 |---|---|

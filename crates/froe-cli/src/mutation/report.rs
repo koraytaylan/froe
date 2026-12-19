@@ -5,16 +5,19 @@ use std::io::{self, Write as _};
 
 pub(crate) enum Report {
     Preview,
+    /// An interactive plan when stdout is reserved for the JSON result.
+    Prompt,
     Completed(String),
     Closed,
 }
 
 impl Report {
-    /// Only use after publication and archive finalization. Include the
+    /// Only use Completed after publication and archive finalization. Include the
     /// revision or other receipt so a failed pipe doesn't invite a retry.
     pub(crate) fn line(&mut self, args: std::fmt::Arguments<'_>) {
         let receipt = match self {
             Self::Preview => return println!("{args}"),
+            Self::Prompt => return eprintln!("{args}"),
             Self::Closed => return,
             Self::Completed(receipt) => receipt,
         };
