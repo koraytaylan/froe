@@ -11,7 +11,10 @@
 
 use std::collections::HashSet;
 
-use super::format::MAXIMUM_NESTING_DEPTH;
+use super::format::{
+    MAXIMUM_LINE_BYTES, MAXIMUM_NESTING_DEPTH, encoded_key_bytes, encoded_names_bytes,
+    encoded_property_bytes, encoded_string_bytes, print_property,
+};
 use super::tree::{CHILD_ORDER, ordered_children};
 
 use crate::content::node::{NodeState, PropertyState, PropertyValues};
@@ -146,104 +149,261 @@ fn check_field_depth(spec: &NodeSpec, depth: usize) -> Result<()> {
 
 const MAX_NODE_SPEC_VISITS: usize = 1_000_000;
 
+/// Prints a stored property's edit-format JSON after checking its encoded
+/// size, including escapes and binary descriptors, without allocating that
+/// JSON until it is known to fit the line limit.
+pub fn print_snapshot_property(property: PropertyState) -> Result<String> {
+    let property = typed_property(property);
+    SnapshotBudget::new(MAXIMUM_LINE_BYTES).charge(encoded_property_bytes(&property))?;
+    Ok(print_property(&property))
+}
+
+fn too_large() -> Error {
+    Error::InvalidFormat {
+        details: format!(
+            "snapshot exceeds the edit format limit of {MAXIMUM_LINE_BYTES} bytes per line. Reduce --depth or read individual nodes and properties"
+        ),
+    }
+}
+
+/// The remaining encoded JSON bytes, excluding the newline. Account for
+/// keys, escapes, delimiters and every occurrence of a shared record.
+struct SnapshotBudget {
+    remaining: usize,
+}
+
+impl SnapshotBudget {
+    const fn new(limit: usize) -> Self {
+        Self { remaining: limit }
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.remaining = self.remaining.checked_sub(bytes).ok_or_else(too_large)?;
+        Ok(())
+    }
+
+    /// Reconcile a primary type or mixin field with its previous value.
+    /// Stored slots can also carry these special names.
+    fn replace_field(&mut self, spec: &NodeSpec, previous: usize, next: usize) -> Result<()> {
+        let comma = usize::from(field_count(spec) > usize::from(previous > 0));
+        if previous > 0 {
+            self.remaining += previous + comma;
+        }
+        if next > 0 {
+            self.charge(next + comma)?;
+        }
+        Ok(())
+    }
+
+    fn add_property(
+        &mut self,
+        spec: &mut NodeSpec,
+        name: String,
+        property: TypedProperty,
+    ) -> Result<()> {
+        if spec.properties.is_empty() {
+            self.charge(encoded_key_bytes("properties") + 2 + usize::from(field_count(spec) > 0))?;
+        } else {
+            self.charge(1)?;
+        }
+        self.charge(encoded_key_bytes(&name) + encoded_property_bytes(&property))?;
+        spec.properties.push((name, property));
+        Ok(())
+    }
+
+    fn primary_type(&mut self, spec: &mut NodeSpec, name: Option<String>) -> Result<()> {
+        let size = |name: &str| encoded_key_bytes("primaryType") + encoded_string_bytes(name);
+        self.replace_field(
+            spec,
+            spec.primary_type.as_deref().map_or(0, size),
+            name.as_deref().map_or(0, size),
+        )?;
+        spec.primary_type = name;
+        Ok(())
+    }
+
+    fn mixins(&mut self, spec: &mut NodeSpec, names: Vec<String>) -> Result<()> {
+        let size = |names: &[String]| {
+            if names.is_empty() {
+                0
+            } else {
+                encoded_key_bytes("mixins") + encoded_names_bytes(names)
+            }
+        };
+        self.replace_field(spec, size(&spec.mixins), size(&names))?;
+        spec.mixins = names;
+        Ok(())
+    }
+
+    fn child_entry(&mut self, spec: &NodeSpec, name: &str, index: usize) -> Result<()> {
+        if index == 0 {
+            self.charge(encoded_key_bytes("children") + 2 + usize::from(field_count(spec) > 0))?;
+        } else {
+            self.charge(1)?;
+        }
+        // Include the child's own braces before walking its fields.
+        self.charge(encoded_key_bytes(name) + 2)
+    }
+}
+
+fn field_count(spec: &NodeSpec) -> usize {
+    usize::from(spec.primary_type.is_some())
+        + usize::from(!spec.mixins.is_empty())
+        + usize::from(!spec.properties.is_empty())
+        + usize::from(!spec.children.is_empty())
+}
+
 /// Reads a node into the edit model, with its children `depth` levels
-/// deep (0: the node's own properties only).
+/// deep (0: the node's own properties only). A snapshot must fit in one
+/// edit-format line, measured during the walk.
 pub fn node_spec(node: &NodeState<'_>, depth: usize) -> Result<NodeSpec> {
-    let mut active_records = HashSet::new();
-    let mut visits = 0;
-    node_spec_bounded(node, depth, &mut active_records, 0, &mut visits)
+    Snapshot::new(MAXIMUM_LINE_BYTES).read(node, depth)
 }
 
-fn node_spec_bounded(
-    node: &NodeState<'_>,
-    remaining_depth: usize,
-    active_records: &mut HashSet<RecordIdentifier>,
-    current_depth: usize,
-    visits: &mut usize,
-) -> Result<NodeSpec> {
-    if current_depth > MAXIMUM_NESTING_DEPTH / CHILD_DEPTH {
-        return Err(too_deep(current_depth));
-    }
-    *visits += 1;
-    if *visits > MAX_NODE_SPEC_VISITS {
-        return Err(Error::InvalidFormat {
-            details: format!("node snapshot traversal exceeds {MAX_NODE_SPEC_VISITS} nodes"),
-        });
-    }
-    let record = node.record_identifier();
-    if !active_records.insert(record) {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "node record {record} is contained in its own subtree; the node records form a \
-                 cycle"
-            ),
-        });
-    }
-    let result = node_spec_inner(node, remaining_depth, active_records, current_depth, visits);
-    active_records.remove(&record);
-    result
+struct Snapshot {
+    active_records: HashSet<RecordIdentifier>,
+    visits: usize,
+    budget: SnapshotBudget,
 }
 
-fn node_spec_inner(
-    node: &NodeState<'_>,
-    remaining_depth: usize,
-    active_records: &mut HashSet<RecordIdentifier>,
-    current_depth: usize,
-    visits: &mut usize,
-) -> Result<NodeSpec> {
-    let mut spec = NodeSpec::default();
-    let mut order = None;
-    for property in node.properties()? {
-        if remaining_depth > 0
-            && property.name == CHILD_ORDER
-            && matches!(property.values, PropertyValues::Multiple(_))
-        {
-            order = names_of(&property);
+impl Snapshot {
+    fn new(limit: usize) -> Self {
+        Self {
+            active_records: HashSet::new(),
+            visits: 0,
+            budget: SnapshotBudget::new(limit),
         }
-        if property.name.starts_with(':') {
-            continue;
+    }
+
+    fn read(&mut self, node: &NodeState<'_>, depth: usize) -> Result<NodeSpec> {
+        self.budget.charge(2)?;
+        self.node(node, depth, 0)
+    }
+
+    fn node(
+        &mut self,
+        node: &NodeState<'_>,
+        remaining_depth: usize,
+        current_depth: usize,
+    ) -> Result<NodeSpec> {
+        if current_depth > MAXIMUM_NESTING_DEPTH / CHILD_DEPTH {
+            return Err(too_deep(current_depth));
         }
+        self.visits += 1;
+        if self.visits > MAX_NODE_SPEC_VISITS {
+            return Err(Error::InvalidFormat {
+                details: format!("node snapshot traversal exceeds {MAX_NODE_SPEC_VISITS} nodes"),
+            });
+        }
+        let record = node.record_identifier();
+        if !self.active_records.insert(record) {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "node record {record} is contained in its own subtree; the node records form a \
+                     cycle"
+                ),
+            });
+        }
+        let result = self.node_fields(node, remaining_depth, current_depth);
+        self.active_records.remove(&record);
+        result
+    }
+
+    fn node_fields(
+        &mut self,
+        node: &NodeState<'_>,
+        remaining_depth: usize,
+        current_depth: usize,
+    ) -> Result<NodeSpec> {
+        let template = node.template()?;
+        let mut spec = NodeSpec::default();
+        let mut order = None;
+        self.budget
+            .primary_type(&mut spec, template.primary_type.clone())?;
+        if template.has_mixin_types {
+            self.budget
+                .mixins(&mut spec, template.mixin_types.clone())?;
+        }
+        // Decode one property at a time so a rejected snapshot never
+        // materializes the remaining property values of a wide node.
+        node.visit_stored_property_records(&template, |property, record| {
+            if property.name == CHILD_ORDER && remaining_depth > 0 && property.is_multiple {
+                order = names_of(&node.property_from_value(property, record)?);
+            } else if !property.name.starts_with(':') {
+                self.property(&mut spec, node.property_from_value(property, record)?)?;
+            }
+            Ok(())
+        })?;
+        drop(template);
+        check_field_depth(&spec, current_depth)?;
+        if remaining_depth > 0 {
+            self.children(
+                node,
+                &mut spec,
+                order,
+                (remaining_depth - 1, current_depth + 1),
+            )?;
+        }
+        Ok(spec)
+    }
+
+    fn property(&mut self, spec: &mut NodeSpec, property: PropertyState) -> Result<()> {
         match property.name.as_str() {
             "jcr:primaryType" if !matches!(property.values, PropertyValues::Multiple(_)) => {
-                spec.primary_type = names_of(&property).and_then(|mut names| names.pop());
-                if spec.primary_type.is_none() {
-                    spec.properties
-                        .push((property.name.clone(), typed_property(property)));
+                self.budget
+                    .primary_type(spec, names_of(&property).and_then(|mut names| names.pop()))?;
+                if spec.primary_type.is_some() {
+                    return Ok(());
                 }
             }
-            "jcr:mixinTypes" => match names_of(&property) {
-                Some(names) => spec.mixins = names,
-                None => spec
-                    .properties
-                    .push((property.name.clone(), typed_property(property))),
-            },
-            _ => spec
-                .properties
-                .push((property.name.clone(), typed_property(property))),
+            "jcr:mixinTypes" => {
+                if let Some(names) = names_of(&property) {
+                    return self.budget.mixins(spec, names);
+                }
+            }
+            _ => {}
         }
+        self.budget
+            .add_property(spec, property.name.clone(), typed_property(property))
     }
-    check_field_depth(&spec, current_depth)?;
-    if remaining_depth > 0 {
-        let mut entries = node.child_node_entries()?;
-        if let Some(order) = order {
-            entries = ordered_children(&order, entries, |(name, _)| name);
-        }
-        for (name, child) in entries {
-            if !name.starts_with(':') {
-                spec.children.push((
-                    name,
-                    node_spec_bounded(
-                        &child,
-                        remaining_depth - 1,
-                        active_records,
-                        current_depth + 1,
-                        visits,
-                    )?,
-                ));
+
+    fn children(
+        &mut self,
+        node: &NodeState<'_>,
+        spec: &mut NodeSpec,
+        order: Option<Vec<String>>,
+        (remaining_depth, current_depth): (usize, usize),
+    ) -> Result<()> {
+        let visible = node.children()?.filter(|entry| {
+            entry.as_ref().is_ok_and(|(name, _)| !name.starts_with(':')) || entry.is_err()
+        });
+        if let Some(order) = order.filter(|order| !order.is_empty()) {
+            // Ordering requires the names first. Charge them (and the
+            // minimum bytes of their node objects) while gathering them.
+            let mut entries = Vec::new();
+            for entry in visible {
+                let (name, child) = entry?;
+                self.budget.child_entry(spec, &name, entries.len())?;
+                entries.push((name, child));
+            }
+            let entries = ordered_children(&order, entries, |(name, _)| name);
+            // Stale names do not count toward the visible line. Avoid
+            // retaining a potentially large hidden list at every level.
+            drop(order);
+            for (name, child) in entries {
+                spec.children
+                    .push((name, self.node(&child, remaining_depth, current_depth)?));
+            }
+        } else {
+            for entry in visible {
+                let (name, child) = entry?;
+                self.budget.child_entry(spec, &name, spec.children.len())?;
+                spec.children
+                    .push((name, self.node(&child, remaining_depth, current_depth)?));
             }
         }
+        Ok(())
     }
-    Ok(spec)
 }
 
 #[cfg(test)]
@@ -251,7 +411,7 @@ mod tests {
     use std::cell::Cell;
     use std::sync::Arc;
 
-    use super::{node_at, node_spec};
+    use super::{Snapshot, node_at, node_spec};
     use crate::content::node::NodeState;
     use crate::content::property::PropertyType;
     use crate::content::provider::SegmentProvider;
@@ -284,6 +444,7 @@ mod tests {
     struct CountingProvider<'inner> {
         inner: &'inner MemoryStore,
         segment_reads: Cell<usize>,
+        template_reads: Cell<usize>,
     }
 
     impl SegmentProvider for CountingProvider<'_> {
@@ -297,6 +458,7 @@ mod tests {
         }
 
         fn template(&self, record_identifier: RecordIdentifier) -> Result<Arc<Template>> {
+            self.template_reads.set(self.template_reads.get() + 1);
             crate::content::template::read_template(self, record_identifier).map(Arc::new)
         }
     }
@@ -375,6 +537,7 @@ mod tests {
         let counting = CountingProvider {
             inner: &store,
             segment_reads: Cell::new(0),
+            template_reads: Cell::new(0),
         };
         let root = NodeState::new(&counting, root);
         let path = ContentPath::parse("/wide/child2999").unwrap();
@@ -474,6 +637,121 @@ mod tests {
         let order = clone.property(":childOrder").unwrap().unwrap();
         assert_eq!(super::names_of(&order).unwrap(), ["z", "a", "unlisted"]);
         assert_eq!(node_spec(&clone, 1).unwrap(), snapshot);
+    }
+
+    #[test]
+    fn snapshot_encoded_budget_accepts_exactly_its_limit() {
+        use crate::writer::content_edit::fixture::{Node, node, standard_types, store};
+
+        let parent = Node::typed("nt:unstructured")
+            .names(":childOrder", &["z", "a"])
+            .mixin("mix:title")
+            .multiple("numbers", PropertyType::Long, &["1", "-2"])
+            .external("data", &["blob\u{202e}"], true)
+            .string("title", "é\n\u{202e}\u{0080}\\\"")
+            .child("a", Node::typed("nt:unstructured").string("label", "a"))
+            .child("z", Node::typed("nt:unstructured").string("label", "z"))
+            .child(":hidden", Node::typed("nt:unstructured"));
+        let (segments, head) = store(&standard_types(), vec![("source", parent)]);
+        let source = node(&segments, head, "/source").unwrap();
+        let expected = node_spec(&source, 1).unwrap();
+        let encoded = print_node_spec(&expected);
+        assert_eq!(
+            Snapshot::new(encoded.len()).read(&source, 1).unwrap(),
+            expected
+        );
+        let error = Snapshot::new(encoded.len() - 1)
+            .read(&source, 1)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot exceeds the edit format limit")
+        );
+    }
+
+    #[test]
+    fn snapshot_property_accepts_the_encoded_line_limit_and_refuses_one_byte_more() {
+        use super::{MAXIMUM_LINE_BYTES, print_snapshot_property};
+        use crate::content::node::{PropertyState, PropertyValues};
+        use crate::content::property::PropertyValue;
+
+        let property = |text: String| PropertyState {
+            name: "title".into(),
+            property_type: PropertyType::String,
+            values: PropertyValues::Single(PropertyValue::String(text)),
+        };
+        let overhead = print_snapshot_property(property(String::new()))
+            .unwrap()
+            .len();
+        let available = MAXIMUM_LINE_BYTES - overhead;
+        let text = || {
+            // A NUL encodes as six bytes, so the raw value is far smaller
+            // than the line it produces. Fill the remainder with ASCII.
+            let mut text = "\0".repeat(available / 6);
+            text.push_str(&"x".repeat(available % 6));
+            text
+        };
+        assert_eq!(
+            print_snapshot_property(property(text())).unwrap().len(),
+            MAXIMUM_LINE_BYTES
+        );
+        let mut too_long = text();
+        too_long.push('x');
+        let error = print_snapshot_property(property(too_long)).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot exceeds the edit format limit")
+        );
+    }
+
+    #[test]
+    fn oversized_shared_child_snapshot_stops_reading_child_payloads_early() {
+        let mut writer = new_writer();
+        let value = writer.write_string(&"x".repeat(64 * 1024)).unwrap();
+        let child = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "value".to_owned(),
+                    property_type: PropertyType::String,
+                    values: PropertyValuesToWrite::Single(value),
+                }],
+            )
+            .unwrap();
+        let parent = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Many(
+                    (0..4096)
+                        .map(|index| (format!("child{index}"), child))
+                        .collect(),
+                ),
+                &[],
+            )
+            .unwrap();
+        let store = writer.finish().unwrap();
+        let counting = CountingProvider {
+            inner: &store,
+            segment_reads: Cell::new(0),
+            template_reads: Cell::new(0),
+        };
+        let parent = NodeState::new(&counting, parent);
+        let error = node_spec(&parent, 1).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("snapshot exceeds the edit format limit")
+        );
+        let templates = counting.template_reads.get();
+        assert!(
+            templates < 1100,
+            "decoded {templates} templates before refusal"
+        );
     }
 
     #[test]

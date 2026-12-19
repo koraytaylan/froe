@@ -6,8 +6,7 @@ use froe::content::property::PropertyValue;
 use froe::journal::parse_record_identifier_text;
 use froe::store::Repository;
 use froe::writer::content_edit::{
-    ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_property,
-    typed_property,
+    ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_snapshot_property,
 };
 use froe_export::json::append_json_values;
 use std::process::ExitCode;
@@ -180,7 +179,7 @@ pub(crate) fn print_get(
     let line = match property_name {
         None => print_node_spec(&node_spec(&node, depth)?),
         Some(name) => match node.property(name)? {
-            Some(property) if !name.starts_with(':') => print_property(&typed_property(property)),
+            Some(property) if !name.starts_with(':') => print_snapshot_property(property)?,
             _ => return Ok(refuse(&format!("no property {name} at {node_path}"))),
         },
     };

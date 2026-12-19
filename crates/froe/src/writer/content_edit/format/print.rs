@@ -1,6 +1,6 @@
 //! Printing the edit model as JSON, the exact inverse of decoding.
 
-use std::fmt::Write as _;
+use std::fmt;
 
 mod access_control;
 mod registration;
@@ -13,6 +13,43 @@ use crate::writer::content_edit::model::{
     BinarySource, Condition, ContentPath, NodeSpec, Operation, TypedProperty, TypedValue,
 };
 
+// Counting and printing use the same escaping and value representation.
+// In particular, counting must never allocate the escaped text.
+trait JsonBuffer: fmt::Write {
+    fn push(&mut self, character: char);
+    fn push_str(&mut self, text: &str);
+}
+
+impl JsonBuffer for String {
+    fn push(&mut self, character: char) {
+        self.push(character);
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.push_str(text);
+    }
+}
+
+#[derive(Default)]
+struct EncodedLength(usize);
+
+impl JsonBuffer for EncodedLength {
+    fn push(&mut self, character: char) {
+        self.0 = self.0.saturating_add(character.len_utf8());
+    }
+
+    fn push_str(&mut self, text: &str) {
+        self.0 = self.0.saturating_add(text.len());
+    }
+}
+
+impl fmt::Write for EncodedLength {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.push_str(text);
+        Ok(())
+    }
+}
+
 fn is_bidi_format_char(character: char) -> bool {
     matches!(
         character,
@@ -20,7 +57,7 @@ fn is_bidi_format_char(character: char) -> bool {
     )
 }
 
-fn push_string(buffer: &mut String, text: &str) {
+fn push_string(buffer: &mut impl JsonBuffer, text: &str) {
     buffer.push('"');
     for character in text.chars() {
         match character {
@@ -38,12 +75,12 @@ fn push_string(buffer: &mut String, text: &str) {
     buffer.push('"');
 }
 
-fn push_key(buffer: &mut String, key: &str) {
+fn push_key(buffer: &mut impl JsonBuffer, key: &str) {
     push_string(buffer, key);
     buffer.push(':');
 }
 
-fn push_value(buffer: &mut String, value: &TypedValue) {
+fn push_value(buffer: &mut impl JsonBuffer, value: &TypedValue) {
     match value {
         TypedValue::String(text)
         | TypedValue::Date(text)
@@ -63,7 +100,7 @@ fn push_value(buffer: &mut String, value: &TypedValue) {
     }
 }
 
-fn push_binary(buffer: &mut String, source: &BinarySource) {
+fn push_binary(buffer: &mut impl JsonBuffer, source: &BinarySource) {
     buffer.push('{');
     match source {
         BinarySource::File(path) => {
@@ -89,7 +126,7 @@ fn push_binary(buffer: &mut String, source: &BinarySource) {
     buffer.push('}');
 }
 
-fn push_property(buffer: &mut String, property: &TypedProperty) {
+fn push_property(buffer: &mut impl JsonBuffer, property: &TypedProperty) {
     buffer.push('{');
     push_key(buffer, "type");
     push_string(buffer, property.property_type().jcr_name());
@@ -111,7 +148,7 @@ fn push_property(buffer: &mut String, property: &TypedProperty) {
     buffer.push('}');
 }
 
-fn push_names(buffer: &mut String, names: &[String]) {
+fn push_names(buffer: &mut impl JsonBuffer, names: &[String]) {
     buffer.push('[');
     for (index, name) in names.iter().enumerate() {
         if index > 0 {
@@ -120,6 +157,30 @@ fn push_names(buffer: &mut String, names: &[String]) {
         push_string(buffer, name);
     }
     buffer.push(']');
+}
+
+pub(in crate::writer::content_edit) fn encoded_string_bytes(text: &str) -> usize {
+    let mut length = EncodedLength::default();
+    push_string(&mut length, text);
+    length.0
+}
+
+pub(in crate::writer::content_edit) fn encoded_key_bytes(key: &str) -> usize {
+    let mut length = EncodedLength::default();
+    push_key(&mut length, key);
+    length.0
+}
+
+pub(in crate::writer::content_edit) fn encoded_names_bytes(names: &[String]) -> usize {
+    let mut length = EncodedLength::default();
+    push_names(&mut length, names);
+    length.0
+}
+
+pub(in crate::writer::content_edit) fn encoded_property_bytes(property: &TypedProperty) -> usize {
+    let mut length = EncodedLength::default();
+    push_property(&mut length, property);
+    length.0
 }
 
 /// Appends a node's fields (without braces), each preceded by a comma

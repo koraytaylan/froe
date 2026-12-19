@@ -474,3 +474,46 @@ fn inspection_limits_stop_in_document_order() {
     assert!(!properties.contains("child "));
     assert!(inspect("node", "1").starts_with(&format!("{properties}child             page  ")));
 }
+
+#[test]
+pub(crate) fn get_refuses_oversized_escaped_snapshots_without_partial_stdout() {
+    let directory = TestDirectory::new("get-line-budget");
+    let path = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&path).expect("create store directory");
+    let writable = WritableRepository::open(&path).expect("open");
+    let generation = writable.writing_generation().expect("generation");
+    let mut writer = writable.record_writer(generation);
+    // Each control character occupies six bytes in the edit format. Use a
+    // shared value record so the fixture stays small even after expansion.
+    let value = writer.write_string(&"\0".repeat(64 * 1024)).expect("value");
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[PropertyToWrite {
+                name: "value".to_owned(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Multiple(vec![value; 180]),
+            }],
+        )
+        .expect("root");
+    writer.finish().expect("finish");
+    let first_revision = write_first_head(&writable, root);
+    writable.close().expect("close");
+    let store = Store {
+        _directory: directory,
+        path,
+        checkpoint: String::new(),
+        first_revision,
+    };
+    for target in ["/", "/@value"] {
+        let (success, stdout, stderr) = get(&store, &[target]);
+        assert!(!success, "accepted oversized {target}");
+        assert!(stdout.is_empty(), "wrote partial snapshot for {target}");
+        assert!(
+            stderr.contains("snapshot exceeds the edit format limit"),
+            "{stderr}"
+        );
+    }
+}
