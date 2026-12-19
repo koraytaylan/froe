@@ -13,8 +13,8 @@ use crate::parallel::worker_count;
 use std::ops::ControlFlow;
 use std::sync::mpsc::sync_channel;
 
-use crate::content::node::{NodeState, PropertyValues};
-use crate::content::property::PropertyValue;
+use crate::content::node::{NodeState, decoded_property_value_bytes};
+use crate::content::property::read_property_value;
 use crate::content::provider::SegmentProvider;
 use crate::content::template::Template;
 use crate::error::Result;
@@ -85,14 +85,11 @@ pub fn search_nodes_with_progress(
     observer: &mut dyn ProgressObserver,
 ) -> Result<SearchOutcome> {
     let mut matches = Vec::new();
-    let unreadable_nodes = search_nodes_visiting(directory, query, observer, &mut |found| {
-        matches.push(found);
-        if limit != 0 && matches.len() >= limit {
-            ControlFlow::Break(())
-        } else {
+    let unreadable_nodes =
+        search_nodes_visiting_with_limit(directory, query, limit, observer, &mut |found| {
+            matches.push(found);
             ControlFlow::Continue(())
-        }
-    })?;
+        })?;
     Ok(SearchOutcome {
         matches,
         unreadable_nodes,
@@ -123,6 +120,19 @@ pub fn search_nodes_visiting(
     observer: &mut dyn ProgressObserver,
     visit: &mut dyn FnMut(NodeMatch) -> ControlFlow<()>,
 ) -> Result<u64> {
+    search_nodes_visiting_with_limit(directory, query, 0, observer, visit)
+}
+
+/// Like [`search_nodes_visiting`], stopping after `limit` matches (zero
+/// means unlimited). For small requests the first data segment can satisfy
+/// the request before the worker pool is started.
+pub fn search_nodes_visiting_with_limit(
+    directory: &std::path::Path,
+    query: &SearchQuery,
+    limit: usize,
+    observer: &mut dyn ProgressObserver,
+    visit: &mut dyn FnMut(NodeMatch) -> ControlFlow<()>,
+) -> Result<u64> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let segment_count = provider.distinct_segment_count();
@@ -134,25 +144,41 @@ pub fn search_nodes_visiting(
             let mut unreadable_nodes = 0u64;
             let mut searched_segments = 0usize;
             observer.step_advanced(0);
-            visit_search_windows(
-                provider.distinct_segment_identifiers(),
-                worker_count(segment_count),
-                |identifier| search_one_segment(&provider, identifier, query),
-                |window| {
-                    searched_segments += window.len();
-                    observer.step_advanced(crate::progress::count(searched_segments));
-                    for hits in window {
-                        let hits = hits?;
-                        unreadable_nodes += hits.unreadable_nodes;
-                        for found in hits.matches {
-                            if visit(found).is_break() {
-                                return Ok(ControlFlow::Break(()));
-                            }
-                        }
+            let mut remaining = limit;
+            let mut accept = |hits: Result<SegmentSearchHits>| {
+                let hits = hits?;
+                searched_segments += 1;
+                observer.step_advanced(crate::progress::count(searched_segments));
+                unreadable_nodes += hits.unreadable_nodes;
+                for found in hits.matches {
+                    remaining = remaining.saturating_sub(1);
+                    if visit(found).is_break() || (limit != 0 && remaining == 0) {
+                        return Ok(ControlFlow::Break(()));
                     }
-                    Ok(ControlFlow::Continue(()))
-                },
-            )?;
+                }
+                Ok(ControlFlow::Continue(()))
+            };
+            let mut segments = provider.distinct_segment_identifiers();
+            let cancelled = std::sync::atomic::AtomicBool::new(false);
+            let search =
+                |identifier| search_one_segment(&provider, identifier, query, limit, &cancelled);
+            if (1..=64).contains(&limit) {
+                for identifier in segments.by_ref() {
+                    if accept(search(identifier))?.is_break() {
+                        return Ok(unreadable_nodes);
+                    }
+                    if !identifier.is_bulk_segment() {
+                        break;
+                    }
+                }
+            }
+            visit_search_windows(segments, worker_count(segment_count), search, |hits| {
+                let result = accept(hits);
+                if !matches!(result, Ok(ControlFlow::Continue(()))) {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                result
+            })?;
             Ok(unreadable_nodes)
         },
     )
@@ -170,7 +196,7 @@ fn visit_search_windows<Hits: Send>(
     mut identifiers: impl Iterator<Item = SegmentIdentifier>,
     width: usize,
     search: impl Fn(SegmentIdentifier) -> Hits + Sync,
-    mut visit: impl FnMut(std::vec::Drain<'_, Hits>) -> Result<ControlFlow<()>>,
+    mut visit: impl FnMut(Hits) -> Result<ControlFlow<()>>,
 ) -> Result<()> {
     std::thread::scope(|scope| {
         let search = &search;
@@ -188,19 +214,19 @@ fn visit_search_windows<Hits: Send>(
             workers.push((assign, replies));
         }
 
-        let mut hits = Vec::with_capacity(width);
         while let Some(first) = identifiers.next() {
             let mut assigned = 0;
             for ((assign, _), identifier) in workers.iter().zip(&mut identifiers) {
                 assign.send(identifier).expect("search worker exited");
                 assigned += 1;
             }
-            hits.push(search(first));
-            for (_, replies) in &workers[..assigned] {
-                hits.push(replies.recv().expect("search worker exited"));
+            if visit(search(first))?.is_break() {
+                return Ok(());
             }
-            if visit(hits.drain(..))?.is_break() {
-                break;
+            for (_, replies) in &workers[..assigned] {
+                if visit(replies.recv().expect("search worker exited"))?.is_break() {
+                    return Ok(());
+                }
             }
         }
         // The assignment senders drop here, including on a visitor error or
@@ -213,6 +239,8 @@ fn search_one_segment(
     provider: &ArchiveSet,
     segment_identifier: SegmentIdentifier,
     query: &SearchQuery,
+    limit: usize,
+    cancelled: &std::sync::atomic::AtomicBool,
 ) -> Result<SegmentSearchHits> {
     if segment_identifier.is_bulk_segment() {
         return Ok(SegmentSearchHits {
@@ -222,19 +250,19 @@ fn search_one_segment(
     }
     let view = provider.segment(segment_identifier)?;
     let mut unreadable_nodes = 0u64;
-    let mut node_records = Vec::new();
-    // An unknown type byte means the record table itself is suspect;
-    // Java's search dies on it, froe keeps scanning but the skipped
-    // entries must be visible in the outcome.
-    for entry in view.structure.record_table() {
-        match entry.record_type() {
-            Some(RecordType::Node) => node_records.push(entry.record_number),
-            Some(_) => {}
-            None => unreadable_nodes += 1,
-        }
-    }
     let mut matches = Vec::new();
-    for record_number in node_records {
+    for entry in view.structure.record_table() {
+        if cancelled.load(std::sync::atomic::Ordering::Relaxed) {
+            break;
+        }
+        let record_number = match entry.record_type() {
+            Some(RecordType::Node) => entry.record_number,
+            Some(_) => continue,
+            None => {
+                unreadable_nodes += 1;
+                continue;
+            }
+        };
         let record = RecordIdentifier::new(segment_identifier, record_number);
         match node_matches(provider, record, query) {
             Ok(false) => {}
@@ -246,6 +274,9 @@ fn search_one_segment(
                     record,
                     stable_identifier,
                 });
+                if limit != 0 && matches.len() == limit {
+                    break;
+                }
             }
             Err(_) => unreadable_nodes += 1,
         }
@@ -287,24 +318,70 @@ fn node_matches(
         return Ok(true);
     }
 
-    let properties = node.properties_matching(|name, _| {
-        query
-            .property_values
-            .iter()
-            .any(|(wanted, _)| wanted == name)
-    })?;
-    for (property_name, expected_value) in &query.property_values {
-        let Some(property) = properties
-            .iter()
-            .find(|property| property.name == *property_name)
-        else {
-            return Ok(false);
-        };
-        if !property_has_string_value(&property.values, expected_value) {
-            return Ok(false);
+    value_predicates_match(&node, &query.property_values)
+}
+
+/// Each predicate must match the first slot of that name, including
+/// synthesized entries. Keep validating the rest of every selected list
+/// after a hit so a damaged suffix still counts as an unreadable node.
+fn value_predicates_match(node: &NodeState<'_>, predicates: &[(String, String)]) -> Result<bool> {
+    let template = node.template()?;
+    let mut seen = vec![false; predicates.len()];
+    let mut matched = vec![false; predicates.len()];
+    for (i, (name, expected)) in predicates.iter().enumerate() {
+        match name.as_str() {
+            "jcr:primaryType" if template.primary_type.is_some() => {
+                seen[i] = true;
+                matched[i] = template.primary_type.as_ref() == Some(expected);
+            }
+            "jcr:mixinTypes" if template.has_mixin_types => {
+                seen[i] = true;
+                matched[i] = template.mixin_types.contains(expected);
+            }
+            _ => {}
         }
     }
-    Ok(true)
+    if !template
+        .properties
+        .iter()
+        .any(|p| predicates.iter().any(|(name, _)| *name == p.name))
+    {
+        return Ok(matched.into_iter().all(std::convert::identity));
+    }
+    node.visit_stored_property_records(&template, |property, slot| {
+        if !predicates.iter().any(|(name, _)| *name == property.name) {
+            return Ok(());
+        }
+        // Adjacent references to one record need only one decode. The
+        // array budget still charges each occurrence, including cache hits.
+        let mut previous = None;
+        let mut decode = |record| {
+            if let Some((last, bytes)) = previous
+                && last == record
+            {
+                return Ok(((), bytes));
+            }
+            let value = read_property_value(node.provider(), record, property.property_type)?;
+            let bytes = decoded_property_value_bytes(&value);
+            previous = Some((record, bytes));
+            for (i, (name, expected)) in predicates.iter().enumerate() {
+                if !seen[i] && !matched[i] && *name == property.name {
+                    matched[i] = value.as_text().is_some_and(|text| text == *expected);
+                }
+            }
+            Ok(((), bytes))
+        };
+        if property.is_multiple {
+            node.map_multiple_values(property, slot, decode)?;
+        } else {
+            decode(slot)?;
+        }
+        for (i, (name, _)) in predicates.iter().enumerate() {
+            seen[i] |= *name == property.name;
+        }
+        Ok(())
+    })?;
+    Ok(matched.into_iter().all(std::convert::identity))
 }
 
 /// Whether `template` exposes a property named `name`, including synthesized
@@ -313,17 +390,6 @@ fn template_has_property(template: &Template, name: &str) -> bool {
     (name == "jcr:primaryType" && template.primary_type.is_some())
         || (name == "jcr:mixinTypes" && template.has_mixin_types)
         || template.property_by_name(name).is_some()
-}
-
-/// Whether a property carries the given string value, as a single value
-/// or a member of a multi-valued property.
-fn property_has_string_value(values: &PropertyValues, expected: &str) -> bool {
-    let matches_value =
-        |value: &PropertyValue| value.as_text().is_some_and(|text| text == expected);
-    match values {
-        PropertyValues::Single(value) => matches_value(value),
-        PropertyValues::Multiple(values) => values.iter().any(matches_value),
-    }
 }
 
 #[cfg(test)]
@@ -452,6 +518,49 @@ mod tests {
     }
 
     #[test]
+    fn repeated_array_elements_can_satisfy_multiple_predicates_in_any_order() {
+        let directory = TestDirectory::new("array-membership");
+        let store = WritableRepository::open(&directory.path).unwrap();
+        let mut writer = store.record_writer(store.writing_generation().unwrap());
+        let a = writer.write_string("first").unwrap();
+        let b = writer.write_string("last").unwrap();
+        let node = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Zero,
+                &[PropertyToWrite {
+                    name: "tags".into(),
+                    property_type: crate::content::PropertyType::String,
+                    values: PropertyValuesToWrite::Multiple(vec![a, a, b]),
+                }],
+            )
+            .unwrap();
+        writer.finish().unwrap();
+        assert!(store.compare_and_set_head(store.head(), node));
+        store.close().unwrap();
+        let mut query = SearchQuery {
+            property_values: vec![
+                ("tags".into(), "last".into()),
+                ("tags".into(), "first".into()),
+            ],
+            ..SearchQuery::default()
+        };
+        assert_eq!(
+            search_nodes(&directory.path, &query, 1)
+                .unwrap()
+                .matches
+                .len(),
+            1
+        );
+        query.property_values.push(("tags".into(), "absent".into()));
+        assert_eq!(
+            search_nodes(&directory.path, &query, 0).unwrap().matches,
+            Vec::new()
+        );
+    }
+
+    #[test]
     fn finds_nodes_by_child_presence() {
         let directory = TestDirectory::new("by-child");
         populate(&directory.path);
@@ -478,6 +587,43 @@ mod tests {
         };
         let limited = search_nodes(&directory.path, &query, 2).expect("search");
         assert_eq!(limited.matches.len(), 2, "the limit caps the results");
+        let all = search_nodes(&directory.path, &query, 0).unwrap();
+        assert_eq!(limited.matches, all.matches[..2]);
+        assert_eq!(
+            search_nodes(&directory.path, &query, 1).unwrap().matches,
+            all.matches[..1]
+        );
+    }
+
+    #[test]
+    fn small_limits_bound_segment_work_before_the_visitor_runs() {
+        use crate::store::{ArchiveSet, open_all_archives};
+        use std::sync::atomic::AtomicBool;
+
+        let directory = TestDirectory::new("limit-work");
+        populate(&directory.path);
+        let provider = ArchiveSet::new(open_all_archives(&directory.path).unwrap());
+        let query = SearchQuery {
+            has_properties: vec!["jcr:primaryType".into()],
+            ..SearchQuery::default()
+        };
+        let scan = |segment, limit, cancelled| {
+            super::search_one_segment(
+                &provider,
+                segment,
+                &query,
+                limit,
+                &AtomicBool::new(cancelled),
+            )
+            .unwrap()
+            .matches
+        };
+        let segment = provider
+            .distinct_segment_identifiers()
+            .find(|id| scan(*id, 0, false).len() > 1)
+            .unwrap();
+        assert_eq!(scan(segment, 1, false), scan(segment, 0, false)[..1]);
+        assert_eq!(scan(segment, 0, true), Vec::new());
     }
 
     #[test]
@@ -504,7 +650,7 @@ mod tests {
         use std::ops::ControlFlow;
 
         let mut visited = Vec::new();
-        let mut window_lengths = Vec::new();
+
         let mut workers = HashSet::new();
         visit_search_windows(
             (0..11).map(data_segment_identifier),
@@ -515,18 +661,15 @@ mod tests {
                     std::thread::current().id(),
                 )
             },
-            |window| {
-                window_lengths.push(window.len());
-                for (position, worker) in window {
-                    visited.push(position);
-                    workers.insert(worker);
-                }
+            |(position, worker)| {
+                visited.push(position);
+                workers.insert(worker);
                 Ok(ControlFlow::Continue(()))
             },
         )
         .expect("scan");
         assert_eq!(visited, (0..11).collect::<Vec<_>>());
-        assert_eq!(window_lengths, [3, 3, 3, 2]);
+
         assert_eq!(workers.len(), 3);
     }
 
@@ -545,19 +688,17 @@ mod tests {
                 searched.fetch_add(1, Ordering::Relaxed);
                 identifier.most_significant_bits
             },
-            |window| {
-                for position in window {
-                    visited.push(position);
-                    if position == 3 {
-                        return Ok(ControlFlow::Break(()));
-                    }
+            |position| {
+                visited.push(position);
+                if position == 3 {
+                    return Ok(ControlFlow::Break(()));
                 }
                 Ok(ControlFlow::Continue(()))
             },
         )
         .expect("scan");
         assert_eq!(visited, [0, 1, 2, 3]);
-        assert_eq!(searched.into_inner(), 6);
+        assert!((4..=6).contains(&searched.into_inner()));
     }
 
     #[test]
@@ -579,10 +720,8 @@ mod tests {
                     Ok(identifier.most_significant_bits)
                 }
             },
-            |window| {
-                for identifier in window {
-                    visited.push(identifier?);
-                }
+            |identifier| {
+                visited.push(identifier?);
                 Ok(ControlFlow::Continue(()))
             },
         )

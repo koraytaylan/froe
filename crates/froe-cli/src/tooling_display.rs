@@ -19,8 +19,8 @@ use froe::tooling::digest::{
     DigestReport, DigestSummary, compare_repository_digest, digest_repository_excluding,
 };
 use froe::tooling::history::{HistoryRoot, visit_node_history_with_diagnostics};
-use froe::tooling::search::SearchQuery;
-use froe::tooling::{BinaryCheck, dump_segment, search_nodes_visiting};
+use froe::tooling::search::{SearchQuery, search_nodes_visiting_with_limit};
+use froe::tooling::{BinaryCheck, dump_segment};
 
 use froe_export::json::append_json_values;
 
@@ -739,9 +739,10 @@ pub(crate) fn print_search(
     // printing the first. Printing as they are found also means the operator
     // sees results during the scan rather than after it.
     let mut found = 0usize;
-    let unreadable_nodes = search_nodes_visiting(
+    let unreadable_nodes = search_nodes_visiting_with_limit(
         repository,
         &query,
+        limit,
         &mut reporter.clone(),
         &mut |node_match| {
             found += 1;
@@ -751,11 +752,7 @@ pub(crate) fn print_search(
                     node_match.record, node_match.stable_identifier
                 );
             });
-            if limit != 0 && found >= limit {
-                std::ops::ControlFlow::Break(())
-            } else {
-                std::ops::ControlFlow::Continue(())
-            }
+            std::ops::ControlFlow::Continue(())
         },
     )?;
     reporter.finish();
