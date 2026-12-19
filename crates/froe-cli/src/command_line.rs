@@ -9,13 +9,14 @@ use super::{Parser, PathBuf, ProgressWhen, Subcommand};
     version,
     about = "Tooling for Apache Jackrabbit Oak segment-tar (TarMK) repositories",
     long_about = "Tooling for Apache Jackrabbit Oak segment-tar (TarMK) repositories, the storage \
-                  format of Apache Jackrabbit Oak and Adobe Experience Manager. Inspection and \
-                  export commands are read-only and safe against a live repository (archives \
-                  are memory-mapped under the store's never-modify-in-place file protocol, the \
-                  same reliance a running Oak instance has); the compact, backup, restore, \
-                  recover-journal, and checkpoint commands modify the store and must be run \
-                  against a stopped repository. `compact` is the one maintenance command: it \
-                  compacts and reclaims in a single run, and `--dry-run` previews it read-only. If repo.lock is absent, every mutating command \
+                  format of Apache Jackrabbit Oak and Adobe Experience Manager.\n\n\
+                  Inspection and export can read a live repository. Export, digest and index dump \
+                  can write separate output files. Backup and restore read the source and modify \
+                  the target.\n\n\
+                  Stop the repository before modifying it with apply, set, remove, move, copy, \
+                  compact, recover-journal, checkpoint mutations, index reindex or index import. \
+                  Stop the target before backup or restore. Where available, --dry-run previews \
+                  the operation without publishing changes. If repo.lock is absent, every mutating command \
                   requires same-directory hard-link and durable directory-fsync support to publish \
                   that lock safely."
 )]
@@ -181,7 +182,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
     },
-    /// Set one property (a one-line `apply`).
+    /// Set one property on a stopped repository (a one-line `apply`).
     Set {
         /// The segment store directory.
         repository: PathBuf,
@@ -203,7 +204,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
     },
-    /// Remove a node and its subtree, or with PATH/@NAME one property.
+    /// Remove a subtree or PATH/@NAME property from a stopped repository.
     Remove {
         /// The segment store directory.
         repository: PathBuf,
@@ -212,7 +213,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
     },
-    /// Move (or rename) a node, keeping its identifiers.
+    /// Move or rename a node on a stopped repository, keeping its identifiers.
     Move {
         /// The segment store directory.
         repository: PathBuf,
@@ -223,7 +224,7 @@ pub(crate) enum Command {
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
     },
-    /// Copy a subtree as JCR's workspace copy does: fresh identifiers,
+    /// Copy a subtree on a stopped repository with fresh identifiers and
     /// references inside the copy remapped.
     Copy {
         /// The segment store directory.
@@ -656,7 +657,7 @@ pub(crate) enum Command {
         #[command(subcommand)]
         action: CheckpointAction,
     },
-    /// Inspect Oak's indexes (read-only).
+    /// Inspect or dump indexes. Reindex and import modify a stopped repository.
     Index {
         #[command(subcommand)]
         action: index::IndexAction,

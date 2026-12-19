@@ -448,3 +448,30 @@ pub(crate) fn summary_sanitizes_hostile_repository_path() {
     assert!(stdout.contains(r"\u{1b}"), "{stdout}");
     assert!(stdout.contains(r"\u{202e}"), "{stdout}");
 }
+
+#[test]
+pub(crate) fn mixed_command_groups_identify_offline_writes() {
+    for args in [vec!["--help"], vec!["index", "--help"]] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            help.contains("Reindex and import modify a stopped repository"),
+            "{help}"
+        );
+        if args.len() == 1 {
+            assert!(help.contains("apply, set, remove, move, copy"), "{help}");
+            assert!(
+                help.contains("list is read-only; the rest modify"),
+                "{help}"
+            );
+            assert!(
+                help.contains("Stop the target before backup or restore"),
+                "{help}"
+            );
+        }
+    }
+}
