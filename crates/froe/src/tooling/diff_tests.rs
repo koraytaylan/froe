@@ -365,20 +365,20 @@ fn entries_of_one_name_pair_by_record_then_in_order() {
     let store = writer.finish().unwrap();
     let before = NodeState::new(&store, before);
     let after = NodeState::new(&store, after);
-    let (skipped, pairs) = child_pairs_to_visit(&before, &after, "", false, None).unwrap();
+    let (skipped, pairs) = child_pairs_to_visit(&before, &after, 0, false, None).unwrap();
     assert_eq!(skipped, 2);
     assert!(matches!(
         pairs.unwrap().as_slice(),
-        [DiffWork::Visit { before: Some(node), after: None, path, .. }]
-            if node.record_identifier() == dropped_node && path == "/a"
+        [DiffWork::Visit { before: Some(node), after: None, child: Some((0, name)), .. }]
+            if node.record_identifier() == dropped_node && name == "a"
     ));
     assert!(
-        child_pairs_to_visit(&before, &after, "", true, None)
+        child_pairs_to_visit(&before, &after, 0, true, None)
             .unwrap()
             .1
             .is_none()
     );
-    let (skipped, pairs) = child_pairs_to_visit(&before, &before, "", true, None).unwrap();
+    let (skipped, pairs) = child_pairs_to_visit(&before, &before, 0, true, None).unwrap();
     assert_eq!(skipped, 3);
     assert!(pairs.unwrap().is_empty());
 }
@@ -404,11 +404,11 @@ fn a_sparse_change_schedules_only_the_different_child_but_charges_all_pairs() {
     let store = writer.finish().unwrap();
     let before = NodeState::new(&store, old);
     let after = NodeState::new(&store, new);
-    let (skipped, pairs) = child_pairs_to_visit(&before, &after, "/folder", true, None).unwrap();
+    let (skipped, pairs) = child_pairs_to_visit(&before, &after, 30_000, true, None).unwrap();
     assert_eq!(skipped, 4095);
     assert!(matches!(
         pairs.unwrap().as_slice(),
-        [DiffWork::Visit { path, .. }] if path == "/folder/item45"
+        [DiffWork::Visit { child: Some((30_000, name)), .. }] if name == "item45"
     ));
     let mut visits = MAXIMUM_DIFF_VISITS - 100;
     let mut observer = crate::progress::DiscardedProgress;
@@ -613,5 +613,25 @@ fn diff_revisions_rejects_symlinked_archive_and_journal() {
     assert!(
         matches!(journal_err, crate::error::Error::InvalidFormat { .. }),
         "expected InvalidFormat, got {journal_err:?}"
+    );
+}
+
+#[test]
+fn sibling_paths_restore_the_scoped_prefix_after_visits_and_removals() {
+    let directory = TestDirectory::new("sibling-prefix");
+    let before = write_revision(&directory.path, "old", &["a", "b", "kept"]);
+    let after = write_revision(&directory.path, "new", &["kept", "longer", "c"]);
+    let mut paths: Vec<_> = diff_revisions(&directory.path, &before, &after, "/content")
+        .unwrap()
+        .into_iter()
+        .filter_map(|difference| match difference {
+            NodeDifference::NodeAdded { path } | NodeDifference::NodeRemoved { path } => Some(path),
+            NodeDifference::PropertyChanged { .. } => None,
+        })
+        .collect();
+    paths.sort();
+    assert_eq!(
+        paths,
+        ["/content/a", "/content/b", "/content/c", "/content/longer"]
     );
 }

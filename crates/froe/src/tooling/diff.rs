@@ -495,7 +495,9 @@ enum DiffWork<'provider> {
     Visit {
         before: Option<NodeState<'provider>>,
         after: Option<NodeState<'provider>>,
-        path: String,
+        // Siblings share the path buffer. Keep just the suffix and the
+        // boundary to restore after visiting an earlier sibling's subtree.
+        child: Option<(usize, String)>,
         remaining_depth: Option<usize>,
     },
     /// The pair's subtree finished; take it off the ancestor set.
@@ -537,10 +539,11 @@ fn diff_nodes<'provider>(
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
     let mut ancestors: std::collections::HashSet<PairOnPath> = std::collections::HashSet::new();
+    let mut path = scope.path.to_owned();
     let mut stack = vec![DiffWork::Visit {
         before: before.copied(),
         after: after.copied(),
-        path: scope.path.to_owned(),
+        child: None,
         remaining_depth: scope.depth_limit,
     }];
 
@@ -548,7 +551,7 @@ fn diff_nodes<'provider>(
         if matches!(visitor, DiffVisitor::Stopped) {
             break;
         }
-        let (before, after, path, remaining_depth) = match work {
+        let (before, after, remaining_depth) = match work {
             DiffWork::Leave(pair) => {
                 ancestors.remove(&pair);
                 continue;
@@ -556,9 +559,16 @@ fn diff_nodes<'provider>(
             DiffWork::Visit {
                 before,
                 after,
-                path,
+                child,
                 remaining_depth,
-            } => (before, after, path, remaining_depth),
+            } => {
+                if let Some((parent_len, name)) = child {
+                    path.truncate(parent_len);
+                    path.push('/');
+                    path.push_str(&name);
+                }
+                (before, after, remaining_depth)
+            }
         };
         count_visits(visits, 1, observer)?;
         match (before, after) {
@@ -607,7 +617,7 @@ fn diff_nodes<'provider>(
                 let (skipped, children) = child_pairs_to_visit(
                     &before_node,
                     &after_node,
-                    &path,
+                    path.len(),
                     matches!(visitor, DiffVisitor::Paths(_)),
                     remaining_depth.map(|depth| depth - 1),
                 )?;
@@ -712,7 +722,7 @@ fn pair_children<'a, 'p>(
 fn child_pairs_to_visit<'provider>(
     before: &NodeState<'provider>,
     after: &NodeState<'provider>,
-    path: &str,
+    parent_len: usize,
     require_unique_paths: bool,
     remaining_depth: Option<usize>,
 ) -> Result<(usize, Option<Vec<DiffWork<'provider>>>)> {
@@ -755,7 +765,7 @@ fn child_pairs_to_visit<'provider>(
             pairs.push(DiffWork::Visit {
                 before,
                 after: Some(*after_child),
-                path: format!("{path}/{name}"),
+                child: Some((parent_len, name.clone())),
                 remaining_depth,
             });
         }
@@ -768,7 +778,7 @@ fn child_pairs_to_visit<'provider>(
             pairs.push(DiffWork::Visit {
                 before: Some(*before_child),
                 after: None,
-                path: format!("{path}/{name}"),
+                child: Some((parent_len, name.clone())),
                 remaining_depth,
             });
         }
