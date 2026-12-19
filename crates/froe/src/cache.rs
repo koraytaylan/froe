@@ -11,11 +11,12 @@
 //! on one repository is a multi-gigabyte cap on another. The budget here is
 //! in bytes, and each cached type reports its own approximate weight.
 
+use std::borrow::Borrow;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::Arc;
 
-/// Approximate resident cost of one cached value, in bytes.
+/// Approximate resident cost of one cached value or shared key, in bytes.
 ///
 /// Approximate is sufficient and deliberate: the number decides when to
 /// evict, not what is correct. Implementations account for the heap a value
@@ -26,10 +27,10 @@ pub(crate) trait CacheWeight {
     fn cache_weight(&self) -> usize;
 }
 
-/// Per-entry overhead charged on top of the value's own weight: the key, the
-/// map slot, and the eviction-order entry. Without it a cache of very small
-/// values would be budgeted at a fraction of what it actually occupies.
-const ENTRY_OVERHEAD_BYTES: usize = 64;
+/// Estimated inline cost of a map slot and eviction-order entry, including
+/// both copies of an inline key or both handles to a shared key. A shared
+/// key's allocation, including reference counts, is charged separately.
+pub(crate) const ENTRY_OVERHEAD_BYTES: usize = 64;
 
 /// A cache with a byte ceiling, evicting in insertion order.
 ///
@@ -45,10 +46,10 @@ pub(crate) struct BoundedCache<Key, Value> {
 }
 
 impl<Key: Eq + Hash + Clone, Value: Clone + CacheWeight> BoundedCache<Key, Value> {
-    /// A cache holding at most `budget_bytes` of values.
+    /// A cache holding at most `budget_bytes` of keys, values and overhead.
     ///
     /// A zero budget is a valid choice and disables caching entirely: every
-    /// insert is immediately evicted, every lookup misses, and the derived
+    /// insert is skipped, every lookup misses, and the derived
     /// value is recomputed from the mapping. That is the configuration a
     /// memory-constrained host wants, and it must not be a special case.
     pub(crate) fn new(budget_bytes: usize) -> Self {
@@ -60,34 +61,49 @@ impl<Key: Eq + Hash + Clone, Value: Clone + CacheWeight> BoundedCache<Key, Value
         }
     }
 
-    pub(crate) fn get(&self, key: &Key) -> Option<Value> {
+    pub(crate) fn get<Query: Eq + Hash + ?Sized>(&self, key: &Query) -> Option<Value>
+    where
+        Key: Borrow<Query>,
+    {
         self.entries.get(key).map(|(value, _)| value.clone())
     }
 
-    pub(crate) fn insert(&mut self, key: Key, value: Value) {
-        let weight = value.cache_weight().saturating_add(ENTRY_OVERHEAD_BYTES);
-        // Re-inserting a key already present replaces it rather than
-        // double-counting its weight; the eviction queue already names it.
-        if let Some((existing, existing_weight)) = self.entries.get_mut(&key) {
-            self.used_bytes = self.used_bytes.saturating_sub(*existing_weight);
-            *existing = value;
-            *existing_weight = weight;
-            self.used_bytes = self.used_bytes.saturating_add(weight);
-        } else {
-            self.entries.insert(key.clone(), (value, weight));
-            self.insertion_order.push_back(key);
-            self.used_bytes = self.used_bytes.saturating_add(weight);
-        }
-        self.evict_to_budget();
+    /// Inline keys fit in the per-entry allowance. Requiring Copy prevents
+    /// a heap-owning key from silently duplicating its payload in the FIFO.
+    pub(crate) fn insert(&mut self, key: Key, value: Value)
+    where
+        Key: Copy,
+    {
+        self.insert_weighted(key, value, |_| 0);
     }
 
-    /// Evicts until the budget holds, which for a value bigger than the
-    /// whole budget means evicting the value itself: the ceiling is honoured
-    /// exactly rather than being exceeded by one outsized entry. Nothing is
-    /// lost by that — the caller already holds the value it inserted, and a
-    /// later lookup simply re-derives it. The empty check is a termination
-    /// guard, not a policy.
-    fn evict_to_budget(&mut self) {
+    fn insert_weighted(&mut self, key: Key, value: Value, key_bytes: impl FnOnce(&Key) -> usize) {
+        use std::collections::hash_map::Entry;
+
+        let entry = self.entries.entry(key);
+        // An occupied entry keeps the original key, whose capacities may
+        // differ from the incoming key even though the two compare equal.
+        let Some(weight) = key_bytes(entry.key())
+            .checked_add(value.cache_weight())
+            .and_then(|bytes| bytes.checked_add(ENTRY_OVERHEAD_BYTES))
+        else {
+            return;
+        };
+        // A miss too large to retain must not flush the useful working set.
+        if weight > self.budget_bytes {
+            return;
+        }
+        match entry {
+            Entry::Occupied(mut occupied) => {
+                let (_, previous_weight) = occupied.insert((value, weight));
+                self.used_bytes -= previous_weight;
+            }
+            Entry::Vacant(vacant) => {
+                self.insertion_order.push_back(vacant.key().clone());
+                vacant.insert((value, weight));
+            }
+        }
+        self.used_bytes = self.used_bytes.saturating_add(weight);
         while self.used_bytes > self.budget_bytes {
             let Some(oldest) = self.insertion_order.pop_front() else {
                 break;
@@ -122,6 +138,20 @@ impl<Key: Eq + Hash + Clone, Value: Clone + CacheWeight> BoundedCache<Key, Value
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
+    }
+}
+
+impl<Key: Eq + Hash + CacheWeight + ?Sized, Value: Clone + CacheWeight>
+    BoundedCache<Arc<Key>, Value>
+{
+    /// Share one allocation between the map and FIFO, including for byte
+    /// slices whose contents can be looked up by borrowing the input.
+    pub(crate) fn insert_shared(&mut self, key: Arc<Key>, value: Value) {
+        self.insert_weighted(key, value, |key| {
+            key.as_ref()
+                .cache_weight()
+                .saturating_add(2 * size_of::<usize>())
+        });
     }
 }
 
@@ -189,14 +219,9 @@ impl CacheWeight for crate::content::template::CachedTemplate {
     }
 }
 
-/// A record identifier value in a writer dedup cache is fixed-size; the key
-/// carries the weight, and `BoundedCache` charges its per-entry overhead.
-/// (`RecordIdentifier` already implements `CacheWeight` above.)
-///
-/// A key of raw bytes: the vector's contents are the cost.
-impl CacheWeight for Vec<u8> {
+impl CacheWeight for [u8] {
     fn cache_weight(&self) -> usize {
-        std::mem::size_of::<Self>().saturating_add(self.len())
+        self.len()
     }
 }
 
@@ -412,6 +437,37 @@ mod tests {
             assert!(cache.get(&key).is_some(), "entry {key} must survive");
         }
         assert!(cache.used_bytes() <= 3 * (100 + 64));
+    }
+
+    #[test]
+    fn the_map_and_fifo_share_one_key_until_eviction_or_clear() {
+        let mut cache = BoundedCache::new(ENTRY_OVERHEAD_BYTES + 2 * size_of::<usize>() + 4);
+        let first: Arc<[u8]> = Arc::from(b"one".as_slice());
+        cache.insert_shared(Arc::clone(&first), Weighed(0));
+        assert_eq!(Arc::strong_count(&first), 3);
+        cache.insert_shared(Arc::from(b"one".as_slice()), Weighed(1));
+        assert_eq!(cache.get(b"one".as_slice()).expect("replaced").0, 1);
+        assert_eq!(cache.used_bytes(), cache.budget_bytes);
+        assert_eq!(Arc::strong_count(&first), 3);
+
+        let second: Arc<[u8]> = Arc::from(b"two".as_slice());
+        cache.insert_shared(Arc::clone(&second), Weighed(1));
+        assert_eq!(Arc::strong_count(&first), 1);
+        assert_eq!(cache.len(), 1);
+        cache.clear();
+        assert_eq!(Arc::strong_count(&second), 1);
+        assert_eq!(cache.used_bytes(), 0);
+    }
+
+    #[test]
+    fn an_oversized_entry_leaves_resident_entries_intact() {
+        let mut cache = BoundedCache::new(ENTRY_OVERHEAD_BYTES + 1);
+        cache.insert(0, Weighed(1));
+        cache.insert(1, Weighed(2));
+        cache.insert(2, Weighed(usize::MAX));
+        assert_eq!(cache.get(&0).expect("resident").0, 1);
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache.used_bytes(), ENTRY_OVERHEAD_BYTES + 1);
     }
 
     #[test]

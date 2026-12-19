@@ -463,7 +463,7 @@ pub(crate) fn load_through_cache<Key, Value>(
     load: impl FnOnce() -> Result<Value>,
 ) -> Result<Value>
 where
-    Key: Clone + Eq + std::hash::Hash,
+    Key: Copy + Eq + std::hash::Hash,
     Value: Clone + CacheWeight,
 {
     if let Some(cached) = cache
@@ -477,7 +477,7 @@ where
     cache
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(key.clone(), value.clone());
+        .insert(*key, value.clone());
     Ok(value)
 }
 

@@ -58,11 +58,11 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         if bytes.len() > MAXIMUM_DEDUPLICATED_VALUE_BYTES {
             return self.write_value_bytes(bytes);
         }
-        if let Some(existing) = self.value_cache.get(&bytes.to_vec()) {
+        if let Some(existing) = self.value_cache.get(bytes) {
             return Ok(existing);
         }
         let written = self.write_value_bytes(bytes)?;
-        self.value_cache.insert(bytes.to_vec(), written);
+        self.value_cache.insert_shared(bytes.into(), written);
         Ok(written)
     }
 
@@ -343,6 +343,49 @@ mod tests {
     use crate::content::value::{BinaryValue, read_binary_value, read_string};
     use crate::segment::record::RecordIdentifier;
     use crate::writer::record_writer::test_support::new_writer;
+
+    #[test]
+    fn only_strings_up_to_1024_bytes_reuse_their_records() {
+        let mut writer = new_writer();
+        let at_limit = "é".repeat(512);
+        let over_limit = format!("{at_limit}!");
+        let cached = writer.write_string(&at_limit).expect("1024 bytes");
+        let charge = writer.value_cache.used_bytes();
+        let first = writer.write_string(&over_limit).expect("1025 bytes");
+        let second = writer.write_string(&over_limit).expect("repeat");
+        assert_ne!(first, second);
+        assert_eq!(writer.value_cache.used_bytes(), charge);
+        assert_eq!(writer.write_string(&at_limit).expect("repeat"), cached);
+
+        let store = writer.finish().expect("finish");
+        assert_eq!(read_string(&store, cached).expect("cached"), at_limit);
+        for identifier in [first, second] {
+            assert_eq!(
+                read_string(&store, identifier).expect("uncached"),
+                over_limit
+            );
+        }
+    }
+
+    #[test]
+    fn string_bytes_decide_admission_and_eviction_at_the_cache_budget() {
+        let mut writer = new_writer();
+        let budget = crate::cache::ENTRY_OVERHEAD_BYTES
+            + size_of::<RecordIdentifier>()
+            + 2 * size_of::<usize>()
+            + 1000;
+        writer.value_cache = crate::cache::BoundedCache::new(budget);
+        let text = "x".repeat(1000);
+        let first = writer.write_string(&text).expect("fits exactly");
+        assert_eq!(writer.value_cache.used_bytes(), budget);
+
+        let oversized = format!("{text}!");
+        writer.write_string(&oversized).expect("one byte over");
+        assert_eq!(writer.write_string(&text).expect("still cached"), first);
+        writer.write_string("y").expect("evicts the first entry");
+        assert_ne!(writer.write_string(&text).expect("rewritten"), first);
+        assert_eq!(writer.value_cache.used_bytes(), budget);
+    }
 
     #[test]
     fn strings_round_trip_at_every_size_class() {

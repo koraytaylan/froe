@@ -19,6 +19,8 @@
 //!   reader in [`crate::content`] parses, which the round-trip tests
 //!   assert.
 
+use std::sync::Arc;
+
 use crate::cache::BoundedCache;
 use crate::content::property::PropertyType;
 use crate::error::{Error, Result};
@@ -70,9 +72,9 @@ pub struct RecordWriter<Sink: SegmentSink> {
     /// the added reference before it commits, rolling the segment when the
     /// table is full. A miss simply writes the record again, so any budget
     /// including zero stays correct.
-    pub(crate) value_cache: BoundedCache<Vec<u8>, RecordIdentifier>,
+    pub(crate) value_cache: BoundedCache<Arc<[u8]>, RecordIdentifier>,
     /// Template records already written by this writer, keyed by shape.
-    pub(crate) template_cache: BoundedCache<TemplateKey, RecordIdentifier>,
+    pub(crate) template_cache: BoundedCache<Arc<TemplateKey>, RecordIdentifier>,
     /// Whether each new data segment must order after the one before it
     /// (`SegmentId.compareTo`), so records order as they are written:
     /// set by [`Self::order_segments_after`].

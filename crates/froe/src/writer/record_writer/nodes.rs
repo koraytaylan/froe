@@ -65,13 +65,38 @@ pub enum ChildNodesToWrite {
 /// Two nodes share a template when their primary type, mixins, child-node
 /// arity and property slots agree; the property *values* differ per node and
 /// are not part of it.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(PartialEq, Eq, Hash)]
 pub(crate) struct TemplateKey {
     pub(crate) primary_type: Option<String>,
     pub(crate) mixin_types: Option<Vec<String>>,
     pub(crate) child_arity: u8,
     pub(crate) single_child_name: Option<String>,
     pub(crate) properties: Vec<(String, u8)>,
+}
+
+impl crate::cache::CacheWeight for TemplateKey {
+    fn cache_weight(&self) -> usize {
+        // The shared allocation holds the struct. Both vectors also own
+        // slot arrays, and every string owns its own byte buffer.
+        let mut bytes = size_of::<Self>()
+            .saturating_add(self.primary_type.as_ref().map_or(0, String::capacity))
+            .saturating_add(self.single_child_name.as_ref().map_or(0, String::capacity));
+        if let Some(mixins) = &self.mixin_types {
+            bytes = bytes.saturating_add(mixins.capacity().saturating_mul(size_of::<String>()));
+            for mixin in mixins {
+                bytes = bytes.saturating_add(mixin.capacity());
+            }
+        }
+        bytes = bytes.saturating_add(
+            self.properties
+                .capacity()
+                .saturating_mul(size_of::<(String, u8)>()),
+        );
+        for (name, _) in &self.properties {
+            bytes = bytes.saturating_add(name.capacity());
+        }
+        bytes
+    }
 }
 
 impl TemplateKey {
@@ -220,7 +245,7 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         }
         let written =
             self.write_template_record(primary_type, mixin_types, child_nodes, properties)?;
-        self.template_cache.insert(key, written);
+        self.template_cache.insert_shared(key.into(), written);
         Ok(written)
     }
 
@@ -485,6 +510,55 @@ mod tests {
     use crate::content::node::{NodeState, PropertyValues};
     use crate::content::property::{PropertyType, PropertyValue};
     use crate::writer::record_writer::test_support::new_writer;
+
+    #[test]
+    fn template_budget_counts_all_names_and_both_slot_arrays() {
+        let mut writer = new_writer();
+        let child = writer
+            .write_node(None, &[], &ChildNodesToWrite::Zero, &[])
+            .expect("child");
+        let children = ChildNodesToWrite::One {
+            name: "child".to_owned(),
+            node: child,
+        };
+        let mixins = ["mix:a".to_owned(), "mix:b".to_owned()];
+        let properties = [PropertyToWrite {
+            name: "p".repeat(2048),
+            property_type: PropertyType::String,
+            values: PropertyValuesToWrite::Single(writer.write_string("value").expect("value")),
+        }];
+        let budget = crate::cache::ENTRY_OVERHEAD_BYTES
+            + size_of::<super::RecordIdentifier>()
+            + 2 * size_of::<usize>()
+            + size_of::<super::TemplateKey>()
+            + size_of_val(&mixins)
+            + size_of::<(String, u8)>()
+            + "type".len()
+            + "mix:a".len()
+            + "mix:b".len()
+            + "child".len()
+            + 2048;
+        writer.template_cache = crate::cache::BoundedCache::new(budget);
+        let mut write = |primary| {
+            writer
+                .write_template(Some(primary), &mixins, &children, &properties)
+                .expect("template")
+        };
+        let first = write("type");
+        let oversized = write("type!");
+        assert_ne!(write("type!"), oversized, "one byte over budget");
+        assert_eq!(write("type"), first, "still cached");
+        write("next");
+        let rewritten = write("type");
+        assert_ne!(rewritten, first, "only one shape fits");
+        assert_eq!(writer.template_cache.used_bytes(), budget);
+
+        let store = writer.finish().expect("finish");
+        let read =
+            |identifier| crate::content::template::read_template(&store, identifier).expect("read");
+        assert_eq!(read(first), read(rewritten));
+        assert_eq!(read(oversized).primary_type.as_deref(), Some("type!"));
+    }
 
     #[test]
     fn nodes_round_trip_with_properties_and_children() {
