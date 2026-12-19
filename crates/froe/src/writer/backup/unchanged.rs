@@ -11,17 +11,18 @@ use super::{
     Error, HashSet, NodeState, ProgressObserver, Repository, Result, SegmentProvider, Step,
     WorkUnit, source_head_generation,
 };
-use crate::content::list::uncounted_list_entries;
 use crate::content::map::canonical;
-use crate::content::node::PropertyValues;
-use crate::content::property::{PropertyValue, read_property_value};
 use crate::content::template::{ChildNodeArity, Template};
-use crate::content::value::{BinaryValue, read_binary_stream};
 use crate::packed_records::SegmentInterner;
 use crate::progress::{count, observe};
 use crate::segment::RecordIdentifier;
 use crate::writer::compaction::{COPIED_NODE_REPORT_STRIDE, RewrittenNodes};
 use crate::writer::store_writer::certify_active_archive;
+
+mod properties;
+#[cfg(test)]
+mod property_tests;
+use properties::VerifiedValues;
 
 /// Called with the destination lock held. Never accept a reader's
 /// fallback to an older head.
@@ -110,6 +111,7 @@ fn equal_trees(
     target: &Repository,
     observer: &mut dyn ProgressObserver,
 ) -> Result<bool> {
+    let mut verified_values = VerifiedValues::new();
     let mut segments = SegmentInterner::new();
     let mut verified = RewrittenNodes::new();
     let mut ancestors = HashSet::new();
@@ -148,16 +150,20 @@ fn equal_trees(
         let copy = target.node(segments.unpack(copy));
         let original_template = original.template()?;
         let copy_template = copy.template()?;
-        if !equal_node(original, copy, &original_template, &copy_template)?
-            || !queue_children(
-                original,
-                copy,
-                &original_template.child_arity,
-                &copy_template.child_arity,
-                &mut segments,
-                &mut pending,
-            )?
-        {
+        if !equal_node(
+            original,
+            copy,
+            &original_template,
+            &copy_template,
+            &mut verified_values,
+        )? || !queue_children(
+            original,
+            copy,
+            &original_template.child_arity,
+            &copy_template.child_arity,
+            &mut segments,
+            &mut pending,
+        )? {
             return Ok(false);
         }
     }
@@ -262,6 +268,7 @@ fn equal_node(
     target: NodeState<'_>,
     original: &Template,
     copy: &Template,
+    verified: &mut VerifiedValues,
 ) -> Result<bool> {
     if source.stable_identifier_bytes()? != target.stable_identifier_bytes()?
         || original.primary_type != copy.primary_type
@@ -270,129 +277,7 @@ fn equal_node(
     {
         return Ok(false);
     }
-    if original.properties.is_empty() && copy.properties.is_empty() {
-        return Ok(true);
-    }
-    if original.properties == copy.properties
-        && original
-            .properties
-            .iter()
-            .all(|property| !property.is_multiple)
-    {
-        return equal_scalar_properties(source, target, original, copy);
-    }
-    // Compare stored properties separately from the template head,
-    // including ordinary properties named jcr:primaryType or jcr:mixinTypes.
-    let mut properties = source.stored_properties()?;
-    let mut copied = target.stored_properties()?;
-    if properties.len() != copied.len() {
-        return Ok(false);
-    }
-    properties.sort_by(|left, right| left.name.cmp(&right.name));
-    copied.sort_by(|left, right| left.name.cmp(&right.name));
-    for (property, other) in properties.iter().zip(&copied) {
-        if property.name != other.name || property.property_type != other.property_type {
-            return Ok(false);
-        }
-        let (values, others) = match (&property.values, &other.values) {
-            (PropertyValues::Single(value), PropertyValues::Single(other)) => {
-                (std::slice::from_ref(value), std::slice::from_ref(other))
-            }
-            (PropertyValues::Multiple(values), PropertyValues::Multiple(others))
-                if values.len() == others.len() =>
-            {
-                (values.as_slice(), others.as_slice())
-            }
-            _ => return Ok(false),
-        };
-        for (value, other) in values.iter().zip(others) {
-            if !equal_value(source, target, value, other)? {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
-/// The copier normally retains the property slot order. Compare scalar values
-/// directly from their lists, reusing the result for adjacent references to the
-/// same pair of records interpreted under the same property type.
-fn equal_scalar_properties(
-    source: NodeState<'_>,
-    target: NodeState<'_>,
-    original: &Template,
-    copy: &Template,
-) -> Result<bool> {
-    let size = count(original.properties.len());
-    let left = uncounted_list_entries(
-        source.provider(),
-        source.property_list_identifier(original)?,
-        size,
-    )?;
-    let right = uncounted_list_entries(
-        target.provider(),
-        target.property_list_identifier(copy)?,
-        size,
-    )?;
-    let mut previous = None;
-    for ((left, right), slot) in left.into_iter().zip(right).zip(&original.properties) {
-        let pair = (left, right, slot.property_type);
-        if previous == Some(pair) {
-            continue;
-        }
-        let value = read_property_value(source.provider(), left, slot.property_type)?;
-        let other = read_property_value(target.provider(), right, slot.property_type)?;
-        if !equal_value(source, target, &value, &other)? {
-            return Ok(false);
-        }
-        previous = Some(pair);
-    }
-    Ok(true)
-}
-
-fn equal_value(
-    source: NodeState<'_>,
-    target: NodeState<'_>,
-    value: &PropertyValue,
-    other: &PropertyValue,
-) -> Result<bool> {
-    match (value, other) {
-        // The writer preserves signed zero and canonicalizes NaNs.
-        (PropertyValue::Double(left), PropertyValue::Double(right)) => {
-            Ok(left.to_bits() == right.to_bits() || left.is_nan() && right.is_nan())
-        }
-        (
-            PropertyValue::Binary(BinaryValue::Inline {
-                record_identifier: left,
-                ..
-            }),
-            PropertyValue::Binary(BinaryValue::Inline {
-                record_identifier: right,
-                ..
-            }),
-        ) => {
-            // Even identical record or block identifiers in two stores
-            // can have different bytes. Never use a same-store shortcut.
-            let mut original = read_binary_stream(source.provider(), *left)?;
-            let mut copy = read_binary_stream(target.provider(), *right)?;
-            if original.len() != copy.len() {
-                return Ok(false);
-            }
-            let mut first = [0; 4096];
-            let mut second = [0; 4096];
-            loop {
-                let length = original.read_chunk(&mut first)?;
-                if copy.read_chunk(&mut second)? != length || first[..length] != second[..length] {
-                    return Ok(false);
-                }
-                if length == 0 {
-                    return Ok(true);
-                }
-            }
-        }
-        // External binaries carry the blob identifier only.
-        _ => Ok(value == other),
-    }
+    verified.properties_equal(source, target, original, copy)
 }
 
 #[cfg(test)]

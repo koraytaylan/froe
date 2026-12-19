@@ -600,30 +600,17 @@ impl<'provider> NodeState<'provider> {
         mut map: impl FnMut(RecordIdentifier) -> Result<(Value, usize)>,
     ) -> Result<Vec<Value>> {
         let counted = read_counted_list(self.provider, list)?;
-        let check = |bytes| check_property_budget(bytes, &property.name, self.record_identifier);
-        check((counted.size as usize).saturating_mul(size_of::<PropertyValue>()))?;
+        let mut budget = PropertyArrayBudget::new(*self, property, counted.size)?;
         let mut values = Vec::with_capacity((counted.size as usize).min(1 << 16));
         if let Some(body) = counted.body {
-            let mut materialized_bytes = 0usize;
             visit_uncounted_list_entries(
                 self.provider,
                 body,
                 u64::from(counted.size),
                 |element| {
-                    let stored = if property.property_type == PropertyType::Binary {
-                        0
-                    } else {
-                        usize::try_from(read_string_stored_length(self.provider, element)?)
-                            .unwrap_or(usize::MAX)
-                    };
-                    check(
-                        materialized_bytes
-                            .saturating_add(size_of::<PropertyValue>())
-                            .saturating_add(stored),
-                    )?;
+                    budget.check_stored_value(element)?;
                     let (value, bytes) = map(element)?;
-                    materialized_bytes = materialized_bytes.saturating_add(bytes);
-                    check(materialized_bytes)?;
+                    budget.charge_decoded_value(bytes)?;
                     values.push(value);
                     Ok(())
                 },
@@ -717,20 +704,60 @@ pub(crate) fn decoded_property_value_bytes(value: &PropertyValue) -> usize {
     })
 }
 
-fn check_property_budget(
-    projected: usize,
-    property_name: &str,
-    node: RecordIdentifier,
-) -> Result<()> {
-    if projected > MAX_PROPERTY_MATERIALIZED_BYTES {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "multi-valued property {property_name:?} on node {node} exceeds maximum \
-                 materialized size of {MAX_PROPERTY_MATERIALIZED_BYTES} bytes"
-            ),
-        });
+/// Mirrors property materialization limits during streaming copy and comparison.
+/// Every occurrence is charged, including references to an already decoded record.
+pub(crate) struct PropertyArrayBudget<'node, 'template> {
+    node: NodeState<'node>,
+    property: &'template PropertyTemplate,
+    decoded_bytes: usize,
+}
+
+impl<'node, 'template> PropertyArrayBudget<'node, 'template> {
+    pub(crate) fn new(
+        node: NodeState<'node>,
+        property: &'template PropertyTemplate,
+        size: u32,
+    ) -> Result<Self> {
+        let budget = Self {
+            node,
+            property,
+            decoded_bytes: 0,
+        };
+        budget.check((size as usize).saturating_mul(size_of::<PropertyValue>()))?;
+        Ok(budget)
     }
-    Ok(())
+
+    pub(crate) fn check_stored_value(&self, element: RecordIdentifier) -> Result<()> {
+        let stored = if self.property.property_type == PropertyType::Binary {
+            0
+        } else {
+            usize::try_from(read_string_stored_length(self.node.provider, element)?)
+                .unwrap_or(usize::MAX)
+        };
+        self.check(
+            self.decoded_bytes
+                .saturating_add(size_of::<PropertyValue>())
+                .saturating_add(stored),
+        )
+    }
+
+    pub(crate) fn charge_decoded_value(&mut self, bytes: usize) -> Result<()> {
+        self.decoded_bytes = self.decoded_bytes.saturating_add(bytes);
+        self.check(self.decoded_bytes)
+    }
+
+    fn check(&self, projected: usize) -> Result<()> {
+        if projected > MAX_PROPERTY_MATERIALIZED_BYTES {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "multi-valued property {:?} on node {} exceeds maximum \
+                     materialized size of {MAX_PROPERTY_MATERIALIZED_BYTES} bytes",
+                    self.property.name, self.node.record_identifier,
+                ),
+            });
+        }
+        Ok(())
+    }
 }
 
 impl std::fmt::Debug for NodeState<'_> {

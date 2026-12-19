@@ -109,45 +109,82 @@ pub(crate) fn visit_uncounted_list_entries(
     size: u64,
     mut visit: impl FnMut(RecordIdentifier) -> Result<()>,
 ) -> Result<()> {
-    validate_size(size)?;
-    let mut visited_buckets = HashSet::new();
-    visit_entries(
-        provider,
-        list_identifier,
-        size,
-        &mut visited_buckets,
-        &mut visit,
-    )
-}
-
-fn visit_entries(
-    provider: &dyn SegmentProvider,
-    list_identifier: RecordIdentifier,
-    size: u64,
-    visited_buckets: &mut HashSet<RecordIdentifier>,
-    visit: &mut impl FnMut(RecordIdentifier) -> Result<()>,
-) -> Result<()> {
-    if size == 0 {
-        return Ok(());
-    }
-    if size == 1 {
-        return visit(list_identifier);
-    }
-    if !visited_buckets.insert(list_identifier) {
-        return Err(Error::InvalidFormat {
-            details: format!("list bucket {list_identifier} appears more than once"),
-        });
-    }
-    let bucket_capacity = top_bucket_capacity(size);
-    let bucket_count = size.div_ceil(bucket_capacity);
-    let view = provider.segment(list_identifier.segment)?;
-    for bucket_index in 0..bucket_count {
-        let child =
-            view.read_record_identifier(list_identifier.record_number, 0, bucket_index as usize)?;
-        let child_size = (size - bucket_index * bucket_capacity).min(bucket_capacity);
-        visit_entries(provider, child, child_size, visited_buckets, visit)?;
+    let mut entries = ListEntries::new(provider, list_identifier, size)?;
+    while let Some(entry) = entries.next_entry()? {
+        visit(entry)?;
     }
     Ok(())
+}
+
+/// Resumable storage-order traversal, retaining one view per active bucket.
+/// Each walk tracks repeated buckets independently, including two walks being
+/// compared across stores whose identifiers happen to agree.
+pub(crate) struct ListEntries<'provider> {
+    provider: &'provider dyn SegmentProvider,
+    pending: Option<(RecordIdentifier, u64)>,
+    buckets: Vec<ListBucket<'provider>>,
+    visited_buckets: HashSet<RecordIdentifier>,
+}
+
+struct ListBucket<'provider> {
+    view: crate::segment::SegmentView<'provider>,
+    identifier: RecordIdentifier,
+    child_capacity: u64,
+    remaining: u64,
+    next_slot: usize,
+}
+
+impl<'provider> ListEntries<'provider> {
+    pub(crate) fn new(
+        provider: &'provider dyn SegmentProvider,
+        list: RecordIdentifier,
+        size: u64,
+    ) -> Result<Self> {
+        validate_size(size)?;
+        Ok(Self {
+            provider,
+            pending: (size > 0).then_some((list, size)),
+            buckets: Vec::new(),
+            visited_buckets: HashSet::new(),
+        })
+    }
+
+    pub(crate) fn next_entry(&mut self) -> Result<Option<RecordIdentifier>> {
+        loop {
+            if let Some((identifier, size)) = self.pending.take() {
+                if size == 1 {
+                    return Ok(Some(identifier));
+                }
+                if !self.visited_buckets.insert(identifier) {
+                    return Err(Error::InvalidFormat {
+                        details: format!("list bucket {identifier} appears more than once"),
+                    });
+                }
+                self.buckets.push(ListBucket {
+                    view: self.provider.segment(identifier.segment)?,
+                    identifier,
+                    child_capacity: top_bucket_capacity(size),
+                    remaining: size,
+                    next_slot: 0,
+                });
+            }
+            let Some(bucket) = self.buckets.last_mut() else {
+                return Ok(None);
+            };
+            let child = bucket.view.read_record_identifier(
+                bucket.identifier.record_number,
+                0,
+                bucket.next_slot,
+            )?;
+            let size = bucket.remaining.min(bucket.child_capacity);
+            bucket.remaining -= size;
+            bucket.next_slot += 1;
+            if bucket.remaining == 0 {
+                self.buckets.pop();
+            }
+            self.pending = Some((child, size));
+        }
+    }
 }
 
 /// A parsed counted list: the size prefix plus the optional body pointer.
