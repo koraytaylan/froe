@@ -9,6 +9,7 @@ use froe::writer::content_edit::{
     ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_snapshot_property,
 };
 use froe_export::json::append_json_values;
+use std::io::Write as _;
 use std::process::ExitCode;
 
 use crate::output::sanitize_terminal_text;
@@ -22,15 +23,21 @@ pub(crate) fn print_node(
     let Some(node) = repository.node_at_path(path)? else {
         return Ok(false);
     };
-    println!(
+    let mut output = std::io::stdout().lock();
+    writeln!(
+        output,
         "path              {}",
         sanitize_terminal_text(&normalized_path(path))
-    );
-    println!("record            {}", node.record_identifier());
-    println!("stable identifier {}", node.stable_identifier()?);
-    for property in node.properties()? {
-        println!(
-            "property          {} <{}{}> = {}",
+    )?;
+    writeln!(output, "record            {}", node.record_identifier())?;
+    writeln!(output, "stable identifier {}", node.stable_identifier()?)?;
+    let mut values = String::new();
+    node.visit_properties(|property| {
+        values.clear();
+        append_json_values(&mut values, &property.values);
+        writeln!(
+            output,
+            "property          {} <{}{}> = {values}",
             sanitize_terminal_text(&property.name),
             property.property_type.jcr_name(),
             if matches!(property.values, PropertyValues::Multiple(_)) {
@@ -38,19 +45,20 @@ pub(crate) fn print_node(
             } else {
                 ""
             },
-            render_values(&property.values),
-        );
-    }
+        )?;
+        Ok(())
+    })?;
     if limit == Some(0) {
         return Ok(true);
     }
     for entry in node.children()?.take(limit.unwrap_or(usize::MAX)) {
         let (name, child) = entry?;
-        println!(
+        writeln!(
+            output,
             "child             {}  {}",
             sanitize_terminal_text(&name),
             child.record_identifier()
-        );
+        )?;
     }
     Ok(true)
 }
@@ -120,13 +128,6 @@ pub(crate) fn print_tree(
         };
     }
     Ok(true)
-}
-
-/// Renders property values for terminal display, JSON-style.
-fn render_values(values: &PropertyValues) -> String {
-    let mut buffer = String::new();
-    append_json_values(&mut buffer, values);
-    buffer
 }
 
 /// Which state `froe get` reads.
