@@ -672,39 +672,18 @@ pub(crate) fn net_changes(
     head_after: RecordIdentifier,
     lists: &[&[ContentChange]],
 ) -> Result<Vec<ContentChange>> {
-    let mut scopes: BTreeMap<String, (ContentPath, ChangeScope)> = BTreeMap::new();
-    for change in lists.iter().flat_map(|list| list.iter()) {
-        scopes
-            .entry(change.path.as_str().to_owned())
-            .and_modify(|(_, scope)| {
-                if change.scope == ChangeScope::Subtree {
-                    *scope = ChangeScope::Subtree;
-                }
-            })
-            .or_insert_with(|| (change.path.clone(), change.scope));
-    }
-    let subtrees: Vec<ContentPath> = scopes
-        .values()
-        .filter(|(_, scope)| *scope == ChangeScope::Subtree)
-        .map(|(path, _)| path.clone())
-        .collect();
+    let scopes = merge_scopes(lists);
     let root_before = content_root(provider, head_before)?;
     let root_after = content_root(provider, head_after)?;
     let mut changes = Vec::new();
-    for (path, scope) in scopes.into_values() {
-        if subtrees
-            .iter()
-            .any(|subtree| *subtree != path && path.is_same_or_descendant_of(subtree))
-        {
-            continue;
-        }
-        let before = crate::writer::content_edit::snapshot::node_at(root_before, &path)?
+    for (path, scope) in unsubsumed_scopes(&scopes) {
+        let before = crate::writer::content_edit::snapshot::node_at(root_before, path)?
             .map(|node| node.record_identifier());
-        let after = crate::writer::content_edit::snapshot::node_at(root_after, &path)?
+        let after = crate::writer::content_edit::snapshot::node_at(root_after, path)?
             .map(|node| node.record_identifier());
         if before != after {
             changes.push(ContentChange {
-                path,
+                path: path.clone(),
                 before,
                 after,
                 scope,
@@ -712,6 +691,45 @@ pub(crate) fn net_changes(
         }
     }
     Ok(changes)
+}
+
+/// Merge repeated changes to the same path, preserving subtree scope
+/// even if a later commit only changed the node itself.
+fn merge_scopes<'a>(
+    lists: &[&'a [ContentChange]],
+) -> BTreeMap<&'a str, (&'a ContentPath, ChangeScope)> {
+    let mut scopes = BTreeMap::new();
+    for change in lists.iter().flat_map(|list| list.iter()) {
+        scopes
+            .entry(change.path.as_str())
+            .and_modify(|(_, scope)| {
+                if change.scope == ChangeScope::Subtree {
+                    *scope = ChangeScope::Subtree;
+                }
+            })
+            .or_insert((&change.path, change.scope));
+    }
+    scopes
+}
+
+/// Keep changes in path order, making at most one subtree lookup per
+/// strict ancestor. A string prefix alone cannot establish ancestry:
+/// `/a-b` sorts between `/a` and `/a/b` but belongs to neither subtree.
+fn unsubsumed_scopes<'a>(
+    scopes: &'a BTreeMap<&'a str, (&'a ContentPath, ChangeScope)>,
+) -> impl Iterator<Item = (&'a ContentPath, ChangeScope)> {
+    scopes.values().copied().filter(|(path, _)| {
+        !strict_ancestors(path)
+            .any(|ancestor| matches!(scopes.get(ancestor), Some((_, ChangeScope::Subtree))))
+    })
+}
+
+/// Borrow each strict ancestor from the path at its slash boundaries.
+fn strict_ancestors(path: &ContentPath) -> impl Iterator<Item = &str> {
+    let text = path.as_str();
+    text.match_indices('/')
+        .filter(move |_| !path.is_root())
+        .map(move |(offset, _)| &text[..offset.max(1)])
 }
 
 /// Writes `tree` with a writer of its own, finished before the result
@@ -750,4 +768,74 @@ fn absorb_index_report(batch: &mut IndexReport, later: IndexReport) {
     batch.skipped.dedup();
     batch.rebuilt.extend(later.rebuilt);
     batch.actions.extend(later.actions);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn change(path: &str, scope: ChangeScope) -> ContentChange {
+        ContentChange {
+            path: ContentPath::parse(path).unwrap(),
+            before: None,
+            after: None,
+            scope,
+        }
+    }
+
+    #[test]
+    fn subtree_scope_subsumes_only_strict_descendants_in_path_order() {
+        use ChangeScope::{Node, Subtree};
+
+        let first = [
+            change("/a/b", Subtree),
+            change("/a-b", Node),
+            change("/a", Node),
+            change("/a-b/child", Subtree),
+        ];
+        let second = [change("/a", Subtree), change("/a/b/c", Node)];
+        let third = [change("/", Node), change("/a", Node)];
+        let scopes = merge_scopes(&[&first, &second, &third]);
+        let retained: Vec<_> = unsubsumed_scopes(&scopes)
+            .map(|(path, scope)| (path.as_str(), scope))
+            .collect();
+        assert_eq!(
+            retained,
+            [
+                ("/", Node),
+                ("/a", Subtree),
+                ("/a-b", Node),
+                ("/a-b/child", Subtree)
+            ]
+        );
+    }
+
+    #[test]
+    fn root_subtree_subsumes_every_other_path() {
+        let changes = [
+            change("/a", ChangeScope::Subtree),
+            change("/", ChangeScope::Subtree),
+            change("/b/c", ChangeScope::Node),
+        ];
+        let scopes = merge_scopes(&[&changes]);
+        let retained: Vec<_> = unsubsumed_scopes(&scopes).collect();
+        assert_eq!(retained, [(&ContentPath::root(), ChangeScope::Subtree)]);
+    }
+
+    #[test]
+    fn sibling_subtrees_need_only_one_ancestor_lookup_each() {
+        let count = 10_000;
+        let changes: Vec<_> = (0..count)
+            .map(|number| change(&format!("/node-{number}"), ChangeScope::Subtree))
+            .collect();
+        let scopes = merge_scopes(&[&changes]);
+        assert_eq!(unsubsumed_scopes(&scopes).count(), count);
+        assert_eq!(
+            scopes
+                .values()
+                .map(|(path, _)| strict_ancestors(path).count())
+                .sum::<usize>(),
+            count
+        );
+    }
 }
