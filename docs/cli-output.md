@@ -100,9 +100,10 @@ to check the tree.
 `backup` and `restore` open the source once, before asking for confirmation.
 The prompt and completion line name the source revision. The copy uses that
 same snapshot even if the source journal advances while you decide.
-Both commands refuse an older head before opening or creating the target
-unless you pass `--allow-older-head`
-to accept the fallback. This is independent of the usual confirmation.
+Both commands require a complete, resolved source journal tip before
+opening or creating the target. A resolvable line with incomplete fields
+or a missing line terminator also requires `--allow-older-head`. A terminated
+historical two-field line is accepted. This is independent of the usual confirmation.
 For example, after verifying the older revision, a scripted restore can run
 `froe restore BACKUP TARGET --allow-older-head --yes`.
 
@@ -164,9 +165,9 @@ A closed output pipe can still end the process on Unix after publication.
 Inspect `froe checkpoints STORE` before retrying an interrupted command.
 
 The library's `backup` and `restore` functions and their progress variants
-refuse an older source head. To permit one, open
+require a complete, resolved source tip. To accept a different tip, open
 `froe::writer::backup::CopySource`, inspect the repository's
-`head_journal_entry()` and `head_requires_confirmation()`, and pass
+`head_journal_entry()` and `has_complete_journal_tip()`, and pass
 `SourceHeadPolicy::AllowOlder` to the corresponding copy method.
 `skipped_journal_entries()` counts parsed entries only. Check
 `has_unparsed_journal_tail()` for a trailing fragment without a space.

@@ -123,12 +123,20 @@ pub(crate) fn source_head_policy(allow_older_head: bool) -> SourceHeadPolicy {
 }
 
 fn permit_copy(snapshot: &CopySource, policy: SourceHeadPolicy, operation: &str) -> bool {
-    warn_if_older_head(snapshot.repository());
-    if policy == SourceHeadPolicy::RequireNewest
-        && snapshot.repository().head_requires_confirmation()
-    {
+    let repository = snapshot.repository();
+    if repository.has_complete_journal_tip() {
+        return true;
+    }
+    warn_if_older_head(repository);
+    if !repository.head_requires_confirmation() {
         eprintln!(
-            "froe: {operation} refused. Use --allow-older-head to accept this older revision."
+            "froe: warning: incomplete journal tip at revision {}",
+            repository.head_journal_entry().revision_text
+        );
+    }
+    if policy == SourceHeadPolicy::RequireNewest {
+        eprintln!(
+            "froe: {operation} refused. Use --allow-older-head to accept the selected revision."
         );
         return false;
     }

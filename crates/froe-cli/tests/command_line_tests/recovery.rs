@@ -165,6 +165,51 @@ fn a_revision_without_its_separator_is_a_torn_tail_even_if_its_record_exists() {
 }
 
 #[test]
+fn copying_a_resolved_but_incomplete_tip_requires_explicit_permission() {
+    let source = TestDirectory::new("copy-incomplete-source");
+    let parent = TestDirectory::new("copy-incomplete-target");
+    populate(&source.path);
+    let revision = froe::Repository::open(&source.path)
+        .unwrap()
+        .head_record_identifier();
+    let journal = source.path.join("journal.log");
+    for (operation, copy) in ["backup", "restore"]
+        .into_iter()
+        .zip([froe::backup, froe::restore])
+    {
+        let target = parent.path.join(operation);
+        let run = |flags: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(["--silent", operation, "--yes"])
+                .args(flags)
+                .arg(&source.path)
+                .arg(&target)
+                .output()
+                .unwrap()
+        };
+        for suffix in [" ro", " root 123", " root \n", " \n"] {
+            std::fs::write(&journal, format!("{revision}{suffix}")).unwrap();
+            let error = copy(&source.path, &target).unwrap_err();
+            assert!(error.to_string().contains("incomplete"), "{error}");
+            let refused = run(&[]);
+            let stderr = String::from_utf8_lossy(&refused.stderr);
+            assert!(!refused.status.success(), "{refused:?}");
+            assert!(stderr.contains("--allow-older-head"), "{stderr}");
+            assert!(!target.exists());
+        }
+        let accepted = run(&["--allow-older-head"]);
+        let stderr = String::from_utf8_lossy(&accepted.stderr);
+        assert!(accepted.status.success(), "{accepted:?}");
+        assert!(stderr.contains("incomplete journal tip"), "{stderr}");
+        assert!(stderr.contains(&revision.to_string()), "{stderr}");
+
+        std::fs::write(&journal, format!("{revision} root\r\n")).unwrap();
+        let historical = run(&[]);
+        assert!(historical.status.success(), "{historical:?}");
+    }
+}
+
+#[test]
 fn ordinary_mutation_plans_and_writes_refuse_a_fallback_head() {
     let directory = TestDirectory::new("unresolved-edit-base");
     let store = &directory.path;

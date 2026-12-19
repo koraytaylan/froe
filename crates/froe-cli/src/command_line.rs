@@ -625,8 +625,8 @@ pub(crate) enum Command {
         source: PathBuf,
         /// The target segment store directory (created if absent).
         target: PathBuf,
-        /// Permit copying an older revision when the source journal tip is
-        /// unreadable. Required even with --yes. Does not confirm the backup.
+        /// Permit copying the resolved revision when the source journal tip is
+        /// incomplete or unreadable. Required even with --yes. Does not confirm the backup.
         #[arg(long)]
         allow_older_head: bool,
         /// Proceed without the interactive confirmation.
@@ -642,8 +642,8 @@ pub(crate) enum Command {
         backup: PathBuf,
         /// The target segment store directory.
         target: PathBuf,
-        /// Allow restoring an older revision when newer journal entries cannot
-        /// be resolved. Required even with --yes. Does not confirm the restore.
+        /// Permit restoring the resolved revision when the backup journal tip is
+        /// incomplete or unreadable. Required even with --yes. Does not confirm the restore.
         #[arg(long)]
         allow_older_head: bool,
         /// Proceed without the interactive confirmation.

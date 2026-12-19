@@ -13,7 +13,10 @@ read-only. Both commands refuse a target that resolves to the source
 or any directory inside it, including through symbolic links. They also
 refuse paths that would create an intermediate directory inside the source.
 Any target prefix ending in `..` must already resolve before froe creates
-directories. See [older journal heads](cli-output.md#older-journal-heads) for
+directories. Before opening the target, both commands require a complete,
+resolved source journal tip. Use `--allow-older-head` to accept the
+reported revision after inspecting an incomplete tip or a fallback.
+See [older journal heads](cli-output.md#older-journal-heads) for
 the source selection and confirmation rules.
 
 ## Repeated property values

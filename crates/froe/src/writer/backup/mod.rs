@@ -52,9 +52,9 @@ pub(crate) use scan::*;
 /// overwriting the target's head with the copied super-root. The target
 /// must be outside the source repository and is created when absent.
 /// A verified match requires a complete destination journal tip and leaves
-/// the destination head, archives and journal untouched. Refuses a fallback
-/// to an older source journal entry.
-/// To inspect and accept one explicitly, use [`CopySource`].
+/// the destination head, archives and journal untouched. The source journal
+/// must end at a complete, resolved revision.
+/// To inspect and accept a different source tip explicitly, use [`CopySource`].
 pub fn backup(source_directory: &Path, target_directory: &Path) -> Result<()> {
     backup_with_progress(source_directory, target_directory, &mut DiscardedProgress)
 }
@@ -77,8 +77,8 @@ pub fn backup_with_progress(
 /// into `target_directory` and becomes the new head. The target's earlier
 /// revisions remain in the journal until later compaction reclaims them.
 /// The target must be outside the backup repository.
-/// Refuses a fallback to an older journal entry. To inspect and accept
-/// one explicitly, use [`CopySource`].
+/// Requires a complete, resolved source journal tip. To inspect and accept
+/// an incomplete or fallback head explicitly, use [`CopySource`].
 pub fn restore(backup_directory: &Path, target_directory: &Path) -> Result<()> {
     restore_with_progress(backup_directory, target_directory, &mut DiscardedProgress)
 }
@@ -100,10 +100,11 @@ pub fn restore_with_progress(
 /// Which source revision may replace the target's head.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceHeadPolicy {
-    /// Refuse before opening the target if an unresolved entry or a nonempty
-    /// line without a space follows the selected head.
+    /// For backup and restore, require a complete, resolved source journal
+    /// tip before opening the target.
     RequireNewest,
-    /// Accept the resolved head even when newer journal entries were skipped.
+    /// Accept the resolved head even when the tip is incomplete or newer
+    /// journal entries were skipped.
     AllowOlder,
 }
 
@@ -155,7 +156,7 @@ impl CopySource {
     }
 
     /// Inspect [`Repository::head_journal_entry`] and
-    /// [`Repository::head_requires_confirmation`] before deciding to copy.
+    /// [`Repository::has_complete_journal_tip`] before deciding to copy.
     /// A torn suffix can require confirmation even when the count of
     /// [`Repository::skipped_journal_entries`] is zero.
     #[must_use]
@@ -214,10 +215,10 @@ impl CopySource {
 
     fn lock_target(&self, target: &Path, policy: SourceHeadPolicy) -> Result<RepositoryLock> {
         let source = &self.repository;
-        if policy == SourceHeadPolicy::RequireNewest && source.head_requires_confirmation() {
+        if policy == SourceHeadPolicy::RequireNewest && !source.has_complete_journal_tip() {
             return Err(Error::InvalidFormat {
                 details: format!(
-                    "refusing to copy older source head {} (skipped journal entries: {}, unparsed journal tail: {})",
+                    "refusing to copy source head {} because the journal tip is unresolved or incomplete (skipped journal entries: {}, unparsed journal tail: {})",
                     source.head_journal_entry().revision_text,
                     source.skipped_journal_entries(),
                     source.has_unparsed_journal_tail()
