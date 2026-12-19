@@ -38,7 +38,7 @@ use crate::writer::index::lucene_import::prepared::PreparedLuceneImport;
 use crate::writer::record_writer::{
     PropertyToWrite, PropertyValuesToWrite, RecordWriter, SegmentSink,
 };
-use crate::writer::store_writer::WritableRepository;
+use crate::writer::store_writer::{WritableRepository, verify_publication};
 
 /// The step opened while index files are copied in.
 const COPY_STEP: &str = "copying index files";
@@ -178,10 +178,10 @@ pub(crate) fn apply_prepared(
     }
     let closed = store.close();
     let written = written?;
-    closed?;
-
-    probe(BEFORE_APPLIED_VERIFICATION)?;
-    verify_after_reopen(&prepared.directory, written.head_after, &written.records)?;
+    verify_publication(closed, head_before, written.head_after, || {
+        probe(BEFORE_APPLIED_VERIFICATION)?;
+        verify_after_reopen(&prepared.directory, written.head_after, &written.records)
+    })?;
 
     Ok(LuceneImportOutcome {
         indexes: written.indexes,

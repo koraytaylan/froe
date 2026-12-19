@@ -59,6 +59,64 @@ pub(crate) const SUBSTITUTE_MODE: &str = "substitute";
 
 pub(crate) const ABSENCE_MODE: &str = "absence";
 
+/// The final directory sync can fail even with the new journal line on disk.
+#[cfg(unix)]
+const CLOSE_BEFORE_DIRECTORY_SYNC: &str = "store.close-before-directory-sync";
+
+/// In the child, check the public error against a fresh read of the journal.
+/// The two late cutpoints both leave the new head visible, but only one
+/// follows a successful close.
+#[cfg(unix)]
+fn assert_publication_error(store: &std::path::Path, cutpoint: &str, error: &crate::Error) {
+    use crate::Error;
+
+    let message = error.to_string();
+    let (before, after) = if cutpoint == CLOSE_BEFORE_DIRECTORY_SYNC {
+        let Error::PublicationUncertain {
+            head_before,
+            candidate,
+            ..
+        } = error
+        else {
+            panic!("missing uncertain publication outcome for {error}");
+        };
+        assert!(message.contains("publication uncertain"), "{message}");
+        (*head_before, *candidate)
+    } else if cutpoint.ends_with(".before-applied-verification") {
+        let Error::CommittedButVerificationFailed {
+            head_before,
+            head_after,
+            ..
+        } = error
+        else {
+            panic!("missing committed outcome for {error}");
+        };
+        assert!(message.contains("committed head"), "{message}");
+        (*head_before, *head_after)
+    } else {
+        assert!(!matches!(
+            error,
+            Error::PublicationUncertain { .. } | Error::CommittedButVerificationFailed { .. }
+        ));
+        return;
+    };
+    let repository = crate::store::Repository::open(store).expect("reopen after publication");
+    assert_eq!(repository.head_record_identifier(), after);
+    assert_eq!(
+        repository.journal_entries()[1].record_identifier(),
+        Some(before)
+    );
+    assert_ne!(before, after);
+    for detail in [
+        &format!("{}:{}", before.segment, before.record_number),
+        &format!("{}:{}", after.segment, after.record_number),
+        "Do not retry blindly",
+        "froe check --strict",
+    ] {
+        assert!(message.contains(detail), "{message}");
+    }
+}
+
 pub(crate) fn is_armed(cutpoint: &str, mode: &str) -> bool {
     std::env::var_os(CHILD_ENVIRONMENT).as_deref() == Some(OsStr::new("1"))
         && std::env::var_os(CUTPOINT_ENVIRONMENT).as_deref() == Some(OsStr::new(cutpoint))

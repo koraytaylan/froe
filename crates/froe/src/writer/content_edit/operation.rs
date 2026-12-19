@@ -45,7 +45,7 @@ use crate::writer::maintenance::{
 use crate::writer::record_writer::RecordWriter;
 use crate::writer::repository_lock::RepositoryLock;
 use crate::writer::segment_builder::GarbageCollectionGeneration;
-use crate::writer::store_writer::WritableRepository;
+use crate::writer::store_writer::{WritableRepository, verify_publication};
 
 /// Fired once the lock is held and the batch replanned under it.
 const AFTER_LOCK: &str = "content-edit.after-lock";
@@ -372,6 +372,9 @@ impl PreparedEdit {
     }
 
     /// Applies the batch: write, verify, publish, reopen and verify.
+    ///
+    /// Check [`EditError::Store`] for [`Error::PublicationUncertain`] or
+    /// [`Error::CommittedButVerificationFailed`] before considering a retry.
     pub fn apply(self) -> EditResult<EditOutcome> {
         if self.plan.is_empty() {
             self.write_unpublished_binaries()?;
@@ -405,11 +408,11 @@ impl PreparedEdit {
         }
         let closed = store.close();
         let staged = published?;
-        closed?;
-
-        probe(BEFORE_APPLIED_VERIFICATION)?;
         let head_after = staged.head_after.unwrap_or(head_before);
-        verify_after_reopen(&self.directory, head_after, &staged, journal_lines_before)?;
+        verify_publication(closed, head_before, head_after, || {
+            probe(BEFORE_APPLIED_VERIFICATION)?;
+            verify_after_reopen(&self.directory, head_after, &staged, journal_lines_before)
+        })?;
         Ok(EditOutcome {
             head_before,
             head_after,
@@ -547,7 +550,7 @@ fn verify_published(
     provider: &dyn crate::content::provider::SegmentProvider,
     head: RecordIdentifier,
     staged: &StagedBatch,
-) -> EditResult<()> {
+) -> crate::error::Result<()> {
     let root = crate::content::node::NodeState::new(provider, head)
         .child_node("root")?
         .ok_or_else(|| Error::InvalidFormat {
@@ -562,12 +565,12 @@ fn verify_published(
         let reached = crate::writer::content_edit::snapshot::node_at(root, &change.path)?
             .map(|node| node.record_identifier());
         if reached != change.after {
-            return Err(EditError::Store(Error::InvalidFormat {
+            return Err(Error::InvalidFormat {
                 details: format!(
                     "the new head reaches {reached:?} at {}, not the {:?} the batch wrote",
                     change.path, change.after
                 ),
-            }));
+            });
         }
         if let Some(after) = change.after {
             if change.scope == ChangeScope::Subtree {
@@ -585,7 +588,7 @@ fn verify_before_publication(
     store: &WritableRepository,
     head: RecordIdentifier,
     staged: &StagedBatch,
-) -> EditResult<()> {
+) -> crate::error::Result<()> {
     verify_published(store, head, staged)
 }
 
@@ -596,24 +599,24 @@ fn verify_after_reopen(
     head: RecordIdentifier,
     staged: &StagedBatch,
     journal_lines_before: usize,
-) -> EditResult<()> {
+) -> crate::error::Result<()> {
     let repository = Repository::open_regular_head(directory)?;
     let journal_lines = repository.journal_entry_count();
     if journal_lines != journal_lines_before + 1 {
-        return Err(EditError::Store(Error::InvalidFormat {
+        return Err(Error::InvalidFormat {
             details: format!(
                 "the edit left {journal_lines} journal lines where it found \
                  {journal_lines_before}, and an edit appends exactly one"
             ),
-        }));
+        });
     }
     if repository.head_record_identifier() != head {
-        return Err(EditError::Store(Error::InvalidFormat {
+        return Err(Error::InvalidFormat {
             details: format!(
                 "the reopened store's head is {} rather than the {head} just published",
                 repository.head_record_identifier()
             ),
-        }));
+        });
     }
     verify_published(&repository, head, staged)
 }

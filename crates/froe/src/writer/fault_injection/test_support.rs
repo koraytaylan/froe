@@ -696,6 +696,7 @@ pub(crate) fn run_reindex_child(store: &Path, cutpoint: &str, mode: &str) {
     match mode {
         ERROR_MODE => {
             let error = outcome.expect_err("the reindex completed without the injected error");
+            super::assert_publication_error(store, cutpoint, &error);
             assert!(
                 error.to_string().contains(cutpoint),
                 "the reindex failed before {cutpoint}: {error}"
@@ -951,6 +952,7 @@ pub(crate) fn run_lucene_import_child(store: &Path, cutpoint: &str, mode: &str) 
     match mode {
         ERROR_MODE => {
             let error = outcome.expect_err("the import completed without the injected error");
+            super::assert_publication_error(store, cutpoint, &error);
             let text = error.to_string();
             assert!(
                 text.contains(cutpoint),

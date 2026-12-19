@@ -370,6 +370,19 @@ mod tests {
         assert_the_retry_publishes_the_same_post_state(&store);
     }
 
+    #[test]
+    fn close_failure_reports_uncertain_publication_of_the_imported_index() {
+        let directory = TestDirectory::new("import-close");
+        let store = write_lucene_import_fixture(&directory.path);
+        let before = digest_under(&store, "/oak:index/lucene");
+        run_error_child(
+            &store,
+            LUCENE_IMPORT_SCENARIO,
+            crate::writer::fault_injection::CLOSE_BEFORE_DIRECTORY_SYNC,
+        );
+        assert_ne!(digest_under(&store, "/oak:index/lucene"), before);
+    }
+
     /// A failure in the applied-state verification is reported, never
     /// repaired: the store is already final and stays that way.
     #[test]

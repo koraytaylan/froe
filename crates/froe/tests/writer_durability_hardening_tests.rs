@@ -20,6 +20,35 @@ use support::reindex_fixtures::{
     TestDirectory as ReindexDir, options as reindex_options, store_with_a_flagged_title_index,
 };
 
+#[test]
+fn publication_errors_retain_the_underlying_store_error_for_callers() {
+    use froe::writer::content_edit::EditError;
+    use froe::{Error, RecordIdentifier, SegmentIdentifier};
+    use std::error::Error as _;
+
+    let segment = SegmentIdentifier::new(0x4000, 0xa000_0000_0000_0000);
+    let head_before = RecordIdentifier::new(segment, 1);
+    let head_after = RecordIdentifier::new(segment, 2);
+    for error in [
+        Error::PublicationUncertain {
+            head_before,
+            candidate: head_after,
+            source: Box::new(Error::InputOutput(std::io::Error::other("close"))),
+        },
+        Error::CommittedButVerificationFailed {
+            head_before,
+            head_after,
+            source: Box::new(Error::InputOutput(std::io::Error::other("reopen"))),
+        },
+    ] {
+        let diagnostic = error.to_string();
+        let cause = error.source().unwrap().downcast_ref::<Error>().unwrap();
+        assert!(matches!(cause, Error::InputOutput(_)));
+        assert!(diagnostic.contains(&cause.to_string()));
+        assert_eq!(EditError::Store(error).to_string(), diagnostic);
+    }
+}
+
 fn write_v1_manifest(store: &Path) {
     std::fs::write(
         store.join("manifest"),

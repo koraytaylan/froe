@@ -46,7 +46,7 @@ use crate::writer::index::{IndexEntry, RunLocation, SortBudget};
 use crate::writer::record_writer::{
     PropertyToWrite, PropertyValuesToWrite, RecordWriter, SegmentSink,
 };
-use crate::writer::store_writer::WritableRepository;
+use crate::writer::store_writer::{WritableRepository, verify_publication};
 
 /// The step opened while index records are written.
 const WRITE_STEP: &str = "writing index records";
@@ -375,9 +375,9 @@ fn apply_under_the_lock(
     let closed = store.close();
 
     let published = published?;
-    closed?;
 
     if published.head_after == published.head_before {
+        closed?;
         return Ok(ReindexOutcome {
             definitions: Vec::new(),
             head_before,
@@ -385,13 +385,15 @@ fn apply_under_the_lock(
         });
     }
 
-    probe(BEFORE_APPLIED_VERIFICATION)?;
-    verification::verify_after_reopen(
-        &prepared.directory,
-        published.head_after,
-        &published.rebuilt,
-        published.journal_lines_before,
-    )?;
+    verify_publication(closed, head_before, published.head_after, || {
+        probe(BEFORE_APPLIED_VERIFICATION)?;
+        verification::verify_after_reopen(
+            &prepared.directory,
+            published.head_after,
+            &published.rebuilt,
+            published.journal_lines_before,
+        )
+    })?;
 
     Ok(ReindexOutcome {
         definitions: published

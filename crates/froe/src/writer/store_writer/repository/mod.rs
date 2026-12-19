@@ -484,6 +484,8 @@ impl WritableRepository {
             drop(state);
         }
         if self.seal_archive_before_head {
+            #[cfg(test)]
+            crate::writer::fault_injection::fail_if_armed("store.close-before-directory-sync")?;
             sync_directory_strict(&self.directory)?;
         } else {
             crate::writer::compaction::fsync_directory(&self.directory);

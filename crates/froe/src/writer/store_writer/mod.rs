@@ -67,3 +67,28 @@ pub(crate) use self::sweep_plan::{
     measure_unvetoed_reclamation, plan_reclaimed_totals, plan_standalone_segment_cleanup,
     planned_unavailable_segments,
 };
+
+/// A prepared writer can fail on either side of the journal append during
+/// close. Only a successful close establishes that the new head committed.
+/// Keep errors on an unchanged head free of publication claims.
+pub(in crate::writer) fn verify_publication(
+    closed: crate::Result<()>,
+    head_before: crate::RecordIdentifier,
+    head_after: crate::RecordIdentifier,
+    verify: impl FnOnce() -> crate::Result<()>,
+) -> crate::Result<()> {
+    if head_before == head_after {
+        closed?;
+        return verify();
+    }
+    closed.map_err(|source| crate::Error::PublicationUncertain {
+        head_before,
+        candidate: head_after,
+        source: Box::new(source),
+    })?;
+    verify().map_err(|source| crate::Error::CommittedButVerificationFailed {
+        head_before,
+        head_after,
+        source: Box::new(source),
+    })
+}

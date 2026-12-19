@@ -83,6 +83,28 @@ Reporting is deliberately conservative about the terminal:
 * The terminal width comes from `COLUMNS`, then from `TIOCGWINSZ` on
   Unix, then from an assumed 80 columns.
 
+## Publication errors
+
+Content edits, `froe index reindex` and `froe index import` can exit 1 even
+when the new revision is on disk. Check the diagnostic on standard error
+before retrying, including when using `--silent` or JSON output.
+
+* **Publication uncertain** means closing the store failed. The diagnostic
+  names the previous head and the candidate. Either may be visible.
+* **Committed head … but verification failed** means the writer committed
+  the reported revision and the subsequent reopen or verification failed.
+  The writer did not roll back the change.
+
+Keep the store offline. Run `froe check --strict STORE` and compare the
+newest entry in `froe journal STORE` with the reported revisions. Inspect
+the affected content or index before any further write. If the check
+fails or the head is unexpected, investigate before proceeding. Replaying
+a committed operation can duplicate its effects.
+
+Library callers can match `froe::Error::PublicationUncertain` and
+`froe::Error::CommittedButVerificationFailed`. Content edits wrap them in
+`EditError::Store`. Both variants retain the underlying failure.
+
 ## Older journal heads
 
 The reader scans `journal.log` newest first for a valid revision whose

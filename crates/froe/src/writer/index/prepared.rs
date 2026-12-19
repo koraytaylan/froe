@@ -516,6 +516,9 @@ impl PreparedReindex {
 
 impl PreparedReindex {
     /// Applies the prepared reindex.
+    ///
+    /// Check for [`Error::PublicationUncertain`] or
+    /// [`Error::CommittedButVerificationFailed`] before considering a retry.
     pub fn apply(self) -> Result<crate::writer::index::apply::ReindexOutcome> {
         crate::writer::index::apply::apply_prepared(&self, &mut DiscardedProgress)
     }

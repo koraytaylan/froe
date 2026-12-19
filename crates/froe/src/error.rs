@@ -11,6 +11,26 @@ pub type Result<Value> = std::result::Result<Value, Error>;
 pub enum Error {
     /// An underlying input/output operation failed.
     InputOutput(std::io::Error),
+    /// Closing an edit, reindex or Lucene import failed during publication.
+    /// Check the journal before retrying. The candidate may already be durable.
+    PublicationUncertain {
+        /// The head before the operation.
+        head_before: crate::segment::record::RecordIdentifier,
+        /// The head the writer attempted to publish.
+        candidate: crate::segment::record::RecordIdentifier,
+        /// The close failure.
+        source: Box<Error>,
+    },
+    /// An edit, reindex or Lucene import committed, then failed verification.
+    /// The writer did not roll back the commit.
+    CommittedButVerificationFailed {
+        /// The head before the operation.
+        head_before: crate::segment::record::RecordIdentifier,
+        /// The committed head, even if the repository failed to reopen.
+        head_after: crate::segment::record::RecordIdentifier,
+        /// The reopen or verification failure.
+        source: Box<Error>,
+    },
     /// Indexing stopped where Oak's own commit fails, or where froe refuses
     /// to reproduce what Oak would index.
     IndexingStopped {
@@ -143,6 +163,34 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::InputOutput(source) => write!(formatter, "input/output error: {source}"),
+            Error::PublicationUncertain {
+                head_before,
+                candidate,
+                source,
+            } => write!(
+                formatter,
+                "publication uncertain (previous head {}:{}, candidate {}:{}). \
+                 Do not retry blindly. Run `froe check --strict STORE` and compare the \
+                 journal head with these revisions. Closing the store failed with {source}",
+                head_before.segment,
+                head_before.record_number,
+                candidate.segment,
+                candidate.record_number
+            ),
+            Error::CommittedButVerificationFailed {
+                head_before,
+                head_after,
+                source,
+            } => write!(
+                formatter,
+                "committed head {}:{} (previous head {}:{}) but verification failed. \
+                 Do not retry blindly. Run `froe check --strict STORE` and inspect the \
+                 committed changes. Verification failed with {source}",
+                head_after.segment,
+                head_after.record_number,
+                head_before.segment,
+                head_before.record_number
+            ),
             Error::IndexingStopped { details, .. } => formatter.write_str(details),
             Error::InvalidFormat { details } => {
                 write!(formatter, "invalid segment-tar data: {details}")
@@ -267,6 +315,8 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::InputOutput(source) => Some(source),
+            Error::PublicationUncertain { source, .. }
+            | Error::CommittedButVerificationFailed { source, .. } => Some(source.as_ref()),
             Error::InvalidFormat { .. }
             | Error::IndexingStopped { .. }
             | Error::SegmentNotFound { .. }

@@ -278,6 +278,21 @@ mod tests {
         assert_the_retry_refuses_the_residue(&store);
     }
 
+    #[test]
+    fn close_failure_reports_uncertain_publication_of_the_rebuilt_index() {
+        let directory = TestDirectory::new("reindex-close");
+        let store = write_flagged_index_fixture(&directory.path);
+        run_error_child(
+            &store,
+            REINDEX_SCENARIO,
+            crate::writer::fault_injection::CLOSE_BEFORE_DIRECTORY_SYNC,
+        );
+        assert_ne!(
+            digest_under(&store, "/oak:index/title/:index"),
+            Vec::<String>::new()
+        );
+    }
+
     /// A failure in the applied-state verification is reported, never
     /// repaired: the store is already final and stays that way.
     #[test]

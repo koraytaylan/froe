@@ -52,6 +52,10 @@ pub(crate) fn run_content_edit_child(store: &Path, cutpoint: &str, mode: &str) {
     match mode {
         ERROR_MODE => {
             let error = outcome.expect_err("the edit completed without the injected error");
+            let crate::writer::content_edit::EditError::Store(error) = error else {
+                panic!("expected a store error, got {error}");
+            };
+            super::assert_publication_error(store, cutpoint, &error);
             assert!(
                 error.to_string().contains(cutpoint),
                 "the edit failed before {cutpoint}: {error}"
@@ -315,6 +319,17 @@ mod tests {
         run_crash_child(&store, CONTENT_EDIT_SCENARIO, AFTER_DATA_STORE_WRITE);
         assert_the_original_store_survived(&store, &before, head_before);
         assert_a_retry_reuses_the_record(&scratch, &store, &content, &record);
+    }
+
+    #[test]
+    fn close_failure_reports_uncertain_publication_with_the_new_title_visible() {
+        let (_scratch, store) = store();
+        run_error_child(
+            &store,
+            CONTENT_EDIT_SCENARIO,
+            crate::writer::fault_injection::CLOSE_BEFORE_DIRECTORY_SYNC,
+        );
+        assert!(title(&store).contains("Welcome"));
     }
 
     #[test]

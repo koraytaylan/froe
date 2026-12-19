@@ -112,6 +112,9 @@ impl PreparedLuceneImport {
     }
 
     /// Applies the prepared import.
+    ///
+    /// Check for [`Error::PublicationUncertain`] or
+    /// [`Error::CommittedButVerificationFailed`] before considering a retry.
     pub fn apply(self) -> Result<super::apply::LuceneImportOutcome> {
         super::apply::apply_prepared(&self, &mut DiscardedProgress)
     }
