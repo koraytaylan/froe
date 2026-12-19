@@ -692,8 +692,8 @@ pub(crate) enum ExportFormat {
 
 #[derive(Clone, Copy, Debug, clap::Args)]
 pub(crate) struct CheckpointWrite {
-    /// Accept the selected older revision if newer journal entries cannot
-    /// be resolved. This does not confirm the mutation.
+    /// Accept the selected revision if newer entries cannot be resolved
+    /// or the journal tip is incomplete. This does not confirm the mutation.
     #[arg(long)]
     pub(crate) allow_older_head: bool,
     /// Proceed without the interactive confirmation.

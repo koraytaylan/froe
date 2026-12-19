@@ -143,7 +143,7 @@ The library's Parquet refresh functions refuse fallback heads by default.
 After inspecting the pinned head, a caller can use
 `refresh_parquet_export_with_policy` with `SourceHeadPolicy::AllowOlder`.
 
-Checkpoint creation and removal also refuse a fallback head by default,
+Checkpoint creation and removal require a complete, resolved journal tip by default,
 even under `--yes`. Inspect the journal first. To accept a verified
 revision, run for example `froe checkpoint create STORE --allow-older-head`.
 Every interactive checkpoint command displays the selected revision.
@@ -154,7 +154,7 @@ changes the revision and aborts the operation. Without `--allow-older-head`,
 a newly torn journal also aborts it even if the selected revision is unchanged.
 For unattended operation add `--yes`. Checkpoint listing stays read-only.
 
-Content edits, reindexing and index imports require a resolved journal
+Content edits, reindexing and index imports require a complete, resolved journal
 tip for both preview and apply. Inspect the journal and resolve missing
 archives or incomplete writes before retrying. Journal repair and the
 journal cleanup plan in `compact` retain their own recovery procedures.

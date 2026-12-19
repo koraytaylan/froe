@@ -195,7 +195,7 @@ safely; archive rewrites have the additional hard-link requirement noted below:
 | `froe backup SOURCE TARGET [--allow-older-head]` | Copy the selected head and report the source revision. The target must be outside the source repository. An older source head requires `--allow-older-head` even with `--yes`. [Verifies an unchanged backup](backup.md) without appending another revision only when the destination journal tip is complete. |
 | `froe restore BACKUP TARGET [--allow-older-head]` | Create the target if absent and replace its head with the backup's head. The target must be outside the backup repository. Reports the source revision. Restoring an [older head](cli-output.md#older-journal-heads) requires explicit permission even with `--yes`. |
 | `froe recover-journal REPOSITORY` | Rebuild `journal.log` from the segments. |
-| `froe checkpoint create/remove/remove-all/remove-unreferenced REPOSITORY` | Manage checkpoints in an existing store. A missing or empty store is refused. |
+| `froe checkpoint create/remove/remove-all/remove-unreferenced REPOSITORY` | Manage checkpoints in an existing store. The journal tip must be complete and resolve both before confirmation and under the lock unless you explicitly accept the selected revision with `--allow-older-head`. A missing or empty store is refused. |
 
 ## 4. Replication and cold standby
 

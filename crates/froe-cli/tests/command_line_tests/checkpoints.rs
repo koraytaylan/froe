@@ -294,21 +294,100 @@ fn interactive_removal_preserves_checkpoints_created_during_confirmation() {
 #[test]
 fn interactive_approval_never_authorizes_a_new_torn_tail() {
     use std::io::Write as _;
-    let directory = TestDirectory::new("checkpoint-torn-after-prompt");
+    for suffix in ["torn", " ro", " ro\n", " root 12", " root"] {
+        let directory = TestDirectory::new("checkpoint-torn-after-prompt");
+        let path = &directory.path;
+        populate(path);
+        assert!(checkpoint(path, "create", &[]).status.success());
+        let head = froe::Repository::open(path)
+            .unwrap()
+            .head_record_identifier();
+        let mut pending = pending_removal(path, "remove-all", "1 total");
+        let tail = if suffix == "torn" {
+            suffix.to_owned()
+        } else {
+            format!("{head}{suffix}")
+        };
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(path.join("journal.log"))
+            .unwrap()
+            .write_all(tail.as_bytes())
+            .unwrap();
+        let before = directory_snapshot(path);
+        pending.send(b"y\n", "confirming the original journal");
+        let result = pending.finish();
+        assert!(!result.status.success(), "{suffix:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("--allow-older-head"), "{stderr}");
+        assert_eq!(directory_snapshot(path), before);
+    }
+}
+
+#[test]
+fn incomplete_resolved_tip_is_refused_before_checkpoint_confirmation() {
+    let directory = TestDirectory::new("checkpoint-incomplete-preview");
     let path = &directory.path;
     populate(path);
-    assert!(checkpoint(path, "create", &[]).status.success());
-    let mut pending = pending_removal(path, "remove-all", "1 total");
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(path.join("journal.log"))
+    let head = froe::Repository::open(path)
         .unwrap()
-        .write_all(b"torn")
-        .unwrap();
+        .head_record_identifier();
+    std::fs::write(path.join("journal.log"), format!("{head} ro")).unwrap();
     let before = directory_snapshot(path);
-    pending.send(b"y\n", "confirming the original journal");
-    let result = pending.finish();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+    command.args(["--silent", "checkpoint", "create"]).arg(path);
+    let result = super::InteractiveCleanup::spawn_command(command).finish();
     assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("--allow-older-head"));
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("journal tip is unresolved or incomplete"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("Continue?"), "{stderr}");
     assert_eq!(directory_snapshot(path), before);
+}
+
+#[test]
+fn incomplete_resolved_tip_requires_checkpoint_opt_in_even_with_yes() {
+    let directory = TestDirectory::new("checkpoint-incomplete-yes");
+    let path = &directory.path;
+    populate(path);
+    let head = froe::Repository::open(path)
+        .unwrap()
+        .head_record_identifier();
+    std::fs::write(path.join("journal.log"), format!("{head} root 12")).unwrap();
+    std::fs::write(path.join("manifest"), "store.version=1\n").unwrap();
+    for existing_lock in [true, false] {
+        if !existing_lock {
+            std::fs::remove_file(path.join("repo.lock")).unwrap();
+        }
+        let before = directory_snapshot(path);
+        let result = checkpoint(path, "create", &[]);
+        assert!(!result.status.success(), "{result:?}");
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(stderr.contains("--allow-older-head"), "{stderr}");
+        assert_eq!(directory_snapshot(path), before);
+    }
+    let result = checkpoint(path, "create", &["--allow-older-head", "--silent"]);
+    assert!(result.status.success(), "{result:?}");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("incomplete journal tip"), "{stderr}");
+    let repository = froe::Repository::open(path).expect("reopen");
+    assert!(repository.has_complete_journal_tip());
+    assert_eq!(repository.checkpoints().unwrap().len(), 1);
+}
+
+#[test]
+fn complete_historical_tip_allows_checkpoint_creation() {
+    let directory = TestDirectory::new("checkpoint-historical");
+    let path = &directory.path;
+    populate(path);
+    let head = froe::Repository::open(path)
+        .unwrap()
+        .head_record_identifier();
+    std::fs::write(path.join("journal.log"), format!("{head} root\n")).unwrap();
+    let result = checkpoint(path, "create", &[]);
+    assert!(result.status.success(), "{result:?}");
+    let repository = froe::Repository::open(path).expect("reopen");
+    assert_eq!(repository.checkpoints().unwrap().len(), 1);
 }

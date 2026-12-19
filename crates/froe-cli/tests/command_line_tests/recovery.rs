@@ -169,6 +169,25 @@ fn ordinary_mutation_plans_and_writes_refuse_a_fallback_head() {
     let directory = TestDirectory::new("unresolved-edit-base");
     let store = &directory.path;
     let revision = populate_with_older_head(store);
+    assert_mutations_refused(
+        store,
+        &format!("refusing to publish from older head {revision}"),
+    );
+}
+
+#[test]
+fn ordinary_mutation_plans_and_writes_refuse_an_incomplete_resolved_tip() {
+    let directory = TestDirectory::new("incomplete-edit-base");
+    let store = &directory.path;
+    populate(store);
+    let head = froe::Repository::open(store)
+        .unwrap()
+        .head_record_identifier();
+    std::fs::write(store.join("journal.log"), format!("{head} ro")).unwrap();
+    assert_mutations_refused(store, &format!("refusing to publish from head {head}"));
+}
+
+fn assert_mutations_refused(store: &Path, expected_message: &str) {
     let before = directory_snapshot(store);
     for (command, arguments) in [
         (&["set"][..], &["/content", "title", "new"][..]),
@@ -186,7 +205,7 @@ fn ordinary_mutation_plans_and_writes_refuse_a_fallback_head() {
             assert!(!output.status.success(), "{output:?}");
             let message = String::from_utf8_lossy(&output.stderr);
             assert!(
-                message.contains(&format!("refusing to publish from older head {revision}")),
+                message.contains(expected_message),
                 "{command:?} {mode}: {message}"
             );
             assert_eq!(directory_snapshot(store), before);

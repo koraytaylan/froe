@@ -253,7 +253,7 @@ pub(crate) fn run_recover_journal(
 }
 
 /// Bind interactive approval to the displayed revision without holding a
-/// write lock during the prompt. Only explicit rewind permission may bypass
+/// write lock during the prompt. Only explicit `--allow-older-head` may bypass
 /// the independent journal-tip check under the lock.
 fn checkpoint_writer(
     repository: &Path,
@@ -268,10 +268,19 @@ fn checkpoint_writer(
     }
     let snapshot = froe::Repository::open_regular_with_journal_limit(repository, 0, &mut observer)?;
     warn_if_older_head(&snapshot);
-    if snapshot.head_requires_confirmation() && !write.allow_older_head {
+    if !snapshot.has_complete_journal_tip() && !write.allow_older_head {
         return Err(froe::Error::InvalidFormat {
-            details: "refusing checkpoint changes from an older head. Inspect the journal before using --allow-older-head".into(),
+            details: format!(
+                "refusing checkpoint changes from head {} because the journal tip is unresolved or incomplete. Inspect the journal before using --allow-older-head",
+                snapshot.head_journal_entry().revision_text
+            ),
         });
+    }
+    if !snapshot.has_complete_journal_tip() && !snapshot.head_requires_confirmation() {
+        eprintln!(
+            "froe: warning: incomplete journal tip. Using revision {}",
+            snapshot.head_journal_entry().revision_text
+        );
     }
     let head = snapshot.head_record_identifier();
     let question = if write.yes {

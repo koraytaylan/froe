@@ -31,10 +31,10 @@ impl OpenMode {
                 ),
             });
         }
-        if matches!(self, Self::Existing(_)) && repository.head_requires_confirmation() {
+        if matches!(self, Self::Existing(_)) && !repository.has_complete_journal_tip() {
             return Err(Error::InvalidFormat {
                 details: format!(
-                    "refusing checkpoint changes from older head {}. Inspect the journal and use --allow-older-head only after verifying the selected revision",
+                    "refusing checkpoint changes from head {} because the journal tip is unresolved or incomplete. Inspect the journal and use --allow-older-head only after verifying the selected revision",
                     repository.head_journal_entry().revision_text
                 ),
             });
@@ -45,13 +45,18 @@ impl OpenMode {
 }
 
 impl WritableRepository {
-    /// Ordinary edits and index builds must not turn a rewind into a newly
-    /// published head. Journal maintenance has its own explicit recovery plan.
+    /// Ordinary edits and index builds require a complete, resolved journal
+    /// tip. Journal maintenance has its own explicit recovery plan.
     pub(crate) fn require_current_head(repository: &Repository) -> Result<()> {
-        if repository.head_requires_confirmation() {
+        if !repository.has_complete_journal_tip() {
+            let head_description = if repository.head_requires_confirmation() {
+                "older head"
+            } else {
+                "head"
+            };
             return Err(Error::InvalidFormat {
                 details: format!(
-                    "refusing to publish from older head {} because the journal ends with unresolved or incomplete data. Inspect the journal and repair the store first",
+                    "refusing to publish from {head_description} {} because the journal ends with unresolved or incomplete data. Inspect the journal and repair the store first",
                     repository.head_journal_entry().revision_text,
                 ),
             });
@@ -59,7 +64,7 @@ impl WritableRepository {
         Ok(())
     }
 
-    /// Opens an existing store for writing, refusing a fallback head.
+    /// Opens an existing store for writing, requiring a complete journal tip.
     /// A missing or empty journal is refused before creating a lock file.
     /// Normal writable startup, including archive recovery, still applies.
     pub fn open_existing_with_progress(
@@ -69,7 +74,7 @@ impl WritableRepository {
         Self::open_existing(directory, observer, OpenMode::Existing(None))
     }
 
-    /// Opens an existing store only if the newest journal entry still
+    /// Opens an existing store only if the complete newest journal entry still
     /// resolves to the expected revision. A torn tail or fallback is refused
     /// even if the selected record is unchanged.
     pub fn open_current_at_with_progress(
@@ -80,9 +85,10 @@ impl WritableRepository {
         Self::open_existing(directory, observer, OpenMode::Existing(Some(expected)))
     }
 
-    /// Explicitly accepts a particular resolved revision, even if newer
-    /// journal entries are unavailable. Rechecks it under the writer lock
-    /// before writable startup. A different revision is always refused.
+    /// Explicitly accepts a particular resolved revision, even if the journal
+    /// tip is incomplete or newer entries are unavailable. Rechecks it under
+    /// the writer lock before writable startup. A different revision is always
+    /// refused.
     pub fn open_existing_at_with_progress(
         directory: &Path,
         expected: RecordIdentifier,
