@@ -435,7 +435,10 @@ fn run_edit_inner(
     if flags.dry_run {
         let plan = plan_edit(repository, &operations, &options)?;
         reporter.finish();
-        print_staged(&plan.staged, flags);
+        if let Some(warning) = &plan.apply_warning {
+            eprintln!("froe: warning: {}", sanitize_terminal_text(warning));
+        }
+        print_staged(&plan.staged, flags, plan.apply_warning.as_deref());
         return Ok(true);
     }
     reporter.status(
@@ -446,7 +449,7 @@ fn run_edit_inner(
     reporter.finish();
     let staged = &prepared.plan().staged;
     if !has_writes(staged) {
-        print_staged(staged, flags);
+        print_staged(staged, flags, None);
         return Ok(true);
     }
     if flags.yes {
@@ -478,7 +481,7 @@ fn run_edit_inner(
         return Ok(false);
     }
     let outcome = prepared.apply()?;
-    print_staged(&outcome.staged, flags);
+    print_staged(&outcome.staged, flags, None);
     Ok(true)
 }
 
@@ -520,7 +523,7 @@ fn print_changes(staged: &StagedBatch, report: &mut Report) {
 }
 
 /// Prints a dry run, a no-op or the applied batch, including storage-only writes.
-fn print_staged(staged: &StagedBatch, flags: &EditFlags) {
+fn print_staged(staged: &StagedBatch, flags: &EditFlags, warning: Option<&str>) {
     let published = staged.head_after.filter(|_| !flags.dry_run);
     let mut report = match published {
         Some(head) => Report::Completed(format!("edit committed at {head}")),
@@ -533,7 +536,7 @@ fn print_staged(staged: &StagedBatch, flags: &EditFlags) {
     if flags.output == EditOutput::Json {
         report.line(format_args!(
             "{}",
-            json_report(staged, published, flags.dry_run)
+            json_report(staged, published, flags.dry_run, warning)
         ));
         return;
     }
@@ -852,6 +855,7 @@ fn json_report(
     staged: &StagedBatch,
     published: Option<froe::segment::record::RecordIdentifier>,
     dry_run: bool,
+    warning: Option<&str>,
 ) -> String {
     let mut json = String::from("{");
     let _ = write!(
@@ -872,6 +876,8 @@ fn json_report(
         staged.head_after.is_some(),
         has_writes(staged)
     );
+    json.push_str(",\"apply_warning\":");
+    json.push_str(&warning.map_or_else(|| "null".to_owned(), json_string));
     json.push_str(",\"changes\":[");
     for (index, change) in staged.changes.iter().enumerate() {
         if index > 0 {

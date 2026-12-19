@@ -158,6 +158,8 @@ impl EditOptions {
 /// anything at all.
 #[derive(Clone, Debug)]
 pub struct EditPlan {
+    /// A lockless preview can succeed even when this host cannot apply it.
+    pub apply_warning: Option<String>,
     /// The canonical store directory.
     pub directory: PathBuf,
     /// The batch, staged.
@@ -239,6 +241,7 @@ fn plan_over(
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )?;
     let plan = EditPlan {
+        apply_warning: None,
         directory: directory.to_owned(),
         staged,
         external_blob_store: external,
@@ -264,7 +267,10 @@ pub fn plan_edit(
         options,
         data_store.as_ref(),
     )
-    .map(|(plan, _)| plan)
+    .map(|(mut plan, _)| {
+        plan.apply_warning = crate::writer::maintenance::apply_warning(&repository);
+        plan
+    })
 }
 
 /// A batch planned under the repository lock, ready to apply.
@@ -322,6 +328,9 @@ impl PreparedEdit {
         repository_lock.validate_path_identity(&directory)?;
 
         let repository = Repository::open_regular_head(&directory)?;
+        // Fail before staging the batch or walking the index. Retain the
+        // final gate, which selects the metadata sources again from disk.
+        crate::writer::maintenance::check_snapshot_metadata(&repository)?;
         let data_store = open_data_store(&repository, &options)?;
         let (plan, mut binary_files) = plan_over(
             &directory,

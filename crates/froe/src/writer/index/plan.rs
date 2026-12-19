@@ -115,6 +115,8 @@ impl std::fmt::Display for NoWorkReason {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub enum ReindexWarning {
+    /// The lockless preview succeeded but this host may not be able to apply it.
+    ApplyPreflight(String),
     /// A definition was not selected, and why.
     Skipped {
         /// The refusal, which names the definition.
@@ -140,6 +142,7 @@ pub enum ReindexWarning {
 impl std::fmt::Display for ReindexWarning {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ApplyPreflight(message) => formatter.write_str(message),
             Self::Skipped { refusal } => write!(formatter, "{refusal}"),
             Self::WorkDirectoryMayBeTooSmall {
                 directory,

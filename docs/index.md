@@ -264,7 +264,12 @@ past it.
 
 ## 5. `froe index reindex`
 
-The one `index` subcommand that writes. It rebuilds the indexes Oak has
+Both reindex and import report ownership problems during `--dry-run`
+while keeping the plan available for inspection. A preview does not
+test lock acquisition or directory sync support. The writer checks the
+current metadata under the lock before planning and again before writing.
+
+This command rebuilds the indexes Oak has
 flagged, offline, from the state Oak's own editors would have indexed —
 without an Oak runtime, and without the hours of blocked startup Oak's own
 synchronous reindex costs on a large store.

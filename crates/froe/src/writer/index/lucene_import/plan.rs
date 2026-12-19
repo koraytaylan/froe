@@ -107,6 +107,8 @@ pub struct PlannedImport {
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[non_exhaustive]
 pub struct LuceneImportPlan {
+    /// A lockless preview can succeed even when this host cannot apply it.
+    pub apply_warning: Option<String>,
     /// The canonicalized store directory.
     pub directory: PathBuf,
     /// The directory imported from.
@@ -151,7 +153,8 @@ pub fn plan_lucene_import(
     let repository = Repository::open_regular_head(&directory)?;
     let data_store =
         crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
-    let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;
+    let mut plan = build_plan(&directory, &repository, options, data_store.as_ref())?;
+    plan.apply_warning = crate::writer::maintenance::apply_warning(&repository);
     drop(repository);
     Ok(plan)
 }
@@ -235,6 +238,7 @@ pub(crate) fn build_plan(
 
     imports.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(LuceneImportPlan {
+        apply_warning: None,
         directory: directory.to_owned(),
         input: input.to_owned(),
         checkpoint: info.checkpoint,

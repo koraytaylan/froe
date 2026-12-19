@@ -40,7 +40,8 @@ pub(crate) use self::options::MaintenanceTask;
 // The open protocol's gates, for the index module's own prepare. See
 // `planning/mod.rs` for why they are widened rather than moved.
 pub(crate) use self::apply_identity::{
-    validate_apply_environment, validate_apply_identity, validate_metadata_source_apply_identity,
+    apply_warning, check_snapshot_metadata, validate_apply_environment, validate_apply_identity,
+    validate_metadata_source_apply_identity,
 };
 pub use self::options::{CompactionOptions, RecoveryBackupPolicy};
 pub use self::plan::{

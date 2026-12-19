@@ -123,6 +123,12 @@ An invalid `--now`, `--time-zone`, `--expect-head` or `--generated` file,
 an empty `--user`, or a data-store length flag without `--data-store` is
 rejected before the repository is opened.
 
+A dry run warns if the current user cannot preserve repository ownership
+or this host cannot apply edits. The JSON field `apply_warning` contains
+that warning or `null`. A successful preview validates the content plan.
+Applying still requires the lock, directory sync support and a fresh check
+of metadata under the lock.
+
 ### What the outcome reports
 
 An interactive edit shows the effects of the locked plan before asking for

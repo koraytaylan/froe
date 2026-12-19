@@ -2,7 +2,7 @@
 //!
 //! Identical to plan 0007's, step for step, because the protocol is the
 //! store's rather than the operation's: the shape check and the two pre-lock
-//! apply-identity gates, the lock, both again, a replan from disk, the
+//! apply-identity gates, the lock, both again, a snapshot metadata check before replanning, the
 //! fingerprint, the certified archive number and the metadata-source gate.
 //! `apply` rechecks the fingerprint and the path identity and only then
 //! opens through `open_prepared`.
@@ -64,6 +64,9 @@ impl PreparedLuceneImport {
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
         let repository = Repository::open_regular_head(&directory)?;
+        // Fail before staging the batch or walking the index. Retain the
+        // final gate, which selects the metadata sources again from disk.
+        crate::writer::maintenance::check_snapshot_metadata(&repository)?;
         let data_store =
             crate::writer::index::lucene_data_store::open(&repository, options.data_store())?;
         let plan = build_plan(&directory, &repository, options, data_store.as_ref())?;

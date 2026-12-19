@@ -145,12 +145,28 @@ fn a_dry_run_writes_nothing_and_creates_no_lock() {
         std::fs::remove_file(&lock).unwrap();
     }
     let before = files(&scratch.0);
+    crate::writer::maintenance::gate_observation::reset();
     let plan = plan_edit(
         &scratch.0,
         &operations(&[SET_TITLE]),
         &EditOptions::default(),
     )
     .unwrap();
+    #[cfg(unix)]
+    {
+        let checks = crate::writer::maintenance::gate_observation::recorded();
+        assert!(
+            checks
+                .iter()
+                .any(|(name, _)| *name == "check_snapshot_metadata")
+        );
+        assert!(
+            !checks
+                .iter()
+                .any(|(name, _)| *name == "validate_apply_environment")
+        );
+        assert_eq!(plan.apply_warning, None);
+    }
     assert!(!plan.is_empty());
     assert_eq!(plan.staged.changes.len(), 1);
     assert_eq!(

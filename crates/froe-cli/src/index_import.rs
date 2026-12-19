@@ -59,6 +59,9 @@ pub(crate) fn run_import(
         // The plan is the operator's evidence: end every report before a
         // single line of it is written.
         reporter.finish();
+        if let Some(warning) = &preview.apply_warning {
+            eprintln!("froe: warning: {}", sanitize_terminal_text(warning));
+        }
         print_plan(&preview);
         println!("dry-run: repository was not modified");
         return Ok(true);

@@ -15,7 +15,8 @@
 //! 2. `RepositoryLock::acquire`, then `validate_path_identity`.
 //! 3. **Both gates again**, because the path can change between the lockless
 //!    check and the lock.
-//! 4. A replan from disk — **no record identity from the lockless plan
+//! 4. Check snapshot ownership before the counting walk, then replan from disk.
+//!    **No record identity from the lockless plan
 //!    survives**, which is what makes the preview safe to show and unsafe to
 //!    use.
 //! 5. The directory fingerprint and the certified archive number.
@@ -69,13 +70,17 @@ pub fn plan_reindex_with_progress(
     validate_repository_shape(&directory)?;
     let repository = Repository::open_regular_head(&directory)?;
     let data_store = lucene_data_store::open(&repository, options.data_store())?;
-    build_plan(
+    let mut plan = build_plan(
         &directory,
         &repository,
         options,
         data_store.as_ref(),
         observer,
-    )
+    )?;
+    if let Some(warning) = crate::writer::maintenance::apply_warning(&repository) {
+        plan.warnings.push(ReindexWarning::ApplyPreflight(warning));
+    }
+    Ok(plan)
 }
 
 /// The plan, from a store already open read-only.
@@ -448,6 +453,9 @@ impl PreparedReindex {
         // Replanned from disk: no record identity from a lockless plan
         // survives this point.
         let repository = Repository::open_regular_head(&directory)?;
+        // Fail before staging the batch or walking the index. Retain the
+        // final gate, which selects the metadata sources again from disk.
+        crate::writer::maintenance::check_snapshot_metadata(&repository)?;
         let data_store = lucene_data_store::open(&repository, options.data_store())?;
         let plan = build_plan(
             &directory,
@@ -620,6 +628,7 @@ mod tests {
             "validate_repository_shape",
             "validate_apply_environment",
             "validate_apply_identity",
+            "check_snapshot_metadata",
             "validate_metadata_source_apply_identity",
         ] {
             assert!(
