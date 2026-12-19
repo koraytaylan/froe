@@ -1,13 +1,16 @@
-//! Merge canonical digest streams in traversal order. Each side needs just
-//! one row, even if one repository has lost an entire subtree.
+//! Merge canonical digest streams in traversal order. Retain only the
+//! baseline path and compare property bytes through a bounded buffer.
 
 use std::cmp::Ordering;
 use std::io::{BufRead, Write};
 
 use super::{
-    DigestSummary, Error, FORMAT_HEADER, Repository, Result, read_next_baseline_line,
-    render_digest, split_digest_line, strip_line_ending,
+    DigestSummary, Error, FORMAT_HEADER, Repository, Result, render_digest, split_digest_line,
+    strip_line_ending,
 };
+
+mod baseline;
+use baseline::Baseline;
 
 /// Exact difference count and the lexically first paths for diagnostics.
 #[derive(Debug, Default)]
@@ -115,17 +118,17 @@ fn compare_paths(left: &str, right: &str) -> Result<Ordering> {
 }
 
 enum Current {
+    FormatHeader,
     Start,
     Added,
-    EqualPrefix(usize),
+    Matching,
     Changed,
 }
 
 struct Comparison<B> {
     current: Current,
-    baseline: B,
-    row: Vec<u8>,
-    previous: String,
+    baseline: Baseline<B>,
+    path: Option<String>,
     report: DigestReport,
     limit: usize,
 }
@@ -133,15 +136,21 @@ struct Comparison<B> {
 impl<B: BufRead> Comparison<B> {
     fn new(baseline: B, limit: usize) -> Result<Self> {
         let mut comparison = Self {
-            current: Current::Start,
-            baseline,
+            current: Current::FormatHeader,
+            baseline: Baseline::new(baseline),
             limit,
-            row: Vec::new(),
-            previous: String::new(),
+            path: None,
             report: DigestReport::default(),
         };
         comparison.advance()?;
-        if comparison.line() != strip_line_ending(FORMAT_HEADER).as_bytes() {
+        let header = strip_line_ending(FORMAT_HEADER);
+        let (path, _) = split_digest_line(header);
+        let matches = comparison.path.as_deref() == Some(path)
+            && comparison
+                .baseline
+                .match_prefix(&header.as_bytes()[path.len()..])?;
+        let exhausted = comparison.baseline.finish_row()?;
+        if !matches || !exhausted {
             return Err(Error::InvalidFormat {
                 details: "expected a format 3 baseline. Regenerate it from the original store."
                     .to_owned(),
@@ -150,32 +159,34 @@ impl<B: BufRead> Comparison<B> {
         Ok(comparison)
     }
 
-    fn line(&self) -> &[u8] {
-        match self.row.strip_suffix(b"\n") {
-            Some(row) => row.strip_suffix(b"\r").unwrap_or(row),
-            None => &self.row,
-        }
-    }
-
     fn advance(&mut self) -> Result<()> {
-        if let Some(line) = read_next_baseline_line(&mut self.baseline, &mut self.row)? {
-            let path = split_digest_line(line).0;
-            if !self.previous.is_empty() && compare_paths(&self.previous, path)? != Ordering::Less {
-                return Err(Error::InvalidFormat {
-                    details: "baseline paths are duplicated or out of canonical order".to_owned(),
-                });
+        self.baseline.finish_row()?;
+        let path = self.baseline.next_path()?;
+        if let (Some(previous), Some(path)) = (&self.path, &path) {
+            let ordering = compare_paths(previous, path).and_then(|order| {
+                if order == Ordering::Less {
+                    Ok(())
+                } else {
+                    Err(Error::InvalidFormat {
+                        details: "baseline paths are duplicated or out of canonical order"
+                            .to_owned(),
+                    })
+                }
+            });
+            if let Err(error) = ordering {
+                self.baseline.finish_row()?;
+                return Err(error);
             }
-            self.previous.clear();
-            self.previous.push_str(path);
         }
+        self.path = path;
         Ok(())
     }
 
     fn position_at(&mut self, path: &str) -> Result<bool> {
-        while !self.row.is_empty() {
-            match compare_paths(&self.previous, path)? {
+        while let Some(baseline_path) = &self.path {
+            match compare_paths(baseline_path, path)? {
                 Ordering::Less => {
-                    self.report.removed.record(&self.previous, self.limit);
+                    self.report.removed.record(baseline_path, self.limit);
                     self.advance()?;
                 }
                 Ordering::Equal => return Ok(true),
@@ -186,29 +197,40 @@ impl<B: BufRead> Comparison<B> {
         Ok(false)
     }
 
-    // The renderer begins a row with its entire escaped path (or a
-    // complete header) and terminates it with LF. Compare the intervening
-    // fragments in place, retaining only the baseline row.
+    // The first fragment contains the entire escaped path (or header).
+    // Once aligned, compare just its suffix and subsequent property
+    // fragments without materializing the serialized node.
     fn fragment(&mut self, part: &str) -> Result<()> {
-        let text = strip_line_ending(part);
+        if matches!(self.current, Current::FormatHeader) {
+            // The baseline header was already checked before rendering.
+            if part.ends_with('\n') {
+                self.advance()?;
+                self.current = Current::Start;
+            }
+            return Ok(());
+        }
+        let mut text = strip_line_ending(part);
         if matches!(self.current, Current::Start) {
-            self.current = if self.position_at(split_digest_line(text).0)? {
-                Current::EqualPrefix(0)
+            let path = split_digest_line(text).0;
+            self.current = if self.position_at(path)? {
+                Current::Matching
             } else {
                 Current::Added
             };
+            text = &text[path.len()..];
         }
-        if let Current::EqualPrefix(offset) = self.current {
-            self.current = if self.line()[offset..].starts_with(text.as_bytes()) {
-                Current::EqualPrefix(offset + text.len())
-            } else {
-                Current::Changed
-            };
+        if matches!(self.current, Current::Matching)
+            && !self.baseline.match_prefix(text.as_bytes())?
+        {
+            self.current = Current::Changed;
         }
         if part.ends_with('\n') {
             if !matches!(self.current, Current::Added) {
-                if !matches!(self.current, Current::EqualPrefix(n) if n == self.line().len()) {
-                    self.report.changed.record(&self.previous, self.limit);
+                let exhausted = self.baseline.finish_row()?;
+                if (!matches!(self.current, Current::Matching) || !exhausted)
+                    && let Some(path) = &self.path
+                {
+                    self.report.changed.record(path, self.limit);
                 }
                 self.advance()?;
             }
@@ -224,8 +246,8 @@ impl<B: BufRead> Comparison<B> {
     }
 
     fn finish(mut self) -> Result<DigestReport> {
-        while !self.row.is_empty() {
-            self.report.removed.record(&self.previous, self.limit);
+        while let Some(path) = &self.path {
+            self.report.removed.record(path, self.limit);
             self.advance()?;
         }
         Ok(self.report)
@@ -234,7 +256,8 @@ impl<B: BufRead> Comparison<B> {
 
 /// Renders exactly as [`super::digest_repository_excluding`] and compares
 /// against a format 3 baseline in canonical traversal order. Retains at
-/// most `sample_limit` paths per category in addition to the current rows.
+/// most `sample_limit` paths per category in addition to the baseline path
+/// and a fixed-size property comparison buffer.
 /// An incompatible format or unordered baseline fails the comparison.
 pub fn compare_repository_digest(
     repository: &Repository,
@@ -262,6 +285,8 @@ pub fn compare_repository_digest(
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufReader, Read};
+
     use super::*;
 
     #[test]
@@ -325,5 +350,88 @@ mod tests {
         let report = comparison.finish().unwrap();
         assert_eq!(report.changed.paths, ["/b", "/c"]);
         assert_eq!(report.added.paths, ["/d"]);
+    }
+
+    #[test]
+    fn baseline_paths_and_values_cross_buffer_boundaries() {
+        let baseline = concat!(
+            "\r\n#froe-digest\t3\r\n\n",
+            "#excluded\t/skip\\tname\r\n",
+            "/\r\n",
+            "/\\tname\tmessage=String:çağrı 😀\\n\\r\\t\\\\\r\n",
+            "/a\r\n",
+            "/é/漢字\tvalue=String:äé😀"
+        );
+        let current = concat!(
+            "#froe-digest\t3\n",
+            "#excluded\t/skip\\tname\n",
+            "/\n",
+            "/\\tname\tmessage=String:çağrı 😀\\n\\r\\t\\\\\n",
+            "/a\n",
+            "/é/漢字\tvalue=String:äé😀\n"
+        );
+        for capacity in [1, 2, 3, 5, 7, 8192] {
+            let reader = BufReader::with_capacity(capacity, baseline.as_bytes());
+            let mut comparison = Comparison::new(reader, 10).unwrap();
+            for row in current.lines() {
+                comparison.accept(row).unwrap();
+            }
+            assert!(
+                comparison.finish().unwrap().is_empty(),
+                "capacity {capacity}"
+            );
+        }
+    }
+
+    #[test]
+    fn bare_cr_at_eof_is_compared_as_a_property_byte() {
+        let baseline = b"#froe-digest\t3\n/a\tx=String:one\r";
+        for capacity in [1, 2, 8192] {
+            let reader = BufReader::with_capacity(capacity, &baseline[..]);
+            let mut comparison = Comparison::new(reader, 10).unwrap();
+            comparison.fragment(FORMAT_HEADER).unwrap();
+            comparison.accept("/a\tx=String:one").unwrap();
+            assert_eq!(comparison.finish().unwrap().changed.paths, ["/a"]);
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_is_refused_in_matching_and_unmatched_rows() {
+        for invalid_bytes in [&b"\xff"[..], &b"\xf0\x9f\x98"[..], &b"\xe2x"[..]] {
+            for current_path in ["/a", "/b", "/0"] {
+                let mut baseline = b"#froe-digest\t3\n/a\tx=String:prefix".to_vec();
+                baseline.extend_from_slice(invalid_bytes);
+                let reader = BufReader::with_capacity(1, baseline.as_slice());
+                let outcome = (|| -> Result<DigestReport> {
+                    let mut comparison = Comparison::new(reader, 10)?;
+                    comparison.fragment(FORMAT_HEADER)?;
+                    comparison.accept(current_path)?;
+                    comparison.finish()
+                })();
+                assert!(matches!(
+                    outcome,
+                    Err(Error::InvalidFormat { details }) if details.contains("not valid UTF-8")
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn a_wide_row_is_compared_in_fragments() {
+        let prefix = b"#froe-digest\t3\n/a\tx=String:";
+        let fragment = "x".repeat(120_000);
+        let reader = prefix
+            .as_slice()
+            .chain(std::io::repeat(b'x').take(9_600_000));
+        let reader = BufReader::with_capacity(4096, reader);
+        let mut comparison = Comparison::new(reader, 10).unwrap();
+        comparison.fragment(FORMAT_HEADER).unwrap();
+        comparison.fragment("/a").unwrap();
+        comparison.fragment("\tx=String:").unwrap();
+        for _ in 0..80 {
+            comparison.fragment(&fragment).unwrap();
+        }
+        comparison.fragment("\n").unwrap();
+        assert!(comparison.finish().unwrap().is_empty());
     }
 }
