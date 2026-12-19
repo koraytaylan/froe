@@ -4,7 +4,7 @@
 //! The flow is the reindex's. `--dry-run` plans lockless and read-only, and
 //! prints every change and every index entry the batch would add or remove.
 //! Otherwise the command prepares under the lock (replanning from disk),
-//! prints the plan, asks while holding the lock, applies with one head move
+//! prints the plan, asks while holding the lock, applies with at most one head move
 //! — reusing every value the plan generated, so what was confirmed is what
 //! is published — and prints the outcome. `--generated` feeds a previous
 //! run's generated values back in the same way. The one-shot commands build
@@ -435,7 +435,7 @@ fn run_edit_inner(
     if flags.dry_run {
         let plan = plan_edit(repository, &operations, &options)?;
         reporter.finish();
-        print_staged(&plan.staged, None, true, flags.output);
+        print_staged(&plan.staged, flags);
         return Ok(true);
     }
     reporter.status(
@@ -444,11 +444,11 @@ fn run_edit_inner(
     );
     let prepared = PreparedEdit::prepare(repository, operations, options)?;
     reporter.finish();
-    if prepared.plan().is_empty() {
-        print_staged(&prepared.plan().staged, None, false, flags.output);
+    let staged = &prepared.plan().staged;
+    if !has_writes(staged) {
+        print_staged(staged, flags);
         return Ok(true);
     }
-    let staged = &prepared.plan().staged;
     if flags.yes {
         if flags.output == EditOutput::Text {
             print_changes(staged, &mut Report::Preview);
@@ -461,16 +461,15 @@ fn run_edit_inner(
         print_changes(staged, &mut report);
         print_effects(staged, false, &mut report);
     }
+    let directory = sanitize_terminal_path(&prepared.plan().directory);
+    let action = if staged.head_after.is_some() {
+        let changes = count_noun(staged.changes.len() as u64, "change", "changes");
+        format!("about to apply {changes} in {directory}")
+    } else {
+        format!("about to update the data store for {directory} without moving the head")
+    };
     let answer = confirm(
-        &format!(
-            "about to apply {} in {}",
-            count_noun(
-                prepared.plan().staged.changes.len() as u64,
-                "change",
-                "changes"
-            ),
-            sanitize_terminal_path(&prepared.plan().directory)
-        ),
+        &action,
         Confirmation::from_assume_yes_flag(flags.yes),
         reporter,
     );
@@ -479,20 +478,22 @@ fn run_edit_inner(
         return Ok(false);
     }
     let outcome = prepared.apply()?;
-    if !flags.yes && flags.output == EditOutput::Text {
-        // The locked preview already reported the staged effects.
-        let head = outcome.head_after;
-        let mut report = Report::Completed(format!("edit committed at {head}"));
-        print_receipt(&outcome.staged, head, &mut report);
-    } else {
-        print_staged(
-            &outcome.staged,
-            Some(outcome.head_after),
-            false,
-            flags.output,
-        );
-    }
+    print_staged(&outcome.staged, flags);
     Ok(true)
+}
+
+// Oak creates records even for values removed before the save. In-memory
+// ids encode the bytes themselves and produce neither a file nor a tracker line.
+fn created_records(staged: &StagedBatch) -> impl Iterator<Item = &str> {
+    staged
+        .created_binaries
+        .iter()
+        .map(String::as_str)
+        .filter(|identifier| !identifier.starts_with("0x"))
+}
+
+fn has_writes(staged: &StagedBatch) -> bool {
+    staged.head_after.is_some() || created_records(staged).next().is_some()
 }
 
 fn scope_name(before: bool, after: bool, scope: ChangeScope) -> &'static str {
@@ -518,22 +519,25 @@ fn print_changes(staged: &StagedBatch, report: &mut Report) {
     }
 }
 
-/// Prints a plan or an outcome. `published` is the new head when the
-/// batch was applied.
-fn print_staged(
-    staged: &StagedBatch,
-    published: Option<froe::segment::record::RecordIdentifier>,
-    dry_run: bool,
-    output: EditOutput,
-) {
-    let mut report = published.map_or(crate::mutation::Report::Preview, |head| {
-        crate::mutation::Report::Completed(format!("edit committed at {head}"))
-    });
-    if output == EditOutput::Json {
-        report.line(format_args!("{}", json_report(staged, published, dry_run)));
+/// Prints a dry run, a no-op or the applied batch, including storage-only writes.
+fn print_staged(staged: &StagedBatch, flags: &EditFlags) {
+    let published = staged.head_after.filter(|_| !flags.dry_run);
+    let mut report = match published {
+        Some(head) => Report::Completed(format!("edit committed at {head}")),
+        None if !flags.dry_run && has_writes(staged) => Report::Completed(format!(
+            "data store updated, head unchanged at {}",
+            staged.head_before
+        )),
+        None => Report::Preview,
+    };
+    if flags.output == EditOutput::Json {
+        report.line(format_args!(
+            "{}",
+            json_report(staged, published, flags.dry_run)
+        ));
         return;
     }
-    if staged.head_after.is_none() {
+    if !has_writes(staged) {
         // What Oak reports without writing — members it skipped, an
         // impersonation not granted — is an outcome even then.
         print_users(staged, &mut report);
@@ -542,26 +546,21 @@ fn print_staged(
         ));
         return;
     }
-    if published.is_none() {
+    if flags.dry_run {
         print_changes(staged, &mut report);
     }
-    print_effects(staged, dry_run, &mut report);
-    match published {
-        Some(head) => print_receipt(staged, head, &mut report),
-        None if dry_run => report.line(format_args!(
-            "dry-run: repository was not modified (head {})",
-            staged.head_before
-        )),
-        None => {}
+    // Interactive text mode already showed these effects under the lock.
+    if flags.dry_run || flags.yes {
+        print_effects(staged, flags.dry_run, &mut report);
     }
-}
-
-fn print_receipt(
-    staged: &StagedBatch,
-    head: froe::segment::record::RecordIdentifier,
-    report: &mut Report,
-) {
-    report.line(format_args!("head moved: {} -> {head}", staged.head_before));
+    let before = staged.head_before;
+    match published {
+        Some(head) => report.line(format_args!("head moved: {before} -> {head}")),
+        None if flags.dry_run => report.line(format_args!(
+            "dry-run: repository was not modified (head {before})"
+        )),
+        None => report.line(format_args!("data store updated, head unchanged: {before}")),
+    }
 }
 
 fn print_effects(staged: &StagedBatch, dry_run: bool, report: &mut Report) {
@@ -639,6 +638,12 @@ fn print_effects(staged: &StagedBatch, dry_run: bool, report: &mut Report) {
 }
 
 fn print_binaries(staged: &StagedBatch, report: &mut crate::mutation::Report) {
+    for identifier in created_records(staged) {
+        report.line(format_args!(
+            "data store record {}",
+            sanitize_terminal_text(identifier)
+        ));
+    }
     for binary in &staged.binaries {
         let stored = binary
             .blob_identifier
@@ -707,8 +712,16 @@ fn json_index_lifecycle(json: &mut String, staged: &StagedBatch) {
     json.push(']');
 }
 
-/// The `binaries` member of the JSON outcome.
+/// Record creation and binary values saved in the tree are separate effects.
 fn json_binaries(json: &mut String, staged: &StagedBatch) {
+    json.push_str(",\"created_binaries\":[");
+    for (index, identifier) in created_records(staged).enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        json.push_str(&json_string(identifier));
+    }
+    json.push(']');
     json.push_str(",\"binaries\":[");
     for (index, binary) in staged.binaries.iter().enumerate() {
         if index > 0 {

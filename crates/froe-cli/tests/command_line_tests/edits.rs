@@ -629,6 +629,157 @@ pub(crate) fn a_large_binary_goes_to_the_named_data_store() {
     assert!(run.stderr.contains("--data-store"), "{}", run.stderr);
 }
 
+// SHA-256 of 22,000 'x' bytes.
+const TRANSIENT_DIGEST: &str = "db02b791d9c36f97f56b41e6bb54ea026f87195f4d95ba09fd1a979d34f91980";
+
+fn transient_binary_batch(
+    directory: &TestDirectory,
+    after_removal: &str,
+) -> (std::path::PathBuf, std::path::PathBuf) {
+    let data_store = directory.path.join("datastore");
+    std::fs::create_dir(&data_store).unwrap();
+    std::fs::write(directory.path.join("data.bin"), vec![b'x'; 22_000]).unwrap();
+    let batch = directory.path.join("edits.jsonl");
+    let operations = concat!(
+        r#"{"op":"set","path":"/content/page","property":"data","value":{"type":"Binary","value":{"file":"data.bin"}}}"#,
+        "\n",
+        r#"{"op":"remove-property","path":"/content/page","property":"data"}"#,
+        "\n",
+    );
+    std::fs::write(&batch, format!("{operations}{after_removal}")).unwrap();
+    (batch, data_store)
+}
+
+fn assert_storage_prompt_cancelled(cancelled: &Run, effect: &str) {
+    assert!(!cancelled.success);
+    assert_eq!(cancelled.stdout, "");
+    let (preview, _) = cancelled.stderr.split_once("Continue?").expect("prompt");
+    assert!(preview.contains(effect));
+    assert!(preview.contains("without moving the head"));
+}
+
+#[test]
+fn a_transient_binary_requires_confirmation_even_without_a_head_move() {
+    use crate::filesystem_snapshot::directory_snapshot;
+
+    let (directory, store) = edit_store("edit-transient");
+    let (batch, data_store) = transient_binary_batch(&directory, "");
+    let arguments = [
+        "apply",
+        batch.to_str().unwrap(),
+        "--data-store",
+        data_store.to_str().unwrap(),
+    ];
+    let run = |flags: &[&str], answer| froe(&[&arguments[..], flags].concat(), &store, answer);
+    let original = head(&store);
+    let journal = store.join("journal.log");
+    let original_journal = std::fs::read(&journal).unwrap();
+    let repository_before = directory_snapshot(&store);
+    let records_before = directory_snapshot(&data_store);
+    let effect = format!("data store record {TRANSIENT_DIGEST}#22000");
+    let created = format!(r#""created_binaries":["{TRANSIENT_DIGEST}#22000"]"#);
+
+    let dry = run(&["--dry-run"], None);
+    assert!(dry.success, "{}", dry.stderr);
+    assert!(dry.stdout.contains(&effect), "{}", dry.stdout);
+    assert!(dry.stdout.contains("dry-run: repository was not modified"));
+    let plan = run(&["--dry-run", "--output", "json"], None);
+    assert!(plan.success, "{}", plan.stderr);
+    assert!(plan.stdout.contains(&created));
+    assert_eq!(directory_snapshot(&store), repository_before);
+
+    let cancelled = run(&["--output", "json"], Some("n\n"));
+    assert_storage_prompt_cancelled(&cancelled, &effect);
+    assert_eq!(directory_snapshot(&data_store), records_before);
+
+    let accepted = run(&[], Some("y\n"));
+    assert!(accepted.success, "{}", accepted.stderr);
+    assert_eq!(accepted.stdout.matches(&effect).count(), 1);
+    assert!(
+        accepted
+            .stdout
+            .contains(&format!("head unchanged: {original}"))
+    );
+    assert!(!accepted.stdout.contains("head moved"));
+    let record = data_store.join("db/02/b7").join(TRANSIENT_DIGEST);
+    assert_eq!(std::fs::read(record).unwrap(), vec![b'x'; 22_000]);
+    let repeated = run(&["--yes", "--output", "json"], None);
+    assert!(repeated.success, "{}", repeated.stderr);
+    assert!(repeated.stdout.contains(&created));
+    assert!(repeated.stdout.contains(r#""head_after":null"#));
+    assert_eq!(head(&store), original);
+    assert_eq!(std::fs::read(journal).unwrap(), original_journal);
+}
+
+#[test]
+fn a_transient_binary_is_reported_separately_from_published_content() {
+    let (directory, store) = edit_store("edit-transient-title");
+    let (batch, data_store) = transient_binary_batch(
+        &directory,
+        r#"{"op":"set","path":"/content/page","property":"jcr:title","value":{"type":"String","value":"Draft"}}"#,
+    );
+    let original = head(&store);
+    let result = froe(
+        &[
+            "apply",
+            batch.to_str().unwrap(),
+            "--data-store",
+            data_store.to_str().unwrap(),
+            "--output",
+            "json",
+        ],
+        &store,
+        Some("y\n"),
+    );
+    assert!(result.success, "{}", result.stderr);
+    let (preview, _) = result.stderr.split_once("Continue?").expect("prompt");
+    assert!(preview.contains("changed  /content/page"));
+    assert!(preview.contains(&format!("data store record {TRANSIENT_DIGEST}#22000")));
+    assert!(result.stdout.contains(r#""binaries":[]"#));
+    assert!(result.stdout.contains(&format!(
+        r#""created_binaries":["{TRANSIENT_DIGEST}#22000"]"#
+    )));
+    let published = head(&store);
+    assert_ne!(published, original);
+    assert!(
+        result
+            .stdout
+            .contains(&format!(r#""head_after":"{published}""#))
+    );
+    let record = data_store.join("db/02/b7").join(TRANSIENT_DIGEST);
+    assert_eq!(std::fs::read(record).unwrap(), vec![b'x'; 22_000]);
+    let title = froe(&["get", "/content/page/@jcr:title"], &store, None);
+    assert_eq!(title.stdout, "{\"type\":\"String\",\"value\":\"Draft\"}\n");
+    assert!(!froe(&["get", "/content/page/@data"], &store, None).success);
+}
+
+#[test]
+fn a_transient_inline_binary_needs_no_confirmation_and_exposes_no_bytes() {
+    let (directory, store) = edit_store("edit-transient-inline");
+    let (batch, data_store) = transient_binary_batch(&directory, "");
+    let original = head(&store);
+    let result = froe(
+        &[
+            "apply",
+            batch.to_str().unwrap(),
+            "--data-store",
+            data_store.to_str().unwrap(),
+            "--data-store-min-record-length",
+            "22000",
+            "--output",
+            "json",
+        ],
+        &store,
+        None,
+    );
+    assert!(result.success, "{}", result.stderr);
+    assert!(!result.stderr.contains("Continue?"));
+    assert!(!result.stdout.contains("0x78"));
+    assert!(result.stdout.contains(r#""created_binaries":[]"#));
+    assert_eq!(head(&store), original);
+    assert_eq!(std::fs::read_dir(data_store).unwrap().count(), 0);
+}
+
 /// The `generated` array of a JSON outcome.
 fn generated_array(outcome: &str) -> &str {
     let start = outcome.find("\"generated\":[").expect("a generated array");

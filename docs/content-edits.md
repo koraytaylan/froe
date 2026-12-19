@@ -8,8 +8,8 @@ registration, versions, access control, users and groups. A batch is
 written as the session's calls, saves and commits would write it — the
 session layer's checks and autocreated values, every commit hook in Oak's
 order, every synchronous index, version storage, the permission store —
-and published with **one** head move. What Oak would reject is refused
-with Oak's failure.
+and content changes are published with **one** head move. What Oak would
+reject is refused with Oak's failure.
 
 The behaviour follows the specifications under `docs/analysis/`:
 [`write-content-edits.md`](analysis/write-content-edits.md) (the commit-hook
@@ -74,8 +74,9 @@ Leave room for the operation and path when adding them to the line.
 
 Every writing command takes the repository lock, so the repository must be
 offline: no Oak or AEM instance may be running against it. Each one plans,
-shows what it will do, asks for confirmation (or takes `--yes`), and
-commits with one head move.
+shows what it will do and asks for confirmation (or takes `--yes`) before
+writing. A batch that only writes [data store records](#binaries-in-a-data-store)
+also requires confirmation, even though the head stays in place.
 
 ```console
 $ froe apply /path/to/segmentstore edits.jsonl            # a batch file
@@ -125,8 +126,8 @@ rejected before the repository is opened.
 ### What the outcome reports
 
 An interactive edit shows the effects of the locked plan before asking for
-confirmation. Text mode prints each effect once and reports the new head
-after committing. With `--output json`, the preview goes to standard error
+confirmation. Text mode prints each effect once and reports whether the
+head moved. With `--output json`, the preview goes to standard error
 and summarizes generated values by count. Standard output stays empty on
 cancellation and carries the full JSON result on success. Use `--dry-run`
 for the individual index entries or `--yes` to skip the prompt.
@@ -140,12 +141,14 @@ The text report uses one line per effect.
 | `index` *definition*`:` *action* | What the index stage wrote into a definition (`reindex` cleared, `reindexCount` raised, `disabled`, …). |
 | `rebuild` *definition* `over` *owner* | A definition rebuilt in the commit, with the nodes traversed and entries written. |
 | `lane` *definition* `catches up on lane` *name* | An asynchronous index Oak's lane will bring up to date. |
+| `data store record` *id* | A record written or reused, including a value removed or replaced before saving. |
 | `binary` *path*`/@`*property* | New binary content: its length, CRC-32 and, when it is not in a segment, its blob id. |
 | `version` *kind path* [*detail*] | `history-created`, `history-removed`, `checkout`, `checkin` (with the version's name), `restore`, `label-added`, `label-removed`, `version-removed`. |
 | `permission written\|removed` *principal* `at` *path* | A principal's entries for an access-controlled path in the permission store (`(repository)` for the repository policy). |
 | `user` *kind id* `at` *path* [*detail*] | `created`, `removed`, and what Oak's user manager reports without failing: `members-not-added`, `members-not-removed`, `impersonation-not-granted`, `impersonation-not-revoked`, `property-absent`, `not-disabled`. Printed even when the batch changes nothing. |
 | `generated` *path*[`/@`*property*] *kind*`:` *value* | A value the session or a commit generated — see below. |
 | `head moved: A -> B` | The published head; `--dry-run` prints `dry-run: repository was not modified (head A)`. |
+| `data store updated, head unchanged: A` | The batch wrote or reused records without publishing a journal entry. |
 
 With `--output json` the same is one object on standard output:
 `dry_run`, `head_before`, `head_after` (`null` for a dry run, which adds
@@ -153,19 +156,28 @@ With `--output json` the same is one object on standard output:
 (`{path, change}`), `indexes` (`{path, added, removed}`, entries as
 `[key, path]`), `lanes` (`{path, lane}`), `rebuilds`
 (`{path, owner, nodes_visited, entries}`), `index_actions`
-(`{path, action}`), `binaries` (`{path, property, length, crc32, blob_id}`),
+(`{path, action}`), `created_binaries` (data store record ids in call order,
+including repeats), `binaries` (`{path, property, length, crc32, blob_id}`),
 `versioning` (`{kind, path, detail}`), `permissions`
 (`{kind, principal, path, entries}`), `users` (`{kind, id, path, detail}`)
 and `generated` (`{path, property, kind, value}`). Prompts, progress and
 errors go to standard error, as for every command
 ([output conventions](cli-output.md)).
 
+For example, with `--data-store` and its default settings, setting a
+22,000-byte binary on a new property and then removing that property in
+the same save leaves a record. The result lists its id in `created_binaries`,
+leaves `binaries` empty and sets `head_after` to `null`.
+Changing a title in that batch also publishes a new
+head. In-memory `0x…` ids create no records and never appear in
+`created_binaries`. A saved binary's `blob_id` can contain the inline bytes.
+
 ## The edit format
 
 An edit batch is a file of JSON lines: one operation per line, blank lines
-skipped. The batch is one head move — every operation applies or none
-does — and each operation sees the effect of the ones before it, as
-successive JCR calls in one session do.
+skipped. The batch publishes all content changes in one head move. Each
+operation sees the effect of the ones before it, as successive JCR calls
+in one session do.
 
 Oak commits more than once for some calls, and froe stands for each of
 those commits inside the batch:
