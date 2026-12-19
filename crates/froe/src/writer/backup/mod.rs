@@ -66,7 +66,7 @@ pub fn backup_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    CopySource::open_with_progress(source_directory, observer)?.backup_to_with_progress(
+    CopySource::open_with_journal_limit(source_directory, 0, observer)?.backup_to_with_progress(
         target_directory,
         SourceHeadPolicy::RequireNewest,
         observer,
@@ -90,7 +90,7 @@ pub fn restore_with_progress(
     target_directory: &Path,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    CopySource::open_with_progress(backup_directory, observer)?.restore_to_with_progress(
+    CopySource::open_with_journal_limit(backup_directory, 0, observer)?.restore_to_with_progress(
         target_directory,
         SourceHeadPolicy::RequireNewest,
         observer,
@@ -127,14 +127,26 @@ pub struct CopySource {
 }
 
 impl CopySource {
-    /// Open the source with the same regular-file checks as [`backup`].
+    /// Open the source with the same regular-file checks as [`backup`],
+    /// retaining the full journal for inspection.
     pub fn open_with_progress(
         directory: &Path,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
+        Self::open_with_journal_limit(directory, usize::MAX, observer)
+    }
+
+    /// Open the source retaining at most the newest `limit` journal entries
+    /// for inspection. Use zero for a head-only copy. Resolution, validation
+    /// and the entry count always cover the entire journal.
+    pub fn open_with_journal_limit(
+        directory: &Path,
+        limit: usize,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
         let directory = std::fs::canonicalize(directory)?;
         let identity = target::directory_identity(&directory)?;
-        let repository = Repository::open_regular_with_progress(&directory, observer)?;
+        let repository = Repository::open_regular_with_journal_limit(&directory, limit, observer)?;
         Ok(Self {
             repository,
             identity,
@@ -414,6 +426,44 @@ mod tests {
             assert!(error.to_string().contains(&revision), "{error}");
             assert!(!target.path.exists(), "refusal precedes opening the target");
         }
+    }
+
+    #[test]
+    fn head_only_copy_source_resolves_and_counts_unretained_entries() {
+        let source = TestDirectory::new("head-only-source");
+        let target = TestDirectory::new("head-only-copy");
+        populate(&source.path);
+        let head = Repository::open(&source.path)
+            .unwrap()
+            .head_record_identifier();
+        std::fs::write(
+            source.path.join("journal.log"),
+            format!("{head} root 1\n{head} root 2\ninvalid root 3\n"),
+        )
+        .unwrap();
+
+        let full = CopySource::open_with_progress(&source.path, &mut DiscardedProgress).unwrap();
+        assert_eq!(full.repository().journal_entries().len(), 3);
+        let source =
+            CopySource::open_with_journal_limit(&source.path, 0, &mut DiscardedProgress).unwrap();
+        let repository = source.repository();
+        assert_eq!(repository.journal_entries(), []);
+        assert_eq!(repository.journal_entry_count(), 3);
+        assert_eq!(repository.skipped_journal_entries(), 1);
+        assert!(!repository.has_complete_journal_tip());
+        assert_eq!(
+            repository.head_journal_entry(),
+            full.repository().head_journal_entry()
+        );
+        assert_eq!(repository.head_record_identifier(), head);
+        source
+            .backup_to_with_progress(
+                &target.path,
+                SourceHeadPolicy::AllowOlder,
+                &mut DiscardedProgress,
+            )
+            .unwrap();
+        assert_content(&target.path, "Backup Source");
     }
 
     #[test]

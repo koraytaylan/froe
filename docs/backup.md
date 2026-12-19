@@ -76,6 +76,11 @@ certify unrelated historical archives or the external blob store.
 
 ## Write safety
 
+Backup and restore scan the entire source journal to select the head and
+detect an incomplete tip. They retain just the selected entry. Library
+callers can use `CopySource::open_with_journal_limit` to retain additional
+entries or `CopySource::open_with_progress` to inspect the full history.
+
 Before asking for confirmation, backup and restore record the target
 directory and head, including whether either is absent. The prompt holds
 no lock. If another operation changes the target directory or publishes a

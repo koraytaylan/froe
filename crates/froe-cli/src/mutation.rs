@@ -151,7 +151,7 @@ pub(crate) fn run_backup(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let mut snapshot = CopySource::open_with_progress(source, &mut reporter.clone())?;
+    let mut snapshot = CopySource::open_with_journal_limit(source, 0, &mut reporter.clone())?;
     if !permit_copy(&snapshot, policy, "backup") {
         return Ok(false);
     }
@@ -194,7 +194,8 @@ pub(crate) fn run_restore(
     confirmation: Confirmation,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let mut snapshot = CopySource::open_with_progress(backup_directory, &mut reporter.clone())?;
+    let mut snapshot =
+        CopySource::open_with_journal_limit(backup_directory, 0, &mut reporter.clone())?;
     if !permit_copy(&snapshot, policy, "restore") {
         return Ok(false);
     }
