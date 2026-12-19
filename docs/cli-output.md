@@ -235,9 +235,10 @@ command that makes the operator wait explains itself.
 The deferral measures the **operation**, not one step. A command that
 opens a step per item — `check` opens one per revision — would otherwise
 restart the delay on each and stay silent however long the whole run
-took. Once the run has passed the delay, later steps report at once; in
-the plain style they are then throttled across the run as well as within
-one step, so a thousand short steps cannot contribute a thousand lines.
+took. After that delay, both terminal and plain output limit the rate
+of updates across steps. On a terminal, `check` shows the current revision
+and its node count on the live line. The final report summarizes the
+search without leaving a completion line for every revision.
 
 `--progress always` sets that delay to zero. Scripts wanting the reports
 in a log, and tests asserting them, pass it.

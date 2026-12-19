@@ -83,12 +83,11 @@ impl ReporterInner {
         {
             return;
         }
-        // A plain log is throttled across steps as well as within one, or
+        // Throttle across steps in both styles as well as within one, or
         // a command that opens a step per item would contribute a line
         // each. `--progress always` is exempt: it exists to report every
         // step from the moment it begins, for logs and for tests.
-        if self.style == Style::Plain
-            && !self.announce_delay.is_zero()
+        if !self.announce_delay.is_zero()
             && !active.announced
             && let Some(last_line_at) = last_line_at
             && now.duration_since(last_line_at) < self.redraw_interval
@@ -105,10 +104,10 @@ impl ReporterInner {
             }
             Style::Plain => {
                 state.write_line(&format!("{line}\n"));
-                state.last_line_at = Some(now);
             }
             Style::Silent => return,
         }
+        state.last_line_at = Some(now);
         if let Some(active) = state.active.as_mut() {
             active.last_report = Some(now);
             active.announced = true;
@@ -453,6 +452,51 @@ mod tests {
         assert!(
             printed.contains("froe: reclaiming old generations: done in"),
             "and must print a completion line: {printed:?}"
+        );
+    }
+
+    #[test]
+    fn automatic_terminal_checks_throttle_across_revisions_and_leave_no_scrollback() {
+        let captured = SharedBuffer::new();
+        let mut observer = Reporter::with_output(
+            Style::Animated,
+            ANNOUNCE_DELAY,
+            Duration::from_secs(60),
+            Some(100),
+            Box::new(captured.clone()),
+        )
+        .check_observer();
+        // Make the first revision eligible without relying on scheduler timing.
+        observer.inner.state.lock().unwrap().first_step_at =
+            Instant::now().checked_sub(ANNOUNCE_DELAY);
+        for revision in 1..=1000 {
+            let description = format!("checking revision {revision} of 1000");
+            observer.step_began(&Step::new(&description, WorkUnit::Nodes));
+            observer.step_advanced(1);
+            observer.step_ended();
+        }
+        let text = captured.text();
+        assert_eq!(text.matches("checking revision").count(), 1);
+        assert!(!text.contains('\n'));
+        assert_eq!(observer.inner.state.lock().unwrap().live_line_width, 0);
+        // The next eligible revision can still be displayed.
+        observer.inner.state.lock().unwrap().last_line_at = None;
+        observer.step_began(&Step::new("next revision", WorkUnit::Nodes));
+        observer.step_ended();
+        assert!(captured.text().contains("next revision"));
+    }
+
+    #[test]
+    fn explicit_terminal_progress_keeps_each_revision_completion() {
+        let captured = SharedBuffer::new();
+        let mut observer = reporter(Style::Animated, &captured).check_observer();
+        for _ in 0..3 {
+            observer.step_began(&Step::new("checking revision", WorkUnit::Nodes));
+            observer.step_ended();
+        }
+        assert_eq!(
+            captured.text().matches("checking revision: done").count(),
+            3
         );
     }
 

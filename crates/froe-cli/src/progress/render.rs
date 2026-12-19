@@ -32,8 +32,7 @@ pub(crate) struct RenderState {
     /// When the operation's first step began, so a long run of short
     /// steps is not silenced by a deferral that only ever measures one.
     pub(crate) first_step_at: Option<Instant>,
-    /// When a whole line was last written, throttling the plain style
-    /// across steps as well as within one.
+    /// Last render or completion, used to throttle across step boundaries.
     pub(crate) last_line_at: Option<Instant>,
 }
 

@@ -248,7 +248,7 @@ pub(crate) fn print_check(
         paths,
         binary_check,
         revision_limit,
-        &mut reporter.clone(),
+        &mut reporter.check_observer(),
     )?;
     let selection = tip.selection;
     let mut output = io::stdout().lock();

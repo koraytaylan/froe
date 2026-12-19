@@ -84,6 +84,8 @@ pub(crate) enum Style {
 #[derive(Clone)]
 pub(crate) struct Reporter {
     pub(crate) inner: Arc<ReporterInner>,
+    /// The check report summarizes all revisions on stdout.
+    transient_revisions: bool,
     /// Kept alive by every clone; dropping the last one stops the ticker.
     pub(crate) _ticker: Option<Arc<Ticker>>,
 }
@@ -317,6 +319,17 @@ impl Reporter {
         Self {
             inner,
             _ticker: ticker,
+            transient_revisions: false,
+        }
+    }
+
+    /// In automatic terminal mode keep revision counts on the live line.
+    /// Plain logs and explicit per-step reporting keep their completions.
+    pub(crate) fn check_observer(&self) -> Self {
+        Self {
+            transient_revisions: self.inner.style == Style::Animated
+                && !self.inner.announce_delay.is_zero(),
+            ..self.clone()
         }
     }
 
@@ -394,6 +407,9 @@ impl Reporter {
         let Some(step) = state.active.take() else {
             return;
         };
+        if self.transient_revisions && step.unit == WorkUnit::Nodes && step.conclusion.is_none() {
+            return;
+        }
         if step.announced && completion_line == CompletionLine::Write {
             let line = format!("{}\n", ReporterInner::completion_line(&step));
             state.write_line(&line);
