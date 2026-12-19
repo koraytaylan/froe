@@ -391,7 +391,7 @@ pub(crate) enum Command {
         /// can never be compared blind against a full one. This is how a
         /// digest taken before a version-history purge is compared against
         /// one taken after it, with the purge and nothing else excused.
-        #[arg(long = "exclude-subtree")]
+        #[arg(long = "exclude-subtree", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         exclude_subtrees: Vec<String>,
         /// Omit every property whose name starts with PREFIX, at every
         /// node; repeatable. The digest then opens with a header naming
@@ -400,7 +400,7 @@ pub(crate) enum Command {
         /// identical content are compared despite Oak's approximate
         /// counters, whose `:count_<uuid>` property names are drawn from a
         /// random generator and differ by design.
-        #[arg(long = "exclude-property-prefix", value_name = "PREFIX")]
+        #[arg(long = "exclude-property-prefix", value_name = "PREFIX", value_parser = clap::builder::NonEmptyStringValueParser::new())]
         exclude_property_prefixes: Vec<String>,
     },
     /// Show the differences between two revisions (read-only).

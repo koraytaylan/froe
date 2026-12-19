@@ -199,6 +199,8 @@ $ froe compact /path/to/segmentstore --yes
 $ froe digest /path/to/segmentstore --strict --baseline before.digest --output after.digest
 ```
 
+Both exclusion flags reject empty values. Use `--exclude-subtree /` to omit the entire head content tree explicitly.
+
 Digest format 3 starts with a `#froe-digest` line and escapes `=` in property
 names as `\u003d`. It records each array's length, so `String[0]:` is empty
 and `String[1]:` holds one empty string. Baseline comparison requires format 3.

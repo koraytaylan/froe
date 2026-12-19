@@ -397,3 +397,41 @@ fn a_torn_tail_requires_strict_refusal_even_when_the_record_matches() {
     assert_eq!(result.stdout, b"");
     assert!(String::from_utf8_lossy(&result.stderr).contains("unparsed journal tail"));
 }
+
+#[test]
+fn empty_exclusions_cannot_hide_all_changes_or_replace_output() {
+    let directory = TestDirectory::new("empty-exclusions");
+    let store = directory.path.join("store");
+    std::fs::create_dir(&store).unwrap();
+    commit_revision(
+        &store,
+        "new",
+        &[("title", PropertyType::String, "new title")],
+    );
+    let output = directory.path.join("digest");
+    std::fs::write(&output, b"preserve").unwrap();
+    for flag in ["--exclude-subtree", "--exclude-property-prefix"] {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .arg("digest")
+            .arg(&store)
+            .args(["--strict", flag, "/missing", flag, "", "--output"])
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        assert!(String::from_utf8_lossy(&result.stderr).contains(flag));
+        assert_eq!(result.stdout, b"");
+        assert_eq!(std::fs::read(&output).unwrap(), b"preserve");
+    }
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .arg("digest")
+        .arg(&store)
+        .args(["--strict", "--exclude-subtree", "/"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        result.stdout,
+        b"#froe-digest\t3\n#excluded\t/\n#super-root\n"
+    );
+}
