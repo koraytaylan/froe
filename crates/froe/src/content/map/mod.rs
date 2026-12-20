@@ -122,6 +122,21 @@ pub fn map_entry(
     map_identifier: RecordIdentifier,
     name: &str,
 ) -> Result<Option<RecordIdentifier>> {
+    Ok(map_entry_records(provider, map_identifier, name)?.map(|entry| entry.value))
+}
+
+/// A successful lookup also identifies the stored key. Oak's writer must
+/// reuse that exact record when overlaying a diff or rewriting a bucket.
+pub(crate) struct EntryRecords {
+    pub(crate) key: RecordIdentifier,
+    pub(crate) value: RecordIdentifier,
+}
+
+pub(crate) fn map_entry_records(
+    provider: &dyn SegmentProvider,
+    map_identifier: RecordIdentifier,
+    name: &str,
+) -> Result<Option<EntryRecords>> {
     let hash = map_entry_hash(name);
     let name = &*crate::java_name::stored_form(name);
     let mut current = map_identifier;
@@ -135,11 +150,10 @@ pub fn map_entry(
             if stored_hash == hash {
                 let key_identifier = view.read_record_identifier(current.record_number, 8, 0)?;
                 if &*provider.string(key_identifier)? == name {
-                    return Ok(Some(view.read_record_identifier(
-                        current.record_number,
-                        8,
-                        1,
-                    )?));
+                    return Ok(Some(EntryRecords {
+                        key: key_identifier,
+                        value: view.read_record_identifier(current.record_number, 8, 1)?,
+                    }));
                 }
             }
             current = view.read_record_identifier(current.record_number, 8, 2)?;
@@ -296,9 +310,8 @@ fn leaf_entry(
     level: u32,
     hash: u32,
     name: &str,
-) -> Result<Option<RecordIdentifier>> {
-    let size = size as usize;
-    let identifiers_base = 4 + size * 4;
+) -> Result<Option<EntryRecords>> {
+    let (size, identifiers_base) = validated_leaf_size(view, leaf.record_number, size)?;
     let found = interpolation_search(
         size,
         level,
@@ -314,11 +327,14 @@ fn leaf_entry(
         },
     )?;
     match found {
-        Some(position) => Ok(Some(view.read_record_identifier(
-            leaf.record_number,
-            identifiers_base,
-            position * 2 + 1,
-        )?)),
+        Some(position) => Ok(Some(EntryRecords {
+            key: view.read_record_identifier(leaf.record_number, identifiers_base, position * 2)?,
+            value: view.read_record_identifier(
+                leaf.record_number,
+                identifiers_base,
+                position * 2 + 1,
+            )?,
+        })),
         None => Ok(None),
     }
 }

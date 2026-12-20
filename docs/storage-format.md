@@ -195,6 +195,21 @@ documentation's 2²⁹−1 capacity — say otherwise).
   *unsigned* values (ties by name in UTF-16 order), then interleaved
   key/value identifier pairs.
 
+When a commit replaces one existing child, the writer can reuse its key
+and store a diff over the base map. Subsequent edits fold earlier diffs
+into the pending changes, with the newest value taking precedence.
+Multiple changes rebuild the affected buckets and reuse untouched ones
+by record identifier. A branch that shrinks to a leaf may need all its
+remaining entries. If removals could leave fewer than two children, the
+writer enumerates the map to choose the correct node template.
+
+These references keep earlier map records reachable through the normal
+segment graph. No old bytes are changed or retired by the update. The
+existing commit protocol publishes the new root only after its records
+are written. The 64,000-child regression in
+[`incremental_maps.rs`](../crates/froe/src/writer/commit/tests/incremental_maps.rs)
+checks key reads, bytes written, retained buckets and both snapshots.
+
 ### Templates
 
 `head(4)`: bit 31 has-primary-type, bit 30 has-mixin-types, bit 29 zero

@@ -16,6 +16,17 @@ fn validate_list_size(length: usize) -> Result<()> {
     Ok(())
 }
 
+/// Java's `checkIndex(size, MapRecord.MAX_SIZE)` excludes `MAX_SIZE` itself.
+/// Check before narrowing the sum of reused bucket sizes to a head word.
+fn validated_map_size(size: u64) -> Result<u32> {
+    if size >= (1 << 29) - 1 {
+        return Err(Error::InvalidFormat {
+            details: format!("a child map of {size} entries exceeds MAX_SIZE"),
+        });
+    }
+    Ok(size as u32)
+}
+
 /// Maximum identifiers per list bucket.
 pub(crate) const LIST_BUCKET_CAPACITY: usize = 255;
 
@@ -90,14 +101,7 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         &mut self,
         entries: &[(String, RecordIdentifier)],
     ) -> Result<RecordIdentifier> {
-        // Java: checkIndex(size, MapRecord.MAX_SIZE) with
-        // MAX_SIZE = (1 << 29) - 1, so size == MAX_SIZE is already
-        // rejected before any head word is packed.
-        if entries.len() >= (1 << 29) - 1 {
-            return Err(Error::InvalidFormat {
-                details: format!("a child map of {} entries exceeds MAX_SIZE", entries.len()),
-            });
-        }
+        validated_map_size(entries.len() as u64)?;
         let mut prepared: Vec<(u32, String, RecordIdentifier, RecordIdentifier)> =
             Vec::with_capacity(entries.len());
         let mut names: std::collections::HashSet<&str> = std::collections::HashSet::new();
@@ -165,9 +169,10 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
     pub(crate) fn write_map_branch_of(
         &mut self,
         level: u32,
-        size: u32,
+        size: impl Into<u64>,
         buckets: &[Option<RecordIdentifier>],
     ) -> Result<RecordIdentifier> {
+        let size = validated_map_size(size.into())?;
         let mut bitmap = 0u32;
         let mut identifiers = Vec::new();
         for (index, bucket) in buckets.iter().enumerate() {

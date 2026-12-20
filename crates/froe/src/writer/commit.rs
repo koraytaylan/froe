@@ -143,12 +143,8 @@ pub fn rewrite_node_with_child_edits<Sink: SegmentSink>(
 
 /// The child set an edit produces.
 ///
-/// An unchanged many-child map is preserved wholesale, by identifier; any
-/// edit rebuilds the map from its entries, which themselves preserve the
-/// child records by identifier — except a map holding two entries of one
-/// key or an entry stored under another hash than its key's, which Oak's
-/// writer updates in place ([`crate::writer::oak_map_update`]): a fresh
-/// map would merge or rehash entries Oak keeps.
+/// A many-child map keeps its untouched buckets. Oak's update also preserves
+/// the distinction between a stored key and the Java string it came from.
 #[allow(
     clippy::missing_panics_doc,
     reason = "the single-entry expect is guarded by the match arm's length"
@@ -174,16 +170,7 @@ fn resulting_children<Sink: SegmentSink>(
             entries
         }
         ExistingChildren::Many { map } => {
-            let stored = crate::content::map::raw::entries(provider, map)?;
-            if crate::content::map::raw::is_irregular(&stored) {
-                return crate::writer::oak_map_update::updated_children(
-                    provider, writer, map, &stored, edits,
-                );
-            }
-            stored
-                .into_iter()
-                .map(|entry| (entry.name, entry.value))
-                .collect()
+            return crate::writer::oak_map_update::updated_children(provider, writer, map, edits);
         }
     };
     for (name, edit) in edits {
@@ -662,6 +649,7 @@ fn random_checkpoint_name() -> String {
 #[cfg(test)]
 mod tests {
     mod concurrent_cleanup;
+    mod incremental_maps;
 
     use super::{
         create_checkpoint, list_checkpoints, release_checkpoint, remove_all_checkpoints,

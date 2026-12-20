@@ -4,11 +4,10 @@
 
 use super::{
     BUCKETS_PER_LEVEL, DIFF_HEAD, LEVEL_SHIFT, MAXIMUM_LEVEL, MAXIMUM_WALK_LENGTH, SIZE_MASK,
-    interpolation_search, walk_too_long,
+    walk_too_long,
 };
 use crate::content::provider::SegmentProvider;
 use crate::error::Result;
-use crate::hashing::map_entry_hash;
 use crate::segment::record::RecordIdentifier;
 
 /// One stored entry: its decoded key, the hash stored beside it, and the
@@ -133,60 +132,25 @@ fn collect(
     Ok(())
 }
 
-/// `MapRecord.getEntry(name)`, `name` a tree name (a Java-only one finds
-/// the entry froe wrote for its Java string, as [`super::map_entry`]).
-pub(crate) fn entry(
+/// Visit root diffs newest first and return the underlying full map.
+/// Read just the head of that map, even for a large collision leaf.
+pub(crate) fn unfold_diffs(
     provider: &dyn SegmentProvider,
     identifier: RecordIdentifier,
-    name: &str,
-) -> Result<Option<RawEntry>> {
-    let hash = map_entry_hash(name);
-    let stored = crate::java_name::stored_form(name);
+    mut visit: impl FnMut(&str, RecordIdentifier),
+) -> Result<RecordIdentifier> {
     let mut current = identifier;
     for _ in 0..MAXIMUM_WALK_LENGTH {
-        match read(provider, current)? {
-            RawMap::Diff { entry, base } => {
-                if entry.hash == hash && entry.name == *stored {
-                    return Ok(Some(entry));
-                }
-                current = base;
-            }
-            RawMap::Branch { level, buckets, .. } => {
-                let shift = (32i32 - (level.cast_signed() + 1) * 5) & 31;
-                let index = ((hash.cast_signed() >> shift) & 0x1F).cast_unsigned() as usize;
-                match buckets[index] {
-                    Some(bucket) => current = bucket,
-                    None => return Ok(None),
-                }
-            }
-            RawMap::Leaf { level, entries } => {
-                let found = interpolation_search(
-                    entries.len(),
-                    level,
-                    hash,
-                    |position| Ok(entries[position].hash),
-                    |position| {
-                        Ok(crate::hashing::compare_utf16_strings(
-                            &entries[position].name,
-                            &stored,
-                        ))
-                    },
-                )?;
-                return Ok(found.map(|position| entries[position].clone()));
-            }
+        let view = provider.segment(current.segment)?;
+        if view.read_u32(current.record_number, 0)? != DIFF_HEAD {
+            return Ok(current);
         }
+        let key = view.read_record_identifier(current.record_number, 8, 0)?;
+        let value = view.read_record_identifier(current.record_number, 8, 1)?;
+        visit(&provider.string(key)?, value);
+        current = view.read_record_identifier(current.record_number, 8, 2)?;
     }
     Err(walk_too_long(identifier))
-}
-
-/// Whether some entry of the map shares its key with another, or is stored
-/// under a hash other than its key's: a map Oak's writer updates in ways a
-/// fresh map of its entries would not reproduce.
-pub(crate) fn is_irregular(entries: &[RawEntry]) -> bool {
-    let mut names = std::collections::HashSet::with_capacity(entries.len());
-    entries.iter().any(|entry| {
-        !names.insert(entry.name.as_str()) || entry.hash != map_entry_hash(&entry.name)
-    })
 }
 
 #[cfg(test)]

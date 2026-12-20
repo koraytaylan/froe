@@ -2,19 +2,15 @@
 //! `DefaultSegmentWriter.writeMap(base, changes)` and `writeMapBucket`
 //! (oak-segment-tar 1.90.0).
 //!
-//! froe writes a changed node's children as a fresh map, which holds the
-//! same entries as Oak's update of the stored map as long as every stored
-//! entry is found by its own key. A map where two entries share one key,
-//! or an entry is stored under a hash other than its key's (a name only
-//! Java held, `crate::java_name`), is different: Oak keeps such entries
-//! where it does not touch them — a diff record over the map, a bucket of
-//! a branch left as it is — and drops or rehashes them where it rebuilds
-//! a leaf in memory, keyed by the decoded names. Such a map is updated
-//! here as Oak updates it.
+//! Replacing one child writes a diff over the existing map. Other updates
+//! copy only changed bucket paths, sharing every untouched record. This
+//! also preserves Oak's handling of irregular keys: a rebuilt leaf merges
+//! and rehashes decoded names, untouched buckets keep their original keys.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use crate::content::map::raw::{self, RawMap};
+use crate::content::map::{map_entries, map_entry_records};
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
 use crate::hashing::map_entry_hash;
@@ -62,19 +58,19 @@ pub(crate) fn update_map<Sink: SegmentSink>(
     base: RecordIdentifier,
     mut changes: Vec<(String, Option<RecordIdentifier>)>,
 ) -> Result<RecordIdentifier> {
-    let mut base = base;
-    if let RawMap::Diff { entry, base: inner } = raw::read(provider, base)? {
-        let units = java_name::java_units(&entry.name);
+    // Oak emits at most one diff. Fold even a chain from another writer
+    // without stacking a new diff or overwriting a newer change.
+    let base = raw::unfold_diffs(provider, base, |key, value| {
+        let units = java_name::java_units(key);
         if !changes
             .iter()
             .any(|(name, _)| java_name::java_units(name) == units)
         {
-            changes.push((entry.name, Some(entry.value)));
+            changes.push((key.to_owned(), Some(value)));
         }
-        base = inner;
-    }
+    })?;
     if let [(name, Some(value))] = changes.as_slice()
-        && let Some(found) = raw::entry(provider, base, name)?
+        && let Some(found) = map_entry_records(provider, base, name)?
     {
         if found.value == *value {
             return Ok(base);
@@ -83,7 +79,7 @@ pub(crate) fn update_map<Sink: SegmentSink>(
     }
     let mut entries = Vec::with_capacity(changes.len());
     for (name, value) in changes {
-        let key = match raw::entry(provider, base, &name)? {
+        let key = match map_entry_records(provider, base, &name)? {
             Some(found) => Some(found.key),
             None if value.is_some() => Some(writer.write_string(&java_name::stored_form(&name))?),
             None => None,
@@ -109,8 +105,7 @@ pub(crate) fn update_map<Sink: SegmentSink>(
     write(writer, node)
 }
 
-/// The children of a node whose stored map `map` (entries `stored`) Oak's
-/// writer updates in place: `writeNode` keeps a map while
+/// Oak's `writeNode` keeps a map while
 /// `ModifiedNodeState.getChildNodeCount` — the stored size, less the
 /// removed names it finds, plus the added ones — stays above one, and
 /// otherwise writes the template of `getChildNodeEntries()`.
@@ -118,12 +113,28 @@ pub(crate) fn updated_children<Sink: SegmentSink>(
     provider: &dyn SegmentProvider,
     writer: &mut RecordWriter<Sink>,
     map: RecordIdentifier,
-    stored: &[raw::RawEntry],
     edits: &crate::writer::commit::ChildEdits,
 ) -> Result<ChildNodesToWrite> {
+    // Only a removal can reduce arity. Avoid even a lookup per edit when
+    // the declared count already proves that a valid map must stay many.
+    let removals = edits.values().filter(|value| value.is_none()).count() as u64;
+    let update = |writer: &mut RecordWriter<Sink>| {
+        let changes = edits
+            .iter()
+            .map(|(name, edit)| (name.clone(), *edit))
+            .collect();
+        update_map(provider, writer, map, changes).map(ChildNodesToWrite::ManyExistingMap)
+    };
+    if raw::size(provider, map)? > removals + 1 {
+        return update(writer);
+    }
+
+    // Before dropping the map, count actual entries, including duplicates.
+    // A declared size alone must never authorize dropping surviving names.
+    let stored = map_entries(provider, map)?;
     let mut count = stored.len() as i64;
     for (name, edit) in edits {
-        let exists = raw::entry(provider, map, name)?.is_some();
+        let exists = map_entry_records(provider, map, name)?.is_some();
         match (edit, exists) {
             (None, true) => count -= 1,
             (Some(_), false) => count += 1,
@@ -131,12 +142,7 @@ pub(crate) fn updated_children<Sink: SegmentSink>(
         }
     }
     if count > 1 {
-        let changes = edits
-            .iter()
-            .map(|(name, edit)| (name.clone(), *edit))
-            .collect();
-        let updated = update_map(provider, writer, map, changes)?;
-        return Ok(ChildNodesToWrite::ManyExistingMap(updated));
+        return update(writer);
     }
     if count < 1 {
         return Ok(ChildNodesToWrite::Zero);
@@ -165,7 +171,7 @@ pub(crate) fn updated_children<Sink: SegmentSink>(
     };
     let node = match edits.get(&name) {
         Some(Some(node)) => *node,
-        _ => raw::entry(provider, map, &name)?.map_or(stored_value, |entry| entry.value),
+        _ => map_entry_records(provider, map, &name)?.map_or(stored_value, |entry| entry.value),
     };
     Ok(ChildNodesToWrite::One { name, node })
 }
@@ -275,35 +281,28 @@ fn bucket_stored(
         // A leaf: rebuilt in a `HashMap` keyed by the decoded names, the
         // later of two entries of one key replacing the earlier.
         RawMap::Leaf { .. } | RawMap::Diff { .. } => {
-            let mut map: Vec<(Vec<u16>, Entry)> = Vec::new();
+            // A small leaf may receive a large batch of new children.
+            // Index Java string units so that merging them is O(n log n).
+            let mut map = BTreeMap::new();
             for entry in node_entries(provider, &Node::Stored(identifier))? {
-                put(&mut map, entry);
+                map.insert(java_name::java_units(&entry.name), entry);
             }
             for entry in entries {
+                let units = java_name::java_units(&entry.name);
                 if entry.value.is_none() {
-                    let units = java_name::java_units(&entry.name);
-                    map.retain(|(kept, _)| *kept != units);
+                    map.remove(&units);
                 } else {
-                    put(&mut map, entry);
+                    map.insert(units, entry);
                 }
             }
             bucket(
                 provider,
                 None,
-                map.into_iter().map(|(_, entry)| entry).collect(),
+                map.into_values().collect(),
                 level,
                 ancestors,
             )
         }
-    }
-}
-
-/// `HashMap.put` by Java string: a later value replaces an earlier one.
-fn put(map: &mut Vec<(Vec<u16>, Entry)>, entry: Entry) {
-    let units = java_name::java_units(&entry.name);
-    match map.iter_mut().find(|(kept, _)| *kept == units) {
-        Some((_, kept)) => *kept = entry,
-        None => map.push((units, entry)),
     }
 }
 
@@ -412,8 +411,6 @@ fn write<Sink: SegmentSink>(
                     None => None,
                 });
             }
-            #[expect(clippy::cast_possible_truncation, reason = "a map size fits 29 bits")]
-            let size = size as u32;
             writer.write_map_branch_of(level, size, &written)
         }
     }
@@ -422,7 +419,6 @@ fn write<Sink: SegmentSink>(
 #[cfg(test)]
 mod tests {
     use super::updated_children;
-    use crate::content::map::raw;
     use crate::content::provider::tests::MemorySegmentProvider;
     use crate::hashing::map_entry_hash;
     use crate::segment::parsed_segment::tests::{data_segment_identifier, synthetic_data_segment};
@@ -483,12 +479,10 @@ mod tests {
             ),
         );
         let map = RecordIdentifier::new(segment, 10);
-        let stored = raw::entries(&provider, map).expect("stored entries");
         let edits = ChildEdits::from([("normal".to_owned(), None)]);
         let mut writer = new_writer();
 
-        let result =
-            updated_children(&provider, &mut writer, map, &stored, &edits).expect("no panic");
+        let result = updated_children(&provider, &mut writer, map, &edits).expect("no panic");
         assert!(matches!(
             result,
             ChildNodesToWrite::One { ref name, node }
@@ -518,6 +512,32 @@ mod tests {
             }
         }
         unreachable!()
+    }
+
+    #[test]
+    fn incremental_branch_rejects_a_size_that_would_overwrite_level_bits() {
+        let segment = data_segment_identifier(1);
+        let mut provider = MemorySegmentProvider::default();
+        // Keep bucket zero by identifier. Its declared size plus the new
+        // bucket must not spill into the branch head's level bits.
+        provider.insert(
+            segment,
+            synthetic_data_segment(
+                &[],
+                &[
+                    (1, 4, small_string_record("value")),
+                    (10, 1, raw_branch_record(0, 33, 1, &[11])),
+                    (11, 1, raw_branch_record(1, (1 << 29) - 1, 0, &[])),
+                ],
+            ),
+        );
+        let map = RecordIdentifier::new(segment, 10);
+        let value = RecordIdentifier::new(segment, 1);
+        let edits = ChildEdits::from([(name_for_buckets(1, 0, 0), Some(value))]);
+        let result = updated_children(&provider, &mut new_writer(), map, &edits);
+        assert!(
+            matches!(result, Err(crate::error::Error::InvalidFormat { details }) if details.contains("MAX_SIZE"))
+        );
     }
 
     #[test]
