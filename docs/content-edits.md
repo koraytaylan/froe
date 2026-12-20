@@ -163,6 +163,10 @@ and summarizes generated values by count. Standard output stays empty on
 cancellation and carries the full JSON result on success. Use `--dry-run`
 for the individual index entries or `--yes` to skip the prompt.
 
+After publication the CLI streams the JSON receipt with bounded buffering.
+If the output pipe closes early, check stderr for the committed revision
+before retrying. Losing the receipt does not undo the edit.
+
 The text report uses one line per effect.
 
 | Line | Effect |

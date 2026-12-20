@@ -6,7 +6,8 @@ use froe::writer::content_edit::{
     EditError, EditProblem, EditReview, PropertyEdit, PropertySummary,
 };
 
-use super::{Report, json_string, sanitize_terminal_text};
+use super::json_report::quoted_json;
+use super::{Report, sanitize_terminal_text};
 
 pub(super) fn check(review: &EditReview, expected: Option<&str>) -> Result<(), EditError> {
     if expected.is_some_and(|expected| expected != review.plan_id) {
@@ -80,8 +81,8 @@ pub(super) fn json(json: &mut fmt::Formatter<'_>, review: &EditReview) -> fmt::R
         write!(
             json,
             "{{\"path\":{},\"property\":{},\"before\":",
-            json_string(&edit.path),
-            json_string(&edit.name)
+            quoted_json(&edit.path),
+            quoted_json(&edit.name)
         )?;
         summary_json(json, edit.before.as_ref())?;
         json.write_str(",\"after\":")?;

@@ -14,8 +14,8 @@ fn json_index_lifecycle(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> 
         write!(
             json,
             "{{\"path\":{},\"owner\":{},\"nodes_visited\":{},\"entries\":{}}}",
-            json_string(&rebuilt.path),
-            json_string(&rebuilt.owner),
+            quoted_json(&rebuilt.path),
+            quoted_json(&rebuilt.owner),
             rebuilt.nodes_visited,
             rebuilt.entries
         )?;
@@ -28,8 +28,8 @@ fn json_index_lifecycle(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> 
         write!(
             json,
             "{{\"path\":{},\"action\":{}}}",
-            json_string(&action.path),
-            json_string(&action.action)
+            quoted_json(&action.path),
+            quoted_json(&action.action)
         )?;
     }
     json.write_char(']')
@@ -42,7 +42,7 @@ fn json_binaries(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> fmt::Re
         if index > 0 {
             json.write_char(',')?;
         }
-        json.write_str(&json_string(identifier))?;
+        write!(json, "{}", quoted_json(identifier))?;
     }
     json.write_char(']')?;
     json.write_str(",\"binaries\":[")?;
@@ -53,14 +53,11 @@ fn json_binaries(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> fmt::Re
         write!(
             *json,
             "{{\"path\":{},\"property\":{},\"length\":{},\"crc32\":\"{:08x}\",\"blob_id\":{}}}",
-            json_string(binary.path.as_str()),
-            json_string(&binary.property),
+            quoted_json(binary.path.as_str()),
+            quoted_json(&binary.property),
             binary.length,
             binary.crc32,
-            binary
-                .blob_identifier
-                .as_deref()
-                .map_or_else(|| "null".to_owned(), json_string)
+            OptionalJson(binary.blob_identifier.as_deref())
         )?;
     }
     json.write_char(']')
@@ -73,16 +70,13 @@ fn json_users(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> fmt::Resul
         if index > 0 {
             json.write_char(',')?;
         }
-        let detail = event
-            .detail
-            .as_deref()
-            .map_or_else(|| "null".to_owned(), json_string);
+        let detail = OptionalJson(event.detail.as_deref());
         write!(
             json,
             "{{\"kind\":{},\"id\":{},\"path\":{},\"detail\":{detail}}}",
-            json_string(event.kind.name()),
-            json_string(&event.id),
-            json_string(&event.path)
+            quoted_json(event.kind.name()),
+            quoted_json(&event.id),
+            quoted_json(&event.path)
         )?;
     }
     json.write_char(']')
@@ -98,9 +92,9 @@ fn json_permissions(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> fmt:
         write!(
             json,
             "{{\"kind\":{},\"principal\":{},\"path\":{},\"entries\":{}}}",
-            json_string(change.kind.name()),
-            json_string(&change.principal),
-            json_string(&change.path),
+            quoted_json(change.kind.name()),
+            quoted_json(&change.principal),
+            quoted_json(&change.path),
             change.entries
         )?;
     }
@@ -114,15 +108,12 @@ fn json_versioning(json: &mut fmt::Formatter<'_>, staged: &StagedBatch) -> fmt::
         if index > 0 {
             json.write_char(',')?;
         }
-        let detail = event
-            .detail
-            .as_deref()
-            .map_or_else(|| "null".to_owned(), json_string);
+        let detail = OptionalJson(event.detail.as_deref());
         write!(
             json,
             "{{\"kind\":{},\"path\":{},\"detail\":{detail}}}",
-            json_string(event.kind.name()),
-            json_string(&event.path)
+            quoted_json(event.kind.name()),
+            quoted_json(&event.path)
         )?;
     }
     json.write_char(']')
@@ -139,8 +130,8 @@ fn json_entries(
         write!(
             json,
             "[{},{}]",
-            json_string(&entry.key),
-            json_string(&entry.path)
+            quoted_json(&entry.key),
+            quoted_json(&entry.path)
         )?;
     }
     Ok(())
@@ -183,7 +174,7 @@ impl fmt::Display for JsonReport<'_> {
             has_writes(staged)
         )?;
         json.write_str(",\"apply_warning\":")?;
-        json.write_str(&warning.map_or_else(|| "null".to_owned(), json_string))?;
+        write!(json, "{}", OptionalJson(*warning))?;
         json.write_str(",\"changes\":[")?;
         for (index, change) in staged.changes.iter().enumerate() {
             if index > 0 {
@@ -192,7 +183,7 @@ impl fmt::Display for JsonReport<'_> {
             write!(
                 json,
                 "{{\"path\":{},\"change\":\"{}\"}}",
-                json_string(change.path.as_str()),
+                quoted_json(change.path.as_str()),
                 scope_name(
                     change.before.is_some(),
                     change.after.is_some(),
@@ -205,7 +196,7 @@ impl fmt::Display for JsonReport<'_> {
             if index > 0 {
                 json.write_char(',')?;
             }
-            write!(json, "{{\"path\":{},\"added\":[", json_string(&delta.path))?;
+            write!(json, "{{\"path\":{},\"added\":[", quoted_json(&delta.path))?;
             json_entries(json, &delta.added)?;
             json.write_str("],\"removed\":[")?;
             json_entries(json, &delta.removed)?;
@@ -219,8 +210,8 @@ impl fmt::Display for JsonReport<'_> {
             write!(
                 json,
                 "{{\"path\":{},\"lane\":{}}}",
-                json_string(path),
-                json_string(lane)
+                quoted_json(path),
+                quoted_json(lane)
             )?;
         }
         json.write_char(']')?;
@@ -238,10 +229,10 @@ impl fmt::Display for JsonReport<'_> {
             write!(
                 json,
                 "{{\"path\":{},\"property\":{},\"kind\":{},\"value\":{}}}",
-                json_string(value.path.as_str()),
-                json_string(&value.property),
-                json_string(value.kind.name()),
-                json_string(&value.value)
+                quoted_json(value.path.as_str()),
+                quoted_json(&value.property),
+                quoted_json(value.kind.name()),
+                quoted_json(&value.value)
             )?;
         }
         json.write_str("]}")
@@ -259,23 +250,54 @@ fn is_bidi_format_char(character: char) -> bool {
     )
 }
 
-/// A JSON string literal.
-pub(super) fn json_string(text: &str) -> String {
-    let mut quoted = String::with_capacity(text.len() + 2);
-    quoted.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '\t' => quoted.push_str("\\t"),
-            control if control.is_control() || is_bidi_format_char(control) => {
-                let _ = write!(quoted, "\\u{:04x}", control as u32);
+/// A JSON string literal, escaping into the destination without allocating.
+pub(super) fn quoted_json(text: &str) -> impl fmt::Display + '_ {
+    QuotedJson(text)
+}
+
+struct QuotedJson<'a>(&'a str);
+
+impl fmt::Display for QuotedJson<'_> {
+    fn fmt(&self, json: &mut fmt::Formatter<'_>) -> fmt::Result {
+        json.write_char('"')?;
+        let mut start = 0;
+        for (index, character) in self.0.char_indices() {
+            let escape = match character {
+                '"' => Some("\\\""),
+                '\\' => Some("\\\\"),
+                '\n' => Some("\\n"),
+                '\r' => Some("\\r"),
+                '\t' => Some("\\t"),
+                control if control.is_control() || is_bidi_format_char(control) => None,
+                _ => continue,
+            };
+            json.write_str(&self.0[start..index])?;
+            if let Some(escape) = escape {
+                json.write_str(escape)?;
+            } else {
+                write!(json, "\\u{:04x}", character as u32)?;
             }
-            other => quoted.push(other),
+            start = index + character.len_utf8();
+        }
+        json.write_str(&self.0[start..])?;
+        json.write_char('"')
+    }
+}
+
+struct OptionalJson<'a>(Option<&'a str>);
+
+impl fmt::Display for OptionalJson<'_> {
+    fn fmt(&self, json: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Some(text) => quoted_json(text).fmt(json),
+            None => json.write_str("null"),
         }
     }
-    quoted.push('"');
+}
+
+/// An owned JSON string literal, for constructing one-shot edit input.
+pub(super) fn json_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    write!(quoted, "{}", quoted_json(text)).expect("formatting a String cannot fail");
     quoted
 }
