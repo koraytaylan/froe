@@ -895,3 +895,6 @@ fn a_trial_record_is_private_to_its_own_shadow() {
     ));
     assert_eq!(files_below(&scratch.0).len(), 0);
 }
+
+#[path = "data_store_retry_tests.rs"]
+mod retry;

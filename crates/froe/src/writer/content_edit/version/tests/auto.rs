@@ -530,3 +530,42 @@ fn a_kept_abort_item_still_refuses_a_versioned_edit_beside_it() {
     let batch = run(&staged, head, &[&set("/content/o", "ignore", "y")]);
     assert_eq!(batch.versioning, Vec::new());
 }
+
+/// A redundant binary assignment avoids a property change. The session
+/// still needs a checkout for a checked-in parent (§5.2, set R).
+#[test]
+fn external_retry_preserves_the_checked_in_session_rule() {
+    use crate::writer::content_edit::operation_tests::{Scratch, set_binary_file};
+    use crate::writer::content_edit::pipeline::NewBinaries;
+    use crate::writer::content_edit::{DataStore, DataStoreOptions};
+    let scratch = Scratch::new("versionable-retry");
+    let input = scratch.0.join("input");
+    std::fs::write(&input, vec![9; 20_000]).unwrap();
+    let data = DataStore::open(&DataStoreOptions::new(&scratch.0), &[]).unwrap();
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = with_versionable(&staged, head);
+    let assign = |head| {
+        stage(
+            &staged,
+            head,
+            &[set_binary_file("/content/v", "data", &input)],
+            NewBinaries::DataStore(&data),
+            &SessionValues::new("admin", NOW.to_owned()),
+            true,
+            &mut || {
+                Ok(RecordWriter::new(
+                    staged.sink(),
+                    crate::writer::content_edit::fixture::GENERATION,
+                ))
+            },
+        )
+        .unwrap()
+    };
+    let head = assign(head).head_after.unwrap();
+    assert!(assign(head).head_after.is_none());
+    let checked = apply(&staged, head, &[&version_op("checkin", "/content/v", "")]);
+    let retry = assign(checked);
+    assert_eq!(events(&retry, VersionEventKind::Checkout), ["/content/v"]);
+    assert_eq!(events(&retry, VersionEventKind::Checkin).len(), 1);
+}

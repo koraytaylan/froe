@@ -36,6 +36,7 @@ use super::EditTree;
 use super::data_store::DataStore;
 
 mod precondition;
+mod retry;
 
 /// One SHA-256 per source path, shared across the plan's trial commits,
 /// conversions and writes. Once sealed, even the first read of an

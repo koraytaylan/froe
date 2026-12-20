@@ -290,6 +290,9 @@ impl Batch<'_> {
         }
         // The save: a name only Java holds is settled as the written state
         // Oak's hooks read settles it.
+        if let Some(created) = &binaries {
+            created.preserve_matching_assignments(&mut tree)?;
+        }
         tree.settle_java_names()?;
         self.record_checked_in(tree.take_checked_in());
         self.users.borrow_mut().extend(tree.take_user_events());

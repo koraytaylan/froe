@@ -555,6 +555,14 @@ segments and leaves the head in place. Arrays must match in length and
 order. The comparison streams files and segment records in bounded
 chunks, and files read during planning remain part of the plan ID.
 
+For external binaries, a retry that produces the same external identifier
+also keeps the original property. With no other changes, the journal and
+archives stay unchanged. A checked-in versionable can still require checkout
+and check-in for the assignment, even when its value matches. Those version
+operations advance the head. Record creation, verification, timestamp updates
+and tracking still run for file-backed records. Changing the storage policy
+can change the identifier and require a new revision.
+
 Storage policy still applies. Naming a data store can move a large
 segment value into that store even when its bytes match. An explicit
 file or base64 input that creates a data-store record still triggers
