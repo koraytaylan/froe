@@ -34,12 +34,15 @@ use crate::writer::record_writer::{MEDIUM_VALUE_LIMIT, RecordWriter, SegmentSink
 use super::EditTree;
 use super::data_store::DataStore;
 
+mod precondition;
+
 /// One SHA-256 per source path, shared across the plan's trial commits,
 /// conversions and writes. Once sealed, even the first read of an
 /// unplanned source fails. The file itself is outside the repository lock.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BinaryFiles {
     digests: Arc<Mutex<HashMap<PathBuf, [u8; 32]>>>,
+    compared_record: Arc<std::sync::atomic::AtomicBool>,
     sealed: bool,
 }
 

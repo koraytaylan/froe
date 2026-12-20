@@ -552,6 +552,16 @@ segment value into that store even when its bytes match. An explicit
 file or base64 input that creates a data-store record still triggers
 the normal record and tracker handling described below.
 
+A binary `test` with `equals` compares bytes across files, base64 inputs
+and stored records. A scalar differs from a one-element array, and
+array order matters. Identical external IDs match by identity. Other
+comparisons involving external content read the in-memory ID or the
+record in `--data-store`. If the record is unavailable, froe explains
+why it cannot compare the bytes. Tests never create data-store records.
+They can read records staged earlier in the batch, including across
+versioning operations. If only data-store writes remain at apply time,
+froe repeats comparisons that read external records before writing.
+
 Value constraints of every type are evaluated as Oak evaluates them,
 regular expressions with Java's `java.util.regex` semantics
 ([`spec-java-regex.md`](clean-room/spec-java-regex.md)).

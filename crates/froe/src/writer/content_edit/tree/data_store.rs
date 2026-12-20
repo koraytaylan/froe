@@ -109,12 +109,16 @@ pub(crate) struct DataStore {
 #[derive(Debug)]
 struct Shadow {
     root: std::sync::Mutex<Option<PathBuf>>,
+    /// A trial may read records the batch staged before its starting head.
+    /// It creates all of its own records under the trial's private root.
+    parent: Option<std::sync::Arc<Shadow>>,
 }
 
 impl Shadow {
-    fn new() -> std::sync::Arc<Self> {
+    fn new(parent: Option<std::sync::Arc<Self>>) -> std::sync::Arc<Self> {
         std::sync::Arc::new(Shadow {
             root: std::sync::Mutex::new(None),
+            parent,
         })
     }
 
@@ -246,7 +250,7 @@ impl DataStore {
             min_record_length: u64::from(options.min_record_length),
             length_in_id: options.length_in_id,
             writes: false,
-            shadow: Some(Shadow::new()),
+            shadow: Some(Shadow::new(None)),
         };
         data_store.check_existing(&existing_identifiers(archives), &named)?;
         Ok(data_store)
@@ -266,7 +270,7 @@ impl DataStore {
     pub(crate) fn hashing(&self) -> Self {
         DataStore {
             writes: false,
-            shadow: Some(Shadow::new()),
+            shadow: Some(Shadow::new(self.shadow.clone())),
             ..self.clone()
         }
     }
@@ -867,9 +871,11 @@ fn record_file(
     let name = record_name(identifier).ok_or_else(|| {
         ExternalBlobProblem::Unreadable(format!("{identifier} names no data-store record"))
     })?;
-    if let Some(shadow) = &data_store.shadow
-        && let (Some(shadow_root), Some(shadowed)) = (shadow.root_dir(), shadow.record(name))
-    {
+    let shadows = std::iter::successors(data_store.shadow.as_deref(), |shadow| {
+        shadow.parent.as_deref()
+    });
+    for shadow_root in shadows.filter_map(Shadow::root_dir) {
+        let shadowed = shadow_root.join(name);
         match std::fs::symlink_metadata(&shadowed) {
             Ok(metadata) if metadata.file_type().is_file() => {
                 check_real_directory(&shadow_root, identifier)?;

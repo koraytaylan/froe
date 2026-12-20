@@ -600,3 +600,62 @@ fn an_added_index_definition_verifies_as_the_index_pass_wrote_it() {
         .unwrap();
     assert_eq!(change.after, Some(definition.record_identifier()));
 }
+
+#[test]
+fn external_comparison_is_rechecked_before_unpublished_writes() {
+    use super::{
+        BinarySource, Condition, ContentPath, DataStoreOptions, Operation, TypedProperty,
+        TypedValue,
+    };
+    let scratch = Scratch::new("external-condition");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let data = scratch.0.join("blobs");
+    std::fs::create_dir(&data).unwrap();
+    let options = EditOptions {
+        data_store: Some(DataStoreOptions::new(&data)),
+        ..EditOptions::default()
+    };
+    let path = ContentPath::parse("/content/page").unwrap();
+    let binary =
+        |byte| TypedProperty::single(TypedValue::Binary(BinarySource::Inline(vec![byte; 20_000])));
+    let set = |name: &str, byte| Operation::Set {
+        path: path.clone(),
+        name: name.to_owned(),
+        property: binary(byte),
+    };
+    let initial = apply_edit(&store, vec![set("asset", 7)], options.clone()).unwrap();
+    let record = |id: &str| {
+        let name = id.split_once('#').unwrap().0;
+        data.join(&name[0..2])
+            .join(&name[2..4])
+            .join(&name[4..6])
+            .join(name)
+    };
+    let old = record(&initial.staged.created_binaries[0]);
+    let check = Operation::Test {
+        path: path.clone(),
+        condition: Condition::PropertyEquals {
+            name: "asset".to_owned(),
+            property: binary(7),
+        },
+    };
+    let batch = vec![
+        check,
+        set("tmp", 42),
+        Operation::RemoveProperty {
+            path,
+            name: "tmp".to_owned(),
+        },
+    ];
+    let prepared = PreparedEdit::prepare(&store, batch, options).unwrap();
+    assert!(prepared.plan().is_empty());
+    let new = record(&prepared.plan().staged.created_binaries[0]);
+    std::fs::write(old, vec![8; 20_000]).unwrap();
+    let err = prepared
+        .apply()
+        .expect_err("the tested external record changed");
+    assert!(err.to_string().contains("different value"), "{err}");
+    assert!(!new.exists());
+    assert_eq!(head(&store), initial.head_after);
+}

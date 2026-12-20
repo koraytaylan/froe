@@ -757,6 +757,7 @@ fn a_transient_binary_is_reported_separately_from_published_content() {
     assert!(!froe(&["get", "/content/page/@data"], &store, None).success);
 }
 
+mod binary_tests;
 mod json_effects;
 mod replay;
 mod review;

@@ -512,7 +512,7 @@ impl<'provider> EditTree<'provider> {
             }
             (Condition::PropertyEquals { name, property }, Some(view)) => {
                 match self.view_property(&view, name)? {
-                    Some(found) if found == *property => Ok(()),
+                    Some(found) if self.matches_expected(path, &found, property)? => Ok(()),
                     Some(found) => {
                         failed(found.mismatch(name, property, self.values.show_test_values))
                     }

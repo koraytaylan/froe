@@ -512,10 +512,46 @@ impl PreparedEdit {
         })
     }
 
+    /// Storage-only plans normally skip session replay. An external record
+    /// compared in a test can change independently of the repository lock.
+    /// Repeat just these plans against a fresh data-store view so a stale
+    /// planning shadow cannot satisfy the test. Earlier operations may have
+    /// supplied either side of the comparison.
+    fn recheck_external_tests(&self) -> EditResult<()> {
+        self.recheck_before_mutation()?;
+        let repository = Repository::open_regular_head(&self.directory)?;
+        let options = EditOptions {
+            expect_head: Some(self.plan.staged.head_before),
+            generated: self.plan.staged.generated.clone(),
+            ..self.options.clone()
+        };
+        let data_store = open_data_store(&repository, &options)?;
+        let (replayed, _) = plan_over(
+            &self.directory,
+            &repository,
+            &self.operations,
+            &options,
+            GeneratedValues::CompleteLog,
+            data_store.as_ref(),
+            None,
+        )?;
+        if !replayed.is_empty()
+            || replayed.staged.created_binaries != self.plan.staged.created_binaries
+        {
+            return Err(EditError::Store(Error::InvalidFormat {
+                details: "the storage-only plan changed while rechecking binary tests".to_owned(),
+            }));
+        }
+        Ok(())
+    }
+
     /// A batch that changes nothing still ran its `createBinary` calls:
     /// Oak's data store keeps their records and its tracker their ids,
     /// though no commit references them. Writes those, and no segment.
     fn write_unpublished_binaries(&self) -> EditResult<()> {
+        if self.binary_files.compared_record() {
+            self.recheck_external_tests()?;
+        }
         let (Some(data_store), false) = (
             self.data_store.as_ref(),
             self.plan.staged.created_binaries.is_empty(),
@@ -523,6 +559,7 @@ impl PreparedEdit {
             return self.binary_files.recheck();
         };
         self.recheck_before_mutation()?;
+        self.binary_files.recheck_comparisons(&self.operations)?;
         let writing = data_store.writing();
         let mut created = Vec::new();
         for operation in &self.operations {

@@ -590,6 +590,59 @@ fn binaries_created_under_the_lock_other_than_the_plans_are_refused() {
 }
 
 #[test]
+fn a_changed_test_file_stops_storage_only_writes_before_the_first_record() {
+    use crate::writer::content_edit::{
+        BinarySource, Condition, ContentPath, Operation, TypedProperty, TypedValue,
+    };
+
+    let scratch = Scratch::new("changed-test-file");
+    let (store, tracker, data_store) = tracked_store(&scratch);
+    let expected = scratch.0.join("expected.bin");
+    std::fs::write(&expected, b"abc").unwrap();
+    let input = scratch.0.join("new.bin");
+    std::fs::write(&input, content(20_000)).unwrap();
+    let path = ContentPath::parse("/content/page").unwrap();
+    let batch = vec![
+        Operation::Set {
+            path: path.clone(),
+            name: "p".to_owned(),
+            property: TypedProperty::single(TypedValue::Binary(BinarySource::Inline(
+                b"abc".to_vec(),
+            ))),
+        },
+        Operation::Test {
+            path: path.clone(),
+            condition: Condition::PropertyEquals {
+                name: "p".to_owned(),
+                property: TypedProperty::single(TypedValue::Binary(BinarySource::File(
+                    expected.clone(),
+                ))),
+            },
+        },
+        set_binary_file("/content/page", "p", &input),
+        Operation::RemoveProperty {
+            path,
+            name: "p".to_owned(),
+        },
+    ];
+    let prepared = PreparedEdit::prepare(
+        &store,
+        batch,
+        EditOptions {
+            data_store: Some(DataStoreOptions::new(&data_store)),
+            ..EditOptions::default()
+        },
+    )
+    .unwrap();
+    assert!(prepared.plan().is_empty());
+    assert_eq!(prepared.plan().staged.created_binaries.len(), 1);
+    std::fs::write(&expected, b"abd").unwrap();
+    assert_changed_binary_refused(prepared, &expected);
+    assert_eq!(files_below(&data_store), Vec::<PathBuf>::new());
+    assert_eq!(tracked_lines(&tracker), Vec::<String>::new());
+}
+
+#[test]
 fn a_changed_file_cannot_create_an_unpublished_data_store_record() {
     let scratch = Scratch::new("changed-unpublished");
     let (store, tracker, data_store) = tracked_store(&scratch);
@@ -773,4 +826,71 @@ fn verified_record_reopen_rejects_swapped_file_and_symlink() {
         .open_verified()
         .expect_err("reopening a symlinked record path must fail");
     assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_versioning_trial_reads_an_external_file_staged_in_an_earlier_phase() {
+    use crate::writer::content_edit::fixture::{
+        GENERATION, Node, stage_with_binaries, standard_types, store,
+    };
+    use crate::writer::content_edit::pipeline::{NewBinaries, StagedSegments, stage};
+    use crate::writer::content_edit::session::values::SessionValues;
+    use crate::writer::record_writer::RecordWriter;
+
+    let scratch = Scratch::new("version-trial-binary");
+    let file = scratch.0.join("content.bin");
+    std::fs::write(&file, content(20_000)).unwrap();
+    let directory = scratch.0.join("datastore");
+    std::fs::create_dir(&directory).unwrap();
+    let data = DataStore::open(&DataStoreOptions::new(&directory), &[]).unwrap();
+    let (segments, head) = store(
+        &standard_types(),
+        vec![("content", Node::typed("nt:unstructured"))],
+    );
+    let staged = StagedSegments::new(&segments);
+    let first = stage_with_binaries(
+        &staged,
+        head,
+        &[set_binary_file("/content", "data", &file)],
+        NewBinaries::DataStore(&data),
+    )
+    .unwrap();
+    assert_eq!(first.created_binaries.len(), 1);
+    // A test-only segment skips automatic versioning. Include a write
+    // so the comparison runs in the trial over this virtual head.
+    let mut checks = operations(&[
+        r#"{"op":"set","path":"/content","property":"title","value":{"type":"String","value":"Changed"}}"#,
+        r#"{"op":"test","path":"/content","property":"data","equals":{"type":"Binary","value":{"file":"content.bin"}}}"#,
+    ]);
+    checks[1].resolve_binary_files(&scratch.0);
+    let checked = stage(
+        &staged,
+        first.head_after.unwrap(),
+        &checks,
+        NewBinaries::DataStore(&data),
+        &SessionValues::default(),
+        true,
+        &mut || Ok(RecordWriter::new(staged.sink(), GENERATION)),
+    )
+    .unwrap();
+    assert!(checked.head_after.is_some());
+    assert_eq!(checked.created_binaries.len(), 0);
+    assert_eq!(files_below(&directory).len(), 0);
+}
+
+#[test]
+fn a_trial_record_is_private_to_its_own_shadow() {
+    use super::{ExternalBlobProblem, external_content};
+
+    let scratch = Scratch::new("private-trial-record");
+    let data = DataStore::open(&DataStoreOptions::new(&scratch.0), &[]).unwrap();
+    let trial = data.hashing();
+    let bytes = content(20_000);
+    let identifier = trial.identifier(&bytes, &mut std::io::empty()).unwrap();
+    assert_eq!(external_content(Some(&trial), &identifier).unwrap(), bytes);
+    assert!(matches!(
+        external_content(Some(&data), &identifier),
+        Err(ExternalBlobProblem::NotFound(_))
+    ));
+    assert_eq!(files_below(&scratch.0).len(), 0);
 }
