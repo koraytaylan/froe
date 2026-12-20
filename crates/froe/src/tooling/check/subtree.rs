@@ -201,6 +201,7 @@ impl<'provider> NodeTreeVerifier<'provider> {
             SubtreeChecks {
                 binaries: BinaryCheck::EveryBlock,
                 stable_identifiers: true,
+                external: None,
             },
             &mut self.verified_subtrees,
             &mut progress,
@@ -235,7 +236,8 @@ pub(crate) fn node_tree_error(corrupt: &CorruptLocation) -> Error {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct SubtreeChecks {
+pub(crate) struct SubtreeChecks<'a> {
+    pub(crate) external: Option<&'a crate::content::node::ExternalCheck<'a>>,
     pub(crate) binaries: BinaryCheck,
     pub(crate) stable_identifiers: bool,
 }
@@ -246,7 +248,7 @@ pub(crate) struct SubtreeChecks {
 pub(crate) fn verify_subtree(
     provider: &dyn SegmentProvider,
     root: RecordIdentifier,
-    checks: SubtreeChecks,
+    checks: SubtreeChecks<'_>,
     verified: &mut PackedRecordSet,
     progress: &mut VerifiedNodeCount<'_>,
 ) -> std::result::Result<(), CorruptLocation> {
@@ -319,7 +321,7 @@ pub(crate) struct VerificationFrame {
 pub(crate) fn open(
     provider: &dyn SegmentProvider,
     record: RecordIdentifier,
-    checks: SubtreeChecks,
+    checks: SubtreeChecks<'_>,
     verified: &PackedRecordSet,
     ancestors: &mut HashSet<RecordIdentifier>,
     path: &str,
@@ -344,7 +346,10 @@ pub(crate) fn open(
     }
     ancestors.insert(record);
     let node = NodeState::new(provider, record);
-    if let Err(error) = node.verify_properties_shallow(checks.binaries == BinaryCheck::EveryBlock) {
+    if let Err(error) = node.verify_properties_with_external(
+        checks.binaries == BinaryCheck::EveryBlock,
+        checks.external,
+    ) {
         return Err(CorruptLocation {
             path: path.to_owned(),
             reason: error.to_string(),
@@ -389,7 +394,7 @@ pub(crate) fn open(
 pub(crate) fn verify_subtree_with_cache(
     provider: &dyn SegmentProvider,
     root: RecordIdentifier,
-    checks: SubtreeChecks,
+    checks: SubtreeChecks<'_>,
     verified: &mut PackedRecordSet,
     progress: &mut VerifiedNodeCount<'_>,
     content: &mut dyn VerifiedContentObserver,
@@ -408,7 +413,7 @@ pub(crate) fn verify_subtree_with_cache(
 pub(crate) fn verify_subtree_pruned_with_cache(
     provider: &dyn SegmentProvider,
     root: RecordIdentifier,
-    checks: SubtreeChecks,
+    checks: SubtreeChecks<'_>,
     verified: &mut PackedRecordSet,
     progress: &mut VerifiedNodeCount<'_>,
     content: &mut dyn VerifiedContentObserver,

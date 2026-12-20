@@ -981,3 +981,5 @@ fn binary_effects_are_visible_before_confirmation_in_both_formats() {
     assert!(accepted.stdout.contains("head moved:"));
     assert_ne!(head(&store), original);
 }
+
+mod external_records;

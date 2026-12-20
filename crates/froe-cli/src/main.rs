@@ -320,6 +320,7 @@ pub(crate) fn run_diagnostic_command(
             repository,
             paths,
             binaries,
+            data_store,
             revisions,
             strict,
         } => {
@@ -327,6 +328,7 @@ pub(crate) fn run_diagnostic_command(
                 &repository,
                 &paths,
                 binaries,
+                data_store.as_deref(),
                 revisions,
                 strict,
                 reporter,
@@ -334,9 +336,7 @@ pub(crate) fn run_diagnostic_command(
                 return Ok(ExitCode::FAILURE);
             }
         }
-        Command::Index { action } => {
-            return run_index(action, reporter);
-        }
+        Command::Index { action } => return run_index(action, reporter),
         Command::Digest {
             repository,
             output,

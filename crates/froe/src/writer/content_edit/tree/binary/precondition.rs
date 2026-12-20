@@ -102,7 +102,7 @@ impl EditTree<'_> {
             ExternalSource::Record(record) => {
                 self.values
                     .binary_files
-                    .compared_record
+                    .read_external_record
                     .store(true, Ordering::Relaxed);
                 Ok(Box::new(
                     record.open_verified().map_err(crate::Error::from)?,
@@ -113,8 +113,8 @@ impl EditTree<'_> {
 }
 
 impl super::BinaryFiles {
-    pub(in crate::writer::content_edit) fn compared_record(&self) -> bool {
-        self.compared_record.load(Ordering::Relaxed)
+    pub(in crate::writer::content_edit) fn read_external_record(&self) -> bool {
+        self.read_external_record.load(Ordering::Relaxed)
     }
 
     /// Unpublished data-store writes re-read their own inputs. The files

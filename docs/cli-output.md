@@ -366,7 +366,16 @@ Use `froe check --strict STORE` to require every requested path at the
 newest complete entry, including each checkpoint. It examines just the newest
 entry even when a larger revision limit was given. A torn tail, incomplete
 line, invalid or missing head, or any unverified path exits 1. Add `--binaries`
-to read the binary blocks as well.
+to read inline binary blocks. Add `--data-store DIR` to verify external
+references under the same paths and checkpoints. For example, use
+`froe check STORE --strict --binaries --data-store DIR` to require both.
+This reads each external record, checks any declared length and verifies
+SHA-256 record names against their content. Legacy SHA-1 records get
+readability and length checks. In-memory IDs must contain valid hex.
+A plain check or digest can succeed even when an external file is missing.
+To recover a missing record, restore it from the matching data-store backup
+and rerun the strict check before editing. A segment backup alone contains
+only the identifier.
 
 `check` gets one step *per revision* rather than one bar across all of
 them, because a healthy store pins every path at the first revision: a

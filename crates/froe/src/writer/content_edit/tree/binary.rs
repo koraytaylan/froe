@@ -43,7 +43,7 @@ mod precondition;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct BinaryFiles {
     digests: Arc<Mutex<HashMap<PathBuf, [u8; 32]>>>,
-    compared_record: Arc<std::sync::atomic::AtomicBool>,
+    read_external_record: Arc<std::sync::atomic::AtomicBool>,
     sealed: bool,
 }
 
@@ -110,7 +110,11 @@ impl BinaryFiles {
         Ok(bytes)
     }
 
-    fn check(&self, path: &Path, digest: [u8; 32]) -> std::io::Result<()> {
+    pub(in crate::writer::content_edit::tree) fn check(
+        &self,
+        path: &Path,
+        digest: [u8; 32],
+    ) -> std::io::Result<()> {
         let mut digests = self
             .digests
             .lock()
@@ -603,6 +607,26 @@ impl EditTree<'_> {
     /// would publish a dangling reference.
     pub(crate) fn check_binaries(&self, property: &TypedProperty) -> EditResult<()> {
         self.validate_binary_sources(property)?;
+        for value in property.values() {
+            if let TypedValue::Binary(BinarySource::External { identifier }) = value {
+                DataStore::verify_reference(
+                    self.values.data_store(),
+                    identifier,
+                    Some(&self.values.binary_files),
+                )
+                .map_err(|error| {
+                    EditError::rule("R-external-blob-store", "/", error.to_string())
+                })?;
+                if !identifier.starts_with("0x") {
+                    // A redundant assignment can leave a storage-only plan.
+                    // Revalidate this input even when no segment will be written.
+                    self.values
+                        .binary_files
+                        .read_external_record
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
         if self.values.external_blob_store_unnamed()
             && property.values().iter().any(|value| {
                 matches!(

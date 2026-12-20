@@ -14,6 +14,8 @@
 //! property at template index *i*; multi-valued properties point at a
 //! counted list of value records instead of a single value.
 
+mod external;
+
 use std::sync::Arc;
 
 use crate::content::list::{
@@ -521,6 +523,14 @@ impl<'provider> NodeState<'provider> {
     /// Verifies every stored property of this node without materializing
     /// string contents or multi-value property vectors.
     pub fn verify_properties_shallow(&self, verify_inline_binaries: bool) -> Result<()> {
+        self.verify_properties_with_external(verify_inline_binaries, None)
+    }
+
+    pub(crate) fn verify_properties_with_external(
+        &self,
+        verify_inline_binaries: bool,
+        external: Option<&ExternalCheck<'_>>,
+    ) -> Result<()> {
         let template = self.template()?;
         if template.properties.is_empty() {
             return Ok(());
@@ -547,6 +557,7 @@ impl<'provider> NodeState<'provider> {
                                     elem,
                                     prop.property_type,
                                     verify_inline_binaries,
+                                    external,
                                 )
                             },
                         )?;
@@ -558,6 +569,7 @@ impl<'provider> NodeState<'provider> {
                         value_id,
                         prop.property_type,
                         verify_inline_binaries,
+                        external,
                     )
                 }
             },
@@ -664,11 +676,14 @@ impl<'provider> NodeState<'provider> {
     }
 }
 
+pub(crate) type ExternalCheck<'a> = dyn Fn(&str) -> Result<()> + 'a;
+
 fn verify_property_record(
     provider: &dyn SegmentProvider,
     value_identifier: RecordIdentifier,
     property_type: PropertyType,
     verify_inline_binaries: bool,
+    external: Option<&ExternalCheck<'_>>,
 ) -> Result<()> {
     match property_type {
         PropertyType::Long | PropertyType::Double | PropertyType::Boolean => {
@@ -683,15 +698,28 @@ fn verify_property_record(
         | PropertyType::Uri
         | PropertyType::Decimal => verify_string_content(provider, value_identifier),
         PropertyType::Binary => {
-            if verify_inline_binaries {
+            if verify_inline_binaries && external.is_none() {
                 return verify_binary_content(provider, value_identifier);
             }
             match read_binary_stream(provider, value_identifier) {
-                Ok(_) | Err(Error::ExternalBinaryContentUnavailable { .. }) => Ok(()),
+                Ok(mut stream) if verify_inline_binaries => {
+                    let mut buffer = [0; 8192];
+                    while stream.read_chunk(&mut buffer)? != 0 {}
+                    Ok(())
+                }
+                Ok(_) => Ok(()),
+                Err(Error::ExternalBinaryContentUnavailable { blob_identifier }) => {
+                    external.map_or(Ok(()), |verify| verify(&blob_identifier))
+                }
                 Err(Error::ExternalBinaryContentUnavailableByRecord {
                     blob_identifier_record,
                     ..
-                }) => verify_string_content(provider, blob_identifier_record),
+                }) => match external {
+                    Some(verify) => {
+                        external::verify_identifier(provider, blob_identifier_record, verify)
+                    }
+                    None => verify_string_content(provider, blob_identifier_record),
+                },
                 Err(error) => Err(error),
             }
         }

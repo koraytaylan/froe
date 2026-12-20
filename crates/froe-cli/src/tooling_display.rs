@@ -233,6 +233,7 @@ pub(crate) fn print_check(
     repository: &Path,
     paths: &[String],
     binaries: bool,
+    data_store: Option<&Path>,
     revisions: Option<usize>,
     strict: bool,
     reporter: &Reporter,
@@ -243,11 +244,12 @@ pub(crate) fn print_check(
     } else {
         BinaryCheck::RecordsOnly
     };
-    let (report, tip) = froe::tooling::check::check_consistency_with_tip(
+    let (report, tip) = froe::tooling::check::check_consistency_with_data_store(
         repository,
         paths,
         binary_check,
         revision_limit,
+        data_store,
         &mut reporter.check_observer(),
     )?;
     let selection = tip.selection;

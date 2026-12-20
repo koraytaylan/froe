@@ -540,6 +540,14 @@ Binary sources:
   segment-stored binary kept by record identity; this is what `froe get`
   prints, so a printed node round-trips without copying content.
 - `{"external":"<blob id>"}` — an existing external blob reference.
+  For an explicit assignment, supply `--data-store DIR` for file IDs.
+  Planning and application check the record, including records created
+  earlier in the batch, its declared length and its SHA-256 name. Legacy
+  SHA-1 records get readability and length checks. Self-contained `0x`
+  identifiers need no directory. New opaque remote IDs cannot be verified
+  and are refused. Copying existing properties keeps their stored references.
+  To check existing content, run `froe check STORE --strict --data-store DIR`.
+  Restore missing files from the corresponding data-store backup first.
 
 When a `set` supplies the same bytes as a segment-stored binary, froe
 keeps the existing record. A retry with only that change writes no new

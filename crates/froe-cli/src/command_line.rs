@@ -374,7 +374,11 @@ pub(crate) enum Command {
         /// Content paths to verify; defaults to the whole content tree.
         #[arg(long = "path")]
         paths: Vec<String>,
-        /// Also read binary content, not only resolve its records.
+        /// Verify external binaries in this `FileDataStore`, including SHA-256
+        /// record contents. Combine with --strict to require the current tip.
+        #[arg(long, value_name = "DIR")]
+        data_store: Option<PathBuf>,
+        /// Read all inline binary blocks.
         #[arg(long)]
         binaries: bool,
         /// Examine at most this many journal entries, including missing or

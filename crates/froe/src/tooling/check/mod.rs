@@ -196,6 +196,53 @@ pub fn check_consistency_with_tip(
     revision_limit: usize,
     observer: &mut dyn ProgressObserver,
 ) -> Result<(ConsistencyReport, JournalTipSelection)> {
+    check_consistency_with_data_store(
+        directory,
+        filter_paths,
+        binary_check,
+        revision_limit,
+        None,
+        observer,
+    )
+}
+
+/// Like [`check_consistency_with_tip`], additionally reading external
+/// binary content from the supplied `FileDataStore`. SHA-256 records must
+/// match their names. Legacy records are checked for readability and length.
+pub fn check_consistency_with_data_store(
+    directory: &std::path::Path,
+    filter_paths: &[String],
+    binary_check: BinaryCheck,
+    revision_limit: usize,
+    data_store: Option<&std::path::Path>,
+    observer: &mut dyn ProgressObserver,
+) -> Result<(ConsistencyReport, JournalTipSelection)> {
+    use crate::writer::content_edit::{DataStore, DataStoreOptions};
+    let store = data_store
+        .map(|path| {
+            DataStore::open(&DataStoreOptions::new(path), &[]).map_err(|error| {
+                Error::InvalidFormat {
+                    details: error.to_string(),
+                }
+            })
+        })
+        .transpose()?;
+    let verify = |identifier: &str| DataStore::verify_reference(store.as_ref(), identifier, None);
+    let checks = SubtreeChecks {
+        binaries: binary_check,
+        stable_identifiers: false,
+        external: if store.is_some() { Some(&verify) } else { None },
+    };
+    check_revisions(directory, filter_paths, checks, revision_limit, observer)
+}
+
+fn check_revisions(
+    directory: &std::path::Path,
+    filter_paths: &[String],
+    checks: SubtreeChecks<'_>,
+    revision_limit: usize,
+    observer: &mut dyn ProgressObserver,
+) -> Result<(ConsistencyReport, JournalTipSelection)> {
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     // An unreadable journal is a loud failure, exactly like Java's check.
@@ -276,7 +323,7 @@ pub fn check_consistency_with_tip(
                 &provider,
                 &super_root,
                 path_to_check,
-                binary_check,
+                checks,
                 &mut verified_this_revision,
                 &mut nodes,
             ) {

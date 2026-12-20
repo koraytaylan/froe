@@ -516,11 +516,11 @@ impl PreparedEdit {
     }
 
     /// Storage-only plans normally skip session replay. An external record
-    /// compared in a test can change independently of the repository lock.
+    /// read by a test or explicit assignment can change independently of the repository lock.
     /// Repeat just these plans against a fresh data-store view so a stale
-    /// planning shadow cannot satisfy the test. Earlier operations may have
+    /// planning shadow cannot satisfy the check. Earlier operations may have
     /// supplied either side of the comparison.
-    fn recheck_external_tests(&self) -> EditResult<()> {
+    fn recheck_external_inputs(&self) -> EditResult<()> {
         self.recheck_before_mutation()?;
         let repository = Repository::open_regular_head(&self.directory)?;
         let options = EditOptions {
@@ -542,7 +542,8 @@ impl PreparedEdit {
             || replayed.staged.created_binaries != self.plan.staged.created_binaries
         {
             return Err(EditError::Store(Error::InvalidFormat {
-                details: "the storage-only plan changed while rechecking binary tests".to_owned(),
+                details: "the storage-only plan changed while rechecking external binary inputs"
+                    .to_owned(),
             }));
         }
         Ok(())
@@ -552,8 +553,8 @@ impl PreparedEdit {
     /// Oak's data store keeps their records and its tracker their ids,
     /// though no commit references them. Writes those, and no segment.
     fn write_unpublished_binaries(&self) -> EditResult<()> {
-        if self.binary_files.compared_record() {
-            self.recheck_external_tests()?;
+        if self.binary_files.read_external_record() {
+            self.recheck_external_inputs()?;
         }
         let (Some(data_store), false) = (
             self.data_store.as_ref(),

@@ -15,7 +15,7 @@ pub(crate) fn check_one_path(
     provider: &dyn SegmentProvider,
     super_root: &NodeState<'_>,
     path_to_check: &mut PathToCheck,
-    binary_check: BinaryCheck,
+    checks: SubtreeChecks<'_>,
     verified: &mut PackedRecordSet,
     progress: &mut VerifiedNodeCount<'_>,
 ) -> std::result::Result<(), String> {
@@ -27,9 +27,10 @@ pub(crate) fn check_one_path(
     for corrupt_path in &path_to_check.corrupt_paths {
         match resolve_relative(&node, corrupt_path) {
             Ok(Some(corrupt_node)) => {
-                if let Err(error) =
-                    corrupt_node.verify_properties_shallow(binary_check == BinaryCheck::EveryBlock)
-                {
+                if let Err(error) = corrupt_node.verify_properties_with_external(
+                    checks.binaries == BinaryCheck::EveryBlock,
+                    checks.external,
+                ) {
                     return Err(format!(
                         "previously corrupt path {}: {error}",
                         display_relative(corrupt_path)
@@ -53,10 +54,7 @@ pub(crate) fn check_one_path(
     match verify_subtree(
         provider,
         node.record_identifier(),
-        SubtreeChecks {
-            binaries: binary_check,
-            stable_identifiers: false,
-        },
+        checks,
         verified,
         progress,
     ) {

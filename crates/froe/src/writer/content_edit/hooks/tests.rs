@@ -345,7 +345,14 @@ fn constraints_froe_cannot_decide_are_refused_by_rule() {
     };
     let mut types = standard_types();
     types.push(constrained);
-    let content = Node::typed("nt:unstructured").child("c", Node::typed("my:constrained"));
+    // Copy an existing opaque blob so the hook must resolve its length.
+    // An explicit new reference is now rejected earlier by the session.
+    let content = Node::typed("nt:unstructured")
+        .child("c", Node::typed("my:constrained"))
+        .child(
+            "remote",
+            Node::typed("my:constrained").external("blob", &["abc"], false),
+        );
     let rule_of = |line: &str| {
         let (mut store, head) = store(&types, vec![("content", content.clone())]);
         let written = apply(&mut store, head, &[line])
@@ -370,9 +377,7 @@ fn constraints_froe_cannot_decide_are_refused_by_rule() {
         "R-type-constraint"
     );
     assert_eq!(
-        rule_of(
-            r#"{"op":"set","path":"/content/c","property":"blob","value":{"type":"Binary","value":{"external":"abc"}}}"#
-        ),
+        rule_of(r#"{"op":"copy","from":"/content/remote","to":"/content/copied"}"#),
         "R-external-blob-store"
     );
 }

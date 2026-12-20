@@ -74,6 +74,8 @@ pub struct DataStoreOptions {
     pub length_in_id: bool,
 }
 
+mod reference;
+
 impl DataStoreOptions {
     /// Oak's defaults for the data store at `directory`.
     #[must_use]
@@ -507,6 +509,7 @@ fn stream(
 #[path = "data_store_existing.rs"]
 mod existing;
 use existing::existing_record;
+pub(crate) use existing::verify_record_digest;
 
 /// Makes `directory` exist as a real directory, refusing a link.
 fn ensure_directory(directory: &Path) -> Result<()> {
