@@ -192,7 +192,7 @@ pub(crate) struct EditedNode {
     pub(crate) mixins: Option<Option<Vec<String>>>,
     /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
-    /// Membership index for in-place appends to a changed `:childOrder`.
+    /// Live names for `:childOrder`. Read changes through `effective_property`.
     pub(crate) child_order_index: Option<Box<child_order::ChildOrderIndex>>,
     /// Children the batch entered, added or removed.
     pub(crate) children: EditedChildren,
@@ -823,7 +823,9 @@ pub(crate) fn edited_property(
         _ => {}
     }
     match node.properties.get(name) {
-        Some(change) => Ok(change.clone()),
+        Some(change) => Ok(change
+            .as_ref()
+            .map(|property| node.effective_property(name, property).into_owned())),
         None => base_property(provider, node, name),
     }
 }

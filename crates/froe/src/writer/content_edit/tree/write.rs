@@ -412,7 +412,7 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
             match change {
                 Some(property) => edits
                     .property_replacements
-                    .push(self.write_property(name, property)?),
+                    .push(self.write_property(name, &node.effective_property(name, property))?),
                 None => edits.property_removals.push(name.clone()),
             }
         }

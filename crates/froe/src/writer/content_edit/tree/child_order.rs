@@ -11,6 +11,8 @@
 //! it, so the order depends on the batch's exact call sequence, which the
 //! operations replay into the model as Oak's session layer would.
 
+use std::borrow::Cow;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use crate::content::property::PropertyType;
@@ -31,14 +33,14 @@ use super::{
 /// any other type lists nothing — the node still has orderable children
 /// (`hasOrderableChildren` asks only whether the property exists), so its
 /// child order is the builder's.
-fn listed_names(property: &TypedProperty) -> impl Iterator<Item = String> {
+fn listed_names(property: &TypedProperty) -> impl Iterator<Item = &str> {
     let values = if property.is_multiple() && property.property_type() == PropertyType::Name {
         property.values()
     } else {
         &[]
     };
     values.iter().filter_map(|value| match value {
-        TypedValue::Name(name) => Some(name.clone()),
+        TypedValue::Name(name) => Some(name.as_str()),
         _ => None,
     })
 }
@@ -144,7 +146,9 @@ pub(crate) fn remove_from_child_order(
     parent_path: &ContentPath,
     name: &str,
 ) -> EditResult<()> {
-    if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
+    if ChildOrderIndex::try_remove(parent, name) {
+        session.update(parent_path);
+    } else if let Some(order) = child_order(provider, parent, parent_path, &session.binary_files)? {
         let order = order.into_iter().filter(|listed| listed != name).collect();
         session.update(parent_path);
         set_child_order(provider, parent, order)?;
@@ -152,12 +156,15 @@ pub(crate) fn remove_from_child_order(
     Ok(())
 }
 
-/// Index of an overlay NAMES order, kept in step by `set_property` and
-/// `try_append`. A stored order can list absent children, even repeatedly,
-/// so a new child need not be new to the list.
+/// Live names in a NAMES order. `AbstractMutableTree.remove` drops every
+/// occurrence of a name, so consecutive removals can update just the
+/// counts and filter the vector once when the order is read or written.
+/// Even an unchanged order is indexed after a write: all the removed
+/// children could be unlisted (`write-content-edits.md` §5.4).
 #[derive(Clone, Debug)]
 pub(crate) struct ChildOrderIndex {
-    listed: HashSet<String>,
+    occurrences: HashMap<String, usize>,
+    live_len: usize,
     base_len: Option<usize>,
 }
 
@@ -166,15 +173,47 @@ impl ChildOrderIndex {
         parent: &EditedNode,
         base: Option<&TypedProperty>,
     ) -> Option<Box<Self>> {
-        let order = parent.properties.get(CHILD_ORDER)?.as_ref()?;
-        let listed: HashSet<_> = listed_names(order).collect();
-        if listed.is_empty() {
+        let order = parent
+            .properties
+            .get(CHILD_ORDER)
+            .map_or(base, Option::as_ref)?;
+        if !order.is_multiple() || order.property_type() != PropertyType::Name {
             return None;
         }
+        // A new orderable leaf has nothing to index. Keep the index when
+        // a stored list was emptied: each later unlisted removal would
+        // otherwise reread that list to compare against the base.
+        if order.values().is_empty() && base.is_none() {
+            return None;
+        }
+        let mut occurrences = HashMap::new();
+        for name in listed_names(order) {
+            *occurrences.entry(name.to_owned()).or_default() += 1;
+        }
         Some(Box::new(Self {
-            listed,
+            occurrences,
+            live_len: order.values().len(),
             base_len: base.map(|property| property.values().len()),
         }))
+    }
+
+    /// The first change to a stored order needs an overlay entry. A change
+    /// back to the base length needs a full comparison to possibly clear it.
+    fn try_remove(parent: &mut EditedNode, name: &str) -> bool {
+        let Some(index) = &mut parent.child_order_index else {
+            return false;
+        };
+        let Some(count) = index.occurrences.get_mut(name) else {
+            return true;
+        };
+        let remaining = index.live_len - *count;
+        if !parent.properties.contains_key(CHILD_ORDER) || index.base_len == Some(remaining) {
+            return false;
+        }
+        // Keep the key: appending the same name must discard its old slots.
+        *count = 0;
+        index.live_len = remaining;
+        true
     }
 
     /// Fall back to a full rewrite for moves and when an append could
@@ -186,12 +225,38 @@ impl ChildOrderIndex {
         let Some(Some(order)) = parent.properties.get_mut(CHILD_ORDER) else {
             return false;
         };
-        if index.base_len == Some(order.values().len() + 1) || !index.listed.insert(name.to_owned())
-        {
+        if index.base_len == Some(index.live_len + 1) {
             return false;
         }
+        let Entry::Vacant(entry) = index.occurrences.entry(name.to_owned()) else {
+            return false;
+        };
+        entry.insert(1);
+        index.live_len += 1;
         order.push_name(name.to_owned());
         true
+    }
+}
+
+impl EditedNode {
+    /// Applies pending child-order removals both to in-session reads and
+    /// to the values passed to the record writer.
+    pub(super) fn effective_property<'a>(
+        &self,
+        name: &str,
+        property: &'a TypedProperty,
+    ) -> Cow<'a, TypedProperty> {
+        if name == CHILD_ORDER
+            && let Some(index) = &self.child_order_index
+            && index.live_len != property.values().len()
+        {
+            let names = listed_names(property)
+                .filter(|listed| index.occurrences.get(*listed) != Some(&0))
+                .map(str::to_owned)
+                .collect();
+            return Cow::Owned(names_property(names));
+        }
+        Cow::Borrowed(property)
     }
 }
 
@@ -352,7 +417,7 @@ impl EditTree<'_> {
     pub(crate) fn child_order_at(&self, path: &ContentPath) -> EditResult<Option<Vec<String>>> {
         Ok(self
             .property(path, CHILD_ORDER)?
-            .map(|order| listed_names(&order).collect()))
+            .map(|order| listed_names(&order).map(str::to_owned).collect()))
     }
 
     /// `AbstractTree.getChildNames()` of the node at `path`.

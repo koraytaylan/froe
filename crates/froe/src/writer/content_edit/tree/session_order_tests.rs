@@ -8,6 +8,7 @@
 //! closed form of §4.3 over the JDK-verified spread hash.
 
 use crate::content::node::PropertyValues;
+use crate::content::provider::tests::CountingSegmentProvider;
 use crate::hashing::{compare_utf16_strings, map_entry_hash};
 use crate::java_hash::spread_hash;
 use crate::segment::record::RecordIdentifier;
@@ -58,7 +59,7 @@ fn content() -> (MemorySegments, RecordIdentifier) {
 }
 
 #[test]
-fn wide_nested_and_flat_adds_keep_their_order_across_root_flushes() {
+fn wide_nested_and_flat_edits_keep_their_order_across_root_flushes() {
     const WIDTH: u32 = 4096;
     let names: Vec<_> = (0..WIDTH).rev().map(|i| format!("n{i}")).collect();
     let leaf = NodeSpec {
@@ -99,10 +100,142 @@ fn wide_nested_and_flat_adds_keep_their_order_across_root_flushes() {
         .unwrap();
     }
     let mut expected = vec!["p".to_owned()];
-    expected.extend(names);
+    expected.extend_from_slice(&names);
     assert_eq!(tree.child_order_at(&flat).unwrap(), Some(expected));
     assert_eq!(tree.session.flushes(), (3 + 6 * WIDTH) / limit);
     assert_eq!(tree.session.update_count(), (3 + 6 * WIDTH) % limit);
+
+    // Removal still counts two updates per child across the next flush.
+    for (index, name) in names.iter().enumerate() {
+        tree.apply(
+            names.len() + 1 + index,
+            &Operation::RemoveNode {
+                path: nested.child(name).unwrap(),
+            },
+        )
+        .unwrap();
+    }
+    assert_eq!(tree.child_order_at(&nested).unwrap(), Some(Vec::new()));
+    assert_eq!(tree.session.flushes(), (3 + 8 * WIDTH) / limit);
+    assert_eq!(tree.session.update_count(), (3 + 8 * WIDTH) % limit);
+}
+
+#[test]
+fn sibling_removals_do_not_reread_the_order_for_every_child() {
+    fn reads_for(width: usize) -> usize {
+        let mut parent = Node::typed("nt:unstructured");
+        let mut removals = Vec::new();
+        for index in 0..width {
+            let name = format!("child-{index}");
+            parent = parent.child(&name, Node::typed("nt:folder"));
+            removals.push(Operation::RemoveNode {
+                path: ContentPath::parse(&format!("/content/{name}")).unwrap(),
+            });
+        }
+        // Remove unlisted siblings first, leaving the stored order unchanged.
+        let listed: Vec<_> = parent.children[width / 2..]
+            .iter()
+            .map(|(name, _)| name.clone())
+            .collect();
+        let listed: Vec<_> = listed.iter().map(String::as_str).collect();
+        let (store, head) = store(
+            &standard_types(),
+            vec![("content", parent.names(":childOrder", &listed))],
+        );
+        let provider = CountingSegmentProvider::new(&store);
+        let tree = EditTree::resolve(&provider, head, &removals).unwrap();
+        let path = ContentPath::parse("/content").unwrap();
+        assert_eq!(tree.child_order_at(&path).unwrap(), Some(Vec::new()));
+        store
+            .segments
+            .keys()
+            .map(|key| provider.segment_reads_for(*key))
+            .sum()
+    }
+
+    // Quadrupling both widths permits extra child-map levels but rules
+    // out a full order scan per removal, which costs sixteen times as much.
+    let small = reads_for(128);
+    let large = reads_for(512);
+    assert!(large < small * 6, "{small} versus {large} segment reads");
+}
+
+#[test]
+fn removal_drops_all_occurrences_and_keeps_unrelated_stale_names_on_disk() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .child("c", Node::typed("nt:folder"))
+        .names(":childOrder", &["a", "b", "missing", "c", "b", "missing"]);
+    let (mut store, head) = store(&standard_types(), vec![("content", parent)]);
+    let written = apply(
+        &mut store,
+        head,
+        &[
+            r#"{"op":"remove-node","path":"/content/a"}"#,
+            r#"{"op":"remove-node","path":"/content/b"}"#,
+            r#"{"op":"add-node","path":"/content/d","primaryType":"nt:folder"}"#,
+        ],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        order(&store, written.head, "/content").unwrap(),
+        ["missing", "c", "missing", "d"]
+    );
+}
+
+#[test]
+fn removing_added_siblings_clears_the_order_change_when_the_base_is_restored() {
+    let (store, head) = content();
+    let operations = operations(&[
+        r#"{"op":"add-node","path":"/content/unlisted/a","primaryType":"nt:folder"}"#,
+        r#"{"op":"add-node","path":"/content/unlisted/b","primaryType":"nt:folder"}"#,
+        r#"{"op":"remove-node","path":"/content/unlisted/a"}"#,
+        r#"{"op":"remove-node","path":"/content/unlisted/b"}"#,
+    ]);
+    let tree = EditTree::resolve(&store, head, &operations).unwrap();
+    assert!(tree.is_unchanged());
+}
+
+#[test]
+fn a_removed_name_can_be_readded_only_at_the_end() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .child("c", Node::typed("nt:folder"))
+        .names(":childOrder", &["a", "b", "c", "b"]);
+    let (store, head) = store(&standard_types(), vec![("content", parent)]);
+    let operations = operations(&[
+        r#"{"op":"remove-node","path":"/content/a"}"#,
+        r#"{"op":"remove-node","path":"/content/b"}"#,
+        r#"{"op":"add-node","path":"/content/b","primaryType":"nt:folder"}"#,
+    ]);
+    let tree = EditTree::resolve(&store, head, &operations).unwrap();
+    let path = ContentPath::parse("/content").unwrap();
+    assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), ["c", "b"]);
+}
+
+#[test]
+fn removal_reports_conversion_failure_before_a_later_missing_sibling() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .external(":childOrder", &["absent-blob"], false);
+    let (store, head) = store(&standard_types(), vec![("content", parent)]);
+    let operations = operations(&[
+        r#"{"op":"remove-node","path":"/content/a"}"#,
+        r#"{"op":"remove-node","path":"/content/missing"}"#,
+    ]);
+    assert!(matches!(
+        EditTree::resolve(&store, head, &operations),
+        Err(EditError::Refused {
+            operation: Some(0),
+            problem: EditProblem::Refused {
+                rule: "R-external-blob-store",
+                ..
+            },
+        })
+    ));
 }
 
 #[test]
