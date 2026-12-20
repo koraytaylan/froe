@@ -385,3 +385,61 @@ fn the_pipeline_refuses_what_the_validators_refuse() {
         assert!(details.starts_with(expected), "{line}: {details}");
     }
 }
+
+#[test]
+fn sibling_parents_use_their_own_access_control_mixins() {
+    for (valid, invalid) in [("a", "b"), ("b", "a")] {
+        let node = Node::typed("nt:unstructured")
+            .child(valid, with_policy(acl(vec![])))
+            .child(
+                invalid,
+                Node::typed("nt:unstructured").child("rep:policy", acl(vec![])),
+            );
+        assert_eq!(
+            code(validate_graft("/content", "x", &node)),
+            "OakAccessControl0006"
+        );
+    }
+}
+
+#[test]
+fn validating_nested_siblings_reads_the_parents_order_once() {
+    use crate::content::provider::tests::CountingSegmentProvider;
+    use crate::writer::content_edit::fixture::{standard_types, store, writer};
+
+    fn reads(width: usize) -> usize {
+        let (mut segments, head) = store(&standard_types(), vec![]);
+        let mut parent = Node::typed("nt:unstructured");
+        for index in 0..width {
+            parent = parent.child(
+                &format!("child-{index}"),
+                Node::typed("nt:unstructured").child("leaf", Node::typed("nt:folder")),
+            );
+        }
+        let mut sink = writer();
+        let record = write(&mut sink, &parent.ordered());
+        segments.segments.extend(sink.finish().unwrap().segments);
+        let mut tree = EditTree::new(&segments, head).unwrap();
+        tree.graft(&[], "parent", record).unwrap();
+        let mut sink = writer();
+        let written = tree.write(&mut sink).unwrap().unwrap();
+        segments.segments.extend(sink.finish().unwrap().segments);
+        let counted = CountingSegmentProvider::new(&segments);
+        validate(
+            content_root(&counted, head).unwrap(),
+            content_root(&counted, written.head).unwrap(),
+        )
+        .unwrap();
+        segments
+            .segments
+            .keys()
+            .map(|id| counted.segment_reads_for(*id))
+            .sum()
+    }
+
+    // A scan for every sibling would grow sixteenfold. Nested children
+    // exercise the return to a wide parent after checking a different one.
+    let small = reads(128);
+    let large = reads(512);
+    assert!(large < small * 6, "{small} versus {large} segment reads");
+}

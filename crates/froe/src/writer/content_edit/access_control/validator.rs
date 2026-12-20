@@ -10,6 +10,7 @@
 //! configuration orders it (ranking 500 before 100).
 
 use crate::content::node::NodeState;
+use crate::segment::RecordIdentifier;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditResult};
@@ -47,6 +48,32 @@ struct Validators<'state, 'provider> {
     after_root: &'state NodeState<'provider>,
 }
 
+/// A depth-first walk returns to the same parent after each child subtree.
+/// Keep one decoded parent per active depth, including across those returns.
+/// A record identity match is required even at the same depth. Only the
+/// node types and a principal entry's effective path are consulted on a
+/// parent. Drop unrelated property values before retaining an ancestor.
+#[derive(Default)]
+struct Parents(Vec<Option<(RecordIdentifier, Item)>>);
+
+impl Parents {
+    fn get(&mut self, path: &ContentPath, state: &NodeState<'_>) -> EditResult<&Item> {
+        let depth = path.segments().count();
+        self.0.resize_with(depth + 1, || None);
+        let slot = &mut self.0[depth];
+        let record = state.record_identifier();
+        if slot.as_ref().is_none_or(|(cached, _)| *cached != record) {
+            // Still decode every slot on first use, preserving read failures
+            // and their order, including those in a hidden :childOrder.
+            let mut item = Item::of_state(state)?;
+            item.properties.retain(|(name, _)| name == EFFECTIVE_PATH);
+            item.properties.shrink_to_fit();
+            *slot = Some((record, item));
+        }
+        Ok(&slot.as_ref().expect("parent installed above").1)
+    }
+}
+
 /// Runs both validators over the diff from `before_root` to
 /// `after_root`.
 pub(crate) fn validate(before_root: NodeState<'_>, after_root: NodeState<'_>) -> EditResult<()> {
@@ -55,19 +82,25 @@ pub(crate) fn validate(before_root: NodeState<'_>, after_root: NodeState<'_>) ->
         privileges: Privileges::of_root(&before_root)?,
         after_root: &after_root,
     };
+    let mut parents = Parents::default();
     walk(before_root, after_root, |node| {
         let Some(after) = &node.after else {
             return Ok(Descend::Skip);
         };
         if !node.path.is_root() {
-            validators.check(node, after)?;
+            validators.check(node, after, &mut parents)?;
         }
         Ok(Descend::Into)
     })
 }
 
 impl Validators<'_, '_> {
-    fn check(&self, node: &DiffNode<'_>, after: &NodeState<'_>) -> EditResult<()> {
+    fn check(
+        &self,
+        node: &DiffNode<'_>,
+        after: &NodeState<'_>,
+        parents: &mut Parents,
+    ) -> EditResult<()> {
         let path = &node.path;
         let (Some(parent_path), Some(name)) = (path.parent(), path.name()) else {
             return Ok(());
@@ -75,7 +108,7 @@ impl Validators<'_, '_> {
         let parent_state =
             crate::writer::content_edit::snapshot::node_at(*self.after_root, &parent_path)?
                 .ok_or_else(|| violation(7, path, "the parent of a changed node is missing"))?;
-        let parent = Item::of_state(&parent_state)?;
+        let parent = parents.get(&parent_path, &parent_state)?;
         let item = Item::of_state(after)?;
         let before = match &node.before {
             Some(before) => Some(Item::of_state(before)?),
@@ -87,10 +120,10 @@ impl Validators<'_, '_> {
                 .strip_prefix(NODE_TYPES)
                 .is_some_and(|rest| rest.starts_with('/'));
         if !in_node_types {
-            self.check_principal_policy(path, name, &parent, &parent_path, &item, before.as_ref())?;
+            self.check_principal_policy(path, name, parent, &parent_path, &item, before.as_ref())?;
         }
         Self::check_mixins(path, &item, before.as_ref())?;
-        self.check_tree(path, name, &parent, &parent_path, &item, after)
+        self.check_tree(path, name, parent, &parent_path, &item, after)
     }
 
     /// `PolicyValidator` for one added or changed node (§4.4).
