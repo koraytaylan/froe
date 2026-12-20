@@ -3,6 +3,14 @@
 
 use super::{Parser, PathBuf, ProgressWhen, Subcommand};
 
+fn non_empty_export_path(path: &str) -> Result<String, String> {
+    if path.is_empty() {
+        Err("export path must not be empty".to_owned())
+    } else {
+        Ok(path.to_owned())
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "froe",
@@ -328,7 +336,7 @@ pub(crate) enum Command {
         /// The segment store directory.
         repository: PathBuf,
         /// The content path to export from.
-        #[arg(long, default_value = "/")]
+        #[arg(long, default_value = "/", value_parser = non_empty_export_path)]
         path: String,
         /// Bound the export depth; omit to export the whole subtree.
         #[arg(long)]

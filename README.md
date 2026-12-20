@@ -392,7 +392,8 @@ Every command takes the segment store directory (the one containing
 `journal.log` and the `data*.tar` archives). `froe export` is the fast
 path for pulling content out of a repository. Its default format,
 `json-lines`, streams one JSON object per node — typed property values
-included — to a file or standard output; `--format parquet` writes two
+included — to a file or standard output. Omit `--path` or pass `--path /`
+to export the whole repository. An explicit empty path is rejected. `--format parquet` writes two
 zstd-compressed Parquet tables (`nodes.parquet` and `properties.parquet`)
 ready for analytical SQL in DuckDB, DataFusion, or Polars; `--format sqlite`
 writes a single SQLite database (interned `nodes`/`properties` tables with

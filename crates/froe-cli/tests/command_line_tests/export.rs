@@ -4,6 +4,40 @@
 use super::*;
 
 #[test]
+pub(crate) fn export_path_defaults_to_root_and_rejects_empty() {
+    let directory = TestDirectory::new("export-path-validation");
+    let store = directory.path.join("segmentstore");
+    std::fs::create_dir_all(&store).expect("create store directory");
+    populate(&store);
+    let binary = env!("CARGO_BIN_EXE_froe");
+    let export = |args: &[&str]| {
+        let output = std::process::Command::new(binary)
+            .arg("export")
+            .arg(&store)
+            .args(args)
+            .output()
+            .expect("run export");
+        assert!(output.status.success());
+        output.stdout
+    };
+    let default = export(&[]);
+    assert!(
+        !default.is_empty(),
+        "the default export must include the root"
+    );
+    assert_eq!(default, export(&["--path", "/"]));
+    for command in ["export", "extract"] {
+        let output = std::process::Command::new(binary)
+            .args([command, store.to_str().unwrap(), "--path", ""])
+            .output()
+            .expect("run export with empty path");
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty(), "no rows on an invalid path");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("export path must not be empty"));
+    }
+}
+
+#[test]
 pub(crate) fn the_extract_alias_produces_the_export_output() {
     let directory = TestDirectory::new("extract-alias");
     let store = directory.path.join("segmentstore");
