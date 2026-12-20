@@ -299,6 +299,26 @@ pub fn diff_revisions_visiting_paths_with_depth_limit(
     Ok(())
 }
 
+/// Compare just the two node records in an edit overlay, without descending.
+pub(crate) fn visit_property_changes(
+    provider: &dyn SegmentProvider,
+    before: RecordIdentifier,
+    after: RecordIdentifier,
+    mut emit: impl FnMut(PropertyChange),
+) -> Result<()> {
+    diff_properties(
+        InlineComparison::Content(provider),
+        &NodeState::new(provider, before),
+        &NodeState::new(provider, after),
+        "",
+        &mut DiffVisitor::Nodes(&mut |difference| {
+            if let NodeDifference::PropertyChanged { change, .. } = difference {
+                emit(change);
+            }
+        }),
+    )
+}
+
 enum DiffVisitor<'emit> {
     Nodes(&'emit mut dyn FnMut(NodeDifference)),
     Paths(&'emit mut dyn FnMut(PathDifference) -> ControlFlow<()>),

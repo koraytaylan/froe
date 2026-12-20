@@ -39,6 +39,22 @@ pub(crate) struct BinaryFiles {
 }
 
 impl BinaryFiles {
+    /// Use exactly the streams consumed by the plan, in a reproducible order.
+    pub(in crate::writer::content_edit) fn visit_digests(
+        &self,
+        mut visit: impl FnMut(&Path, &[u8; 32]),
+    ) {
+        let digests = self
+            .digests
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut entries: Vec<_> = digests.iter().collect();
+        entries.sort_unstable_by_key(|(path, _)| *path);
+        for (path, digest) in entries {
+            visit(path, digest);
+        }
+    }
+
     pub(crate) fn seal(&mut self) {
         self.sealed = true;
     }

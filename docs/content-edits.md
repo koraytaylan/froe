@@ -109,6 +109,8 @@ Every writing command takes:
 | `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. Binary content the plan writes (Oak's 256 KiB bulk segments) waits in an owner-only file under the system temporary directory (`TMPDIR`), unlinked as soon as it is open, so later commits of the batch read it back without holding it in memory. |
 | `--yes`, `-y` | Answer the confirmation in advance. Otherwise the prompt reads standard input, including a pipe. An [affirmative answer](cli-output.md#confirmation-prompts) authorizes the edit. EOF declines it. Use `--yes` when `apply STORE -` consumes standard input for the batch. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
+| `--expect-plan ID` | Compare the resolved plan with the reviewed `plan_id` before confirmation or application. Use `--generated` to reproduce its draws. |
+| `--show-values` | Include small non-binary property values in the preview and report. These may contain sensitive data. |
 | `--output text\|json` | Print the outcome as lines (default) or as one JSON object — see [What the outcome reports](#what-the-outcome-reports). |
 | `--user ID` | The session user Oak writes for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`; must not be empty. |
 | `--now DATE` | The instant every generated date gets, as a JCR date exactly as Oak writes one (`2024-01-31T12:00:00.000+01:00`); its zone becomes the default zone. Default: the host clock, read once per plan. |
@@ -129,6 +131,29 @@ that warning or `null`. A successful preview validates the content plan.
 Applying still requires the lock, directory sync support and a fresh check
 of metadata under the lock.
 
+### Applying a reviewed plan
+
+Save the dry run to a private file. Review its effects and keep the approved
+`plan_id` separately. Supply that ID when applying the same batch.
+
+```console
+$ froe apply STORE edits.jsonl --dry-run --output json > plan.json
+$ froe apply STORE edits.jsonl --generated plan.json --expect-plan APPROVED_ID
+```
+
+The second command computes the plan again under the repository lock.
+A mismatch stops the edit before confirmation, data store writes or head
+publication, even with `--yes`. The ID covers the starting head, parsed
+operations in order, session user, explicit clock and time zone settings,
+automatic versioning, data store directory and options, the paths and
+contents of binary input files read by the plan, and the generated values.
+Keep file paths and the froe version consistent across the two commands.
+Report formatting and `--show-values` do not affect the ID.
+
+Treat the ID and report as sensitive. The ID is a SHA-256 fingerprint of
+the inputs, including any password operations. It checks for changes and
+provides no proof of who approved the batch.
+
 ### What the outcome reports
 
 An interactive edit shows the effects of the locked plan before asking for
@@ -142,6 +167,8 @@ The text report uses one line per effect.
 
 | Line | Effect |
 |---|---|
+| `plan` *id* | The plan fingerprint for `--expect-plan`. |
+| `+`, `~`, `-` *property* | A property added, changed or removed on an existing node. Arrays include their count, such as `String[2]`. |
 | `changed`, `added`, `removed`, `replaced` *path* | A node changed in place, a subtree added, removed or replaced (printed before the confirmation and by `--dry-run`). |
 | `index` *definition*`: N added, M removed` | A synchronous index's entries; `--dry-run` lists each as `+ key path` / `- key path`. |
 | `index` *definition*`:` *action* | What the index stage wrote into a definition (`reindex` cleared, `reindexCount` raised, `disabled`, …). |
@@ -160,8 +187,8 @@ With `--output json` the same is one object on standard output:
 `dry_run`, `head_before`, `head_after` (`null` unless a new head was published),
 `would_change` (the plan moves the head), `would_write_storage` (the plan
 moves the head or writes or reuses data store records), `planned_head`
-and the arrays `changes`
-(`{path, change}`), `indexes` (`{path, added, removed}`, entries as
+and `plan_id`, plus the arrays `changes` (`{path, change}`),
+`property_changes` (`{path, property, before, after}`), `indexes` (`{path, added, removed}`, entries as
 `[key, path]`), `lanes` (`{path, lane}`), `rebuilds`
 (`{path, owner, nodes_visited, entries}`), `index_actions`
 (`{path, action}`), `created_binaries` (data store record ids in call order,
@@ -172,7 +199,15 @@ and `generated` (`{path, property, kind, value}`). Prompts, progress and
 errors go to standard error, as for every command
 ([output conventions](cli-output.md)).
 
-These fields are present even on a no-op. The legacy `planned_head` is
+Property changes compare the initial and final state of each node changed
+in place. Hidden properties are omitted. Added, removed and replaced
+subtrees retain a single node change without expanding their contents.
+A missing property is `null`. Each present side gives `type`, `multiple`
+and `count` (one for a scalar). With `--show-values`, a non-binary property
+also gets a `preview` in edit format when its encoded form fits in 512 bytes.
+The separate index, binary and generated-value reports keep their usual detail.
+
+The top-level fields are present even on a no-op. The legacy `planned_head` is
 always `null`. Earlier releases printed a temporary record id that changed
 on every run. Pin `head_before` with `--expect-head` and compare the effects.
 Use `--generated` to replay generated values across runs.

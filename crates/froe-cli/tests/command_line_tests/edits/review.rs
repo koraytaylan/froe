@@ -1,0 +1,181 @@
+//! The reviewed input and the resolved changes must survive confirmation.
+use super::{edit_store, froe, head};
+
+fn plan_id(text: &str) -> &str {
+    let id = text
+        .split_once(r#""plan_id":""#)
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    assert_eq!(id.len(), 64);
+    assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+    id
+}
+
+#[test]
+fn previews_distinguish_changes_and_keep_values_private_by_default() {
+    let (_directory, store) = edit_store("review-properties");
+    let preview = |args: &[&str]| {
+        let run = froe(
+            &[args, &["--dry-run", "--output", "json"]].concat(),
+            &store,
+            None,
+        );
+        assert!(run.success, "{}", run.stderr);
+        run.stdout
+    };
+    let title = ["set", "/content/page", "jcr:title", "Welcome"];
+    let set = preview(&title);
+    assert!(set.contains(r#""property_changes":[{"path":"/content/page","property":"jcr:title","before":{"type":"String","multiple":false,"count":1},"after":{"type":"String","multiple":false,"count":1}}"#), "{set}");
+    assert!(!set.contains("Welcome") && !set.contains("Home"));
+    let shown = preview(&[title.as_slice(), &["--show-values"]].concat());
+    assert!(shown.contains(r#""value":"Welcome""#) && shown.contains(r#""value":"Home""#));
+    assert_eq!(plan_id(&set), plan_id(&shown));
+    let remove = ["remove", "/content/page", "--property", "tags"];
+    let removed = preview(&remove);
+    assert!(removed.contains(
+        r#""property":"tags","before":{"type":"String","multiple":true,"count":2},"after":null"#
+    ));
+    assert_ne!(plan_id(&set), plan_id(&removed));
+    let cancel = froe(
+        &[remove.as_slice(), &["--output", "json"]].concat(),
+        &store,
+        Some("no\n"),
+    );
+    assert!(!cancel.success && cancel.stdout.is_empty());
+    assert!(
+        cancel.stderr.contains("- tags  String[2]"),
+        "{}",
+        cancel.stderr
+    );
+}
+
+#[test]
+fn guard_checks_intent_options_and_head_before_publication() {
+    let (_directory, store) = edit_store("review-guard");
+    let original = head(&store);
+    let set = ["set", "/content/page", "jcr:title", "Welcome"];
+    let plan = froe(
+        &[set.as_slice(), &["--dry-run", "--output", "json"]].concat(),
+        &store,
+        None,
+    );
+    let id = plan_id(&plan.stdout);
+    let apply = |args: &[&str]| {
+        froe(
+            &[args, &["--expect-plan", id, "--yes"]].concat(),
+            &store,
+            None,
+        )
+    };
+    for args in [
+        &["remove", "/content/page", "--property", "tags"][..],
+        &["set", "/content/page", "jcr:title", "Other"],
+        &[
+            "set",
+            "/content/page",
+            "jcr:title",
+            "Welcome",
+            "--user",
+            "someone",
+        ],
+        &[
+            "set",
+            "/content/page",
+            "jcr:title",
+            "Welcome",
+            "--no-auto-version",
+        ],
+    ] {
+        let refused = apply(args);
+        assert!(
+            !refused.success && refused.stderr.contains("--expect-plan"),
+            "{}",
+            refused.stderr
+        );
+        assert_eq!(original, head(&store));
+    }
+    let accepted = apply(&set);
+    assert!(accepted.success, "{}", accepted.stderr);
+    assert_ne!(original, head(&store));
+    // Even a resulting no-op must check the starting revision.
+    assert!(!apply(&set).success);
+}
+
+#[test]
+fn guard_binds_file_bytes_without_printing_them() {
+    let (directory, store) = edit_store("review-file");
+    let original = head(&store);
+    let binary = directory.path.join("data.bin");
+    std::fs::write(&binary, b"first").unwrap();
+    let batch = directory.path.join("edit.jsonl");
+    std::fs::write(&batch,r#"{"op":"set","path":"/content/page","property":"data","value":{"type":"Binary","value":{"file":"data.bin"}}}"#).unwrap();
+    let file = batch.to_str().unwrap();
+    let plan = froe(
+        &[
+            "apply",
+            file,
+            "--dry-run",
+            "--output",
+            "json",
+            "--show-values",
+        ],
+        &store,
+        None,
+    );
+    assert!(plan.success, "{}", plan.stderr);
+    assert!(plan.stdout.contains(r#""type":"Binary""#));
+    assert!(!plan.stdout.contains("first") && !plan.stdout.contains("preview"));
+    std::fs::write(&binary, b"other").unwrap();
+    let run = froe(
+        &[
+            "apply",
+            file,
+            "--yes",
+            "--expect-plan",
+            plan_id(&plan.stdout),
+        ],
+        &store,
+        None,
+    );
+    assert!(
+        !run.success && run.stderr.contains("--expect-plan"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(original, head(&store));
+}
+
+#[test]
+fn reviewed_draws_replay_under_the_lock() {
+    let (directory, store) = edit_store("review-draws");
+    let batch = r#"{"op":"add-node","path":"/content/new","primaryType":"nt:unstructured","mixins":["mix:referenceable"]}"#;
+    let plan = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(plan.success, "{}", plan.stderr);
+    let path = directory.path.join("plan.json");
+    std::fs::write(&path, &plan.stdout).unwrap();
+    let id = plan_id(&plan.stdout);
+    let result = froe(
+        &[
+            "apply",
+            "-",
+            "--yes",
+            "--output",
+            "json",
+            "--generated",
+            path.to_str().unwrap(),
+            "--expect-plan",
+            id,
+        ],
+        &store,
+        Some(batch),
+    );
+    assert!(result.success, "{}", result.stderr);
+    assert_eq!(id, plan_id(&result.stdout));
+}

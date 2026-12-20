@@ -208,6 +208,10 @@ impl Drop for Shadow {
 const RULE: &str = "R-external-blob-store";
 
 impl DataStore {
+    pub(in crate::writer::content_edit) fn directory(&self) -> &Path {
+        &self.root
+    }
+
     /// Resolves `options` for a store whose archives are `archives`, for
     /// hashing only: the root is an existing directory, the id form agrees
     /// with the ids the store already holds, and, when the store holds

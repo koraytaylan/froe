@@ -12,6 +12,7 @@
 //! so they validate exactly as `apply` does.
 
 mod json_report;
+mod review;
 use json_report::{JsonReport, json_string};
 
 use std::io::BufReader;
@@ -20,9 +21,9 @@ use std::process::ExitCode;
 
 use froe::writer::content_edit::{
     BinarySource, ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions,
-    EditError, EditOptions, GeneratedValue, NodeSpec, Operation, PreparedEdit, StagedBatch,
-    TypedProperty, TypedValue, parse_batch, parse_generated, parse_now, parse_operation,
-    parse_time_zone, plan_edit, plan_replay,
+    EditError, EditOptions, EditReview, GeneratedValue, NodeSpec, Operation, ReviewOptions,
+    StagedBatch, TypedProperty, TypedValue, parse_batch, parse_generated, parse_now,
+    parse_operation, parse_time_zone,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, Report, confirm, report_cancelled};
@@ -49,6 +50,19 @@ pub(crate) struct VersioningFlags {
     pub(crate) no_auto_version: bool,
 }
 
+/// Guard a reviewed edit and select its property detail.
+#[derive(Debug, clap::Args)]
+pub(crate) struct ReviewFlags {
+    /// Require the `plan_id` from a reviewed dry run. Supply --generated
+    /// with that plan to reproduce any generated values.
+    #[arg(long, value_name = "ID")]
+    pub(crate) expect_plan: Option<String>,
+    /// Show small non-binary property values in the preview and result.
+    /// These can contain sensitive data.
+    #[arg(long)]
+    pub(crate) show_values: bool,
+}
+
 /// The flags every edit command shares.
 #[derive(Debug, clap::Args)]
 pub(crate) struct EditFlags {
@@ -63,6 +77,8 @@ pub(crate) struct EditFlags {
     /// never applied to another.
     #[arg(long, value_name = "RECORD")]
     pub(crate) expect_head: Option<String>,
+    #[command(flatten)]
+    pub(crate) review: ReviewFlags,
     /// The session user id written for `jcr:createdBy`,
     /// `jcr:lastModifiedBy` and `jcr:lockOwner`.
     #[arg(long, value_name = "ID", default_value = DEFAULT_USER)]
@@ -401,44 +417,42 @@ fn run_edit_inner(
     flags: &EditFlags,
     reporter: &Reporter,
 ) -> Result<bool, EditError> {
+    let settings = ReviewOptions {
+        show_values: flags.review.show_values,
+        require_complete_log: flags.generated.is_some(),
+    };
     if flags.dry_run {
-        let plan = if flags.generated.is_some() {
-            plan_replay(repository, &operations, &options)?
-        } else {
-            plan_edit(repository, &operations, &options)?
-        };
+        let (plan, review) = settings.plan(repository, &operations, &options)?;
+        review::check(&review, flags.review.expect_plan.as_deref())?;
         reporter.finish();
         if let Some(warning) = &plan.apply_warning {
             eprintln!("froe: warning: {}", sanitize_terminal_text(warning));
         }
-        print_staged(&plan.staged, flags, plan.apply_warning.as_deref());
+        print_staged(&plan.staged, &review, flags, plan.apply_warning.as_deref());
         return Ok(true);
     }
     reporter.status(
         "note: the repository must be offline — no Oak instance may be running against it, and \
          the edit holds the repository lock from planning through publication",
     );
-    let prepared = if flags.generated.is_some() {
-        PreparedEdit::prepare_replay(repository, operations, options)?
-    } else {
-        PreparedEdit::prepare(repository, operations, options)?
-    };
+    let (prepared, review) = settings.prepare(repository, operations, options)?;
+    review::check(&review, flags.review.expect_plan.as_deref())?;
     reporter.finish();
     let staged = &prepared.plan().staged;
     if !has_writes(staged) {
-        print_staged(staged, flags, None);
+        print_staged(staged, &review, flags, None);
         return Ok(true);
     }
     if flags.yes {
         if flags.output == EditOutput::Text {
-            print_changes(staged, &mut Report::Preview);
+            print_changes(staged, &review, &mut Report::Preview);
         }
     } else {
         let mut report = match flags.output {
             EditOutput::Text => Report::Preview,
             EditOutput::Json => Report::Prompt,
         };
-        print_changes(staged, &mut report);
+        print_changes(staged, &review, &mut report);
         print_effects(staged, false, &mut report);
     }
     let directory = sanitize_terminal_path(&prepared.plan().directory);
@@ -458,7 +472,7 @@ fn run_edit_inner(
         return Ok(false);
     }
     let outcome = prepared.apply()?;
-    print_staged(&outcome.staged, flags, None);
+    print_staged(&outcome.staged, &review, flags, None);
     Ok(true)
 }
 
@@ -485,7 +499,9 @@ fn scope_name(before: bool, after: bool, scope: ChangeScope) -> &'static str {
     }
 }
 
-fn print_changes(staged: &StagedBatch, report: &mut Report) {
+fn print_changes(staged: &StagedBatch, review: &EditReview, report: &mut Report) {
+    report.line(format_args!("plan     {}", review.plan_id));
+    let mut properties = review.properties.iter().peekable();
     for change in &staged.changes {
         report.line(format_args!(
             "{:<9}{}",
@@ -496,11 +512,20 @@ fn print_changes(staged: &StagedBatch, report: &mut Report) {
             ),
             sanitize_terminal_text(change.path.as_str())
         ));
+        while let Some(edit) = properties.next_if(|edit| edit.path.as_ref() == change.path.as_str())
+        {
+            review::text(edit, report);
+        }
     }
 }
 
 /// Prints a dry run, a no-op or the applied batch, including storage-only writes.
-fn print_staged(staged: &StagedBatch, flags: &EditFlags, warning: Option<&str>) {
+fn print_staged(
+    staged: &StagedBatch,
+    review: &EditReview,
+    flags: &EditFlags,
+    warning: Option<&str>,
+) {
     let published = staged.head_after.filter(|_| !flags.dry_run);
     let mut report = match published {
         Some(head) => Report::Completed(format!("edit committed at {head}")),
@@ -515,12 +540,16 @@ fn print_staged(staged: &StagedBatch, flags: &EditFlags, warning: Option<&str>) 
             "{}",
             JsonReport {
                 staged,
+                review,
                 published,
                 dry_run: flags.dry_run,
                 warning
             }
         ));
         return;
+    }
+    if flags.dry_run {
+        print_changes(staged, review, &mut report);
     }
     if !has_writes(staged) {
         // What Oak reports without writing — members it skipped, an
@@ -530,9 +559,6 @@ fn print_staged(staged: &StagedBatch, flags: &EditFlags, warning: Option<&str>) 
             "nothing to do: every operation leaves the content as it is"
         ));
         return;
-    }
-    if flags.dry_run {
-        print_changes(staged, &mut report);
     }
     // Interactive text mode already showed these effects under the lock.
     if flags.dry_run || flags.yes {

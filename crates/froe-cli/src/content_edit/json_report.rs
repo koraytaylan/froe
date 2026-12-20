@@ -148,6 +148,7 @@ fn json_entries(
 
 pub(super) struct JsonReport<'a> {
     pub(super) staged: &'a StagedBatch,
+    pub(super) review: &'a super::EditReview,
     pub(super) published: Option<froe::segment::record::RecordIdentifier>,
     pub(super) dry_run: bool,
     pub(super) warning: Option<&'a str>,
@@ -157,6 +158,7 @@ impl fmt::Display for JsonReport<'_> {
     fn fmt(&self, json: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self {
             staged,
+            review,
             published,
             dry_run,
             warning,
@@ -227,6 +229,7 @@ impl fmt::Display for JsonReport<'_> {
         json_versioning(json, staged)?;
         json_permissions(json, staged)?;
         json_users(json, staged)?;
+        super::review::json(json, review)?;
         json.write_str(",\"generated\":[")?;
         for (index, value) in staged.generated.iter().enumerate() {
             if index > 0 {

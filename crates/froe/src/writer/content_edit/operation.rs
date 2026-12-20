@@ -21,6 +21,8 @@
 //!    unreferenced archives; a failure after it is reported, never
 //!    repaired.
 
+pub(super) mod review;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -226,6 +228,7 @@ fn plan_over(
     options: &EditOptions,
     generated: GeneratedValues,
     data_store: Option<&DataStore>,
+    review: Option<&mut review::Builder>,
 ) -> EditResult<(EditPlan, BinaryFiles)> {
     crate::writer::store_writer::WritableRepository::require_current_head(repository)?;
     let head = repository.head_record_identifier();
@@ -250,6 +253,9 @@ fn plan_over(
     if matches!(generated, GeneratedValues::CompleteLog) {
         session.check_replay()?;
     }
+    if let Some(review) = review {
+        review.capture(&staged_segments, &staged, &session.binary_files, data_store)?;
+    }
     let plan = EditPlan {
         apply_warning: None,
         directory: directory.to_owned(),
@@ -265,7 +271,13 @@ pub fn plan_edit(
     operations: &[Operation],
     options: &EditOptions,
 ) -> EditResult<EditPlan> {
-    plan(directory, operations, options, GeneratedValues::Overrides)
+    plan(
+        directory,
+        operations,
+        options,
+        GeneratedValues::Overrides,
+        None,
+    )
 }
 
 /// Like [`plan_edit`], requiring [`EditOptions::generated`] to cover
@@ -275,7 +287,13 @@ pub fn plan_replay(
     operations: &[Operation],
     options: &EditOptions,
 ) -> EditResult<EditPlan> {
-    plan(directory, operations, options, GeneratedValues::CompleteLog)
+    plan(
+        directory,
+        operations,
+        options,
+        GeneratedValues::CompleteLog,
+        None,
+    )
 }
 
 fn plan(
@@ -283,6 +301,7 @@ fn plan(
     operations: &[Operation],
     options: &EditOptions,
     generated: GeneratedValues,
+    review: Option<&mut review::Builder>,
 ) -> EditResult<EditPlan> {
     let options = &options.clone().with_clock_read();
     let directory = canonical_repository_directory(directory)?;
@@ -296,6 +315,7 @@ fn plan(
         options,
         generated,
         data_store.as_ref(),
+        review,
     )
     .map(|(mut plan, _)| {
         plan.apply_warning = crate::writer::maintenance::apply_warning(&repository);
@@ -344,7 +364,13 @@ impl PreparedEdit {
         operations: Vec<Operation>,
         options: EditOptions,
     ) -> EditResult<Self> {
-        Self::prepare_with(directory, operations, options, GeneratedValues::Overrides)
+        Self::prepare_with(
+            directory,
+            operations,
+            options,
+            GeneratedValues::Overrides,
+            None,
+        )
     }
 
     /// Like [`Self::prepare`], refusing a missing generated value while
@@ -354,7 +380,13 @@ impl PreparedEdit {
         operations: Vec<Operation>,
         options: EditOptions,
     ) -> EditResult<Self> {
-        Self::prepare_with(directory, operations, options, GeneratedValues::CompleteLog)
+        Self::prepare_with(
+            directory,
+            operations,
+            options,
+            GeneratedValues::CompleteLog,
+            None,
+        )
     }
 
     fn prepare_with(
@@ -362,6 +394,7 @@ impl PreparedEdit {
         operations: Vec<Operation>,
         options: EditOptions,
         generated: GeneratedValues,
+        review: Option<&mut review::Builder>,
     ) -> EditResult<Self> {
         // One instant for the plan shown and the batch applied.
         let options = options.with_clock_read();
@@ -388,6 +421,7 @@ impl PreparedEdit {
             &options,
             generated,
             data_store.as_ref(),
+            review,
         )?;
         binary_files.seal();
         drop(repository);
