@@ -699,8 +699,11 @@ record is written when the operation creates the value, as Oak's
 `ValueFactory.createBinary` writes it — so a value the same save replaces
 or removes keeps its record, and a batch that changes nothing still writes
 the records of the binaries it created — to a temporary file in `DIR`,
-fsynced and linked into place — an existing record is never rewritten, only its modification time
-advanced — and every record is durable before the head moves. A failed
+fsynced and linked into place — an existing record is never rewritten. Before advancing its modification time,
+froe reads the record in bounded chunks and checks its length and SHA-256
+against the incoming content. A mismatch stops the edit before publication
+and leaves the existing record untouched. The record and directory syncs
+complete before publication. A failed
 batch can leave records nothing references, which Oak's data store garbage
 collection removes and a retry reuses. In Oak's layout (`<home>/segmentstore`
 beside a `<home>/blobids` tracker), every created record's id is added to

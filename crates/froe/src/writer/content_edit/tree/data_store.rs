@@ -16,8 +16,8 @@
 //! * **The record** (§6.4): streamed into a temporary file `tmp…tmp` in the
 //!   data store root while it is hashed, then placed at
 //!   `root/id[0..2]/id[2..4]/id[4..6]/id`. A record already there is never
-//!   rewritten: its length is checked (a mismatch is Oak's "SHA-256
-//!   collision") and its modification time advanced as Oak's
+//!   rewritten: its length and SHA-256 digest are checked before its
+//!   modification time is advanced as Oak's
 //!   `FileDataStore.addRecord` does, so data store garbage collection sees
 //!   it in use.
 //! * **Durability** (§6.5, §10.4) is froe's addition: the temporary file is
@@ -38,7 +38,7 @@
 use std::fs::File;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use crate::error::{Error, Result};
 use crate::sha256::{Sha256, lower_hex};
@@ -500,60 +500,9 @@ fn stream(
     }
 }
 
-/// Whether a record is already at `target`: a regular file of `length`
-/// bytes, its modification time advanced as `FileDataStore.addRecord`
-/// does. A file of another length is Oak's "SHA-256 collision"; a link or
-/// anything else is refused.
-fn existing_record(target: &Path, length: u64) -> Result<bool> {
-    let metadata = match std::fs::symlink_metadata(target) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(with_path(target, &error)),
-    };
-    if !metadata.file_type().is_file() {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "{} is not a regular file; froe follows no link outside the data store",
-                target.display()
-            ),
-        });
-    }
-    if metadata.len() != length {
-        return Err(Error::InvalidFormat {
-            details: format!(
-                "SHA-256 collision: {} holds {} bytes, not {length}",
-                target.display(),
-                metadata.len()
-            ),
-        });
-    }
-    let touched = SystemTime::now() + ACCESS_TIME_RESOLUTION;
-    if metadata.modified().is_ok_and(|modified| modified < touched) {
-        // A record froe cannot touch is one garbage collection cannot
-        // delete either (`FileDataStore.setLastModified`).
-        match open_nofollow(target) {
-            Ok(file) => {
-                let opened = file.metadata().map_err(|error| with_path(target, &error))?;
-                if !opened.file_type().is_file() {
-                    return Err(Error::InvalidFormat {
-                        details: format!(
-                            "{} is not a regular file; froe follows no link outside the data store",
-                            target.display()
-                        ),
-                    });
-                }
-                match file.set_modified(touched) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
-                    Err(error) => return Err(with_path(target, &error)),
-                }
-            }
-            Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
-            Err(error) => return Err(with_path(target, &error)),
-        }
-    }
-    Ok(true)
-}
+#[path = "data_store_existing.rs"]
+mod existing;
+use existing::existing_record;
 
 /// Makes `directory` exist as a real directory, refusing a link.
 fn ensure_directory(directory: &Path) -> Result<()> {
@@ -629,13 +578,14 @@ fn in_memory_content(identifier: &str) -> Option<Vec<u8>> {
 }
 
 /// Opens `path` for reading without following a trailing symlink on Unix.
+/// Nonblocking open also lets the caller reject a swapped FIFO by metadata.
 fn open_nofollow(path: &Path) -> std::io::Result<File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     options.open(path)
 }
