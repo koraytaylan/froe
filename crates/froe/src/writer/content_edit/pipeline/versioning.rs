@@ -12,7 +12,6 @@ use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{ContentPath, Operation, TypedProperty};
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::EditResult;
-use crate::writer::content_edit::session::values::GeneratedValue;
 use crate::writer::content_edit::snapshot::node_at;
 use crate::writer::content_edit::system::content_root;
 use crate::writer::content_edit::tree::{ContentChange, EditTree, WrittenContent, set_property};
@@ -85,10 +84,6 @@ impl Batch<'_> {
 
     /// `VersionHook` over a commit that wrote `changes` from `base` to the
     /// content root `root` of `head`: what it wrote, if anything.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the hook reads the commit's two states and its kind"
-    )]
     pub(super) fn version_hook<Sink: SegmentSink>(
         &self,
         base: RecordIdentifier,
@@ -96,7 +91,6 @@ impl Batch<'_> {
         root: RecordIdentifier,
         changes: &[ContentChange],
         kind: &CommitKind,
-        generated: &mut Vec<GeneratedValue>,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<Option<WrittenContent>> {
         let copied_from = match kind {
@@ -128,7 +122,7 @@ impl Batch<'_> {
             writes.tree
         };
         self.record_checked_in(policy.take());
-        generated.extend(values.take_log());
+        self.generated.borrow_mut().extend(values.take_log());
         Ok(write_tree(&tree, new_writer)?)
     }
 
@@ -189,14 +183,8 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(
-            base,
-            written,
-            Vec::new(),
-            &CommitKind::VersionCall,
-            new_writer,
-        )
-        .map(Some)
+        self.complete_commit(base, written, &CommitKind::VersionCall, new_writer)
+            .map(Some)
     }
 
     /// A version history call's commit over `base`: the label or version
@@ -223,18 +211,13 @@ impl Batch<'_> {
             writes.history_step(step)?;
             writes.tree
         };
+        self.generated.borrow_mut().extend(values.take_log());
         let Some(written) = write_tree(&tree, new_writer)? else {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(
-            base,
-            written,
-            values.take_log(),
-            &CommitKind::History,
-            new_writer,
-        )
-        .map(Some)
+        self.complete_commit(base, written, &CommitKind::History, new_writer)
+            .map(Some)
     }
 
     /// The content segments over `base`, each one Oak commit; returns the
@@ -376,6 +359,7 @@ impl Batch<'_> {
                 ..Versioning::default()
             }),
             users: RefCell::new(Vec::new()),
+            generated: RefCell::new(Vec::new()),
             created: RefCell::new(Vec::new()),
         };
         let mut written = Vec::new();

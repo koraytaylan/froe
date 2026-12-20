@@ -176,6 +176,9 @@ struct Pins {
     entries: Vec<(GeneratedValue, bool)>,
     /// The first pinned value that did not fit where it was used.
     conflict: Option<(String, String)>,
+    /// The first draw without a pin. Partial overrides permit these,
+    /// but a complete replay must refuse even when the log was empty.
+    missing: Option<(ContentPath, String, GeneratedKind)>,
     /// The approximate counters' generator, once the batch's first counter
     /// draw seeded it: one stream for every commit of the batch, as Oak's
     /// static `ApproximateCounter.RANDOM` is one.
@@ -212,6 +215,11 @@ impl Pins {
     fn conflict(&mut self, path: &ContentPath, details: String) {
         self.conflict
             .get_or_insert_with(|| (path.as_str().to_owned(), details));
+    }
+
+    fn missing(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind) {
+        self.missing
+            .get_or_insert_with(|| (stored_path(path), property.to_owned(), kind));
     }
 }
 
@@ -306,9 +314,7 @@ impl SessionValues {
     pub(crate) fn with_pins(mut self, pinned: &[GeneratedValue]) -> Self {
         self.pins = Arc::new(Mutex::new(Pins {
             entries: pinned.iter().map(|value| (value.clone(), false)).collect(),
-            conflict: None,
-            counters: None,
-            times: Vec::new(),
+            ..Pins::default()
         }));
         self
     }
@@ -331,7 +337,12 @@ impl SessionValues {
     }
 
     fn pinned(&self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
-        self.lock_pins().take(path, property, kind)
+        let mut pins = self.lock_pins();
+        let value = pins.take(path, property, kind);
+        if value.is_none() {
+            pins.missing(path, property, kind);
+        }
+        value
     }
 
     fn conflict(&self, path: &ContentPath, details: String) {
@@ -357,6 +368,18 @@ impl SessionValues {
                     item(&value.path, &value.property),
                     value.value
                 ),
+            }));
+        }
+        Ok(())
+    }
+
+    /// After staging has checked every supplied pin, require that every
+    /// draw had one. Discarded trial commits used forked pins.
+    pub(crate) fn check_replay(&self) -> EditResult<()> {
+        if let Some((path, property, kind)) = &self.lock_pins().missing {
+            return Err(EditError::refused(EditProblem::PinnedValue {
+                path: path.as_str().to_owned(),
+                details: format!("missing {} for {}", kind.name(), item(path, property)),
             }));
         }
         Ok(())
@@ -563,7 +586,10 @@ impl SessionValues {
                     );
                     fresh_seed()?
                 }
-                None => fresh_seed()?,
+                None => {
+                    pins.missing(path, "", GeneratedKind::CounterSeed);
+                    fresh_seed()?
+                }
             };
             pins.counters = Some(crate::java::JavaRandom::new(seed));
             drop(pins);
@@ -659,6 +685,9 @@ impl SessionValues {
         name: &str,
         pinned_for: Option<&ContentPath>,
     ) {
+        if pinned_for.is_none() {
+            self.lock_pins().missing(path, "", GeneratedKind::NodeName);
+        }
         if let Some(expected) = pinned_for
             && *expected != stored_path(path)
         {

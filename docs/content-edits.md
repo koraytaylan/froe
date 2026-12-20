@@ -635,11 +635,13 @@ collector is refused (`R-lucene-active-deletion`;
 
 ## Generated values and replay
 
-Every value froe draws — identifiers, times, seeds, node names, salts,
-the approximate counters' seed, Lucene files' `uniqueKey` and
-`jcr:lastModified` — is in the `generated` log and can be fixed, so a
-batch can be replayed exactly: a replay over an equal store writes an
-equal repository, byte for byte, indexes included.
+The `generated` log records identifiers, times, seeds, node names, salts,
+the approximate counters' seed, and Lucene files' `uniqueKey` and
+`jcr:lastModified`. Replaying the same batch with the same inputs over
+the same starting state reuses these values in the logical content and
+indexes. Physical details such as segment identifiers, archive bytes and
+journal entries can differ between runs. Use `--expect-head` to check
+the starting revision separately.
 
 - **The apply shows what it publishes.** A confirmed run plans under the
   lock, prints the plan, and then writes the batch reusing every value that
@@ -672,9 +674,12 @@ equal repository, byte for byte, indexes included.
   milliseconds for a `LONG` clock reading), a 64-bit integer, a
   21-character node name, a 16-digit hex salt, a 32-digit hex
   `uniqueKey`. The counter seed is taken by kind alone, by the batch's
-  first counter draw. An entry that does not fit
-  where it is used, or that the batch never uses, rejects the batch —
-  a replay is exact or does not happen.
+  first counter draw. A missing, unused or incompatible entry rejects
+  the batch during planning, before publication. An empty file or an
+  empty `generated` array therefore permits only a batch that generates
+  no values. This includes transient values, such as a UUID drawn for a node
+  added and removed before the same save. Keep those entries even when the
+  head stays unchanged. Omit `--generated` to let froe draw fresh values.
 - **Operation fields** fix single values too: `create-user`,
   `create-system-user` and `create-group` take `nodeName`, `created` and
   `createdBy`, and `passwordHash` stores a hash verbatim.

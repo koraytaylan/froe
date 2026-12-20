@@ -123,6 +123,7 @@ pub(crate) fn stage<Sink: SegmentSink>(
         clock: VersionClock::new(start, offset),
         versioning: RefCell::new(Versioning::default()),
         users: RefCell::new(Vec::new()),
+        generated: RefCell::new(Vec::new()),
         created: RefCell::new(Vec::new()),
     };
     let mut base = head;
@@ -193,6 +194,9 @@ struct Batch<'batch> {
     versioning: RefCell<Versioning>,
     /// What the user-management calls reported, in operation order.
     users: RefCell<Vec<UserEvent>>,
+    /// Draws belong to the batch even when a save produces no commit.
+    /// Creating and removing a referenceable node still consumes a UUID.
+    generated: RefCell<Vec<GeneratedValue>>,
     /// The data-store ids the batch's `createBinary` calls drew, in call
     /// order — a commit that changes nothing, or a value replaced before
     /// the save, included.
@@ -234,7 +238,6 @@ struct SegmentCommit {
     changes: Vec<ContentChange>,
     index: IndexReport,
     binaries: Vec<WrittenBinary>,
-    generated: Vec<GeneratedValue>,
     permissions: Vec<PermissionChange>,
 }
 
@@ -288,7 +291,7 @@ impl Batch<'_> {
         tree.settle_java_names()?;
         self.record_checked_in(tree.take_checked_in());
         self.users.borrow_mut().extend(tree.take_user_events());
-        let generated = tree.take_generated();
+        self.generated.borrow_mut().extend(tree.take_generated());
         let data_store = self.data_store();
         let mut writer = new_writer()?;
         let written = tree
@@ -317,7 +320,6 @@ impl Batch<'_> {
         self.complete_commit(
             base,
             written,
-            generated,
             &CommitKind::Session { copied_from },
             new_writer,
         )
@@ -360,14 +362,8 @@ impl Batch<'_> {
             return Ok(None);
         };
         drop(tree);
-        self.complete_commit(
-            base,
-            written,
-            Vec::new(),
-            &CommitKind::Registration,
-            new_writer,
-        )
-        .map(Some)
+        self.complete_commit(base, written, &CommitKind::Registration, new_writer)
+            .map(Some)
     }
 
     /// Completes a written commit as Oak's hooks do (`write-session-semantics.md`
@@ -381,7 +377,6 @@ impl Batch<'_> {
         &self,
         base: RecordIdentifier,
         written: WrittenContent,
-        mut generated: Vec<GeneratedValue>,
         kind: &CommitKind,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<SegmentCommit> {
@@ -403,15 +398,9 @@ impl Batch<'_> {
         }
         let registry_root = root;
         let mut hook_writes = None;
-        if let Some(hooked) = self.version_hook(
-            base,
-            head,
-            root,
-            &written.changes,
-            kind,
-            &mut generated,
-            new_writer,
-        )? {
+        if let Some(hooked) =
+            self.version_hook(base, head, root, &written.changes, kind, new_writer)?
+        {
             (head, root) = (hooked.head, hooked.root);
             hook_writes = Some(hooked.changes.clone());
             lists.push(hooked.changes);
@@ -466,7 +455,7 @@ impl Batch<'_> {
             &mut writer,
         )?;
         writer.finish()?;
-        generated.extend(values.take_log());
+        self.generated.borrow_mut().extend(values.take_log());
         if let Some(rewritten) = rewritten {
             (head, root) = (rewritten.head, rewritten.root);
             lists.push(rewritten.changes);
@@ -489,7 +478,6 @@ impl Batch<'_> {
             (head, root),
             changes,
             security,
-            generated,
             written.binaries,
             kind,
             new_writer,
@@ -511,7 +499,6 @@ impl Batch<'_> {
         (mut head, mut root): (RecordIdentifier, RecordIdentifier),
         mut changes: Vec<ContentChange>,
         security: EditResult<Vec<String>>,
-        mut generated: Vec<GeneratedValue>,
         binaries: Vec<WrittenBinary>,
         kind: &CommitKind,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
@@ -536,7 +523,7 @@ impl Batch<'_> {
         );
         drop(analyzer_resources);
         let (index_tree, mut index) = maintained?;
-        generated.extend(index_values.take_log());
+        self.generated.borrow_mut().extend(index_values.take_log());
         // The index files the commit wrote to the data store, after the
         // content's binaries: Oak's `createBinary` calls write those as
         // the session's operations run, the Lucene provider writes the
@@ -571,7 +558,7 @@ impl Batch<'_> {
                     &mut versioning.events,
                 )?
             };
-            generated.extend(values.take_log());
+            self.generated.borrow_mut().extend(values.take_log());
             if let Some(tree) = tree
                 && let Some(recorded) = write_tree(&tree, new_writer)?
             {
@@ -605,7 +592,6 @@ impl Batch<'_> {
             changes,
             index,
             binaries,
-            generated,
             permissions,
         })
     }
@@ -624,7 +610,7 @@ impl Batch<'_> {
             index: IndexReport::default(),
             binaries: Vec::new(),
             created_binaries: std::mem::take(&mut self.created.borrow_mut()),
-            generated: Vec::new(),
+            generated: std::mem::take(&mut self.generated.borrow_mut()),
             versioning: std::mem::take(&mut self.versioning.borrow_mut().events),
             permissions: Vec::new(),
             users: std::mem::take(&mut self.users.borrow_mut()),
@@ -645,7 +631,6 @@ impl Batch<'_> {
         for commit in commits {
             absorb_index_report(&mut staged.index, commit.index);
             staged.binaries.extend(commit.binaries);
-            staged.generated.extend(commit.generated);
             staged.permissions.extend(commit.permissions);
         }
         Ok(staged)

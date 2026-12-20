@@ -106,11 +106,10 @@ pub struct EditOptions {
     /// which saves as Oak's plain session does and refuses what a
     /// checked-in node forbids.
     pub auto_version: bool,
-    /// Generated values to reuse rather than draw — the `generated` log a
-    /// run printed, in its order (`--generated`). Each draw takes the first
-    /// unused value of its kind for its path and property; a value that
-    /// does not fit, or that the batch never generates, refuses the batch,
-    /// so a replay is exact or does not happen.
+    /// Generated values to reuse, in draw order. An unused or incompatible
+    /// value refuses the batch. By default these are partial overrides,
+    /// so missing values are drawn afresh. Use [`plan_replay`] and
+    /// [`PreparedEdit::prepare_replay`] to require a complete log.
     pub generated: Vec<GeneratedValue>,
 }
 
@@ -150,7 +149,7 @@ impl EditOptions {
                 ),
             }));
         };
-        Ok(SessionValues::new(&self.user, text).with_pins(&self.generated))
+        Ok(SessionValues::new(&self.user, text))
     }
 }
 
@@ -211,6 +210,13 @@ fn open_data_store(
         .transpose()
 }
 
+/// An empty replay log means no draws are allowed, unlike no overrides.
+#[derive(Clone, Copy)]
+enum GeneratedValues {
+    Overrides,
+    CompleteLog,
+}
+
 /// The plan of a batch over an open read-only store, written into memory;
 /// data-store ids are computed, no record written.
 fn plan_over(
@@ -218,6 +224,7 @@ fn plan_over(
     repository: &Repository,
     operations: &[Operation],
     options: &EditOptions,
+    generated: GeneratedValues,
     data_store: Option<&DataStore>,
 ) -> EditResult<(EditPlan, BinaryFiles)> {
     crate::writer::store_writer::WritableRepository::require_current_head(repository)?;
@@ -230,7 +237,7 @@ fn plan_over(
         full_generation: 0,
         is_compacted: false,
     };
-    let session = options.session_values()?;
+    let session = options.session_values()?.with_pins(&options.generated);
     let staged = stage(
         &staged_segments,
         head,
@@ -240,6 +247,9 @@ fn plan_over(
         options.auto_version,
         &mut || Ok(RecordWriter::new(staged_segments.sink(), generation)),
     )?;
+    if matches!(generated, GeneratedValues::CompleteLog) {
+        session.check_replay()?;
+    }
     let plan = EditPlan {
         apply_warning: None,
         directory: directory.to_owned(),
@@ -255,6 +265,25 @@ pub fn plan_edit(
     operations: &[Operation],
     options: &EditOptions,
 ) -> EditResult<EditPlan> {
+    plan(directory, operations, options, GeneratedValues::Overrides)
+}
+
+/// Like [`plan_edit`], requiring [`EditOptions::generated`] to cover
+/// every draw, even when the supplied log is empty.
+pub fn plan_replay(
+    directory: &Path,
+    operations: &[Operation],
+    options: &EditOptions,
+) -> EditResult<EditPlan> {
+    plan(directory, operations, options, GeneratedValues::CompleteLog)
+}
+
+fn plan(
+    directory: &Path,
+    operations: &[Operation],
+    options: &EditOptions,
+    generated: GeneratedValues,
+) -> EditResult<EditPlan> {
     let options = &options.clone().with_clock_read();
     let directory = canonical_repository_directory(directory)?;
     validate_repository_shape(&directory)?;
@@ -265,6 +294,7 @@ pub fn plan_edit(
         &repository,
         operations,
         options,
+        generated,
         data_store.as_ref(),
     )
     .map(|(mut plan, _)| {
@@ -314,6 +344,25 @@ impl PreparedEdit {
         operations: Vec<Operation>,
         options: EditOptions,
     ) -> EditResult<Self> {
+        Self::prepare_with(directory, operations, options, GeneratedValues::Overrides)
+    }
+
+    /// Like [`Self::prepare`], refusing a missing generated value while
+    /// planning under the lock, before any repository or data store writes.
+    pub fn prepare_replay(
+        directory: &Path,
+        operations: Vec<Operation>,
+        options: EditOptions,
+    ) -> EditResult<Self> {
+        Self::prepare_with(directory, operations, options, GeneratedValues::CompleteLog)
+    }
+
+    fn prepare_with(
+        directory: &Path,
+        operations: Vec<Operation>,
+        options: EditOptions,
+        generated: GeneratedValues,
+    ) -> EditResult<Self> {
         // One instant for the plan shown and the batch applied.
         let options = options.with_clock_read();
         let directory = canonical_repository_directory(directory)?;
@@ -337,6 +386,7 @@ impl PreparedEdit {
             &repository,
             &operations,
             &options,
+            generated,
             data_store.as_ref(),
         )?;
         binary_files.seal();

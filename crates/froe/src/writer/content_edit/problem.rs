@@ -83,9 +83,8 @@ pub enum EditProblem {
         /// Oak's message.
         details: String,
     },
-    /// A generated value the batch was given to reuse (`--generated`, or
-    /// the plan an apply replays) does not fit where the batch generates
-    /// it, or the batch never generates it: the replay would not be exact.
+    /// A generated value supplied for reuse does not fit or went unused,
+    /// or a complete replay was missing a value the batch generated.
     PinnedValue {
         /// The node the value belongs to.
         path: String,

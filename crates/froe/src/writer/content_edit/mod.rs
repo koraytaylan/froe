@@ -67,7 +67,9 @@ pub use model::{
     PropertyDefinitionTemplate, TypedProperty, TypedValue, UserAction, ValueProblem, VersionAction,
     canonical_decimal, is_configured_password_hash, is_random_node_name, validate_item_name,
 };
-pub use operation::{EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit};
+pub use operation::{
+    EditOptions, EditOutcome, EditPlan, PreparedEdit, apply_edit, plan_edit, plan_replay,
+};
 pub use pipeline::StagedBatch;
 pub use problem::{EditError, EditProblem, EditResult};
 pub use session::values::{

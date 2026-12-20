@@ -104,8 +104,9 @@ and privilege registration, versions (a changed versionable node gets a
 new version), access control with its permission store, users and groups,
 every synchronous index and new binaries into a file data store. What Oak
 would reject is refused with Oak's failure, every generated identifier and
-time is reported, and a run's generated values can be fed back to replay
-it exactly. See [content edits](docs/content-edits.md).
+time is reported, and `--generated` reuses a complete log of those values.
+Missing, unused or incompatible entries stop the edit before publication.
+See [content edits](docs/content-edits.md).
 
 **Reclaim what online GC leaves behind.** Oak's online garbage collector
 runs opportunistically and only sweeps segments — it does not prune the

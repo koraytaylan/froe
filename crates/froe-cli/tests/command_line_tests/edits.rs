@@ -758,6 +758,7 @@ fn a_transient_binary_is_reported_separately_from_published_content() {
 }
 
 mod json_effects;
+mod replay;
 
 #[test]
 fn a_transient_inline_binary_needs_no_confirmation_and_exposes_no_bytes() {

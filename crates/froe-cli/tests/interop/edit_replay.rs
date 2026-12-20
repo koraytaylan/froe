@@ -1,6 +1,6 @@
 //! Replaying one batch on both sides: Oak through the edit probe first,
 //! then froe on its own copy with every value Oak drew passed in through
-//! `--generated`, so the two stores can be compared byte for byte.
+//! `--generated`, so their logical content can be compared.
 //!
 //! froe's dry run names every value the batch generates — by node,
 //! property and kind — and each is looked up in Oak's node store at the
@@ -11,7 +11,10 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use froe::writer::content_edit::{GeneratedKind, GeneratedValue, parse_generated};
+use froe::writer::content_edit::{
+    DataStoreOptions, EditOptions, GeneratedKind, GeneratedValue, StagedBatch, UserEventKind,
+    parse_batch, parse_generated, plan_edit,
+};
 
 use super::*;
 
@@ -222,32 +225,28 @@ impl Runner {
     /// apply; returns the apply's JSON outcome.
     fn apply_pinned(&self, case: &Case, batch: &Path, oak: &OakRun) -> Json {
         let pins_file = batch.with_extension("generated.jsonl");
-        let mut pins: Vec<GeneratedValue> = Vec::new();
+        let operations = parse_batch(case.batch.as_bytes()).expect("valid case");
+        let mut options = discovery_options(&case.flags);
         for round in 0.. {
             assert!(round < 6, "{}: the pins never settled", case.id);
-            write_pins(&pins_file, &pins);
-            let outcome = froe_outcome(
-                &self.store,
-                batch,
-                &pins_file,
-                !pins.is_empty(),
-                &case.flags,
-                true,
-            );
-            let wanted = pinnable(&outcome, oak, self.port);
-            if wanted == pins {
+            // Discovery needs partial overrides. Changing one UUID can
+            // reveal a version history at a new path on the next pass.
+            let plan = plan_edit(&self.store, &operations, &options).expect("discovery plan");
+            let wanted = pinnable(&plan.staged, oak, self.port);
+            if wanted == options.generated {
+                write_pins(&pins_file, &plan.staged.generated);
                 break;
             }
-            pins = wanted;
+            options.generated = wanted;
         }
         let head = froe_head(&self.store);
-        let outcome = froe_outcome(
-            &self.store,
-            batch,
-            &pins_file,
-            !pins.is_empty(),
-            &case.flags,
-            false,
+        let preview = froe_outcome(&self.store, batch, &pins_file, &case.flags, "--dry-run");
+        let outcome = froe_outcome(&self.store, batch, &pins_file, &case.flags, "--yes");
+        assert_eq!(
+            parse_generated(preview.text.as_bytes()).unwrap(),
+            parse_generated(outcome.text.as_bytes()).unwrap(),
+            "{}: apply did not replay the preview",
+            case.id
         );
         let moved = froe_head(&self.store) != head;
         let changed = !outcome.get("changes").as_array().is_empty();
@@ -281,27 +280,34 @@ fn froe_refusal(store: &Path, batch: &Path, flags: &[&str]) -> String {
     froe_failure(&arguments)
 }
 
-/// `froe apply --output json`, dry or not, with the pins when there are any.
-fn froe_outcome(
-    store: &Path,
-    batch: &Path,
-    pins: &Path,
-    pinned: bool,
-    flags: &[&str],
-    dry_run: bool,
-) -> Json {
+/// Reproduce the case flags in the partial plans used for discovery.
+fn discovery_options(flags: &[&str]) -> EditOptions {
+    let mut options = EditOptions::default();
+    let mut flags = flags.iter().copied();
+    while let Some(flag) = flags.next() {
+        match flag {
+            "--no-auto-version" => options.auto_version = false,
+            "--data-store" => {
+                options.data_store = Some(DataStoreOptions::new(flags.next().expect("directory")));
+            }
+            _ => panic!("unhandled discovery flag {flag}"),
+        }
+    }
+    options
+}
+
+/// `froe apply --output json` with the complete log, even when empty.
+fn froe_outcome(store: &Path, batch: &Path, pins: &Path, flags: &[&str], mode: &str) -> Json {
     let mut arguments = vec![
         "apply",
         store.to_str().unwrap(),
         batch.to_str().unwrap(),
         "--output",
         "json",
+        mode,
+        "--generated",
+        pins.to_str().unwrap(),
     ];
-    arguments.push(if dry_run { "--dry-run" } else { "--yes" });
-    if pinned {
-        arguments.push("--generated");
-        arguments.push(pins.to_str().unwrap());
-    }
     arguments.extend_from_slice(flags);
     Json::parse(&froe(&arguments))
 }
@@ -339,18 +345,16 @@ fn write_pins(file: &Path, pins: &[GeneratedValue]) {
 
 /// froe's path of an authorizable mapped to Oak's, through the IDs both
 /// sides created.
-fn path_mapper(outcome: &Json, oak: &OakRun) -> Vec<(String, String)> {
+fn path_mapper(outcome: &StagedBatch, oak: &OakRun) -> Vec<(String, String)> {
     outcome
-        .get("users")
-        .as_array()
+        .users
         .iter()
-        .filter(|event| event.get("kind").as_str() == "created")
+        .filter(|event| event.kind == UserEventKind::Created)
         .filter_map(|event| {
-            let id = event.get("id").as_str();
             oak.created
                 .iter()
-                .find(|(created, _)| created == id)
-                .map(|(_, oak_path)| (event.get("path").as_str().to_owned(), oak_path.clone()))
+                .find(|(created, _)| created == &event.id)
+                .map(|(_, oak_path)| (event.path.clone(), oak_path.clone()))
         })
         .collect()
 }
@@ -371,9 +375,8 @@ fn mapped(path: &str, mapping: &[(String, String)]) -> String {
 
 /// Every generated value of the outcome that Oak holds an answer for, as
 /// a pin: the value Oak stored at the same item.
-fn pinnable(outcome: &Json, oak: &OakRun, port: u16) -> Vec<GeneratedValue> {
-    let generated = parse_generated(std::io::Cursor::new(outcome.text.clone()))
-        .expect("froe's outcome parses as generated values");
+fn pinnable(outcome: &StagedBatch, oak: &OakRun, port: u16) -> Vec<GeneratedValue> {
+    let generated = &outcome.generated;
     let mapping = path_mapper(outcome, oak);
     let items: Vec<(String, String)> = generated
         .iter()

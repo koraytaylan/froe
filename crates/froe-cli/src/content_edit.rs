@@ -20,7 +20,7 @@ use froe::writer::content_edit::{
     BinarySource, ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions,
     EditError, EditOptions, GeneratedValue, NodeSpec, Operation, PreparedEdit, StagedBatch,
     TypedProperty, TypedValue, parse_batch, parse_generated, parse_now, parse_operation,
-    parse_time_zone, plan_edit,
+    parse_time_zone, plan_edit, plan_replay,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, Report, confirm, report_cancelled};
@@ -103,8 +103,7 @@ pub(crate) struct EditFlags {
     /// Reuse the values a previous run generated — its `--output json`
     /// outcome, or JSON lines of `{"path","property","kind","value"}` —
     /// instead of drawing new identifiers, times, seeds, node names and
-    /// salts, so the batch is replayed exactly. A value the batch does not
-    /// generate again refuses it.
+    /// salts. Missing, unused or incompatible entries refuse the batch.
     #[arg(long, value_name = "FILE")]
     pub(crate) generated: Option<std::path::PathBuf>,
     /// What a change on a versionable node does.
@@ -433,7 +432,11 @@ fn run_edit_inner(
     reporter: &Reporter,
 ) -> Result<bool, EditError> {
     if flags.dry_run {
-        let plan = plan_edit(repository, &operations, &options)?;
+        let plan = if flags.generated.is_some() {
+            plan_replay(repository, &operations, &options)?
+        } else {
+            plan_edit(repository, &operations, &options)?
+        };
         reporter.finish();
         if let Some(warning) = &plan.apply_warning {
             eprintln!("froe: warning: {}", sanitize_terminal_text(warning));
@@ -445,7 +448,11 @@ fn run_edit_inner(
         "note: the repository must be offline — no Oak instance may be running against it, and \
          the edit holds the repository lock from planning through publication",
     );
-    let prepared = PreparedEdit::prepare(repository, operations, options)?;
+    let prepared = if flags.generated.is_some() {
+        PreparedEdit::prepare_replay(repository, operations, options)?
+    } else {
+        PreparedEdit::prepare(repository, operations, options)?
+    };
     reporter.finish();
     let staged = &prepared.plan().staged;
     if !has_writes(staged) {
