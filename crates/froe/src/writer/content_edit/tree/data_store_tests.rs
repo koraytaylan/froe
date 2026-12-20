@@ -730,6 +730,7 @@ fn external_reads_refuse_symlinks_at_record_or_intermediate_directories() {
         root: symlink_root,
         min_record_length: 4096,
         length_in_id: false,
+        has_external_references: false,
         writes: false,
         shadow: None,
     };

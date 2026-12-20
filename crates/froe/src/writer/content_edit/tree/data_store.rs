@@ -56,10 +56,6 @@ const MAXIMUM_MIN_RECORD_LENGTH: u32 = i32::MAX as u32 - 1;
 /// modification time (`ACCESS_TIME_RESOLUTION`, 2 seconds).
 const ACCESS_TIME_RESOLUTION: Duration = Duration::from_secs(2);
 
-/// How many of the store's existing record ids are looked up in the named
-/// directory to recognize it as the store's data store.
-const SAMPLED_IDENTIFIERS: usize = 64;
-
 /// The read size when streaming a record.
 const CHUNK: usize = 64 * 1024;
 
@@ -96,6 +92,9 @@ pub(crate) struct DataStore {
     root: PathBuf,
     min_record_length: u64,
     length_in_id: bool,
+    /// Whether the archives at open held external ids, including inline
+    /// ones. Planning can reuse the scan even for an empty store.
+    pub(in crate::writer::content_edit) has_external_references: bool,
     writes: bool,
     /// Where a store that only hashes keeps the records it would have
     /// written, so the same run can read them back — the index cycle of a
@@ -245,14 +244,16 @@ impl DataStore {
                 format!("--data-store {named} is not a directory"),
             ));
         }
-        let data_store = DataStore {
+        let mut data_store = DataStore {
             root,
             min_record_length: u64::from(options.min_record_length),
             length_in_id: options.length_in_id,
+            has_external_references: false,
             writes: false,
             shadow: Some(Shadow::new(None)),
         };
-        data_store.check_existing(&existing_identifiers(archives), &named)?;
+        data_store.has_external_references =
+            data_store.check_existing(existing_identifiers(archives), &named)?;
         Ok(data_store)
     }
 
@@ -279,15 +280,33 @@ impl DataStore {
     /// the configured form (§6.8), and when the store names data-store
     /// records, the directory must hold some of them — otherwise it is not
     /// this store's `FileDataStore`, and a cloud data store (S3, Azure) is
-    /// not writable offline (§6.6).
-    fn check_existing(&self, identifiers: &[String], named: &str) -> EditResult<()> {
-        if identifiers.is_empty() {
-            return Ok(());
+    /// not writable offline (§6.6). Returns whether any ids were present.
+    fn check_existing(
+        &self,
+        identifiers: impl IntoIterator<Item = impl AsRef<str>>,
+        named: &str,
+    ) -> EditResult<bool> {
+        let mut has_references = false;
+        let mut matching_form = false;
+        let mut inline_only = true;
+        let mut found_record = false;
+        for identifier in identifiers {
+            has_references = true;
+            let identifier = identifier.as_ref();
+            matching_form = matching_form || identifier.contains('#') == self.length_in_id;
+            if !identifier.starts_with("0x") {
+                inline_only = false;
+                // Removed content can leave arbitrarily many stale ids in
+                // the newest archives. Only a positive match is decisive.
+                if !found_record && let Some(name) = record_name(identifier) {
+                    found_record = record_file(Some(self), name).is_ok();
+                }
+            }
+            if matching_form && found_record {
+                return Ok(true);
+            }
         }
-        if !identifiers
-            .iter()
-            .any(|identifier| identifier.contains('#') == self.length_in_id)
-        {
+        if has_references && !matching_form {
             let form = if self.length_in_id {
                 "without the length"
             } else {
@@ -302,23 +321,8 @@ impl DataStore {
                 ),
             ));
         }
-        let records: Vec<&str> = identifiers
-            .iter()
-            .filter_map(|identifier| record_name(identifier))
-            .take(SAMPLED_IDENTIFIERS)
-            .collect();
-        let inline_only = identifiers
-            .iter()
-            .all(|identifier| identifier.starts_with("0x"));
         if inline_only {
-            return Ok(());
-        }
-        let found = records.iter().any(|name| {
-            std::fs::symlink_metadata(record_path(&self.root, name))
-                .is_ok_and(|metadata| metadata.is_file())
-        });
-        if found {
-            return Ok(());
+            return Ok(has_references);
         }
         Err(EditError::rule(
             RULE,
@@ -532,20 +536,14 @@ fn with_path(path: &Path, error: &std::io::Error) -> Error {
     ))
 }
 
-/// Every blob id the store's binary-references indexes hold.
-fn existing_identifiers(archives: &[TarArchiveReader]) -> Vec<String> {
-    let mut identifiers = Vec::new();
-    for archive in archives {
-        let Some(references) = archive.binary_references() else {
-            continue;
-        };
-        for generation in references.generations {
-            for (_, segment) in generation.segments {
-                identifiers.extend(segment);
-            }
-        }
-    }
-    identifiers
+/// Decode at most one archive's binary-references catalog at a time.
+fn existing_identifiers(archives: &[TarArchiveReader]) -> impl Iterator<Item = String> {
+    archives
+        .iter()
+        .filter_map(TarArchiveReader::binary_references)
+        .flat_map(|references| references.generations)
+        .flat_map(|generation| generation.segments)
+        .flat_map(|(_, identifiers)| identifiers)
 }
 
 /// Why the content or length of an existing external binary is not known.
@@ -871,12 +869,17 @@ fn record_name(identifier: &str) -> Option<&str> {
 }
 
 /// `root/name[0..2]/name[2..4]/name[4..6]/name`.
+#[cfg(test)]
 fn record_path(root: &Path, name: &str) -> PathBuf {
     root.join(&name[0..2])
         .join(&name[2..4])
         .join(&name[4..6])
         .join(name)
 }
+
+#[cfg(test)]
+#[path = "data_store_reference_tests.rs"]
+mod reference_tests;
 
 #[cfg(test)]
 #[path = "data_store_tests.rs"]

@@ -699,18 +699,20 @@ record is written when the operation creates the value, as Oak's
 `ValueFactory.createBinary` writes it — so a value the same save replaces
 or removes keeps its record, and a batch that changes nothing still writes
 the records of the binaries it created — to a temporary file in `DIR`,
-fsynced and linked into place — an existing record is never rewritten. Before advancing its modification time,
+fsynced and linked into place. An existing record is never rewritten.
+Before advancing its modification time,
 froe reads the record in bounded chunks and checks its length and SHA-256
 against the incoming content. A mismatch stops the edit before publication
 and leaves the existing record untouched. The record and directory syncs
-complete before publication. A failed
-batch can leave records nothing references, which Oak's data store garbage
+complete before publication. A failed batch can leave records nothing references, which Oak's data store garbage
 collection removes and a retry reuses. In Oak's layout (`<home>/segmentstore`
 beside a `<home>/blobids` tracker), every created record's id is added to
 the blob-id tracker, in creation order, as `DataStoreBlobStore.writeBlob`
 adds it. `--dry-run` prints each id without writing. froe follows no
 symbolic link below `DIR`, and does not accept a directory holding none of
-the records the store references.
+the records the store references. When recent archives contain only stale
+references, froe continues through older archives until it finds a match
+or exhausts the catalogs. It holds one archive’s catalog at a time.
 
 Lucene index files a synchronous `lucene` definition's commit writes go to
 the data store at **every** size, as Oak's Lucene provider writes them

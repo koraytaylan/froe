@@ -234,7 +234,10 @@ fn plan_over(
     let head = repository.head_record_identifier();
     check_expected_head(head, options)?;
     let staged_segments = StagedSegments::new(repository);
-    let external = uses_external_blob_store(repository.archives());
+    let external = data_store.map_or_else(
+        || uses_external_blob_store(repository.archives()),
+        |store| store.has_external_references,
+    );
     let generation = GarbageCollectionGeneration {
         generation: 0,
         full_generation: 0,
