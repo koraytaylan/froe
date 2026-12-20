@@ -1,6 +1,9 @@
 //! Capture a review while both the original and staged records are readable.
 //! The normal library edit path pays no cost for this optional report.
 
+mod order;
+pub use order::OrderChange;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -31,6 +34,8 @@ pub struct EditReview {
     pub plan_id: String,
     /// In-place property edits in the order of the batch's node changes.
     pub properties: Vec<PropertyEdit>,
+    /// Final positions of explicitly reordered children.
+    pub order_changes: Vec<OrderChange>,
 }
 
 /// A property delta on an existing node. Added and removed subtrees remain
@@ -119,6 +124,7 @@ impl Fingerprint {
 pub(super) struct Builder {
     hash: Fingerprint,
     properties: Vec<PropertyEdit>,
+    orders: order::Orders,
     pub(super) show_values: bool,
 }
 
@@ -141,13 +147,16 @@ impl Builder {
             hash.field(store.min_record_length.to_be_bytes());
             hash.field([u8::from(store.length_in_id)]);
         }
+        let mut orders = order::Orders::default();
         for operation in operations {
+            orders.request(operation);
             hash.field("op");
             hash.field(print_operation(operation));
         }
         Self {
             hash,
             properties: Vec::new(),
+            orders,
             show_values: review.show_values,
         }
     }
@@ -183,6 +192,7 @@ impl Builder {
                 (change.scope, change.before, change.after)
             {
                 let mut path = None;
+                let mut order_delta = None;
                 visit_property_changes(provider, before, after, |delta| {
                     let (before, after) = match delta {
                         PropertyChange::Added(after) => (None, Some(after)),
@@ -195,7 +205,9 @@ impl Builder {
                         .expect("at least one side")
                         .name
                         .clone();
-                    if !name.starts_with(':') {
+                    if name == crate::writer::content_edit::tree::CHILD_ORDER {
+                        order_delta = Some((before, after));
+                    } else if !name.starts_with(':') {
                         let summarize = |property| PropertySummary::new(property, self.show_values);
                         self.properties.push(PropertyEdit {
                             path: Arc::clone(
@@ -207,6 +219,15 @@ impl Builder {
                         });
                     }
                 })?;
+                if let Some((old, new)) = order_delta {
+                    self.orders.capture(
+                        &change.path,
+                        crate::content::NodeState::new(provider, before),
+                        crate::content::NodeState::new(provider, after),
+                        old.as_ref(),
+                        new.as_ref(),
+                    )?;
+                }
             }
         }
         Ok(())
@@ -216,6 +237,7 @@ impl Builder {
         EditReview {
             plan_id: lower_hex(&self.hash.0.finish()),
             properties: self.properties,
+            order_changes: self.orders.changes,
         }
     }
 }

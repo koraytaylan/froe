@@ -33,7 +33,9 @@ mod index_selection;
 mod model;
 mod node_types;
 mod operation;
-pub use operation::review::{EditReview, PropertyEdit, PropertySummary, ReviewOptions};
+pub use operation::review::{
+    EditReview, OrderChange, PropertyEdit, PropertySummary, ReviewOptions,
+};
 #[cfg(test)]
 pub(crate) mod operation_tests;
 mod pipeline;

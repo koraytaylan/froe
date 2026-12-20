@@ -461,6 +461,7 @@ fn scope_name(before: bool, after: bool, scope: ChangeScope) -> &'static str {
 fn print_changes(staged: &StagedBatch, review: &EditReview, report: &mut Report) {
     report.line(format_args!("plan     {}", review.plan_id));
     let mut properties = review.properties.iter().peekable();
+    let mut orders = review.order_changes.iter().peekable();
     for change in &staged.changes {
         report.line(format_args!(
             "{:<9}{}",
@@ -474,6 +475,18 @@ fn print_changes(staged: &StagedBatch, review: &EditReview, report: &mut Report)
         while let Some(edit) = properties.next_if(|edit| edit.path.as_ref() == change.path.as_str())
         {
             review::text(edit, report);
+        }
+        while let Some(order) = orders.next_if(|order| order.path.as_ref() == change.path.as_str())
+        {
+            let child = sanitize_terminal_text(&order.child);
+            if let Some(next) = &order.before {
+                report.line(format_args!(
+                    "  reorder {child} before {}",
+                    sanitize_terminal_text(next)
+                ));
+            } else {
+                report.line(format_args!("  reorder {child} to end"));
+            }
         }
     }
 }

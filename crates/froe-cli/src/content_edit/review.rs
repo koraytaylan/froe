@@ -89,5 +89,23 @@ pub(super) fn json(json: &mut fmt::Formatter<'_>, review: &EditReview) -> fmt::R
         summary_json(json, edit.after.as_ref())?;
         json.write_str("}")?;
     }
+    json.write_str("],\"order_changes\":[")?;
+    for (index, order) in review.order_changes.iter().enumerate() {
+        if index > 0 {
+            json.write_str(",")?;
+        }
+        write!(
+            json,
+            "{{\"path\":{},\"child\":{},\"before\":",
+            quoted_json(&order.path),
+            quoted_json(&order.child)
+        )?;
+        if let Some(next) = &order.before {
+            write!(json, "{}", quoted_json(next))?;
+        } else {
+            json.write_str("null")?;
+        }
+        json.write_str("}")?;
+    }
     json.write_str("]")
 }

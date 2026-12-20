@@ -93,7 +93,7 @@ pub fn typed_property(property: PropertyState) -> TypedProperty {
 
 /// The names a `jcr:primaryType` or `jcr:mixinTypes` property carries, when
 /// it is stored as Oak stores it (NAME values).
-fn names_of(property: &PropertyState) -> Option<Vec<String>> {
+pub(super) fn names_of(property: &PropertyState) -> Option<Vec<String>> {
     if property.property_type != PropertyType::Name {
         return None;
     }

@@ -174,6 +174,7 @@ The text report uses one line per effect.
 | `plan` *id* | The plan fingerprint for `--expect-plan`. |
 | `+`, `~`, `-` *property* | A property added, changed or removed on an existing node. Arrays include their count, such as `String[2]`. |
 | `changed`, `added`, `removed`, `replaced` *path* | A node changed in place, a subtree added, removed or replaced (printed before the confirmation and by `--dry-run`). |
+| `reorder` *child* `before` *sibling* or `to end` | The child’s final position under the changed parent. |
 | `index` *definition*`: N added, M removed` | A synchronous index's entries; `--dry-run` lists each as `+ key path` / `- key path`. |
 | `index` *definition*`:` *action* | What the index stage wrote into a definition (`reindex` cleared, `reindexCount` raised, `disabled`, …). |
 | `rebuild` *definition* `over` *owner* | A definition rebuilt in the commit, with the nodes traversed and entries written. |
@@ -192,6 +193,7 @@ With `--output json` the same is one object on standard output:
 `would_change` (the plan moves the head), `would_write_storage` (the plan
 moves the head or writes or reuses data store records), `planned_head`
 and `plan_id`, plus the arrays `changes` (`{path, change}`),
+`order_changes` (`{path, child, before}`),
 `property_changes` (`{path, property, before, after}`), `indexes` (`{path, added, removed}`, entries as
 `[key, path]`), `lanes` (`{path, lane}`), `rebuilds`
 (`{path, owner, nodes_visited, entries}`), `index_actions`
@@ -202,6 +204,12 @@ including repeats), `binaries` (`{path, property, length, crc32, blob_id}`),
 and `generated` (`{path, property, kind, value}`). Prompts, progress and
 errors go to standard error, as for every command
 ([output conventions](cli-output.md)).
+
+For explicit `order-before` edits on an existing parent, `path` is the
+parent and `before` is the following visible sibling or `null` for last.
+The report compares visible positions and following siblings before and
+after the batch, using the same order as `get`. It lists each affected
+child once in final order. Moves that cancel out disappear.
 
 Property changes compare the initial and final state of each node changed
 in place. Hidden properties are omitted. Added, removed and replaced

@@ -224,3 +224,60 @@ fn failed_tests_limit_both_sides_and_never_print_binary_values() {
     let error = run(binary, true);
     assert!(error.contains("Binary") && !error.contains("YWJj") && !error.contains("ZGVm"));
 }
+
+#[test]
+fn reorders_show_final_visible_placements_in_the_preview_and_receipt() {
+    let (_directory, store) = edit_store("review-order");
+    let setup = r#"{"op":"add-node","path":"/content/list","primaryType":"nt:unstructured","children":{"a":{"primaryType":"nt:folder"},"b":{"primaryType":"nt:folder"},"c":{"primaryType":"nt:folder"}}}"#;
+    let added = froe(&["apply", "-", "--yes"], &store, Some(setup));
+    assert!(added.success, "{}", added.stderr);
+    let first = r#"{"op":"order-before","path":"/content/list/c","before":"a"}"#;
+    let undo = r#"{"op":"order-before","path":"/content/list/c","before":null}"#;
+    let canceled = format!("{first}\n{undo}");
+    let no_change = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(&canceled),
+    );
+    assert!(
+        no_change.success && no_change.stdout.contains(r#""order_changes":[]"#),
+        "{} {}",
+        no_change.stdout,
+        no_change.stderr
+    );
+    let text = froe(&["apply", "-", "--dry-run"], &store, Some(first));
+    assert!(
+        text.success && text.stdout.contains("reorder c before a"),
+        "{} {}",
+        text.stdout,
+        text.stderr
+    );
+    let batch = format!("{canceled}\n{first}");
+    for flag in ["--dry-run", "--yes"] {
+        let json = froe(
+            &["apply", "-", flag, "--output", "json"],
+            &store,
+            Some(&batch),
+        );
+        assert!(
+            json.success
+                && json.stdout.contains(
+                    r#""order_changes":[{"path":"/content/list","child":"c","before":"a"}]"#
+                ),
+            "{} {}",
+            json.stdout,
+            json.stderr
+        );
+        assert!(!json.stdout.contains(":childOrder"));
+    }
+    let last = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(undo),
+    );
+    assert!(
+        last.stdout.contains(r#""child":"c","before":null"#),
+        "{}",
+        last.stdout
+    );
+}
