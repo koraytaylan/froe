@@ -76,6 +76,33 @@ mod tests {
     use std::io::Write as _;
 
     #[test]
+    fn prepared_count_includes_history_beyond_the_selected_head() {
+        use crate::writer::RepositoryLock;
+        use crate::writer::store_writer::next_cleanup_archive_number;
+        use std::sync::Arc;
+
+        let directory = TestDirectory::new("prepared-count");
+        let store = WritableRepository::open(&directory.path).unwrap();
+        let head = store.head();
+        store.close().unwrap();
+        let path = directory.path.join("journal.log");
+        let line = std::fs::read_to_string(&path).unwrap();
+        // Include a parseable entry with an invalid revision, an ignored
+        // fragment, and enough older history to span several reader blocks.
+        let history = format!("{}ignored\r\ninvalid root 1\n{line}", line.repeat(3000));
+        std::fs::write(&path, history).unwrap();
+        let lock = Arc::new(RepositoryLock::acquire(&directory.path).unwrap());
+        let certified = next_cleanup_archive_number(&directory.path).unwrap();
+        let (store, count) =
+            WritableRepository::open_prepared_with_count(&directory.path, lock, certified).unwrap();
+        assert_eq!(store.head(), head);
+        assert_eq!(count, 3002);
+        store.close().unwrap();
+        let reopened = Repository::open(&directory.path).unwrap();
+        assert_eq!(count, reopened.journal_entry_count());
+    }
+
+    #[test]
     fn flush_without_head_movement_syncs_segments_but_appends_no_journal_line() {
         let directory = TestDirectory::new("flush-pending");
         let store = WritableRepository::open(&directory.path).expect("bootstrap");

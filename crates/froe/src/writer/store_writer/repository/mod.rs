@@ -370,6 +370,17 @@ impl WritableRepository {
         repository_lock: Arc<RepositoryLock>,
         certified_next_archive_number: u32,
     ) -> Result<Self> {
+        Self::open_prepared_with_count(directory, repository_lock, certified_next_archive_number)
+            .map(|(store, _)| store)
+    }
+
+    /// Return the journal count from the same locked snapshot as the head.
+    /// Callers checking a single append still count independently after reopen.
+    pub(in crate::writer) fn open_prepared_with_count(
+        directory: &Path,
+        repository_lock: Arc<RepositoryLock>,
+        certified_next_archive_number: u32,
+    ) -> Result<(Self, usize)> {
         if !directory.is_dir() {
             return Err(Error::InvalidFormat {
                 details: format!("{} is not a repository directory", directory.display()),
@@ -415,8 +426,10 @@ impl WritableRepository {
             }
         })?;
 
-        let persisted = JournalReader::from_file(journal_file.try_clone()?, &journal_path)?
-            .validated()?
+        let journal =
+            JournalReader::from_file(journal_file.try_clone()?, &journal_path)?.validated()?;
+        let count = journal.summary.count;
+        let persisted = journal
             .first_record(|segment| {
                 base_archives
                     .iter()
@@ -429,7 +442,7 @@ impl WritableRepository {
                 ),
             })?;
 
-        Ok(Self {
+        let store = Self {
             directory: directory.to_owned(),
             repository_lock,
             maximum_archive_size: DEFAULT_MAXIMUM_ARCHIVE_SIZE,
@@ -455,7 +468,8 @@ impl WritableRepository {
                 persisted_head: Some(persisted),
             }),
             directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
-        })
+        };
+        Ok((store, count))
     }
 
     pub(super) fn lock_write_state(&self) -> std::sync::MutexGuard<'_, WriteState> {

@@ -138,11 +138,6 @@ fn open_journal(journal_path: &Path) -> Result<std::fs::File> {
     })
 }
 
-/// Counts without allocating a revision string for every line.
-pub(crate) fn count_regular_entries(path: &Path) -> Result<usize> {
-    Ok(JournalReader::open(path, true)?.scan(|_, _| Ok(()))?.count)
-}
-
 #[cfg(test)]
 /// Reads a regular, non-symlink journal file via `O_NOFOLLOW`, returning
 /// entries **newest first** like [`read_journal`].

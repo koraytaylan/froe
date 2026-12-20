@@ -395,7 +395,7 @@ impl PreparedEdit {
         }
         self.recheck_before_mutation()?;
         WritableRepository::upgrade_manifest_atomically_if_version_one(&self.directory)?;
-        let store = WritableRepository::open_prepared(
+        let (store, journal_lines_before) = WritableRepository::open_prepared_with_count(
             &self.directory,
             self.repository_lock.clone(),
             self.certified_archive_number,
@@ -406,8 +406,6 @@ impl PreparedEdit {
         // the nine-byte table entries alone limit a 256 KiB segment to
         // fewer than 30,000 sequential records.
         store.check_journal_capacity(RecordIdentifier::new(head_before.segment, 99_999))?;
-        let journal_lines_before =
-            crate::journal::count_regular_entries(&self.directory.join("journal.log"))?;
         let published = self.write_and_publish(&store, head_before);
         if published.is_err() {
             let current = store.head();

@@ -337,7 +337,6 @@ struct PublishedRun {
     rebuilt: Vec<RebuiltDefinition>,
     head_before: RecordIdentifier,
     head_after: RecordIdentifier,
-    journal_lines_before: usize,
 }
 
 /// The whole mutating sequence, with the store open.
@@ -353,7 +352,7 @@ fn apply_under_the_lock(
     run: &RunDirectory,
     observer: &mut dyn ProgressObserver,
 ) -> Result<ReindexOutcome> {
-    let store = WritableRepository::open_prepared(
+    let (store, journal_lines_before) = WritableRepository::open_prepared_with_count(
         &prepared.directory,
         prepared.repository_lock.clone(),
         prepared.certified_archive_number,
@@ -391,7 +390,7 @@ fn apply_under_the_lock(
             &prepared.directory,
             published.head_after,
             &published.rebuilt,
-            published.journal_lines_before,
+            journal_lines_before,
         )
     })?;
 
@@ -414,9 +413,6 @@ fn build_and_publish(
     observer: &mut dyn ProgressObserver,
     head_before: RecordIdentifier,
 ) -> Result<PublishedRun> {
-    let journal_lines_before =
-        crate::journal::count_regular_entries(&prepared.directory.join("journal.log"))?;
-
     let mut rebuilt = {
         let mut writer = store.record_writer(store.writing_generation()?);
         let step = Step::new(WRITE_STEP, WorkUnit::Nodes);
@@ -436,7 +432,6 @@ fn build_and_publish(
             rebuilt,
             head_before,
             head_after: head_before,
-            journal_lines_before,
         });
     }
 
@@ -476,7 +471,6 @@ fn build_and_publish(
         rebuilt,
         head_before,
         head_after: super_root,
-        journal_lines_before,
     })
 }
 
