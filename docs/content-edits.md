@@ -205,6 +205,9 @@ subtrees retain a single node change without expanding their contents.
 A missing property is `null`. Each present side gives `type`, `multiple`
 and `count` (one for a scalar). With `--show-values`, a non-binary property
 also gets a `preview` in edit format when its encoded form fits in 512 bytes.
+A failed property test reports only type and arity by default. With
+`--show-values`, the same 512-byte preview limit applies independently
+to each side of the comparison. Binary values stay hidden.
 The separate index, binary and generated-value reports keep their usual detail.
 
 The top-level fields are present even on a no-op. The legacy `planned_head` is

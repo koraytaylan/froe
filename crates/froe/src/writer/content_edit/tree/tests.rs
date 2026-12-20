@@ -411,7 +411,7 @@ fn operations_the_content_refuses_name_the_operation_and_the_problem() {
             0,
             EditProblem::PreconditionFailed {
                 path: "/content/parent".to_owned(),
-                details: r#"property title is {"type":"String","value":"parent"}"#.to_owned(),
+                details: "property title (String) has a different value".to_owned(),
             },
         ),
         (

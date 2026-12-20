@@ -240,7 +240,8 @@ fn plan_over(
         full_generation: 0,
         is_compacted: false,
     };
-    let session = options.session_values()?.with_pins(&options.generated);
+    let mut session = options.session_values()?.with_pins(&options.generated);
+    session.show_test_values = review.as_ref().is_some_and(|builder| builder.show_values);
     let staged = stage(
         &staged_segments,
         head,

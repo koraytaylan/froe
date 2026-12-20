@@ -272,6 +272,8 @@ pub(crate) struct SessionValues {
     data_store: Option<DataStore>,
     /// File content pinned across every read, trial commits included.
     pub(crate) binary_files: BinaryFiles,
+    /// Permit bounded non-binary previews on a failed property test.
+    pub(crate) show_test_values: bool,
     /// Whether the store uses an external blob store none is named for, so
     /// new binary content — index files included — has nowhere to go.
     external_blob_store_unnamed: bool,
@@ -309,6 +311,7 @@ impl SessionValues {
             pins: Arc::default(),
             data_store: None,
             binary_files: BinaryFiles::default(),
+            show_test_values: false,
             external_blob_store_unnamed: false,
             extraction: std::sync::Arc::default(),
         }

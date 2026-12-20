@@ -12,7 +12,8 @@ use crate::content::{PropertyState, PropertyType, PropertyValues, SegmentProvide
 use crate::sha256::{Sha256, lower_hex};
 use crate::tooling::diff::{PropertyChange, visit_property_changes};
 use crate::writer::content_edit::{
-    ChangeScope, format::encoded_property_bytes, print_operation, print_property, typed_property,
+    ChangeScope, TypedProperty, format::encoded_property_bytes, print_operation, print_property,
+    typed_property,
 };
 
 /// Select the preview content and replay policy for a reviewed batch.
@@ -118,7 +119,7 @@ impl Fingerprint {
 pub(super) struct Builder {
     hash: Fingerprint,
     properties: Vec<PropertyEdit>,
-    show_values: bool,
+    pub(super) show_values: bool,
 }
 
 impl Builder {
@@ -228,8 +229,7 @@ impl PropertySummary {
         };
         let preview = if show && property_type != PropertyType::Binary && count.unwrap_or(1) <= 512
         {
-            let typed = typed_property(property);
-            (encoded_property_bytes(&typed) <= 512).then(|| print_property(&typed))
+            bounded_preview(&typed_property(property))
         } else {
             None
         };
@@ -237,6 +237,43 @@ impl PropertySummary {
             property_type,
             count,
             preview,
+        }
+    }
+}
+
+fn bounded_preview(property: &TypedProperty) -> Option<String> {
+    (encoded_property_bytes(property) <= 512).then(|| print_property(property))
+}
+
+impl TypedProperty {
+    fn test_description(&self, show: bool) -> String {
+        let kind = self.property_type().jcr_name();
+        if show
+            && self.property_type() != PropertyType::Binary
+            && self.values().len() <= 512
+            && let Some(preview) = bounded_preview(self)
+        {
+            return preview;
+        }
+        if self.is_multiple() {
+            format!("{kind}[{}]", self.values().len())
+        } else {
+            kind.to_owned()
+        }
+    }
+
+    pub(in crate::writer::content_edit) fn mismatch(
+        &self,
+        name: &str,
+        expected: &Self,
+        show: bool,
+    ) -> String {
+        let actual = self.test_description(show);
+        let wanted = expected.test_description(show);
+        if actual == wanted {
+            format!("property {name} ({actual}) has a different value")
+        } else {
+            format!("property {name} is {actual}, expected {wanted}")
         }
     }
 }

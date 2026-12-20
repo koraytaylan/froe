@@ -191,3 +191,36 @@ fn binary_test_and_set_use_the_same_batch_directory() {
     let run = froe(&["apply", batch.to_str().unwrap(), "--yes"], &store, None);
     assert!(run.success, "{}", run.stderr);
 }
+
+#[test]
+fn failed_tests_limit_both_sides_and_never_print_binary_values() {
+    let (_directory, store) = edit_store("test-value-privacy");
+    let run = |batch: &str, show: bool| {
+        let mut args = vec!["apply", "-", "--dry-run", "--silent", "--output", "json"];
+        if show {
+            args.push("--show-values");
+        }
+        let result = froe(&args, &store, Some(batch));
+        assert!(!result.success && result.stdout.is_empty());
+        assert!(result.stderr.contains("test failed"), "{}", result.stderr);
+        assert!(result.stderr.len() < 1400);
+        result.stderr
+    };
+    let test = r#"{"op":"test","path":"/content/page","property":"jcr:title","equals":{"type":"String","value":"other"}}"#;
+    let hidden = run(test, false);
+    assert!(!hidden.contains("Home") && !hidden.contains("other"));
+    let shown = run(test, true);
+    assert!(shown.contains("Home") && shown.contains("other"));
+    let long = "sensitive".repeat(120_000);
+    let batch = format!(
+        r#"{{"op":"set","path":"/content/page","property":"jcr:title","value":{{"type":"String","value":"{long}"}}}}
+{test}"#
+    );
+    for show in [false, true] {
+        assert!(!run(&batch, show).contains("sensitive"));
+    }
+    let binary = r#"{"op":"set","path":"/content/page","property":"photo","value":{"type":"Binary","value":{"base64":"YWJj"}}}
+{"op":"test","path":"/content/page","property":"photo","equals":{"type":"Binary","value":{"base64":"ZGVm"}}}"#;
+    let error = run(binary, true);
+    assert!(error.contains("Binary") && !error.contains("YWJj") && !error.contains("ZGVm"));
+}

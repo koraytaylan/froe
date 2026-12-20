@@ -530,10 +530,9 @@ impl<'provider> EditTree<'provider> {
             (Condition::PropertyEquals { name, property }, Some(view)) => {
                 match self.view_property(&view, name)? {
                     Some(found) if found == *property => Ok(()),
-                    Some(found) => failed(format!(
-                        "property {name} is {}",
-                        crate::writer::content_edit::format::print_property(&found)
-                    )),
+                    Some(found) => {
+                        failed(found.mismatch(name, property, self.values.show_test_values))
+                    }
                     None => failed(format!("property {name} is absent")),
                 }
             }
