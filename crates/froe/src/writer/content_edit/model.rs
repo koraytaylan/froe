@@ -12,6 +12,7 @@ use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 
 mod access_control;
+mod files;
 mod registration;
 mod users;
 mod version;

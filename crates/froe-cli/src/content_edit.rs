@@ -20,10 +20,9 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use froe::writer::content_edit::{
-    BinarySource, ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions,
-    EditError, EditOptions, EditReview, GeneratedValue, NodeSpec, Operation, ReviewOptions,
-    StagedBatch, TypedProperty, TypedValue, parse_batch, parse_generated, parse_now,
-    parse_operation, parse_time_zone,
+    ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions, EditError, EditOptions,
+    EditReview, GeneratedValue, Operation, ReviewOptions, StagedBatch, parse_batch,
+    parse_generated, parse_now, parse_operation, parse_time_zone,
 };
 
 use crate::mutation::{Confirmation, PromptAnswer, Report, confirm, report_cancelled};
@@ -274,7 +273,7 @@ pub(crate) fn read_batch(source: &Path) -> Result<Vec<Operation>, String> {
     };
     let mut operations = parsed.map_err(|error| error.to_string())?;
     for operation in &mut operations {
-        resolve_files(operation, &base);
+        operation.resolve_binary_files(&base);
     }
     Ok(operations)
 }
@@ -286,46 +285,6 @@ fn read_generated(source: &Path) -> Result<Vec<GeneratedValue>, String> {
         .map_err(|error| format!("{}: {error}", sanitize_terminal_path(source)))?;
     parse_generated(BufReader::new(file))
         .map_err(|error| format!("{}: {error}", sanitize_terminal_path(source)))
-}
-
-/// A property with every relative file source made absolute.
-fn resolved(property: &TypedProperty, base: &Path) -> TypedProperty {
-    let values: Vec<TypedValue> = property
-        .values()
-        .iter()
-        .map(|value| match value {
-            TypedValue::Binary(BinarySource::File(path)) if path.is_relative() => {
-                TypedValue::Binary(BinarySource::File(base.join(path)))
-            }
-            other => other.clone(),
-        })
-        .collect();
-    if property.is_multiple() {
-        TypedProperty::multiple(property.property_type(), values)
-            .unwrap_or_else(|_| property.clone())
-    } else {
-        values
-            .into_iter()
-            .next()
-            .map_or_else(|| property.clone(), TypedProperty::single)
-    }
-}
-
-fn resolve_spec(spec: &mut NodeSpec, base: &Path) {
-    for (_, property) in &mut spec.properties {
-        *property = resolved(property, base);
-    }
-    for (_, child) in &mut spec.children {
-        resolve_spec(child, base);
-    }
-}
-
-fn resolve_files(operation: &mut Operation, base: &Path) {
-    match operation {
-        Operation::Set { property, .. } => *property = resolved(property, base),
-        Operation::AddNode { node, .. } => resolve_spec(node, base),
-        _ => {}
-    }
 }
 
 /// Runs an edit. Returns the exit code.

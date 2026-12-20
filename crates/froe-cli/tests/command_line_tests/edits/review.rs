@@ -179,3 +179,15 @@ fn reviewed_draws_replay_under_the_lock() {
     assert!(result.success, "{}", result.stderr);
     assert_eq!(id, plan_id(&result.stdout));
 }
+
+#[test]
+fn binary_test_and_set_use_the_same_batch_directory() {
+    let (directory, store) = edit_store("review-file-test");
+    std::fs::write(directory.path.join("photo.bin"), b"photo").unwrap();
+    let batch = directory.path.join("changes.jsonl");
+    std::fs::write(&batch, r#"{"op":"set","path":"/content/page","property":"photo","value":{"type":"Binary","value":{"file":"photo.bin"}}}
+{"op":"test","path":"/content/page","property":"photo","equals":{"type":"Binary","value":{"file":"photo.bin"}}}
+"#).unwrap();
+    let run = froe(&["apply", batch.to_str().unwrap(), "--yes"], &store, None);
+    assert!(run.success, "{}", run.stderr);
+}

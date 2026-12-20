@@ -504,7 +504,10 @@ as they are to Oak.
 
 Binary sources:
 
-- `{"file":"./x.png"}` — streamed from a file. The locked plan records
+- `{"file":"./x.png"}` — streamed from a file. Relative paths use the batch
+  file’s directory for every operation, including `test`, authorizable
+  properties and node type defaults. Standard input and one-shot commands
+  use the current working directory. The locked plan records
   the SHA-256 of each file it reads. Every subsequent read checks the bytes
   as they stream, including conversions and writes to a data store. If the
   content differs, froe stops before publishing the head or placing the
