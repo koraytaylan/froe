@@ -206,10 +206,17 @@ errors go to standard error, as for every command
 ([output conventions](cli-output.md)).
 
 For explicit `order-before` edits on an existing parent, `path` is the
-parent and `before` is the following visible sibling or `null` for last.
+final parent path and `before` is the following visible sibling or `null`
+for last. The report follows explicit moves and renames of the child,
+its siblings and its ancestors. If you order `c` before `b` and then
+rename `c` to `d`, the preview shows `reorder d before b`. When a moved
+subtree contains the parent, text output gives that parent its own
+`order` heading if needed.
+
 The report compares visible positions and following siblings before and
 after the batch, using the same order as `get`. It lists each affected
-child once in final order. Moves that cancel out disappear.
+child once in final order. Canceled reorders and removed children drop
+out. Reusing a removed child's name does not carry over its reorder.
 
 Property changes compare the initial and final state of each node changed
 in place. Hidden properties are omitted. Added, removed and replaced

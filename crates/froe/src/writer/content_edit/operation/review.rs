@@ -147,9 +147,8 @@ impl Builder {
             hash.field(store.min_record_length.to_be_bytes());
             hash.field([u8::from(store.length_in_id)]);
         }
-        let mut orders = order::Orders::default();
+        let orders = order::Orders::new(operations);
         for operation in operations {
-            orders.request(operation);
             hash.field("op");
             hash.field(print_operation(operation));
         }
@@ -192,7 +191,6 @@ impl Builder {
                 (change.scope, change.before, change.after)
             {
                 let mut path = None;
-                let mut order_delta = None;
                 visit_property_changes(provider, before, after, |delta| {
                     let (before, after) = match delta {
                         PropertyChange::Added(after) => (None, Some(after)),
@@ -205,9 +203,7 @@ impl Builder {
                         .expect("at least one side")
                         .name
                         .clone();
-                    if name == crate::writer::content_edit::tree::CHILD_ORDER {
-                        order_delta = Some((before, after));
-                    } else if !name.starts_with(':') {
+                    if !name.starts_with(':') {
                         let summarize = |property| PropertySummary::new(property, self.show_values);
                         self.properties.push(PropertyEdit {
                             path: Arc::clone(
@@ -219,17 +215,9 @@ impl Builder {
                         });
                     }
                 })?;
-                if let Some((old, new)) = order_delta {
-                    self.orders.capture(
-                        &change.path,
-                        crate::content::NodeState::new(provider, before),
-                        crate::content::NodeState::new(provider, after),
-                        old.as_ref(),
-                        new.as_ref(),
-                    )?;
-                }
             }
         }
+        self.orders.capture(provider, staged)?;
         Ok(())
     }
 

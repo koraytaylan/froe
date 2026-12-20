@@ -21,7 +21,7 @@ use std::process::ExitCode;
 
 use froe::writer::content_edit::{
     ChangeScope, DEFAULT_MIN_RECORD_LENGTH, DEFAULT_USER, DataStoreOptions, EditError, EditOptions,
-    EditReview, GeneratedValue, Operation, ReviewOptions, StagedBatch, parse_batch,
+    EditReview, GeneratedValue, Operation, OrderChange, ReviewOptions, StagedBatch, parse_batch,
     parse_generated, parse_now, parse_operation, parse_time_zone,
 };
 
@@ -463,6 +463,9 @@ fn print_changes(staged: &StagedBatch, review: &EditReview, report: &mut Report)
     let mut properties = review.properties.iter().peekable();
     let mut orders = review.order_changes.iter().peekable();
     for change in &staged.changes {
+        while let Some(order) = orders.next_if(|order| order.path.as_ref() < change.path.as_str()) {
+            print_order_parent(order, &mut orders, report);
+        }
         report.line(format_args!(
             "{:<9}{}",
             scope_name(
@@ -478,16 +481,40 @@ fn print_changes(staged: &StagedBatch, review: &EditReview, report: &mut Report)
         }
         while let Some(order) = orders.next_if(|order| order.path.as_ref() == change.path.as_str())
         {
-            let child = sanitize_terminal_text(&order.child);
-            if let Some(next) = &order.before {
-                report.line(format_args!(
-                    "  reorder {child} before {}",
-                    sanitize_terminal_text(next)
-                ));
-            } else {
-                report.line(format_args!("  reorder {child} to end"));
-            }
+            print_order(order, report);
         }
+    }
+    while let Some(order) = orders.next() {
+        print_order_parent(order, &mut orders, report);
+    }
+}
+
+// An orderable parent inside a moved subtree may have no separate entry in
+// the staged change list. Give its final placements their own path heading.
+fn print_order_parent<'a>(
+    order: &'a OrderChange,
+    orders: &mut std::iter::Peekable<impl Iterator<Item = &'a OrderChange>>,
+    report: &mut Report,
+) {
+    report.line(format_args!(
+        "order    {}",
+        sanitize_terminal_text(&order.path)
+    ));
+    print_order(order, report);
+    while let Some(next) = orders.next_if(|next| next.path == order.path) {
+        print_order(next, report);
+    }
+}
+
+fn print_order(order: &OrderChange, report: &mut Report) {
+    let child = sanitize_terminal_text(&order.child);
+    if let Some(next) = &order.before {
+        report.line(format_args!(
+            "  reorder {child} before {}",
+            sanitize_terminal_text(next)
+        ));
+    } else {
+        report.line(format_args!("  reorder {child} to end"));
     }
 }
 

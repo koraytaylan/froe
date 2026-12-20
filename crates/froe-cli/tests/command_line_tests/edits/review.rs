@@ -281,3 +281,120 @@ fn reorders_show_final_visible_placements_in_the_preview_and_receipt() {
         last.stdout
     );
 }
+
+fn ordered_list_store(name: &str) -> (super::TestDirectory, std::path::PathBuf) {
+    let (directory, store) = edit_store(name);
+    let setup = r#"{"op":"add-node","path":"/content/group","primaryType":"nt:unstructured","children":{"list":{"primaryType":"nt:unstructured","children":{"a":{"primaryType":"nt:folder"},"b":{"primaryType":"nt:folder"},"c":{"primaryType":"nt:folder"}}},"other":{"primaryType":"nt:unstructured","children":{"first":{"primaryType":"nt:folder"}}}}}"#;
+    let run = froe(&["apply", "-", "--yes"], &store, Some(setup));
+    assert!(run.success, "{}", run.stderr);
+    (directory, store)
+}
+
+#[test]
+fn reordered_child_and_successor_renames_report_final_names() {
+    let (_directory, store) = ordered_list_store("review-order-rename");
+    let batch = r#"{"op":"order-before","path":"/content/group/list/c","before":"b"}
+{"op":"rename","path":"/content/group/list/c","name":"temporary"}
+{"op":"rename","path":"/content/group/list/temporary","name":"renamed"}
+{"op":"rename","path":"/content/group/list/b","name":"after"}"#;
+    let text = froe(&["apply", "-", "--dry-run"], &store, Some(batch));
+    assert!(
+        text.success && text.stdout.contains("reorder renamed before after"),
+        "{} {}",
+        text.stdout,
+        text.stderr
+    );
+    for flag in ["--dry-run", "--yes"] {
+        let run = froe(
+            &["apply", "-", flag, "--output", "json"],
+            &store,
+            Some(batch),
+        );
+        assert!(run.success && run.stdout.contains(r#""order_changes":[{"path":"/content/group/list","child":"renamed","before":"after"}]"#), "{} {}", run.stdout, run.stderr);
+    }
+}
+
+#[test]
+fn reorders_follow_renamed_ancestors() {
+    let (_directory, store) = ordered_list_store("review-order-ancestor");
+    let batch = r#"{"op":"rename","path":"/content/group/list","name":"items"}
+{"op":"order-before","path":"/content/group/items/c","before":"a"}
+{"op":"rename","path":"/content/group","name":"moved"}
+{"op":"rename","path":"/content/moved/items","name":"renamed"}"#;
+    let text = froe(&["apply", "-", "--dry-run"], &store, Some(batch));
+    assert!(
+        text.success
+            && text
+                .stdout
+                .contains("order    /content/moved/renamed\n  reorder c before a"),
+        "{} {}",
+        text.stdout,
+        text.stderr
+    );
+    let json = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(
+        json.success
+            && json.stdout.contains(
+                r#""order_changes":[{"path":"/content/moved/renamed","child":"c","before":"a"}]"#
+            ),
+        "{} {}",
+        json.stdout,
+        json.stderr
+    );
+}
+
+#[test]
+fn reorders_follow_a_child_moved_to_an_existing_parent() {
+    let (_directory, store) = ordered_list_store("review-order-move");
+    let batch = r#"{"op":"order-before","path":"/content/group/list/c","before":"a"}
+{"op":"move","from":"/content/group/list/c","to":"/content/group/other/renamed"}"#;
+    let json = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(json.success && json.stdout.contains(r#""order_changes":[{"path":"/content/group/other","child":"renamed","before":null}]"#), "{} {}", json.stdout, json.stderr);
+}
+
+#[test]
+fn unrelated_child_reusing_removed_target_name_is_not_reported() {
+    let (_directory, store) = ordered_list_store("review-order-removal");
+    let batch = r#"{"op":"order-before","path":"/content/group/list/c","before":"a"}
+{"op":"remove-node","path":"/content/group/list/c"}
+{"op":"rename","path":"/content/group/list/b","name":"c"}"#;
+    let json = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(
+        json.success && json.stdout.contains(r#""order_changes":[]"#),
+        "{} {}",
+        json.stdout,
+        json.stderr
+    );
+}
+
+#[test]
+fn canceled_reorders_disappear_even_when_child_and_successor_are_renamed() {
+    let (_directory, store) = ordered_list_store("review-order-cancel-rename");
+    let batch = r#"{"op":"order-before","path":"/content/group/list/b","before":"a"}
+{"op":"rename","path":"/content/group/list/b","name":"renamed"}
+{"op":"order-before","path":"/content/group/list/renamed","before":"c"}
+{"op":"rename","path":"/content/group/list/c","name":"after"}"#;
+    let json = froe(
+        &["apply", "-", "--dry-run", "--output", "json"],
+        &store,
+        Some(batch),
+    );
+    assert!(
+        json.success && json.stdout.contains(r#""order_changes":[]"#),
+        "{} {}",
+        json.stdout,
+        json.stderr
+    );
+}
