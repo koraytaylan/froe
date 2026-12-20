@@ -443,8 +443,8 @@ pub(crate) fn set_property_checked(
         return Err(super::binary::external_store_required());
     }
     session.builder.update(path);
-    set_property(provider, node, name, Some(converted))?;
-    if converted_to_binary {
+    super::set_property_with_session(provider, node, name, Some(converted), Some(session.values))?;
+    if converted_to_binary && node.properties.contains_key(name) {
         node.converted_binaries
             .get_or_insert_with(Box::default)
             .insert(name.to_owned());

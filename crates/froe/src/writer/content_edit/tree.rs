@@ -829,7 +829,18 @@ pub(crate) fn set_property(
     name: &str,
     value: Option<TypedProperty>,
 ) -> Result<bool> {
+    set_property_with_session(provider, node, name, value, None)
+}
+
+fn set_property_with_session(
+    provider: &dyn SegmentProvider,
+    node: &mut EditedNode,
+    name: &str,
+    value: Option<TypedProperty>,
+    session: Option<&SessionValues>,
+) -> Result<bool> {
     let base = base_property(provider, node, name)?;
+    let unchanged = binary::assignment_matches(provider, session, base.as_ref(), value.as_ref())?;
     let existed = match node.properties.get(name) {
         Some(change) => change.is_some(),
         None => base.is_some(),
@@ -840,7 +851,7 @@ pub(crate) fn set_property(
             node.converted_binaries = None;
         }
     }
-    if base == value {
+    if unchanged {
         node.properties.remove(name);
     } else {
         node.properties.insert(name.to_owned(), value);

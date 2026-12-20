@@ -520,7 +520,7 @@ impl PreparedEdit {
             self.data_store.as_ref(),
             self.plan.staged.created_binaries.is_empty(),
         ) else {
-            return Ok(());
+            return self.binary_files.recheck();
         };
         self.recheck_before_mutation()?;
         let writing = data_store.writing();

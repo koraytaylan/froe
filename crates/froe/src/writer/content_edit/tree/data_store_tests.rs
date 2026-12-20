@@ -462,6 +462,38 @@ fn tracked_lines(tracker: &Path) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn equal_segment_content_still_obeys_the_data_store_threshold_and_tracker() {
+    let scratch = Scratch::new("binary-storage-policy");
+    let (store, tracker, data_store) = tracked_store(&scratch);
+    let options = EditOptions {
+        data_store: Some(DataStoreOptions::new(&data_store)),
+        ..EditOptions::default()
+    };
+    let small = scratch.0.join("small.bin");
+    let large = scratch.0.join("large.bin");
+    std::fs::write(&small, content(16_511)).unwrap();
+    std::fs::write(&large, content(16_512)).unwrap();
+    let batch = vec![
+        set_binary_file("/content/page", "small", &small),
+        set_binary_file("/content/page", "large", &large),
+    ];
+    let initial = apply_edit(&store, batch.clone(), EditOptions::default()).unwrap();
+    assert_eq!(initial.staged.binaries.len(), 2);
+    let changed = apply_edit(&store, batch.clone(), options).unwrap();
+    assert!(changed.moved_the_head());
+    let identifier = format!("{}#16512", sha256(&content(16_512)));
+    assert_eq!(changed.staged.binaries.len(), 1);
+    let written = &changed.staged.binaries[0];
+    assert_eq!(written.property, "large");
+    assert_eq!(written.blob_identifier.as_ref(), Some(&identifier));
+    assert_eq!(tracked_lines(&tracker), [identifier]);
+
+    let error = plan_edit(&store, &batch[..1], &EditOptions::default())
+        .expect_err("a retry must still require the configured data store");
+    assert_eq!(refused_rule(&error).0, "R-external-blob-store");
+}
+
 /// `ValueFactory.createBinary` writes a binary of at least 16 512 bytes to
 /// the data store, and `writeBlob` hands its id to the tracker, when the
 /// value is created — not when the session saves. A value the same save

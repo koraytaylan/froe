@@ -59,6 +59,25 @@ fn authorizable_binary_sources_are_checked_before_the_property_is_written() {
 }
 
 #[test]
+fn repeating_an_authorizable_binary_preserves_the_segment_record() {
+    let (segments, head) = initial();
+    let staged = StagedSegments::new(&segments);
+    let head = bootstrap(&staged, head);
+    let photo = TypedProperty::single(TypedValue::Binary(BinarySource::Inline(vec![7; 18_000])));
+    let operations = [set("photo", photo)];
+    let first = stage_with_binaries(&staged, head, &operations, NewBinaries::Segments).unwrap();
+    let repeated = stage_with_binaries(
+        &staged,
+        first.head_after.unwrap(),
+        &operations,
+        NewBinaries::Segments,
+    )
+    .unwrap();
+    assert!(repeated.head_after.is_none());
+    assert_eq!(repeated.binaries.len(), 0);
+}
+
+#[test]
 fn authorizable_binary_creations_reach_the_tracker_in_order_even_after_removal() {
     let (segments, head) = initial();
     let staged = StagedSegments::new(&segments);

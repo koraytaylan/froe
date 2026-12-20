@@ -13,11 +13,12 @@
 //! references are carried by identity.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::checksum::Crc32;
+use crate::content::provider::SegmentProvider;
 use crate::content::value::BinaryValue;
 use crate::error::Result;
 use crate::segment::record::RecordIdentifier;
@@ -27,6 +28,7 @@ use crate::writer::content_edit::model::{
     BinarySource, NodeTypeSource, NodeTypeTemplate, TypedProperty, TypedValue,
 };
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::record_writer::{MEDIUM_VALUE_LIMIT, RecordWriter, SegmentSink};
 
 use super::EditTree;
@@ -62,6 +64,24 @@ impl BinaryFiles {
         self.sealed = true;
     }
 
+    /// Empty plans skip session replay. Re-read their inputs here so a
+    /// file that made a set redundant still has to match the locked plan.
+    pub(in crate::writer::content_edit) fn recheck(&self) -> EditResult<()> {
+        let mut paths = Vec::new();
+        self.visit_digests(|path, _| paths.push(path.to_owned()));
+        for path in paths {
+            self.recheck_file(&path)?;
+        }
+        Ok(())
+    }
+
+    fn recheck_file(&self, path: &Path) -> EditResult<()> {
+        check_binary_file(path)?;
+        std::io::copy(&mut self.open(path)?, &mut std::io::sink())
+            .map_err(crate::error::Error::from)?;
+        Ok(())
+    }
+
     /// Hash the stream the consumer actually reads. A separate check of
     /// the path before staging would still let a replacement slip through.
     pub(super) fn open<'file>(&'file self, path: &'file Path) -> Result<impl Read + 'file> {
@@ -72,7 +92,7 @@ impl BinaryFiles {
             ))
         })?;
         Ok(BinaryFile {
-            reader: std::io::BufReader::new(file),
+            reader: BufReader::new(file),
             path,
             files: self,
             digest: Sha256::new(),
@@ -108,11 +128,25 @@ impl BinaryFiles {
     }
 }
 
+fn check_binary_file(path: &Path) -> EditResult<()> {
+    let metadata = std::fs::metadata(path).map_err(|error| {
+        EditError::rule("binary-file", path.display().to_string(), error.to_string())
+    })?;
+    if !metadata.is_file() {
+        return Err(EditError::rule(
+            "binary-file",
+            path.display().to_string(),
+            "is not a regular file",
+        ));
+    }
+    Ok(())
+}
+
 /// Consumers drain the file, including the data-store writer before it
 /// places its temporary record (§6.5). Reject a mismatch at that EOF so
 /// even a batch with no head move cannot place the replacement.
 struct BinaryFile<'file> {
-    reader: std::io::BufReader<std::fs::File>,
+    reader: BufReader<std::fs::File>,
     path: &'file Path,
     files: &'file BinaryFiles,
     digest: Sha256,
@@ -127,6 +161,126 @@ impl Read for BinaryFile<'_> {
             self.digest.update(&buffer[..read]);
         }
         Ok(read)
+    }
+}
+
+/// Reuse the base property when every value matches in order. A named
+/// data store still externalizes a new large binary, even if the same
+/// bytes already exist in segments (write-registration-and-blobs.md §6.5).
+pub(super) fn assignment_matches(
+    provider: &dyn SegmentProvider,
+    session: Option<&SessionValues>,
+    base: Option<&TypedProperty>,
+    value: Option<&TypedProperty>,
+) -> Result<bool> {
+    let (Some(session), Some(base), Some(value)) = (session, base, value) else {
+        return Ok(base == value);
+    };
+    if base.property_type() != crate::content::property::PropertyType::Binary
+        || value.property_type() != base.property_type()
+    {
+        return Ok(base == value);
+    }
+    if base.is_multiple() != value.is_multiple() || base.values().len() != value.values().len() {
+        return Ok(false);
+    }
+    for (stored, supplied) in base.values().iter().zip(value.values()) {
+        let (TypedValue::Binary(left), TypedValue::Binary(right)) = (stored, supplied) else {
+            return Ok(false);
+        };
+        if session.data_store().is_some()
+            && let BinarySource::Preserved { length, .. } = left
+            && *length >= MEDIUM_VALUE_LIMIT as u64
+            && matches!(right, BinarySource::File(_) | BinarySource::Inline(_))
+        {
+            return Ok(false);
+        }
+        if !sources_equal(provider, &session.binary_files, left, right)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// External references match by identity. Segment values may have
+/// different record identifiers even when their bytes agree.
+pub(super) fn sources_equal(
+    provider: &dyn SegmentProvider,
+    files: &BinaryFiles,
+    left: &BinarySource,
+    right: &BinarySource,
+) -> Result<bool> {
+    use BinarySource::{External, File, Inline, Preserved};
+    match (left, right) {
+        (External { .. }, _) | (_, External { .. }) | (Inline(_), Inline(_)) => {
+            return Ok(left == right);
+        }
+        (
+            Preserved { record, length },
+            Preserved {
+                record: other,
+                length: size,
+            },
+        ) => {
+            return Ok(length == size
+                && crate::content::value::inline_binary_contents_equal(
+                    provider, *record, *other, *length,
+                )?);
+        }
+        _ => {}
+    }
+    let mut first = source_reader(provider, files, left)?;
+    let mut second = source_reader(provider, files, right)?;
+    let equal = streams_equal(&mut first, &mut second)?;
+    // A mismatch can also affect the plan. Only EOF pins or verifies
+    // the file, even when a later operation replaces this property.
+    if !equal {
+        if matches!(left, File(_)) {
+            std::io::copy(&mut first, &mut std::io::sink())?;
+        }
+        if matches!(right, File(_)) {
+            std::io::copy(&mut second, &mut std::io::sink())?;
+        }
+    }
+    Ok(equal)
+}
+
+fn source_reader<'source>(
+    provider: &'source dyn SegmentProvider,
+    files: &'source BinaryFiles,
+    source: &'source BinarySource,
+) -> Result<Box<dyn Read + 'source>> {
+    match source {
+        BinarySource::Inline(bytes) => Ok(Box::new(bytes.as_slice())),
+        BinarySource::File(path) => Ok(Box::new(files.open(path)?)),
+        BinarySource::Preserved { record, .. } => Ok(Box::new(crate::content::read_binary_stream(
+            provider, *record,
+        )?)),
+        BinarySource::External { identifier } => {
+            Err(crate::error::Error::ExternalBinaryContentUnavailable {
+                blob_identifier: identifier.clone(),
+            })
+        }
+    }
+}
+
+/// Reads may stop at different boundaries, particularly the 4 KiB
+/// boundaries of a segment value. Consume only the common prefix.
+fn streams_equal(left: impl Read, right: impl Read) -> Result<bool> {
+    let mut first = BufReader::new(left);
+    let mut second = BufReader::new(right);
+    loop {
+        let left = first.fill_buf()?;
+        let right = second.fill_buf()?;
+        let count = left.len().min(right.len());
+        if count == 0 {
+            return Ok(left.is_empty() && right.is_empty());
+        }
+        if left[..count] != right[..count] {
+            return Ok(false);
+        }
+        first.consume(count);
+        second.consume(count);
     }
 }
 
@@ -366,7 +520,27 @@ impl EditTree<'_> {
     /// stated length here: writing an identifier the store cannot resolve
     /// would publish a dangling reference.
     pub(crate) fn check_binaries(&self, property: &TypedProperty) -> EditResult<()> {
+        self.validate_binary_sources(property)?;
+        if self.values.external_blob_store_unnamed()
+            && property.values().iter().any(|value| {
+                matches!(
+                    value,
+                    TypedValue::Binary(BinarySource::File(_) | BinarySource::Inline(_))
+                )
+            })
+        {
+            return Err(external_store_required());
+        }
+        Ok(())
+    }
+
+    /// A test may read bytes without permission to create a new binary.
+    fn validate_binary_sources(&self, property: &TypedProperty) -> EditResult<()> {
         for value in property.values() {
+            if let TypedValue::Binary(BinarySource::File(path)) = value {
+                check_binary_file(path)?;
+                continue;
+            }
             let TypedValue::Binary(BinarySource::Preserved { record, length }) = value else {
                 continue;
             };
@@ -383,52 +557,13 @@ impl EditTree<'_> {
                 found,
             }));
         }
-        self.check_new_binaries(property)
+        Ok(())
     }
 
     /// Refuses every operation that writes new binary content, for a store
     /// whose binaries live in an external blob store.
     pub fn refuse_new_binaries(&mut self) {
         self.values.refuse_new_binaries();
-    }
-
-    /// The checks a new binary value needs before anything is written: the
-    /// store can take new binaries (in segments, or in a named data store),
-    /// and a file source is a readable regular file.
-    fn check_new_binaries(&self, property: &TypedProperty) -> EditResult<()> {
-        for value in property.values() {
-            let TypedValue::Binary(source) = value else {
-                continue;
-            };
-            let new = match source {
-                BinarySource::File(path) => {
-                    match std::fs::metadata(path) {
-                        Ok(metadata) if metadata.is_file() => {}
-                        Ok(_) => {
-                            return Err(EditError::rule(
-                                "binary-file",
-                                path.display().to_string(),
-                                "is not a regular file",
-                            ));
-                        }
-                        Err(error) => {
-                            return Err(EditError::rule(
-                                "binary-file",
-                                path.display().to_string(),
-                                error.to_string(),
-                            ));
-                        }
-                    }
-                    true
-                }
-                BinarySource::Inline(_) => true,
-                BinarySource::Preserved { .. } | BinarySource::External { .. } => false,
-            };
-            if new && self.values.external_blob_store_unnamed() {
-                return Err(external_store_required());
-            }
-        }
-        Ok(())
     }
 }
 

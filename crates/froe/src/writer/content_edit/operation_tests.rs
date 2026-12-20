@@ -137,6 +137,145 @@ fn a_segment_binary_replaced_after_prepare_is_refused_even_with_the_same_crc32()
 }
 
 #[test]
+fn repeating_a_segment_binary_file_writes_nothing_until_a_byte_changes() {
+    let scratch = Scratch::new("segment-binary-retry");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("input.bin");
+    let mut bytes = vec![17; 8 << 20];
+    std::fs::write(&file, &bytes).unwrap();
+    let set = || vec![set_binary_file("/content/page", "data", &file)];
+    let original = apply_edit(&store, set(), EditOptions::default()).unwrap();
+    let before = files(&store);
+    let prepared = PreparedEdit::prepare(&store, set(), EditOptions::default()).unwrap();
+    assert!(prepared.plan().is_empty());
+    assert_eq!(prepared.plan().staged.binaries.len(), 0);
+    assert_eq!(prepared.plan().staged.changes.len(), 0);
+    let outcome = prepared.apply().unwrap();
+    assert_eq!(outcome.head_after, original.head_after);
+    assert_eq!(files(&store), before);
+
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, &bytes).unwrap();
+    let changed = apply_edit(&store, set(), EditOptions::default()).unwrap();
+    assert!(changed.moved_the_head());
+    assert_eq!(changed.staged.binaries.len(), 1);
+    let repository = Repository::open(&store).unwrap();
+    let page = repository.node_at_path("/content/page").unwrap().unwrap();
+    let data = super::snapshot::typed_property(page.property("data").unwrap().unwrap());
+    let [super::TypedValue::Binary(super::BinarySource::Preserved { record, .. })] = data.values()
+    else {
+        panic!("expected a segment binary")
+    };
+    assert_eq!(
+        crate::content::value::read_binary_content(&repository, *record).unwrap(),
+        bytes
+    );
+}
+
+#[test]
+fn a_redundant_binary_file_is_pinned_for_empty_and_nonempty_plans() {
+    let scratch = Scratch::new("redundant-binary-pin");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("input.bin");
+    let set = || set_binary_file("/content/page", "data", &file);
+    let bytes = vec![4; 16_513];
+    std::fs::write(&file, &bytes).unwrap();
+    apply_edit(&store, vec![set()], EditOptions::default()).unwrap();
+    for extra in [Vec::new(), operations(&[SET_TITLE])] {
+        std::fs::write(&file, &bytes).unwrap();
+        let empty = extra.is_empty();
+        let mut batch = vec![set()];
+        batch.extend(extra);
+        let prepared = PreparedEdit::prepare(&store, batch, EditOptions::default()).unwrap();
+        assert_eq!(prepared.plan().is_empty(), empty);
+        assert_eq!(prepared.plan().staged.binaries.len(), 0);
+        std::fs::write(&file, vec![3; bytes.len()]).unwrap();
+        assert_changed_binary_refused(prepared, &file);
+    }
+}
+
+#[test]
+fn an_empty_plan_refuses_a_binary_file_replaced_by_a_directory() {
+    let scratch = Scratch::new("binary-directory-replacement");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("input.bin");
+    std::fs::write(&file, b"").unwrap();
+    let set = || vec![set_binary_file("/content/page", "data", &file)];
+    apply_edit(&store, set(), EditOptions::default()).unwrap();
+    let before = files(&store);
+    let prepared = PreparedEdit::prepare(&store, set(), EditOptions::default()).unwrap();
+    assert!(prepared.plan().is_empty());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert!(matches!(
+        prepared.apply(),
+        Err(EditError::Refused {
+            problem: EditProblem::Refused { rule: "binary-file", path, .. },
+            ..
+        }) if path == file.display().to_string()
+    ));
+    assert_eq!(files(&store), before);
+}
+
+#[test]
+fn restoring_a_binary_array_by_content_cancels_only_an_exact_ordered_match() {
+    use super::{BinarySource, ContentPath, Operation, TypedProperty, TypedValue};
+    use crate::content::property::PropertyType;
+
+    let scratch = Scratch::new("binary-array-retry");
+    let store = scratch.0.join("store");
+    write_edit_fixture(&store);
+    let file = scratch.0.join("input.bin");
+    std::fs::write(&file, b"short").unwrap();
+    let inline = |bytes: &[u8]| TypedValue::Binary(BinarySource::Inline(bytes.to_owned()));
+    let set = |values| Operation::Set {
+        path: ContentPath::parse("/content/page").unwrap(),
+        name: "data".to_owned(),
+        property: TypedProperty::multiple(PropertyType::Binary, values).unwrap(),
+    };
+    let large = vec![42; 16_513];
+    let original = vec![inline(b"short"), inline(b""), inline(&large)];
+    let other = set_binary_file("/content/page", "other", &file);
+    apply_edit(
+        &store,
+        vec![set(original.clone()), other],
+        EditOptions::default(),
+    )
+    .unwrap();
+    let repository = Repository::open(&store).unwrap();
+    let page = repository.node_at_path("/content/page").unwrap().unwrap();
+    let data = super::snapshot::typed_property(page.property("data").unwrap().unwrap());
+    let other = super::snapshot::typed_property(page.property("other").unwrap().unwrap());
+    drop(repository);
+    assert_ne!(data.values()[0], other.values()[0]);
+    let restored = set(vec![other.values()[0].clone(), inline(b""), inline(&large)]);
+    let truncated = set(vec![inline(b"shor"), inline(b""), inline(&large)]);
+    let extended = set(vec![inline(b"shorter"), inline(b""), inline(&large)]);
+    let reordered = set(vec![
+        inline(b""),
+        TypedValue::Binary(BinarySource::File(file)),
+        inline(&large),
+    ]);
+    let shortened = set(original[..2].to_vec());
+    let cancelled = vec![reordered.clone(), restored];
+    assert!(
+        plan_edit(&store, &cancelled, &EditOptions::default())
+            .unwrap()
+            .is_empty()
+    );
+    for changed in [reordered, shortened, truncated, extended] {
+        assert!(
+            !plan_edit(&store, &[changed], &EditOptions::default())
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn a_dry_run_writes_nothing_and_creates_no_lock() {
     let scratch = Scratch::new("dry-run");
     write_edit_fixture(&scratch.0);

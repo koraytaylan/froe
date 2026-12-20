@@ -121,7 +121,13 @@ impl EditTree<'_> {
         self.session.update(path);
         let provider = self.provider;
         let node = existing_in(provider, &mut self.root, path)?;
-        Ok(set_property(provider, node, name, value)?)
+        Ok(super::set_property_with_session(
+            provider,
+            node,
+            name,
+            value,
+            Some(&self.values),
+        )?)
     }
 
     /// `Tree.remove()` of the node at `path`: its subtree goes, the

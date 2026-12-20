@@ -541,6 +541,17 @@ Binary sources:
   prints, so a printed node round-trips without copying content.
 - `{"external":"<blob id>"}` — an existing external blob reference.
 
+When a `set` supplies the same bytes as a segment-stored binary, froe
+keeps the existing record. A retry with only that change writes no new
+segments and leaves the head in place. Arrays must match in length and
+order. The comparison streams files and segment records in bounded
+chunks, and files read during planning remain part of the plan ID.
+
+Storage policy still applies. Naming a data store can move a large
+segment value into that store even when its bytes match. An explicit
+file or base64 input that creates a data-store record still triggers
+the normal record and tracker handling described below.
+
 Value constraints of every type are evaluated as Oak evaluates them,
 regular expressions with Java's `java.util.regex` semantics
 ([`spec-java-regex.md`](clean-room/spec-java-regex.md)).
