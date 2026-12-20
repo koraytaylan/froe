@@ -109,6 +109,20 @@ impl OrderSequence {
         self.length += 1;
     }
 
+    /// The next sibling returned by `parent.getNodes()` in a complete order.
+    pub(super) fn next_visible(&self, name: &str) -> Option<&str> {
+        let &position = self.positions.get(name)?;
+        let mut next = self.slots[position].next;
+        while next != 0 && next != position {
+            let slot = &self.slots[next];
+            if !slot.name.starts_with(':') {
+                return Some(&slot.name);
+            }
+            next = slot.next;
+        }
+        None
+    }
+
     /// An unlisted destination requires the session builder's full order.
     /// An unlisted source is simply inserted.
     pub(super) fn move_before(&mut self, name: &str, before: Option<&str>) -> bool {

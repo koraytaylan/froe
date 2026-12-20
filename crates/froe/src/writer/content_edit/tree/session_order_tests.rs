@@ -483,6 +483,117 @@ fn a_rename_under_a_mixin_orderable_parent_keeps_its_base_position() {
         order(&store, head, "/content/mixin-ordered"),
         Some(expected)
     );
+
+    // No successor means no orderBefore, so a missing property stays absent.
+    let last = original.last().unwrap();
+    let line = format!(r#"{{"op":"rename","path":"/content/mixin-ordered/{last}","name":"zz"}}"#);
+    let (store, head) = applied(&[&line]);
+    assert_eq!(order(&store, head, "/content/mixin-ordered"), None);
+}
+
+#[test]
+fn renames_rebuild_incomplete_orders_then_skip_hidden_siblings() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .child("c", Node::typed("nt:folder"))
+        .child(":middle", Node::typed("nt:folder"))
+        .child(":tail", Node::typed("nt:folder"))
+        .names(
+            ":childOrder",
+            &["stale", "a", "a", ":middle", "b", "c", ":tail"],
+        );
+    let (store, head) = store(&standard_types(), vec![("content", parent)]);
+    let path = ContentPath::parse("/content").unwrap();
+    let mut tree = EditTree::new(&store, head).unwrap();
+    let ops = operations(&[
+        r#"{"op":"rename","path":"/content/b","name":"x"}"#,
+        r#"{"op":"rename","path":"/content/a","name":"y"}"#,
+        r#"{"op":"rename","path":"/content/c","name":"z"}"#,
+        r#"{"op":"rename","path":"/content/z","name":"z"}"#,
+        r#"{"op":"move","from":"/content/y","to":"/content/w"}"#,
+    ]);
+    let expected = [
+        (["a", ":middle", "x", "c", ":tail"], 1, 7),
+        ([":middle", "y", "x", "c", ":tail"], 2, 7),
+        ([":middle", "y", "x", ":tail", "z"], 3, 6),
+        ([":middle", "y", "x", ":tail", "z"], 3, 6),
+        ([":middle", "x", ":tail", "z", "w"], 3, 13),
+    ];
+    for (index, (op, (names, flushes, updates))) in ops.iter().zip(expected).enumerate() {
+        tree.apply(index, op).unwrap();
+        assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), names);
+        assert_eq!(tree.session.flushes(), flushes);
+        assert_eq!(tree.session.update_count(), updates);
+    }
+}
+
+#[test]
+fn renames_use_unlisted_successors_and_keep_the_rebuilt_order() {
+    let (store, head) = content();
+    let mut tree = EditTree::new(&store, head).unwrap();
+    let path = ContentPath::parse("/content/unlisted").unwrap();
+    let ops = operations(&[
+        r#"{"op":"rename","path":"/content/unlisted/p","name":"x"}"#,
+        r#"{"op":"rename","path":"/content/unlisted/x","name":"p"}"#,
+    ]);
+    let siblings = base_order(&["q", "r"]);
+    for (index, (op, first)) in ops.iter().zip(["x", "p"]).enumerate() {
+        tree.apply(index, op).unwrap();
+        let names = tree.child_order_at(&path).unwrap().unwrap();
+        assert_eq!(names[0], first);
+        assert_eq!(names[1..], siblings);
+    }
+}
+
+#[test]
+fn renaming_back_clears_the_stored_order_change() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .ordered();
+    let (store, head) = store(&standard_types(), vec![("content", parent)]);
+    let ops = operations(&[
+        r#"{"op":"rename","path":"/content/a","name":"x"}"#,
+        r#"{"op":"rename","path":"/content/x","name":"a"}"#,
+    ]);
+    let mut tree = EditTree::resolve(&store, head, &ops).unwrap();
+    let path = ContentPath::parse("/content").unwrap();
+    let parent = tree.existing_node_mut(&path).unwrap();
+    assert!(!parent.properties.contains_key(":childOrder"));
+}
+
+#[test]
+fn sibling_renames_do_not_reread_the_order_or_child_map_per_move() {
+    fn reads_for(width: usize) -> usize {
+        let mut parent = Node::typed("nt:unstructured");
+        let path = ContentPath::parse("/content").unwrap();
+        let mut ops = Vec::new();
+        let mut expected = Vec::new();
+        for index in 0..width {
+            let old = format!("n{index}");
+            let new = format!("r{index}");
+            parent = parent.child(&old, Node::typed("nt:folder"));
+            ops.push(Operation::Rename {
+                path: path.child(&old).unwrap(),
+                name: new.clone(),
+            });
+            expected.push(new);
+        }
+        let (store, head) = store(&standard_types(), vec![("content", parent.ordered())]);
+        let provider = CountingSegmentProvider::new(&store);
+        let tree = EditTree::resolve(&provider, head, &ops).unwrap();
+        assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), expected);
+        store
+            .segments
+            .keys()
+            .map(|key| provider.segment_reads_for(*key))
+            .sum()
+    }
+
+    let small = reads_for(128);
+    let large = reads_for(512);
+    assert!(large < small * 6, "{small} versus {large} segment reads");
 }
 
 #[test]

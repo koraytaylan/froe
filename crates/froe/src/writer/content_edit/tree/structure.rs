@@ -189,8 +189,8 @@ impl EditTree<'_> {
         self.check_relocation(from, to, false)?;
         // `SessionDelegate.move` checks the source's and the destination's
         // parents (§10.2), not the moved node.
-        let (from_parent, _) = Self::split(from)?;
-        let (to_parent, _) = Self::split(to)?;
+        let (from_parent, from_name) = Self::split(from)?;
+        let (to_parent, to_name) = Self::split(to)?;
         self.check_not_protected(&from_parent)?;
         self.check_not_protected(&to_parent)?;
         let source = self.source_path(from)?;
@@ -201,8 +201,13 @@ impl EditTree<'_> {
             Err(_) => true,
         };
         let provider = self.provider;
-        let (from_parent, from_name) = Self::split(from)?;
-        let (to_parent, to_name) = Self::split(to)?;
+        // Entering the source to annotate it already invalidates the
+        // parent's completeness flag. Remember it before touching the map.
+        let complete = from_parent == to_parent
+            && self
+                .existing_node_mut(&from_parent)?
+                .children
+                .order_complete;
         if !transiently_added {
             self.session.update(from);
             let node = existing_in(provider, &mut self.root, from)?;
@@ -223,6 +228,9 @@ impl EditTree<'_> {
         node.placed = true;
         let parent = existing_in(provider, &mut self.root, &to_parent)?;
         place_child(parent, &to_name, node);
+        if complete {
+            parent.move_in_complete_order(&from_name, &to_name);
+        }
         self.rebuild_child_order(&from_parent)?;
         self.rebuild_child_order(&to_parent)?;
         Ok(())
@@ -269,14 +277,7 @@ impl EditTree<'_> {
         self.check_not_protected(path)?;
         self.check_relocation(path, &to, false)?;
         let next = if self.parent_is_orderable(&parent_path)? {
-            // `parent.getNodes()`: hidden children are not siblings.
-            let names: Vec<String> = self
-                .child_names(&parent_path)?
-                .into_iter()
-                .filter(|name| !name.starts_with(':'))
-                .collect();
-            let position = names.iter().position(|name| *name == old_name);
-            position.and_then(|position| names.get(position + 1).cloned())
+            self.next_visible_sibling(&parent_path, &old_name)?
         } else {
             None
         };

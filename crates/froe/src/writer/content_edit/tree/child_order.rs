@@ -286,6 +286,18 @@ impl ChildOrderIndex {
 }
 
 impl EditedNode {
+    /// A same-parent move leaves just one unlisted child in a previously
+    /// complete order. The builder therefore puts it after all survivors.
+    pub(super) fn move_in_complete_order(&mut self, old_name: &str, new_name: &str) {
+        if let Some(ChildOrderIndex::Distinct(sequence)) = self.child_order_index.as_deref_mut() {
+            sequence.remove(old_name);
+            sequence.move_before(new_name, None);
+            let matches_base = sequence.matches_base();
+            ChildOrderIndex::record_change(self, matches_base);
+            self.children.order_complete = true;
+        }
+    }
+
     /// A null target uses `getChildNames()`, which equals the listed order
     /// after a complete rebuild until the child set changes (§4.1).
     pub(super) fn try_reorder(&mut self, name: &str, before: Option<&str>) -> bool {
@@ -501,17 +513,45 @@ impl EditTree<'_> {
         })
     }
 
+    /// `parent.getNodes()` skips hidden children. Until a rebuild has
+    /// established completeness, unlisted names may follow the listed ones.
+    pub(super) fn next_visible_sibling(
+        &self,
+        parent: &ContentPath,
+        name: &str,
+    ) -> EditResult<Option<String>> {
+        if name.starts_with(':') {
+            return Ok(None);
+        }
+        if let Some(NodeView::Edited(node)) = self.view(parent)?
+            && node.children.order_complete
+            && let Some(ChildOrderIndex::Distinct(sequence)) = node.child_order_index.as_deref()
+        {
+            return Ok(sequence.next_visible(name).map(str::to_owned));
+        }
+        let mut names = self.child_names(parent)?.into_iter();
+        names.find(|child| child == name);
+        Ok(names.find(|child| !child.starts_with(':')))
+    }
+
     /// `updateChildOrder(false)`: a node with `:childOrder` gets it
     /// rewritten from `getChildNames()`.
     pub(crate) fn rebuild_child_order(&mut self, path: &ContentPath) -> EditResult<()> {
-        if self.child_order_at(path)?.is_none() {
+        // A same-parent move updates this property twice. Even when
+        // the order is already complete, both writes count for flushes.
+        if self.existing_node_mut(path)?.children.order_complete {
+            self.session.update(path);
             return Ok(());
         }
-        let names = self.child_names(path)?;
+        let Some(order) = self.child_order_at(path)? else {
+            return Ok(());
+        };
+        let names = ordered_child_names(&order, self.builder_child_names(path)?);
         self.session.update(path);
         let provider = self.provider;
         let node = self.existing_node_mut(path)?;
         set_child_order(provider, node, names)?;
+        node.children.order_complete = true;
         Ok(())
     }
 }
