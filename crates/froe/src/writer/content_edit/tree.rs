@@ -37,6 +37,7 @@ pub(crate) mod internal;
 mod java_names;
 mod locks;
 mod oak_map;
+mod order_sequence;
 mod session;
 mod session_builder;
 mod structure;
@@ -54,7 +55,6 @@ mod tests;
 use std::collections::{BTreeMap, HashSet};
 
 use crate::content::node::NodeState;
-use crate::content::property::PropertyType;
 use crate::content::provider::SegmentProvider;
 use crate::content::value::BinaryValue;
 use crate::error::{Error, Result};
@@ -70,7 +70,9 @@ use crate::writer::content_edit::version::CheckedInPolicy;
 
 pub(crate) use binary::{BinaryFiles, create_binaries, uses_external_blob_store};
 pub(crate) use blob_id_tracker::track_blob_identifiers;
-pub(crate) use child_order::{append_to_child_order_of_root_write, ordered_children};
+pub(crate) use child_order::{
+    append_to_child_order_of_root_write, names_property, ordered_children,
+};
 pub(crate) use commit_writes::{CommitWrites, commit_writes};
 pub use data_store::{DEFAULT_MIN_RECORD_LENGTH, DataStoreOptions};
 pub(crate) use data_store::{
@@ -101,19 +103,25 @@ pub(crate) enum EditedChild {
 /// iteratively without preventing field-level moves out of `EditedNode`
 /// (such as `..EditedNode::default()`).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct EditedChildren(BTreeMap<String, EditedChild>);
+pub(crate) struct EditedChildren {
+    entries: BTreeMap<String, EditedChild>,
+    /// A builder rebuild listed each present child exactly once. Any
+    /// mutable access to the child map conservatively invalidates this.
+    order_complete: bool,
+}
 
 impl std::ops::Deref for EditedChildren {
     type Target = BTreeMap<String, EditedChild>;
 
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.entries
     }
 }
 
 impl std::ops::DerefMut for EditedChildren {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
+        self.order_complete = false;
+        &mut self.entries
     }
 }
 
@@ -122,7 +130,7 @@ impl IntoIterator for EditedChildren {
     type IntoIter = std::collections::btree_map::IntoIter<String, EditedChild>;
 
     fn into_iter(mut self) -> Self::IntoIter {
-        std::mem::take(&mut self.0).into_iter()
+        std::mem::take(&mut self.entries).into_iter()
     }
 }
 
@@ -131,7 +139,7 @@ impl<'a> IntoIterator for &'a EditedChildren {
     type IntoIter = std::collections::btree_map::Iter<'a, String, EditedChild>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        self.entries.iter()
     }
 }
 
@@ -140,19 +148,19 @@ impl<'a> IntoIterator for &'a mut EditedChildren {
     type IntoIter = std::collections::btree_map::IterMut<'a, String, EditedChild>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.iter_mut()
+        self.iter_mut()
     }
 }
 
 impl Drop for EditedChildren {
     fn drop(&mut self) {
-        if self.0.is_empty() {
+        if self.entries.is_empty() {
             return;
         }
         let mut pending = Vec::new();
-        drain_edited_children(&mut self.0, &mut pending);
+        drain_edited_children(&mut self.entries, &mut pending);
         while let Some(mut node) = pending.pop() {
-            drain_edited_children(&mut node.children.0, &mut pending);
+            drain_edited_children(&mut node.children.entries, &mut pending);
         }
     }
 }
@@ -830,15 +838,6 @@ pub(crate) fn edited_property(
     }
 }
 
-/// A multi-valued NAME property.
-pub(crate) fn names_property(names: Vec<String>) -> TypedProperty {
-    TypedProperty::multiple(
-        PropertyType::Name,
-        names.into_iter().map(TypedValue::Name).collect(),
-    )
-    .unwrap_or_else(|_| unreachable!("every value is a NAME"))
-}
-
 /// Sets (`Some`) or removes (`None`) a property on an overlay node,
 /// recording only a change from the base. Returns whether the property
 /// existed before, which `remove-property` requires.
@@ -859,6 +858,7 @@ pub(crate) fn set_property(
         node.properties.insert(name.to_owned(), value);
     }
     if name == CHILD_ORDER {
+        node.children.order_complete = false;
         node.child_order_index = child_order::ChildOrderIndex::for_parent(node, base.as_ref());
     }
     Ok(existed)

@@ -58,6 +58,20 @@ fn content() -> (MemorySegments, RecordIdentifier) {
     )
 }
 
+fn add_siblings(path: &ContentPath, names: &[String], leaf: &NodeSpec) -> Operation {
+    Operation::AddNode {
+        path: path.clone(),
+        node: NodeSpec {
+            primary_type: Some("nt:unstructured".to_owned()),
+            children: names
+                .iter()
+                .map(|name| (name.clone(), leaf.clone()))
+                .collect(),
+            ..NodeSpec::default()
+        },
+    }
+}
+
 #[test]
 fn wide_nested_and_flat_edits_keep_their_order_across_root_flushes() {
     const WIDTH: u32 = 4096;
@@ -69,17 +83,7 @@ fn wide_nested_and_flat_edits_keep_their_order_across_root_flushes() {
     let (store, head) = content();
     let mut tree = EditTree::new(&store, head).unwrap();
     let nested = ContentPath::parse("/content/nested").unwrap();
-    let add = Operation::AddNode {
-        path: nested.clone(),
-        node: NodeSpec {
-            primary_type: Some("nt:unstructured".to_owned()),
-            children: names
-                .iter()
-                .map(|name| (name.clone(), leaf.clone()))
-                .collect(),
-            ..NodeSpec::default()
-        },
-    };
+    let add = add_siblings(&nested, &names, &leaf);
     tree.apply(0, &add).unwrap();
     assert_eq!(tree.child_names(&nested).unwrap(), names);
     // Parent creation, type and empty order, then child creation, order
@@ -651,5 +655,169 @@ fn a_copy_into_its_own_subtree_is_refused() {
                 if details.starts_with("java.lang.StackOverflowError")
         ),
         "{problem}"
+    );
+}
+
+#[test]
+fn order_before_can_restore_the_base_and_change_it_again_after_observation() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .child("c", Node::typed("nt:folder"))
+        .ordered();
+    let (store, head) = store(&standard_types(), vec![("content", parent)]);
+    let operations = operations(&[
+        r#"{"op":"order-before","path":"/content/c","before":"a"}"#,
+        r#"{"op":"order-before","path":"/content/a","before":"c"}"#,
+        r#"{"op":"order-before","path":"/content/b","before":"c"}"#,
+        r#"{"op":"order-before","path":"/content/b","before":"a"}"#,
+        r#"{"op":"order-before","path":"/content/b","before":null}"#,
+        r#"{"op":"order-before","path":"/content/c","before":null}"#,
+        r#"{"op":"order-before","path":"/content/c","before":"c"}"#,
+    ]);
+    let expected = [
+        ["c", "a", "b"],
+        ["a", "c", "b"],
+        ["a", "b", "c"],
+        ["b", "a", "c"],
+        ["a", "c", "b"],
+        ["a", "b", "c"],
+        ["a", "b", "c"],
+    ];
+    let mut tree = EditTree::new(&store, head).unwrap();
+    let path = ContentPath::parse("/content").unwrap();
+    for (index, (operation, names)) in operations.iter().zip(expected).enumerate() {
+        tree.apply(index, operation).unwrap();
+        assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), names);
+        assert_eq!(tree.is_unchanged(), names == ["a", "b", "c"]);
+    }
+    assert_eq!(tree.session.update_count(), 6);
+}
+
+#[test]
+fn listed_moves_keep_duplicates_until_null_rebuilds_with_hidden_and_unlisted_children() {
+    let parent = Node::typed("nt:unstructured")
+        .child("a", Node::typed("nt:folder"))
+        .child("b", Node::typed("nt:folder"))
+        .child("c", Node::typed("nt:folder"))
+        .child(":hidden", Node::typed("nt:folder"))
+        .names(":childOrder", &["stale", "a", "b", "b"]);
+    let (mut store, head) = store(&standard_types(), vec![("content", parent)]);
+    let lines = [
+        r#"{"op":"order-before","path":"/content/a","before":"b"}"#,
+        r#"{"op":"order-before","path":"/content/c","before":"a"}"#,
+        r#"{"op":"order-before","path":"/content/b","before":null}"#,
+        r#"{"op":"order-before","path":"/content/c","before":null}"#,
+        r#"{"op":"order-before","path":"/content/b","before":"a"}"#,
+    ];
+    let written = apply(&mut store, head, &lines[..2]).unwrap().unwrap();
+    assert_eq!(
+        order(&store, written.head, "/content").unwrap(),
+        ["stale", "c", "a", "b", "c", "a", "b"]
+    );
+    let written = apply(&mut store, head, &lines).unwrap().unwrap();
+    assert_eq!(
+        order(&store, written.head, "/content").unwrap(),
+        ["b", "a", ":hidden", "c"]
+    );
+}
+
+#[test]
+fn listed_moves_include_unlisted_sources_and_survive_interleaved_removals_and_additions() {
+    let (store, head) = applied(&[
+        r#"{"op":"order-before","path":"/content/unlisted/q","before":"p"}"#,
+        r#"{"op":"order-before","path":"/content/unlisted/r","before":"q"}"#,
+        r#"{"op":"remove-node","path":"/content/unlisted/q"}"#,
+        r#"{"op":"order-before","path":"/content/unlisted/p","before":"r"}"#,
+        r#"{"op":"add-node","path":"/content/unlisted/q","primaryType":"nt:folder"}"#,
+        r#"{"op":"order-before","path":"/content/unlisted/q","before":"r"}"#,
+    ]);
+    assert_eq!(
+        order(&store, head, "/content/unlisted").unwrap(),
+        ["p", "q", "r"]
+    );
+}
+
+fn reverse_moves(path: &ContentPath, names: &[String], before: Option<&str>) -> Vec<Operation> {
+    names[1..]
+        .iter()
+        .rev()
+        .map(|name| Operation::OrderBefore {
+            path: path.child(name).unwrap(),
+            before: before.map(str::to_owned),
+        })
+        .collect()
+}
+
+fn reads_for_reverse_moves(width: usize, before: Option<&str>) -> usize {
+    let mut parent = Node::typed("nt:unstructured");
+    let path = ContentPath::parse("/content").unwrap();
+    let mut names: Vec<_> = (0..width).map(|index| format!("n{index}")).collect();
+    for name in &names {
+        parent = parent.child(name, Node::typed("nt:folder"));
+    }
+    let (store, head) = store(&standard_types(), vec![("content", parent.ordered())]);
+    let provider = CountingSegmentProvider::new(&store);
+    let moves = reverse_moves(&path, &names, before);
+    let tree = EditTree::resolve(&provider, head, &moves).unwrap();
+    if before.is_some() {
+        names.reverse();
+    } else {
+        names[1..].reverse();
+    }
+    assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), names);
+    store
+        .segments
+        .keys()
+        .map(|key| provider.segment_reads_for(*key))
+        .sum()
+}
+
+#[test]
+fn order_before_batches_do_not_reread_the_order_or_child_map_per_move() {
+    for before in [Some("n0"), None] {
+        let small = reads_for_reverse_moves(128, before);
+        let large = reads_for_reverse_moves(512, before);
+        // Extra child-map levels are allowed, a quadratic scan would grow 16x.
+        assert!(
+            large < small * 6,
+            "{before:?}: {small} versus {large} reads"
+        );
+    }
+}
+
+#[test]
+fn reverse_moves_of_new_siblings_keep_their_order_across_a_root_flush() {
+    // Three writes for the parent and each child, then one per move.
+    // The first update.limit flush falls in the middle of the null moves.
+    const WIDTH: u32 = 3_000;
+    let (store, head) = content();
+    let mut tree = EditTree::new(&store, head).unwrap();
+    let path = ContentPath::parse("/content/new").unwrap();
+    let names: Vec<_> = (0..WIDTH).map(|index| format!("n{index}")).collect();
+    let leaf = NodeSpec {
+        primary_type: Some("nt:folder".to_owned()),
+        ..NodeSpec::default()
+    };
+    tree.apply(0, &add_siblings(&path, &names, &leaf)).unwrap();
+
+    let mut operation = 0;
+    for before in [None, Some("n0")] {
+        for movement in reverse_moves(&path, &names, before) {
+            operation += 1;
+            tree.apply(operation, &movement).unwrap();
+        }
+        let mut expected = names.clone();
+        if before.is_none() {
+            expected[1..].reverse();
+        } else {
+            expected.reverse();
+        }
+        assert_eq!(tree.child_order_at(&path).unwrap().unwrap(), expected);
+    }
+    assert_eq!(tree.session.flushes(), 1);
+    assert_eq!(
+        tree.session.update_count(),
+        5 * WIDTH - super::session_builder::UPDATE_LIMIT
     );
 }

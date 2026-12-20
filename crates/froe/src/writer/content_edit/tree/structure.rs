@@ -35,7 +35,7 @@ use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::content_edit::snapshot::typed_property;
 
-use super::child_order::{append_to_child_order, ordered_child_names};
+use super::child_order::{append_to_child_order, ordered_child_names, set_child_order};
 use super::session::{
     Session, Supplied, add_mixin, autocreate, child_type, effective_types_of, place_child,
 };
@@ -331,38 +331,43 @@ impl EditTree<'_> {
         name: &str,
         before: Option<&str>,
     ) -> EditResult<()> {
+        if self
+            .existing_node_mut(parent_path)?
+            .try_reorder(name, before)
+        {
+            self.session.update(parent_path);
+            return Ok(());
+        }
+
         let listed = self.child_order_at(parent_path)?.unwrap_or_default();
-        let mut names = Vec::new();
+        let rebuild = before.is_none_or(|target| !listed.iter().any(|child| child == target));
+        let children = if rebuild {
+            ordered_child_names(&listed, self.builder_child_names(parent_path)?)
+        } else {
+            listed
+        };
+        let mut names = Vec::with_capacity(children.len());
         let mut found = false;
-        for listed_name in &listed {
-            if Some(listed_name.as_str()) == before {
+        for child in children {
+            if Some(child.as_str()) == before {
                 names.push(name.to_owned());
                 found = true;
             }
-            if listed_name != name {
-                names.push(listed_name.clone());
-            }
-        }
-        if !found {
-            names.clear();
-            for child in self.child_names(parent_path)? {
-                if Some(child.as_str()) == before {
-                    names.push(name.to_owned());
-                    found = true;
-                }
-                if child != name {
-                    names.push(child);
-                }
+            if child != name {
+                names.push(child);
             }
         }
         if before.is_none() {
             names.push(name.to_owned());
-            found = true;
-        }
-        if !found {
+        } else if !found {
             return Err(not_found(parent_path));
         }
-        self.write_child_order(parent_path, names)
+        self.session.update(parent_path);
+        let provider = self.provider;
+        let parent = self.existing_node_mut(parent_path)?;
+        set_child_order(provider, parent, names)?;
+        parent.children.order_complete = rebuild;
+        Ok(())
     }
 
     /// `WorkspaceDelegate.copy`: from the segment's base, which is the

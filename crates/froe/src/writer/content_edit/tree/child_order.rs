@@ -22,18 +22,27 @@ use crate::hashing::{compare_utf16_strings, map_entry_hash};
 use crate::writer::content_edit::model::{BinarySource, ContentPath, TypedProperty, TypedValue};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 
+use super::order_sequence::OrderSequence;
 use super::session_builder::SessionBuilder;
 use super::{
-    CHILD_ORDER, EditTree, EditedNode, NodeView, edited_property, names_property,
-    present_child_names, set_property,
+    CHILD_ORDER, EditTree, EditedNode, NodeView, edited_property, present_child_names, set_property,
 };
+
+/// A multi-valued NAME property.
+pub(crate) fn names_property(names: Vec<String>) -> TypedProperty {
+    TypedProperty::multiple(
+        PropertyType::Name,
+        names.into_iter().map(TypedValue::Name).collect(),
+    )
+    .unwrap_or_else(|_| unreachable!("every value is a NAME"))
+}
 
 /// The names of a `:childOrder` as `NodeState.getNames` and
 /// `AbstractTree.getChildNames` read it: a `NAMES` property's values;
 /// any other type lists nothing — the node still has orderable children
 /// (`hasOrderableChildren` asks only whether the property exists), so its
 /// child order is the builder's.
-fn listed_names(property: &TypedProperty) -> impl Iterator<Item = &str> {
+pub(super) fn listed_names(property: &TypedProperty) -> impl Iterator<Item = &str> {
     let values = if property.is_multiple() && property.property_type() == PropertyType::Name {
         property.values()
     } else {
@@ -128,7 +137,7 @@ pub(crate) fn child_order(
     }
 }
 
-fn set_child_order(
+pub(super) fn set_child_order(
     provider: &dyn SegmentProvider,
     node: &mut EditedNode,
     names: Vec<String>,
@@ -156,13 +165,21 @@ pub(crate) fn remove_from_child_order(
     Ok(())
 }
 
-/// Live names in a NAMES order. `AbstractMutableTree.remove` drops every
+/// Per-parent index for the pending NAMES property. Only a list with
+/// repeated names needs the literal Oak loop for `orderBefore`.
+#[derive(Clone, Debug)]
+pub(crate) enum ChildOrderIndex {
+    Distinct(OrderSequence),
+    Repeated(RepeatedOrder),
+}
+
+/// Live names in a repeated NAMES order. `AbstractMutableTree.remove` drops every
 /// occurrence of a name, so consecutive removals can update just the
 /// counts and filter the vector once when the order is read or written.
 /// Even an unchanged order is indexed after a write: all the removed
 /// children could be unlisted (`write-content-edits.md` §5.4).
 #[derive(Clone, Debug)]
-pub(crate) struct ChildOrderIndex {
+pub(crate) struct RepeatedOrder {
     occurrences: HashMap<String, usize>,
     live_len: usize,
     base_len: Option<usize>,
@@ -186,22 +203,45 @@ impl ChildOrderIndex {
         if order.values().is_empty() && base.is_none() {
             return None;
         }
+        if let Some(sequence) = OrderSequence::new(order, base) {
+            return Some(Box::new(Self::Distinct(sequence)));
+        }
         let mut occurrences = HashMap::new();
         for name in listed_names(order) {
             *occurrences.entry(name.to_owned()).or_default() += 1;
         }
-        Some(Box::new(Self {
+        Some(Box::new(Self::Repeated(RepeatedOrder {
             occurrences,
             live_len: order.values().len(),
             base_len: base.map(|property| property.values().len()),
-        }))
+        })))
     }
 
-    /// The first change to a stored order needs an overlay entry. A change
-    /// back to the base length needs a full comparison to possibly clear it.
+    /// Keep the overlay entry exactly while there is a difference. Its
+    /// value is supplied by `effective_property` at read and write time.
+    fn record_change(parent: &mut EditedNode, matches_base: bool) {
+        if matches_base {
+            parent.properties.remove(CHILD_ORDER);
+        } else if !parent.properties.contains_key(CHILD_ORDER) {
+            parent
+                .properties
+                .insert(CHILD_ORDER.to_owned(), Some(names_property(Vec::new())));
+        }
+    }
+
+    /// Repeated names use the original list and a count per name. The
+    /// first change to a stored list needs an overlay entry and a change
+    /// back to the base length needs a full comparison to clear it.
     fn try_remove(parent: &mut EditedNode, name: &str) -> bool {
-        let Some(index) = &mut parent.child_order_index else {
-            return false;
+        let index = match parent.child_order_index.as_deref_mut() {
+            None => return false,
+            Some(Self::Distinct(sequence)) => {
+                sequence.remove(name);
+                let matches_base = sequence.matches_base();
+                Self::record_change(parent, matches_base);
+                return true;
+            }
+            Some(Self::Repeated(index)) => index,
         };
         let Some(count) = index.occurrences.get_mut(name) else {
             return true;
@@ -216,11 +256,18 @@ impl ChildOrderIndex {
         true
     }
 
-    /// Fall back to a full rewrite for moves and when an append could
-    /// restore the original property (and thus remove the overlay entry).
+    /// In a list with duplicates, an append of an existing name must
+    /// drop every old occurrence, as in `AbstractMutableTree.addChild`.
     fn try_append(parent: &mut EditedNode, name: &str) -> bool {
-        let Some(index) = &mut parent.child_order_index else {
-            return false;
+        let index = match parent.child_order_index.as_deref_mut() {
+            None => return false,
+            Some(Self::Distinct(sequence)) => {
+                sequence.move_before(name, None);
+                let matches_base = sequence.matches_base();
+                Self::record_change(parent, matches_base);
+                return true;
+            }
+            Some(Self::Repeated(index)) => index,
         };
         let Some(Some(order)) = parent.properties.get_mut(CHILD_ORDER) else {
             return false;
@@ -239,22 +286,47 @@ impl ChildOrderIndex {
 }
 
 impl EditedNode {
-    /// Applies pending child-order removals both to in-session reads and
+    /// A null target uses `getChildNames()`, which equals the listed order
+    /// after a complete rebuild until the child set changes (§4.1).
+    pub(super) fn try_reorder(&mut self, name: &str, before: Option<&str>) -> bool {
+        let Some(ChildOrderIndex::Distinct(sequence)) = self.child_order_index.as_deref_mut()
+        else {
+            return false;
+        };
+        if before.is_none() && !self.children.order_complete {
+            return false;
+        }
+        if !sequence.move_before(name, before) {
+            return false;
+        }
+        let matches_base = sequence.matches_base();
+        ChildOrderIndex::record_change(self, matches_base);
+        true
+    }
+
+    /// Applies pending child-order edits both to in-session reads and
     /// to the values passed to the record writer.
     pub(super) fn effective_property<'a>(
         &self,
         name: &str,
         property: &'a TypedProperty,
     ) -> Cow<'a, TypedProperty> {
-        if name == CHILD_ORDER
-            && let Some(index) = &self.child_order_index
-            && index.live_len != property.values().len()
-        {
-            let names = listed_names(property)
-                .filter(|listed| index.occurrences.get(*listed) != Some(&0))
-                .map(str::to_owned)
-                .collect();
-            return Cow::Owned(names_property(names));
+        if name == CHILD_ORDER {
+            match self.child_order_index.as_deref() {
+                Some(ChildOrderIndex::Distinct(sequence)) => {
+                    return Cow::Owned(names_property(sequence.names()));
+                }
+                Some(ChildOrderIndex::Repeated(index))
+                    if index.live_len != property.values().len() =>
+                {
+                    let names = listed_names(property)
+                        .filter(|listed| index.occurrences.get(*listed) != Some(&0))
+                        .map(str::to_owned)
+                        .collect();
+                    return Cow::Owned(names_property(names));
+                }
+                _ => {}
+            }
         }
         Cow::Borrowed(property)
     }
@@ -436,20 +508,6 @@ impl EditTree<'_> {
             return Ok(());
         }
         let names = self.child_names(path)?;
-        self.session.update(path);
-        let provider = self.provider;
-        let node = self.existing_node_mut(path)?;
-        set_child_order(provider, node, names)?;
-        Ok(())
-    }
-
-    /// `AbstractMutableTree.orderBefore`'s write: the parent's new
-    /// `:childOrder`.
-    pub(crate) fn write_child_order(
-        &mut self,
-        path: &ContentPath,
-        names: Vec<String>,
-    ) -> EditResult<()> {
         self.session.update(path);
         let provider = self.provider;
         let node = self.existing_node_mut(path)?;
