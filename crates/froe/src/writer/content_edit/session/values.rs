@@ -19,6 +19,7 @@
 //! other reports name — so a log reads back as a pin, and a pin taken from
 //! Oak's store fits.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use crate::error::Result;
@@ -30,7 +31,7 @@ use crate::writer::content_edit::tree::{BinaryFiles, DataStore};
 pub const DEFAULT_USER: &str = "admin";
 
 /// What a generated value is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum GeneratedKind {
     /// A random `jcr:uuid`, autocreated or given to a copied node.
     Identifier,
@@ -166,14 +167,31 @@ fn stored_path(path: &ContentPath) -> ContentPath {
     }
 }
 
+/// Node names are drawn before their paths exist, and one counter seed
+/// serves the batch. Only the other kinds match by stored path and property.
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum PinKey {
+    Item(GeneratedKind, ContentPath, String),
+    NodeName,
+    CounterSeed,
+}
+
+/// Immutable across trial runs. Each run advances its own cursor, while
+/// input positions preserve the first-unused diagnostic across queues.
+#[derive(Debug)]
+struct PinQueue {
+    cursor_index: usize,
+    entries: Vec<(usize, GeneratedValue)>,
+}
+
 /// Generated values a replay pins: each is used, in order, by the first
 /// draw of its kind for its path and property, instead of a fresh draw.
 /// Shared by every clone of a [`SessionValues`], so a value is used once
 /// however many commits of the batch draw.
 #[derive(Clone, Debug, Default)]
 struct Pins {
-    /// Each pinned value, and whether a draw has used it.
-    entries: Vec<(GeneratedValue, bool)>,
+    queues: Arc<HashMap<PinKey, PinQueue>>,
+    cursors: Vec<usize>,
     /// The first pinned value that did not fit where it was used.
     conflict: Option<(String, String)>,
     /// The first draw without a pin. Partial overrides permit these,
@@ -189,26 +207,44 @@ struct Pins {
 }
 
 impl Pins {
-    /// The first unused pin for `property` of `path`, marked used.
-    fn take(&mut self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
-        let (value, used) = self.entries.iter_mut().find(|(value, used)| {
-            !*used
-                && value.kind == kind
-                && value.property == property
-                && value.path == stored_path(path)
-        })?;
-        *used = true;
-        Some(value.value.clone())
+    /// One pass over the log, then one hash lookup per draw. For fixed
+    /// key and value sizes, replay takes expected linear time and space.
+    fn new(pinned: &[GeneratedValue]) -> Self {
+        let mut queues = HashMap::new();
+        for (position, value) in pinned.iter().enumerate() {
+            let key = match value.kind {
+                GeneratedKind::NodeName => PinKey::NodeName,
+                GeneratedKind::CounterSeed => PinKey::CounterSeed,
+                kind => PinKey::Item(kind, value.path.clone(), value.property.clone()),
+            };
+            let cursor_index = queues.len();
+            let queue = queues.entry(key).or_insert_with(|| PinQueue {
+                cursor_index,
+                entries: Vec::with_capacity(1),
+            });
+            queue.entries.push((position, value.clone()));
+        }
+        Self {
+            cursors: vec![0; queues.len()],
+            queues: Arc::new(queues),
+            ..Self::default()
+        }
     }
 
-    /// The first unused pin of `kind`, marked used.
-    fn take_kind(&mut self, kind: GeneratedKind) -> Option<GeneratedValue> {
-        let (value, used) = self
-            .entries
-            .iter_mut()
-            .find(|(value, used)| !*used && value.kind == kind)?;
-        *used = true;
-        Some(value.clone())
+    fn take(&mut self, key: &PinKey) -> Option<&GeneratedValue> {
+        let queue = self.queues.get(key)?;
+        let cursor = &mut self.cursors[queue.cursor_index];
+        let (_, value) = queue.entries.get(*cursor)?;
+        *cursor += 1;
+        Some(value)
+    }
+
+    fn first_unused(&self) -> Option<&GeneratedValue> {
+        self.queues
+            .values()
+            .filter_map(|queue| queue.entries.get(self.cursors[queue.cursor_index]))
+            .min_by_key(|(position, _)| *position)
+            .map(|(_, value)| value)
     }
 
     /// Records the first pin that did not fit.
@@ -312,10 +348,7 @@ impl SessionValues {
     /// instead of fresh values wherever the batch generates the same
     /// value again.
     pub(crate) fn with_pins(mut self, pinned: &[GeneratedValue]) -> Self {
-        self.pins = Arc::new(Mutex::new(Pins {
-            entries: pinned.iter().map(|value| (value.clone(), false)).collect(),
-            ..Pins::default()
-        }));
+        self.pins = Arc::new(Mutex::new(Pins::new(pinned)));
         self
     }
 
@@ -338,11 +371,14 @@ impl SessionValues {
 
     fn pinned(&self, path: &ContentPath, property: &str, kind: GeneratedKind) -> Option<String> {
         let mut pins = self.lock_pins();
-        let value = pins.take(path, property, kind);
-        if value.is_none() {
-            pins.missing(path, property, kind);
+        if !pins.queues.is_empty()
+            && let Some(pin) =
+                pins.take(&PinKey::Item(kind, stored_path(path), property.to_owned()))
+        {
+            return Some(pin.value.clone());
         }
-        value
+        pins.missing(path, property, kind);
+        None
     }
 
     fn conflict(&self, path: &ContentPath, details: String) {
@@ -359,7 +395,7 @@ impl SessionValues {
                 details: details.clone(),
             }));
         }
-        if let Some((value, _)) = pins.entries.iter().find(|(_, used)| !*used) {
+        if let Some(value) = pins.first_unused() {
             return Err(EditError::refused(EditProblem::PinnedValue {
                 path: value.path.as_str().to_owned(),
                 details: format!(
@@ -573,8 +609,8 @@ impl SessionValues {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if pins.counters.is_none() {
             let pinned = pins
-                .take_kind(GeneratedKind::CounterSeed)
-                .map(|pinned| (pinned.value.parse::<i64>(), pinned.value));
+                .take(&PinKey::CounterSeed)
+                .map(|pinned| (pinned.value.parse::<i64>(), pinned.value.clone()));
             let seed = match pinned {
                 Some((Ok(seed), _)) => seed,
                 Some((Err(_), text)) => {
@@ -673,8 +709,8 @@ impl SessionValues {
     /// it is ([`Self::node_name`]).
     pub(crate) fn pinned_node_name(&mut self) -> Option<(String, ContentPath)> {
         self.lock_pins()
-            .take_kind(GeneratedKind::NodeName)
-            .map(|pinned| (pinned.value, pinned.path))
+            .take(&PinKey::NodeName)
+            .map(|pinned| (pinned.value.clone(), pinned.path.clone()))
     }
 
     /// Records the node name of the authorizable created at `path`;
@@ -802,7 +838,97 @@ pub(crate) fn fresh_uuid() -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_now, parse_time_zone};
+    use super::{
+        Arc, ContentPath, EditError, EditProblem, GeneratedKind, GeneratedValue, SessionValues,
+        parse_now, parse_time_zone,
+    };
+
+    fn pin(path: &str, property: &str, kind: GeneratedKind, value: &str) -> GeneratedValue {
+        GeneratedValue {
+            path: ContentPath::parse(path).unwrap(),
+            property: property.to_owned(),
+            kind,
+            value: value.to_owned(),
+        }
+    }
+
+    #[test]
+    fn duplicate_pins_follow_draw_order_across_commits_but_not_trials() {
+        let log = [
+            pin("/?", "owner", GeneratedKind::User, "first"),
+            pin("/?", "other", GeneratedKind::User, "another"),
+            pin("/?", "owner", GeneratedKind::Counter, "42"),
+            pin("/?", "owner", GeneratedKind::User, "second"),
+        ];
+        let path = ContentPath::root().stored_child(&crate::java_name::name_of_units(&[0xd800]));
+        let mut session = SessionValues::default().with_pins(&log);
+        assert_eq!(session.user(&path, "owner"), "first");
+        let mut trial = session.forked();
+        assert_eq!(trial.user(&path, "owner"), "second");
+        let mut commit = session.sharing();
+        assert_eq!(commit.user(&path, "owner"), "second");
+        commit.counter(&path, "owner", 42);
+        assert_eq!(commit.user(&path, "other"), "another");
+        session.check_pins().unwrap();
+        session.check_replay().unwrap();
+    }
+
+    #[test]
+    fn node_names_follow_log_order_and_unused_errors_cross_queue_boundaries() {
+        let log = [
+            pin("/z", "", GeneratedKind::NodeName, "z"),
+            pin("/b", "owner", GeneratedKind::User, "editor"),
+            pin("/a", "", GeneratedKind::NodeName, "a"),
+        ];
+        let mut session = SessionValues::default().with_pins(&log);
+        for index in [0, 2] {
+            let (name, path) = session.pinned_node_name().unwrap();
+            assert_eq!(name, log[index].value);
+            session.node_name(&path, &name, Some(&path));
+            let Err(EditError::Refused {
+                problem: EditProblem::PinnedValue { path, .. },
+                ..
+            }) = session.check_pins()
+            else {
+                panic!("unused user pin was accepted");
+            };
+            assert_eq!(path, "/b");
+        }
+        assert!(session.pinned_node_name().is_none());
+    }
+
+    #[test]
+    fn a_large_reverse_replay_advances_one_cursor_per_key_and_shares_the_index() {
+        let log: Vec<_> = (0..16_384)
+            .map(|index| {
+                pin(
+                    &format!("/n{index}"),
+                    "owner",
+                    GeneratedKind::User,
+                    &index.to_string(),
+                )
+            })
+            .collect();
+        let session = SessionValues::default().with_pins(&log);
+        let mut trial = session.forked();
+        for value in log.iter().rev() {
+            assert_eq!(trial.user(&value.path, "owner"), value.value);
+        }
+        trial.check_pins().unwrap();
+        trial.check_replay().unwrap();
+        let queues = Arc::clone(&session.lock_pins().queues);
+        assert!(
+            session
+                .lock_pins()
+                .cursors
+                .iter()
+                .all(|&cursor| cursor == 0)
+        );
+        let used = trial.lock_pins();
+        assert!(Arc::ptr_eq(&queues, &used.queues));
+        assert_eq!(used.cursors.len(), log.len());
+        assert!(used.cursors.iter().all(|&cursor| cursor == 1));
+    }
 
     #[test]
     fn now_must_be_written_back_unchanged() {
