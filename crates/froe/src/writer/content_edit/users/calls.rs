@@ -264,6 +264,7 @@ fn set_property(
     relative_path: &str,
     property: &TypedProperty,
 ) -> EditResult<()> {
+    tree.check_binaries(property)?;
     let authorizable = resolve(tree, id)?;
     let Location {
         parents,

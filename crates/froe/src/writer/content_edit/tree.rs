@@ -52,15 +52,14 @@ mod structure_tests;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
-use crate::content::value::BinaryValue;
 use crate::error::{Error, Result};
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{
-    BinarySource, Condition, ContentPath, NodeSpec, Operation, TypedProperty, TypedValue,
+    Condition, ContentPath, NodeSpec, Operation, TypedProperty, TypedValue,
 };
 use crate::writer::content_edit::node_types::NodeTypeRegistry;
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
@@ -68,7 +67,9 @@ use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues
 use crate::writer::content_edit::snapshot::typed_property;
 use crate::writer::content_edit::version::CheckedInPolicy;
 
-pub(crate) use binary::{BinaryFiles, create_binaries, uses_external_blob_store};
+pub(crate) use binary::{
+    BinaryFiles, create_binaries, create_default_binaries, uses_external_blob_store,
+};
 pub(crate) use blob_id_tracker::track_blob_identifiers;
 pub(crate) use child_order::{
     append_to_child_order_of_root_write, names_property, ordered_children,
@@ -200,6 +201,12 @@ pub(crate) struct EditedNode {
     pub(crate) mixins: Option<Option<Vec<String>>>,
     /// Property changes: `Some` sets, `None` removes a base property.
     pub(crate) properties: BTreeMap<String, Option<TypedProperty>>,
+    /// Properties converted to new BINARY content, first externalized at save.
+    #[expect(
+        clippy::box_collection,
+        reason = "only converting nodes need a set; keep one pointer on other overlay nodes"
+    )]
+    pub(crate) converted_binaries: Option<Box<BTreeSet<String>>>,
     /// Live names for `:childOrder`. Read changes through `effective_property`.
     pub(crate) child_order_index: Option<Box<child_order::ChildOrderIndex>>,
     /// Children the batch entered, added or removed.
@@ -262,7 +269,6 @@ pub struct EditTree<'provider> {
     head: RecordIdentifier,
     root: EditedNode,
     registry: NodeTypeRegistry<'provider>,
-    new_binaries_refused: bool,
     /// The head the whole batch was resolved against, which `test-head`
     /// names; `head` is this segment's base.
     batch_head: RecordIdentifier,
@@ -306,7 +312,6 @@ impl<'provider> EditTree<'provider> {
             head,
             registry: NodeTypeRegistry::new(&root)?,
             root: EditedNode::stored(root.record_identifier()),
-            new_binaries_refused: false,
             batch_head: head,
             session: SessionBuilder::default(),
             values: SessionValues::default(),
@@ -318,7 +323,10 @@ impl<'provider> EditTree<'provider> {
     }
 
     /// Gives the session the user id and clock the batch runs with.
-    pub(crate) fn set_session_values(&mut self, values: SessionValues) {
+    pub(crate) fn set_session_values(&mut self, mut values: SessionValues) {
+        if self.values.external_blob_store_unnamed() {
+            values.refuse_new_binaries();
+        }
         self.session.binary_files = values.binary_files.clone();
         self.values = values;
     }
@@ -471,34 +479,9 @@ impl<'provider> EditTree<'provider> {
         }
     }
 
-    /// Refuses a `{"record":…}` binary that is not an inline binary of the
-    /// stated length here: writing an identifier the store cannot resolve
-    /// would publish a dangling reference.
-    fn check_binaries(&self, property: &TypedProperty) -> EditResult<()> {
-        for value in property.values() {
-            let TypedValue::Binary(BinarySource::Preserved { record, length }) = value else {
-                continue;
-            };
-            let found = match crate::content::value::read_binary_value(self.provider, *record) {
-                Ok(BinaryValue::Inline { length: stored, .. }) if stored == *length => continue,
-                Ok(BinaryValue::Inline { length: stored, .. }) => {
-                    format!("an inline binary of {stored} bytes")
-                }
-                Ok(BinaryValue::External { .. }) => "an external binary reference".to_owned(),
-                Err(error) => format!("unreadable: {error}"),
-            };
-            return Err(EditError::refused(EditProblem::BinaryRecordMismatch {
-                record: *record,
-                found,
-            }));
-        }
-        Ok(())
-    }
-
     fn check_spec_binaries(&self, spec: &NodeSpec) -> EditResult<()> {
         for (_, property) in &spec.properties {
             self.check_binaries(property)?;
-            self.check_new_binaries(property)?;
         }
         for (_, child) in &spec.children {
             self.check_spec_binaries(child)?;
@@ -851,6 +834,12 @@ pub(crate) fn set_property(
         Some(change) => change.is_some(),
         None => base.is_some(),
     };
+    if let Some(converted) = &mut node.converted_binaries {
+        converted.remove(name);
+        if converted.is_empty() {
+            node.converted_binaries = None;
+        }
+    }
     if base == value {
         node.properties.remove(name);
     } else {

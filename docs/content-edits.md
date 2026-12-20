@@ -653,6 +653,16 @@ binaries in segments, which Oak reads equally
 ([`write-registration-and-blobs.md`](analysis/write-registration-and-blobs.md)
 §6).
 
+The same validation applies to binary properties on users and groups
+and to binary defaults in node type templates. A file must be a regular
+file, and a preserved record must resolve to an inline binary of the
+declared length. Data-store IDs for explicit file and base64 inputs enter
+the creation log in call order, including repeated values and values
+removed before save. When a property
+definition converts text into binary content, or a CND declaration supplies
+a binary default as text, only values written at save create records.
+Both paths follow the same storage policy and feed the same tracker.
+
 With `--data-store`, as Oak's segment writer and data store blob store do:
 a binary under 16 512 bytes stays in a segment; one up to the minimum
 record length gets an in-memory `0x…` id and no file; a larger one is

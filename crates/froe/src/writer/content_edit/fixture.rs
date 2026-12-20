@@ -6,6 +6,8 @@ use crate::content::node::NodeState;
 use crate::content::property::PropertyType;
 use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::{ContentPath, Operation, save_segments};
+use crate::writer::content_edit::pipeline::{NewBinaries, StagedBatch, StagedSegments, stage};
+use crate::writer::content_edit::session::values::SessionValues;
 use crate::writer::content_edit::snapshot::node_at;
 use crate::writer::content_edit::tree::{EditTree, WrittenContent};
 use crate::writer::content_edit::{EditResult, parse_operation};
@@ -868,4 +870,22 @@ fn the_standard_registry_lists_primary_subtypes() {
     assert_eq!(subtypes("rep:Authorizable"), vec!["rep:User"]);
     assert_eq!(subtypes("nt:unstructured"), Vec::<&str>::new());
     assert_eq!(subtypes("mix:referenceable"), Vec::<&str>::new());
+}
+
+/// Run binary input cases with the same staging pipeline as the edit command.
+pub(crate) fn stage_with_binaries(
+    segments: &StagedSegments<'_>,
+    head: RecordIdentifier,
+    operations: &[Operation],
+    new_binaries: NewBinaries<'_>,
+) -> EditResult<StagedBatch> {
+    stage(
+        segments,
+        head,
+        operations,
+        new_binaries,
+        &SessionValues::default(),
+        false,
+        &mut || Ok(RecordWriter::new(segments.sink(), GENERATION)),
+    )
 }

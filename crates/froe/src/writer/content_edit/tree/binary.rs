@@ -18,12 +18,15 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::checksum::Crc32;
+use crate::content::value::BinaryValue;
 use crate::error::Result;
 use crate::segment::record::RecordIdentifier;
 use crate::sha256::Sha256;
 use crate::tar_archive::TarArchiveReader;
-use crate::writer::content_edit::model::{BinarySource, TypedProperty, TypedValue};
-use crate::writer::content_edit::problem::{EditError, EditResult};
+use crate::writer::content_edit::model::{
+    BinarySource, NodeTypeSource, NodeTypeTemplate, TypedProperty, TypedValue,
+};
+use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::record_writer::{MEDIUM_VALUE_LIMIT, RecordWriter, SegmentSink};
 
 use super::EditTree;
@@ -212,11 +215,47 @@ pub(super) fn write_binary_value<Sink: SegmentSink>(
     })
 }
 
+/// Collects the data-store ids for the binary values of one JCR property.
+fn create_property_binaries(
+    property: &TypedProperty,
+    data_store: &DataStore,
+    files: &BinaryFiles,
+    ids: &mut Vec<String>,
+) -> Result<()> {
+    for value in property.values() {
+        let TypedValue::Binary(source) = value else {
+            continue;
+        };
+        let identifier = match source {
+            BinarySource::Inline(bytes) => create_binary(bytes.as_slice(), data_store)?,
+            BinarySource::File(path) => create_binary(files.open(path)?, data_store)?,
+            BinarySource::Preserved { .. } | BinarySource::External { .. } => None,
+        };
+        ids.extend(identifier);
+    }
+    Ok(())
+}
+
+/// Template builders create their binary default values in declaration order.
+pub(crate) fn create_default_binaries(
+    templates: &[NodeTypeTemplate],
+    store: &DataStore,
+    files: &BinaryFiles,
+    ids: &mut Vec<String>,
+) -> Result<()> {
+    for property in templates.iter().flat_map(|template| &template.properties) {
+        if let Some(values) = &property.default_values {
+            create_property_binaries(values, store, files, ids)?;
+        }
+    }
+    Ok(())
+}
+
 /// The data-store ids `ValueFactory.createBinary` gives the new binary
 /// values `operation` sets, in the order the JCR calls that stand for it
-/// create them (`write-registration-and-blobs.md` §6.5): a `set`'s values
-/// in order; an `add-node`'s properties in order, then its children's,
-/// depth first. A binary of at least 16 512 bytes is written to
+/// create them (`write-registration-and-blobs.md` §6.5): property values
+/// in order, new nodes depth first and template defaults in declaration
+/// order. A binary of at least 16 512 bytes is written to
 /// `data_store` there and then — `SegmentWriter.writeStream` hands it to
 /// the blob store — whether or not the value is still in the tree when the
 /// session saves; a shorter one stays in a segment and has no id.
@@ -225,27 +264,7 @@ pub(crate) fn create_binaries(
     data_store: &DataStore,
     files: &BinaryFiles,
 ) -> Result<Vec<String>> {
-    use crate::writer::content_edit::model::{NodeSpec, Operation};
-
-    fn property_ids(
-        property: &TypedProperty,
-        data_store: &DataStore,
-        files: &BinaryFiles,
-        ids: &mut Vec<String>,
-    ) -> Result<()> {
-        for value in property.values() {
-            let TypedValue::Binary(source) = value else {
-                continue;
-            };
-            let identifier = match source {
-                BinarySource::Inline(bytes) => create_binary(bytes.as_slice(), data_store)?,
-                BinarySource::File(path) => create_binary(files.open(path)?, data_store)?,
-                BinarySource::Preserved { .. } | BinarySource::External { .. } => None,
-            };
-            ids.extend(identifier);
-        }
-        Ok(())
-    }
+    use crate::writer::content_edit::model::{NodeSpec, Operation, UserAction};
 
     fn spec_ids(
         spec: &NodeSpec,
@@ -254,7 +273,7 @@ pub(crate) fn create_binaries(
         ids: &mut Vec<String>,
     ) -> Result<()> {
         for (_, property) in &spec.properties {
-            property_ids(property, data_store, files, ids)?;
+            create_property_binaries(property, data_store, files, ids)?;
         }
         for (_, child) in &spec.children {
             spec_ids(child, data_store, files, ids)?;
@@ -264,8 +283,17 @@ pub(crate) fn create_binaries(
 
     let mut ids = Vec::new();
     match operation {
-        Operation::Set { property, .. } => property_ids(property, data_store, files, &mut ids)?,
+        Operation::Set { property, .. }
+        | Operation::UserManagement {
+            action: UserAction::SetProperty { property, .. },
+            ..
+        } => create_property_binaries(property, data_store, files, &mut ids)?,
         Operation::AddNode { node, .. } => spec_ids(node, data_store, files, &mut ids)?,
+        Operation::RegisterNodeTypes {
+            source: NodeTypeSource::Templates { types, .. },
+        } => {
+            create_default_binaries(types, data_store, files, &mut ids)?;
+        }
         _ => {}
     }
     Ok(ids)
@@ -301,17 +329,73 @@ pub(crate) fn uses_external_blob_store(archives: &[TarArchiveReader]) -> bool {
     })
 }
 
+pub(super) fn external_store_required() -> EditError {
+    EditError::rule(
+        "R-external-blob-store",
+        "/",
+        "the store keeps binaries in an external blob store: name its FileDataStore \
+                     root with --data-store (a cloud data store, S3 or Azure, cannot be written \
+                     offline, as Oak itself cannot open it without the service); existing \
+                     binaries can be carried by record or blob identifier",
+    )
+}
+
 impl EditTree<'_> {
+    /// The newly externalized conversions in this save, in segment-write order.
+    pub(crate) fn track_converted_binaries(
+        &self,
+        binaries: &[super::WrittenBinary],
+        ids: &mut Vec<String>,
+    ) -> Result<()> {
+        for binary in binaries {
+            if let Some(id) = &binary.blob_identifier
+                && let Some(super::NodeView::Edited(node)) = self.view(&binary.path)?
+                && node
+                    .converted_binaries
+                    .as_ref()
+                    .is_some_and(|names| names.contains(&binary.property))
+            {
+                ids.push(id.clone());
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks each binary source before the property is set.
+    /// Refuses a `{"record":…}` binary that is not an inline binary of the
+    /// stated length here: writing an identifier the store cannot resolve
+    /// would publish a dangling reference.
+    pub(crate) fn check_binaries(&self, property: &TypedProperty) -> EditResult<()> {
+        for value in property.values() {
+            let TypedValue::Binary(BinarySource::Preserved { record, length }) = value else {
+                continue;
+            };
+            let found = match crate::content::value::read_binary_value(self.provider, *record) {
+                Ok(BinaryValue::Inline { length: stored, .. }) if stored == *length => continue,
+                Ok(BinaryValue::Inline { length: stored, .. }) => {
+                    format!("an inline binary of {stored} bytes")
+                }
+                Ok(BinaryValue::External { .. }) => "an external binary reference".to_owned(),
+                Err(error) => format!("unreadable: {error}"),
+            };
+            return Err(EditError::refused(EditProblem::BinaryRecordMismatch {
+                record: *record,
+                found,
+            }));
+        }
+        self.check_new_binaries(property)
+    }
+
     /// Refuses every operation that writes new binary content, for a store
     /// whose binaries live in an external blob store.
     pub fn refuse_new_binaries(&mut self) {
-        self.new_binaries_refused = true;
+        self.values.refuse_new_binaries();
     }
 
     /// The checks a new binary value needs before anything is written: the
     /// store can take new binaries (in segments, or in a named data store),
     /// and a file source is a readable regular file.
-    pub(super) fn check_new_binaries(&self, property: &TypedProperty) -> EditResult<()> {
+    fn check_new_binaries(&self, property: &TypedProperty) -> EditResult<()> {
         for value in property.values() {
             let TypedValue::Binary(source) = value else {
                 continue;
@@ -340,15 +424,8 @@ impl EditTree<'_> {
                 BinarySource::Inline(_) => true,
                 BinarySource::Preserved { .. } | BinarySource::External { .. } => false,
             };
-            if new && self.new_binaries_refused {
-                return Err(EditError::rule(
-                    "R-external-blob-store",
-                    "/",
-                    "the store keeps binaries in an external blob store: name its FileDataStore \
-                     root with --data-store (a cloud data store, S3 or Azure, cannot be written \
-                     offline, as Oak itself cannot open it without the service); existing \
-                     binaries can be carried by record or blob identifier",
-                ));
+            if new && self.values.external_blob_store_unnamed() {
+                return Err(external_store_required());
             }
         }
         Ok(())

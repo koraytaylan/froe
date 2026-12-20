@@ -9,8 +9,6 @@
 //! other commit.
 
 use crate::content::node::NodeState;
-use crate::content::provider::SegmentProvider;
-use crate::segment::record::RecordIdentifier;
 use crate::writer::content_edit::model::ContentPath;
 use crate::writer::content_edit::model::{NodeTypeSource, NodeTypeTemplate, Operation};
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
@@ -138,14 +136,10 @@ pub(crate) fn steps(operation: &Operation) -> EditResult<Vec<Step>> {
     })
 }
 
-/// An overlay over `head` carrying `step`'s API writes.
-pub(crate) fn write_step<'provider>(
-    provider: &'provider dyn SegmentProvider,
-    head: RecordIdentifier,
-    step: &Step,
-) -> EditResult<EditTree<'provider>> {
-    let root = content_root(provider, head)?;
-    let mut tree = EditTree::new(provider, head)?;
+/// Applies one registry call to its root.
+pub(crate) fn write_step(tree: &mut EditTree<'_>, step: &Step) -> EditResult<()> {
+    let provider = tree.provider();
+    let root = content_root(provider, tree.head())?;
     match step {
         Step::RegisterNamespace { prefix, uri, .. } => {
             match (
@@ -178,7 +172,7 @@ pub(crate) fn write_step<'provider>(
                 .iter()
                 .map(|template| resolve(template, &mappings))
                 .collect::<EditResult<Vec<_>>>()?;
-            write_types(&root, &mut tree, &resolved, *allow_update)?;
+            write_types(&root, tree, &resolved, *allow_update)?;
         }
         Step::RegisterCnd {
             parsed,
@@ -197,16 +191,16 @@ pub(crate) fn write_step<'provider>(
             };
             let templates =
                 templates_to_register(parsed, &mappings, &registered, *reregister_existing)?;
-            write_types(&root, &mut tree, &templates, true)?;
+            write_types(&root, tree, &templates, true)?;
         }
-        Step::UnregisterTypes { names } => unregister_types(&root, &mut tree, names)?,
+        Step::UnregisterTypes { names } => unregister_types(&root, tree, names)?,
         Step::RegisterPrivilege {
             name,
             is_abstract,
             aggregates,
-        } => register_privilege(&root, &mut tree, name, *is_abstract, aggregates)?,
+        } => register_privilege(&root, tree, name, *is_abstract, aggregates)?,
     }
-    Ok(tree)
+    Ok(())
 }
 
 /// `ReadWriteNodeTypeManager.registerNodeTypes`: every template written
@@ -225,6 +219,11 @@ fn write_types(
     get_or_create_node_types(tree)?;
     let mut written: Vec<(String, MemoryNode)> = Vec::new();
     for template in templates {
+        for definition in &template.properties {
+            if let Some(defaults) = &definition.default_values {
+                tree.check_binaries(defaults)?;
+            }
+        }
         let existing = match written.iter().find(|(name, _)| *name == template.name) {
             Some((_, node)) => Some(node.clone()),
             None => match &stored_types {

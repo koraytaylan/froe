@@ -4,6 +4,7 @@
 //! unique `uuid` and `principalName` indexes, and the interoperability
 //! store's authorizables.
 
+mod binaries;
 mod calls;
 mod creation;
 mod duplicate_keys;

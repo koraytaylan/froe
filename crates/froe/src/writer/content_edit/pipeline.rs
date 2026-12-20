@@ -63,11 +63,9 @@ pub struct StagedBatch {
     pub index: IndexReport,
     /// The binaries written from files or inline content.
     pub binaries: Vec<WrittenBinary>,
-    /// With a data store named, the ids every `ValueFactory.createBinary`
-    /// call of the batch drew for a binary of at least 16 512 bytes, in
-    /// call order: the records the batch writes and the lines the blob-id
-    /// tracker gets, a value replaced before its save included
-    /// (`write-registration-and-blobs.md` §6.5, §6.7).
+    /// Data-store ids in tracker order. Explicit binary inputs are created
+    /// during their operations, including values replaced before save.
+    /// Conversions and index files supply their ids as each commit writes them.
     pub created_binaries: Vec<String>,
     /// Every value the session or a commit generated — identifiers, times,
     /// the user id, counter values — in the order they were drawn.
@@ -251,6 +249,17 @@ impl Batch<'_> {
         }
     }
 
+    /// A root with the batch's binary policy and session values.
+    fn edit_tree(&self, base: RecordIdentifier) -> EditResult<EditTree<'_>> {
+        let mut tree = EditTree::new(self.provider, base)?;
+        tree.set_batch_head(self.head);
+        tree.set_session_values(self.session.clone().with_data_store(self.data_store()));
+        if matches!(self.new_binaries, NewBinaries::Refused) {
+            tree.refuse_new_binaries();
+        }
+        Ok(tree)
+    }
+
     /// One Oak commit: the `segment`'s operations over `base`, written,
     /// checked by the hooks, completed by the editors' own writes, with the
     /// synchronous indexes maintained. `None` when the segment changes
@@ -261,13 +270,7 @@ impl Batch<'_> {
         segment: Range<usize>,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<Option<SegmentCommit>> {
-        let provider = self.provider;
-        let mut tree = EditTree::new(provider, base)?;
-        tree.set_batch_head(self.head);
-        tree.set_session_values(self.session.clone().with_data_store(self.data_store()));
-        if matches!(self.new_binaries, NewBinaries::Refused) {
-            tree.refuse_new_binaries();
-        }
+        let mut tree = self.edit_tree(base)?;
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
         let mut created = self.created.borrow_mut();
@@ -316,6 +319,7 @@ impl Batch<'_> {
         let Some(written) = written else {
             return Ok(None);
         };
+        tree.track_converted_binaries(&written.binaries, &mut self.created.borrow_mut())?;
         drop(tree);
         self.complete_commit(
             base,
@@ -357,10 +361,35 @@ impl Batch<'_> {
         step: &registration::Step,
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<Option<SegmentCommit>> {
-        let tree = registration::write_step(self.provider, base, step)?;
-        let Some(written) = write_tree(&tree, new_writer)? else {
+        let mut tree = self.edit_tree(base)?;
+        let data_store = self.data_store();
+        registration::write_step(&mut tree, step)?;
+        if let (Some(store), registration::Step::RegisterTemplates { templates, .. }) =
+            (data_store, step)
+        {
+            crate::writer::content_edit::tree::create_default_binaries(
+                templates,
+                store,
+                &self.session.binary_files,
+                &mut self.created.borrow_mut(),
+            )?;
+        }
+        let mut writer = new_writer()?;
+        let written = tree.write_with_data_store(&mut writer, data_store)?;
+        writer.finish()?;
+        let Some(written) = written else {
             return Ok(None);
         };
+        // CND's value factory converts text to BINARY. Its bytes first
+        // reach the data store when a retained definition is written.
+        if matches!(step, registration::Step::RegisterCnd { .. }) {
+            self.created.borrow_mut().extend(
+                written
+                    .binaries
+                    .iter()
+                    .filter_map(|binary| binary.blob_identifier.clone()),
+            );
+        }
         drop(tree);
         self.complete_commit(base, written, &CommitKind::Registration, new_writer)
             .map(Some)

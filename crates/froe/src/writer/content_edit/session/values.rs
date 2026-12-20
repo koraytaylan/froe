@@ -341,6 +341,11 @@ impl SessionValues {
         self
     }
 
+    /// Refuses new binary inputs on this session.
+    pub(crate) fn refuse_new_binaries(&mut self) {
+        self.external_blob_store_unnamed = true;
+    }
+
     /// Whether the store's external blob store is not named
     /// (`NewBinaries::Refused`).
     pub(crate) fn external_blob_store_unnamed(&self) -> bool {

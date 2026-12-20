@@ -2,6 +2,7 @@
 //! operations, through the pipeline over an in-memory store whose node
 //! type registry is itself registered — and compiled — by a CND import.
 
+mod binary_defaults;
 mod missing_registries;
 mod namespaces;
 mod node_types;

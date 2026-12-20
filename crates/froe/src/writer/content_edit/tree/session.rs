@@ -436,8 +436,19 @@ pub(crate) fn set_property_checked(
         }
         None => property.clone(),
     };
+    let converted_to_binary = converted.property_type() == PropertyType::Binary
+        && property.property_type() != PropertyType::Binary
+        && !converted.values().is_empty();
+    if converted_to_binary && session.values.external_blob_store_unnamed() {
+        return Err(super::binary::external_store_required());
+    }
     session.builder.update(path);
     set_property(provider, node, name, Some(converted))?;
+    if converted_to_binary {
+        node.converted_binaries
+            .get_or_insert_with(Box::default)
+            .insert(name.to_owned());
+    }
     Ok(())
 }
 
@@ -617,7 +628,6 @@ impl<'provider> EditTree<'provider> {
         property: &TypedProperty,
     ) -> EditResult<()> {
         self.check_binaries(property)?;
-        self.check_new_binaries(property)?;
         self.check_not_protected(path)?;
         if self.exists(path)? {
             self.check_checked_out(path, Some((name, property.is_multiple())))?;

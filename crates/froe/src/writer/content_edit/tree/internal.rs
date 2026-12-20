@@ -22,7 +22,6 @@ impl<'provider> EditTree<'provider> {
             head,
             registry: NodeTypeRegistry::new(&NodeState::new(provider, root))?,
             root: EditedNode::stored(root),
-            new_binaries_refused: false,
             batch_head: head,
             session: super::SessionBuilder::default(),
             values: crate::writer::content_edit::session::values::SessionValues::default(),
