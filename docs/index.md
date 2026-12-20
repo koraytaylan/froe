@@ -449,8 +449,9 @@ it is the entry bytes plus the fan-in times the budget; for a Lucene
 definition it rests on the two byte totals above — §5.3 records the basis
 for both. It is not an upper bound, and it is not measured.
 
-A scripted run without `--yes` plans and cancels, naming the flag. The
-summary afterwards is built from what happened, not from the plan:
+A run without `--yes` reads its confirmation from standard input, including
+a pipe. If no answer is available it cancels, naming the flag. The summary
+afterwards is built from what happened, not from the plan:
 
 ```
   /oak:index/uuid: 51,204 entries, 51,204 distinct keys, 68,391 index nodes

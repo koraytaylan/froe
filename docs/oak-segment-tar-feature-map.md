@@ -181,6 +181,9 @@ introduction above):
 | `froe index check REPOSITORY [--index PATH]…` | Each index against the state it indexes — the head for a synchronous definition, the lane's checkpoint for an asynchronous one. Exits 0 when every checked index is consistent, 3 when any is inconsistent, 4 when none is inconsistent but some index with an applicable check could not be run. |
 
 Maintenance (mutating forms require a stopped repository and confirmation).
+Confirmation is supplied by `--yes` or an affirmative answer on standard
+input, including a pipe. EOF declines the requested action. See
+[confirmation prompts](cli-output.md#confirmation-prompts).
 Every mutating command requires same-directory hard-link and durable
 directory-fsync support when `repo.lock` is absent so the lock can be published
 safely; archive rewrites have the additional hard-link requirement noted below:

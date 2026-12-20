@@ -176,7 +176,7 @@ pub(crate) enum IndexAction {
         /// print what a run would do.
         #[arg(long)]
         dry_run: bool,
-        /// Answer yes to the plan confirmation.
+        /// Confirm the plan without reading an answer from standard input.
         #[arg(long)]
         yes: bool,
         /// Spill the sort's runs here instead of in the system temporary
@@ -284,7 +284,7 @@ pub(crate) enum IndexAction {
         /// print what a run would do.
         #[arg(long)]
         dry_run: bool,
-        /// Answer yes to the plan confirmation.
+        /// Confirm the plan without reading an answer from standard input.
         #[arg(long)]
         yes: bool,
         /// Where the imported files go in a store with a data store.

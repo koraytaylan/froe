@@ -61,6 +61,49 @@ fn checkpoint_creation_and_removal_still_persist_in_existing_stores() {
 }
 
 #[test]
+fn checkpoint_confirmation_accepts_affirmative_piped_input_and_refuses_eof() {
+    for (answer, expected_count) in [
+        ("", 0),
+        ("\n", 0),
+        ("n\n", 0),
+        ("y\n", 1),
+        ("YES\n", 1),
+        (" yes \n", 1),
+        ("Y\n", 1),
+    ] {
+        let directory = TestDirectory::new("checkpoint-piped-confirmation");
+        let path = &directory.path;
+        populate(path);
+        let before = directory_snapshot(path);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+        command.args(["checkpoint", "create"]).arg(path);
+        let mut child = super::InteractiveCleanup::spawn_command(command);
+        child.send(answer.as_bytes(), "supplying a scripted answer");
+        let result = child.finish(); // closes the pipe, delivering EOF
+        assert_eq!(
+            result.status.success(),
+            expected_count == 1,
+            "answer {answer:?}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            froe::Repository::open(path)
+                .unwrap()
+                .checkpoints()
+                .unwrap()
+                .len(),
+            expected_count
+        );
+        if expected_count == 0 {
+            assert_eq!(directory_snapshot(path), before);
+        }
+        if answer.is_empty() {
+            assert!(String::from_utf8_lossy(&result.stderr).contains("rerun with --yes"));
+        }
+    }
+}
+
+#[test]
 fn checkpoint_commands_validate_the_head_before_writable_startup() {
     let directory = TestDirectory::new("checkpoint-invalid-journal");
     let path = &directory.path;

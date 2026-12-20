@@ -53,7 +53,7 @@ pub(crate) struct EditFlags {
     /// Plan read-only without the lock and print what would change.
     #[arg(long)]
     pub(crate) dry_run: bool,
-    /// Proceed without asking for confirmation.
+    /// Confirm without reading an answer from standard input.
     #[arg(long, short = 'y')]
     pub(crate) yes: bool,
     /// Refuse unless the repository's head is this record (as `froe

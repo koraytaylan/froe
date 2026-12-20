@@ -256,8 +256,8 @@ plans exactly once, under the lock:
 1. It surveys the store read-only — do any active archives lack an index,
    and are there recovery backups on disk — and settles the three default
    cleanups: the archive-index repair, the orphaned-version-history purge,
-   and the recovery-backup removal. `--yes` answers yes to each; an
-   interactive run asks each applicable question; each `--skip-*` flag
+   and the recovery-backup removal. `--yes` answers yes to each. The
+   questions otherwise read standard input, and each `--skip-*` flag
    answers no. A run that repairs never also removes backups: the repair
    writes the very `.bak` files a removal could otherwise delete, so their
    removal waits for the next run, and the run says so.
@@ -283,10 +283,13 @@ or taking `repo.lock` at all.
 
 `--yes` answers every question — the per-cleanup ones and the final
 confirmation; it does not bypass the lock, fingerprint, validation, copy
-verification, or final verification. A run scripted without `--yes` (no
-answers arriving on standard input) plans but applies nothing: it is
-cancelled at the final confirmation, and the cancellation names the flag
-that would have answered.
+verification, or final verification. Without `--yes`, a run reads one
+answer per applicable question from standard input, including a pipe.
+EOF declines the question. A missing final confirmation cancels the
+pending plan and names the flag that would have answered. An archive-index
+repair authorized at an earlier question is already durable. See the
+[confirmation rules](cli-output.md#confirmation-prompts).
+
 Lock acquisition fails immediately if Oak/AEM or another writer is using the
 repository. As with Oak's own repository lock, safety assumes every other
 writer cooperates with the persistent `repo.lock` inode and does not unlink or
@@ -556,9 +559,8 @@ convergence gate](#the-convergence-gate), and
 `--remove-unreferenced-checkpoints` below. The questions — the
 [orphaned-version-history purge](#orphaned-version-histories), the
 archive-index repair, and the recovery-backup removal — are answered by
-`--yes`, interactively at a prompt, or negatively by their `--skip-*`
-flags; a scripted run without `--yes` receives no answers and applies
-nothing.
+`--yes`, by an answer on standard input, or negatively by their `--skip-*`
+flags. EOF declines the question.
 
 ### Repairing index-less archives
 

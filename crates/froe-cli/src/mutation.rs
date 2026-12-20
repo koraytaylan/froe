@@ -4,8 +4,8 @@
 //!
 //! Every one of these takes the exclusive repository lock, so it can never
 //! run against a live AEM instance. Because they change the store on disk,
-//! each requires explicit confirmation — either an interactive `yes` or
-//! the `--yes` flag — before proceeding.
+//! each requires explicit confirmation — an affirmative line from standard
+//! input (including a pipe) or the `--yes` flag — before proceeding.
 
 mod report;
 pub(crate) use report::{Report, diagnostic};
@@ -26,7 +26,7 @@ use crate::progress::Reporter;
 /// Whether a mutating command asks the operator before it writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Confirmation {
-    /// Prompt on the terminal, and abort unless the answer is yes.
+    /// Prompt on standard error and abort unless standard input answers yes.
     Ask,
     /// Proceed without prompting, as `--yes` requests.
     AssumeYes,
@@ -49,17 +49,17 @@ impl Confirmation {
 pub(crate) enum PromptAnswer {
     /// An affirmative answer.
     Yes,
-    /// Anything else typed — the conventional default.
+    /// Any other answer — the conventional default.
     No,
     /// No answer was available at all: standard input is closed or
-    /// unreadable, which is what a scripted run without `--yes` looks
-    /// like. Callers distinguish this from an explicit no so they can
+    /// unreadable. Callers distinguish this from an explicit no so they can
     /// point at `--yes` instead of implying the operator declined.
     NoAnswer,
 }
 
 /// Asks a yes/no question on standard error and reads the answer from
-/// standard input.
+/// standard input, whether it is a terminal or a pipe. Only `y`, `Y`,
+/// `yes`, or `YES` (after trimming whitespace) authorizes the action.
 ///
 /// The question is written with the reporter suspended, so a live progress
 /// line is erased first and nothing is drawn over it while the operator is

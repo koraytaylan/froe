@@ -20,6 +20,10 @@ command also requires same-directory hard-link and durable directory-fsync
 support to publish the new mode-`0600` lock safely; an unsupported filesystem
 fails instead of using an unsafe fallback.
 
+Confirmation prompts read one line each from standard input, including a
+pipe. `y`, `Y`, `yes` and `YES` authorize the requested action, while EOF
+declines it. `--yes` answers all applicable prompts in advance.
+
 **Maintenance is verified against a real Oak instance**: every mutating
 command round-trips through Apache Jackrabbit Oak `oak-segment-tar` 1.90.0 in
 the interoperability suite — Oak writes the store, froe commits, checkpoints,

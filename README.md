@@ -326,9 +326,14 @@ A confirmed run also rebuilds the index of an archive a killed Oak left
 untrailered — the state that otherwise blocks every generation-dependent
 task — retaining each original under a `.bak` name, and removes the
 recovery backups earlier runs left behind. Each of these is a yes/no
-question: `--yes` answers them all, an interactive run asks, and
+question: `--yes` answers them all, the prompts read standard input otherwise, and
 `--skip-repairing-archive-indexes` / `--skip-removing-recovery-backups`
 turn them off.
+
+Confirmation prompts accept `y` or `yes` (also `Y` or `YES`) from standard
+input, including a pipe. Supply an answer to each applicable prompt, or
+use `--yes`. An absent answer (EOF) declines the requested action. See the
+[confirmation rules](docs/cli-output.md#confirmation-prompts).
 
 Every mutating command takes `repo.lock`. If that file is absent, froe first
 creates and fsyncs a mode-`0600` staging inode, then publishes it with an

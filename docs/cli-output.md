@@ -22,6 +22,23 @@ by running the same plan under `--progress always`, under the default,
 and under `--silent`, and requiring the three standard outputs to be
 byte-identical.
 
+## Confirmation prompts
+
+Repository mutations that require confirmation write their questions to
+standard error and read one line per question from standard input, including
+redirected input and pipes. After trimming whitespace, `y`, `Y`, `yes` and
+`YES` authorize the requested action. Every other answer declines it. EOF or
+an unreadable input stream also declines the action, and an absent final
+confirmation cancels the pending mutation. `--yes` answers all applicable
+prompts without reading standard input.
+
+Compaction may ask separate questions before its final plan confirmation.
+An archive-index repair authorized by an earlier answer can already be
+durable when the final plan is declined. See the
+[compaction guide](compact.md#repairing-index-less-archives).
+When `apply STORE -` reads its batch from standard input, it reads through
+EOF, so use `--yes` to authorize the changes.
+
 ## Three styles, chosen once at startup
 
 | Style | When | What it looks like |
@@ -421,7 +438,7 @@ Known granularity limits, stated rather than hidden:
 | Guard and production callers | Named regression | Neutralization | Observed failing result |
 | --- | --- | --- | --- |
 | Reports never reach standard output. Every command; exercised through `compact --dry-run`, `index reindex --dry-run` and `index import --dry-run`, the three plans an operator confirms a destructive run from, and through `index dump`, whose data an operator pipes. | `reporting_never_reaches_the_standard_output_of_a_compaction_plan`, `reporting_never_reaches_the_standard_output_of_a_reindex_plan`, `reporting_never_reaches_the_standard_output_of_an_import_plan`, `reporting_never_reaches_the_standard_output_of_a_dump` | `Reporter::new` constructs with `std::io::stdout()` instead of `std::io::stderr()`. | The reported and silent standard outputs differ: every progress line is prepended to the plan. Four unrelated export tests also fail, their data streams contaminated. |
-| Silence never hides a destructive confirmation. `mutation::confirm`, reached by every mutating command including `index reindex` and `index import`; exercised through an interactive `compact --silent`, through `index reindex` without `--yes`, which plans and cancels naming the flag, and through `index import` without `--yes`, which prints its plan and leaves the store byte-identical. | `silence_never_hides_the_destructive_confirmation_prompt`, `a_scripted_run_without_yes_plans_and_cancels_naming_the_flag`, `an_unconfirmed_import_changes_nothing` | `confirm` writes the prompt through `Reporter::status`, which silence suppresses. | The test times out after 15s waiting for a prompt that never arrives, with the plan printed and the process blocked on an invisible question. |
+| Silence never hides a destructive confirmation. `mutation::confirm`, reached by every mutating command including `index reindex` and `index import`; exercised through an interactive `compact --silent`, through `index reindex` with EOF on standard input, which plans and cancels naming the flag, and through `index import` with EOF on standard input, which prints its plan and leaves the store byte-identical. | `silence_never_hides_the_destructive_confirmation_prompt`, `a_scripted_run_without_yes_plans_and_cancels_naming_the_flag`, `an_unconfirmed_import_changes_nothing` | `confirm` writes the prompt through `Reporter::status`, which silence suppresses. | The test times out after 15s waiting for a prompt that never arrives, with the plan printed and the process blocked on an invisible question. |
 | The observed twin of an operation returns what the plain spelling returns. `plan_compaction` / `plan_compaction_with_progress`, and the same pairing for `compact`, `backup`, `plan_reindex`, `reindex`, `dump_lucene_indexes`, `plan_lucene_import`, `lucene_import`, `IndexInventory::collect`, and the readers. | `an_observed_plan_equals_an_unobserved_one`, `an_observed_compaction_equals_an_unobserved_one`, `an_observed_backup_equals_an_unobserved_one`, `an_observed_reindex_plan_equals_an_unobserved_one`, `an_observed_reindex_equals_an_unobserved_one`, `an_observed_dump_equals_an_unobserved_one`, `an_observed_import_plan_equals_an_unobserved_one`, `an_observed_import_equals_an_unobserved_one`, `an_observed_inventory_equals_an_unobserved_one` | `plan_compaction` stops delegating to `plan_compaction_with_progress` and appends a warning of its own. | `assertion left == right failed: observation must not change the plan an operator confirms`, with the drifted warning shown in the diff. |
 | The reported sequence is well formed: advances inside a begin/end pair, counts never decreasing, never overshooting a declared total. Every observable operation. | `ObservationLog`, asserted on every call of all six `progress_api_tests` | (found a live defect rather than needing one injected) | `rewriting the journal: counts must not run backwards (0 after 8)` — two apply-path phases whose step wrapped inner steps. Fixed by rule 1 above. |
 | An animated line is erased before another writer takes the stream. `Reporter::while_suspended`, used by `mutation::confirm`. | `suspending_erases_the_live_line_before_the_borrower_writes` | (covered by the prompt guard's neutralization) | — |

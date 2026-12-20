@@ -16,8 +16,11 @@ use super::{Parser, PathBuf, ProgressWhen, Subcommand};
                   Stop the repository before modifying it with apply, set, remove, move, copy, \
                   compact, recover-journal, checkpoint mutations, index reindex or index import. \
                   Stop the target before backup or restore. Where available, --dry-run previews \
-                  the operation without publishing changes. If repo.lock is absent, every mutating command \
-                  requires same-directory hard-link and durable directory-fsync support to publish \
+                  the operation without publishing changes. Confirmation prompts read one line each from \
+                  standard input, including pipes. Answers y, Y, yes and YES authorize the requested \
+                  action. EOF declines it. Use --yes to answer every prompt in advance.\n\n\
+                  If repo.lock is absent, every mutating command requires same-directory hard-link \
+                  and durable directory-fsync support to publish \
                   that lock safely."
 )]
 pub(crate) struct CommandLine {
@@ -185,8 +188,9 @@ pub(crate) enum Command {
     Apply {
         /// The segment store directory.
         repository: PathBuf,
-        /// The batch file, or - for standard input. Relative binary file
-        /// paths are resolved against the batch file's directory.
+        /// The batch file, or - for standard input (use --yes to confirm when
+        /// reading the batch from standard input). Relative binary file paths
+        /// are resolved against the batch file's directory.
         edits: PathBuf,
         #[command(flatten)]
         flags: crate::content_edit::EditFlags,
@@ -467,11 +471,11 @@ pub(crate) enum Command {
     /// retainedGenerations = 1).
     ///
     /// A full run is the default. Three further cleanups are part of it, each
-    /// gated by its own yes/no question on an interactive run and all answered
-    /// at once by --yes: purging orphaned version histories, rebuilding a
-    /// missing archive index (what a killed writer leaves behind), and
-    /// removing recovery backups left by earlier runs. Each has a --skip-*
-    /// flag that removes it from the run entirely.
+    /// gated by its own yes/no question and all answered at once by --yes:
+    /// purging orphaned version histories, rebuilding a missing archive index
+    /// (what a killed writer leaves behind), and removing recovery backups left
+    /// by earlier runs. Each has a --skip-* flag that removes it from the run
+    /// entirely.
     ///
     /// --dry-run is strictly read-only: it writes no bytes, creates no files,
     /// and does not create or acquire repo.lock; it previews the full default
@@ -541,7 +545,7 @@ pub(crate) enum Command {
         #[arg(long)]
         dry_run: bool,
         /// Answer yes to every question: the plan confirmation, and the
-        /// per-cleanup questions an interactive run asks first.
+        /// per-cleanup questions asked first on standard input.
         #[arg(long)]
         yes: bool,
         /// Never rebuild the index of an active archive that has none — the
@@ -629,7 +633,7 @@ pub(crate) enum Command {
         /// incomplete or unreadable. Required even with --yes. Does not confirm the backup.
         #[arg(long)]
         allow_older_head: bool,
-        /// Proceed without the interactive confirmation.
+        /// Confirm without reading an answer from standard input.
         #[arg(long)]
         yes: bool,
     },
@@ -646,7 +650,7 @@ pub(crate) enum Command {
         /// incomplete or unreadable. Required even with --yes. Does not confirm the restore.
         #[arg(long)]
         allow_older_head: bool,
-        /// Proceed without the interactive confirmation.
+        /// Confirm without reading an answer from standard input.
         #[arg(long)]
         yes: bool,
     },
@@ -657,7 +661,7 @@ pub(crate) enum Command {
     RecoverJournal {
         /// The segment store directory.
         repository: PathBuf,
-        /// Proceed without the interactive confirmation.
+        /// Confirm without reading an answer from standard input.
         #[arg(long)]
         yes: bool,
     },
@@ -696,7 +700,7 @@ pub(crate) struct CheckpointWrite {
     /// or the journal tip is incomplete. This does not confirm the mutation.
     #[arg(long)]
     pub(crate) allow_older_head: bool,
-    /// Proceed without the interactive confirmation.
+    /// Confirm without reading an answer from standard input.
     #[arg(long)]
     pub(crate) yes: bool,
 }

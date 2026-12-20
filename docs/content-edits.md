@@ -107,7 +107,7 @@ Every writing command takes:
 | Flag | Effect |
 |---|---|
 | `--dry-run` | Plan read-only, without the lock, and print everything the batch would do — every change, every index entry added or removed — without writing a byte or creating a lock file. Binary content the plan writes (Oak's 256 KiB bulk segments) waits in an owner-only file under the system temporary directory (`TMPDIR`), unlinked as soon as it is open, so later commits of the batch read it back without holding it in memory. |
-| `--yes`, `-y` | Answer the confirmation in advance. Without it, and without a terminal to answer on, the command refuses. |
+| `--yes`, `-y` | Answer the confirmation in advance. Otherwise the prompt reads standard input, including a pipe. An [affirmative answer](cli-output.md#confirmation-prompts) authorizes the edit. EOF declines it. Use `--yes` when `apply STORE -` consumes standard input for the batch. |
 | `--expect-head RECORD` | Refuse unless the head is this record (as `froe journal` prints it), so a batch planned against one revision is never applied to another. |
 | `--output text\|json` | Print the outcome as lines (default) or as one JSON object — see [What the outcome reports](#what-the-outcome-reports). |
 | `--user ID` | The session user Oak writes for `jcr:createdBy`, `jcr:lastModifiedBy` and `jcr:lockOwner`. Default `admin`; must not be empty. |
