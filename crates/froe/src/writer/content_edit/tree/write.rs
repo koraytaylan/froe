@@ -17,7 +17,7 @@ use crate::writer::record_writer::{
     PropertyToWrite, PropertyValuesToWrite, RecordWriter, SegmentSink,
 };
 
-use super::data_store::DataStore;
+use super::binary::{BinaryInput, CreatedBinaries};
 use super::oak_map::Children;
 use super::{EditTree, EditedChild, EditedNode};
 
@@ -96,11 +96,11 @@ impl EditTree<'_> {
     }
 
     /// [`Self::write`], new binaries of at least 16 512 bytes going to
-    /// `data_store` when one is given.
+    /// the store that staged the explicit inputs when one is given.
     pub(crate) fn write_with_data_store<Sink: SegmentSink>(
         &self,
         writer: &mut RecordWriter<Sink>,
-        data_store: Option<&DataStore>,
+        created: Option<&CreatedBinaries<'_>>,
     ) -> Result<Option<WrittenContent>> {
         if self.is_unchanged() {
             return Ok(None);
@@ -124,7 +124,7 @@ impl EditTree<'_> {
             binaries: Vec::new(),
             current: None,
             binary_files: self.values.binary_files.clone(),
-            data_store,
+            created,
             orders,
             maps: self.committed_maps(),
         };
@@ -176,7 +176,7 @@ impl EditTree<'_> {
             binaries: Vec::new(),
             current: None,
             binary_files,
-            data_store: None,
+            created: None,
             orders: Vec::new(),
             maps: Vec::new(),
         };
@@ -194,7 +194,7 @@ struct WriteContext<'write, 'provider, Sink: SegmentSink> {
     current: Option<(ContentPath, String)>,
     binary_files: super::BinaryFiles,
     /// Where binaries of at least 16 512 bytes go, if not to segments.
-    data_store: Option<&'write DataStore>,
+    created: Option<&'write CreatedBinaries<'write>>,
     /// Paths whose children are written in the order given, the rest
     /// after them in name order.
     orders: Vec<(ContentPath, Vec<String>)>,
@@ -499,21 +499,16 @@ impl<Sink: SegmentSink> WriteContext<'_, '_, Sink> {
     }
 
     fn write_binary(&mut self, source: &BinarySource) -> Result<RecordIdentifier> {
-        let stored = match source {
+        let input = match source {
             // Checked against the store when the operation resolved.
             BinarySource::Preserved { record, .. } => return Ok(*record),
             BinarySource::External { identifier } => {
                 return self.writer.write_external_binary_identifier(identifier);
             }
-            BinarySource::Inline(bytes) => {
-                super::binary::write_binary_value(self.writer, bytes.as_slice(), self.data_store)?
-            }
-            BinarySource::File(path) => super::binary::write_binary_value(
-                self.writer,
-                self.binary_files.open(path)?,
-                self.data_store,
-            )?,
+            BinarySource::Inline(bytes) => BinaryInput::Inline(bytes),
+            BinarySource::File(path) => BinaryInput::File(path),
         };
+        let stored = input.write(self.writer, &self.binary_files, self.created)?;
         let (path, property) = self
             .current
             .clone()

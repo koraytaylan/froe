@@ -25,7 +25,8 @@ use crate::segment::record::RecordIdentifier;
 use crate::sha256::Sha256;
 use crate::tar_archive::TarArchiveReader;
 use crate::writer::content_edit::model::{
-    BinarySource, NodeTypeSource, NodeTypeTemplate, TypedProperty, TypedValue,
+    BinarySource, NodeSpec, NodeTypeSource, NodeTypeTemplate, Operation, TypedProperty, TypedValue,
+    UserAction,
 };
 use crate::writer::content_edit::problem::{EditError, EditProblem, EditResult};
 use crate::writer::content_edit::session::values::SessionValues;
@@ -347,127 +348,205 @@ pub(super) fn write_binary_value<Sink: SegmentSink>(
             blob_identifier: None,
         });
     };
-    let mut measured = Measured {
-        inner: reader,
-        length: 0,
-        checksum: Crc32::new(),
-    };
-    let wanted = data_store.prefix_length().max(MEDIUM_VALUE_LIMIT as u64);
-    let mut prefix = Vec::new();
-    (&mut measured).take(wanted).read_to_end(&mut prefix)?;
-    let (record, blob_identifier) = if prefix.len() < MEDIUM_VALUE_LIMIT {
-        (writer.write_binary_content(&prefix)?, None)
-    } else {
-        let identifier = data_store.identifier(&prefix, &mut measured)?;
-        (
-            writer.write_external_binary_identifier(&identifier)?,
-            Some(identifier),
-        )
-    };
-    Ok(StoredBinary {
-        record,
-        length: measured.length,
-        crc32: measured.checksum.finish(),
-        blob_identifier,
-    })
+    stage_binary(reader, data_store)?.write(writer)
 }
 
-/// Collects the data-store ids for the binary values of one JCR property.
-fn create_property_binaries(
-    property: &TypedProperty,
-    data_store: &DataStore,
-    files: &BinaryFiles,
-    ids: &mut Vec<String>,
-) -> Result<()> {
-    for value in property.values() {
-        let TypedValue::Binary(source) = value else {
-            continue;
-        };
-        let identifier = match source {
-            BinarySource::Inline(bytes) => create_binary(bytes.as_slice(), data_store)?,
-            BinarySource::File(path) => create_binary(files.open(path)?, data_store)?,
-            BinarySource::Preserved { .. } | BinarySource::External { .. } => None,
-        };
-        ids.extend(identifier);
-    }
-    Ok(())
+/// The result of `ValueFactory.createBinary` (§6.5). An external value
+/// already has its final id, whether the store kept it in a shadow, placed
+/// it durably or encoded the content in a `0x` id.
+enum StagedBinary {
+    Segment(Vec<u8>),
+    External {
+        identifier: String,
+        length: u64,
+        crc32: u32,
+    },
 }
 
-/// Template builders create their binary default values in declaration order.
-pub(crate) fn create_default_binaries(
-    templates: &[NodeTypeTemplate],
-    store: &DataStore,
-    files: &BinaryFiles,
-    ids: &mut Vec<String>,
-) -> Result<()> {
-    for property in templates.iter().flat_map(|template| &template.properties) {
-        if let Some(values) = &property.default_values {
-            create_property_binaries(values, store, files, ids)?;
+impl StagedBinary {
+    fn write<Sink: SegmentSink>(&self, writer: &mut RecordWriter<Sink>) -> Result<StoredBinary> {
+        match self {
+            Self::Segment(bytes) => Ok(StoredBinary {
+                record: writer.write_binary_content(bytes)?,
+                length: bytes.len() as u64,
+                crc32: crate::checksum::crc32(bytes),
+                blob_identifier: None,
+            }),
+            Self::External {
+                identifier,
+                length,
+                crc32,
+            } => Ok(StoredBinary {
+                record: writer.write_external_binary_identifier(identifier)?,
+                length: *length,
+                crc32: *crc32,
+                blob_identifier: Some(identifier.clone()),
+            }),
         }
     }
-    Ok(())
 }
 
-/// The data-store ids `ValueFactory.createBinary` gives the new binary
-/// values `operation` sets, in the order the JCR calls that stand for it
-/// create them (`write-registration-and-blobs.md` §6.5): property values
-/// in order, new nodes depth first and template defaults in declaration
-/// order. A binary of at least 16 512 bytes is written to
-/// `data_store` there and then — `SegmentWriter.writeStream` hands it to
-/// the blob store — whether or not the value is still in the tree when the
-/// session saves; a shorter one stays in a segment and has no id.
-pub(crate) fn create_binaries(
-    operation: &crate::writer::content_edit::model::Operation,
-    data_store: &DataStore,
-    files: &BinaryFiles,
-) -> Result<Vec<String>> {
-    use crate::writer::content_edit::model::{NodeSpec, Operation, UserAction};
-
-    fn spec_ids(
-        spec: &NodeSpec,
-        data_store: &DataStore,
-        files: &BinaryFiles,
-        ids: &mut Vec<String>,
-    ) -> Result<()> {
-        for (_, property) in &spec.properties {
-            create_property_binaries(property, data_store, files, ids)?;
-        }
-        for (_, child) in &spec.children {
-            spec_ids(child, data_store, files, ids)?;
-        }
-        Ok(())
-    }
-
-    let mut ids = Vec::new();
-    match operation {
-        Operation::Set { property, .. }
-        | Operation::UserManagement {
-            action: UserAction::SetProperty { property, .. },
-            ..
-        } => create_property_binaries(property, data_store, files, &mut ids)?,
-        Operation::AddNode { node, .. } => spec_ids(node, data_store, files, &mut ids)?,
-        Operation::RegisterNodeTypes {
-            source: NodeTypeSource::Templates { types, .. },
-        } => {
-            create_default_binaries(types, data_store, files, &mut ids)?;
-        }
-        _ => {}
-    }
-    Ok(ids)
-}
-
-/// `SegmentWriter.writeStream` over `reader` with `data_store` as the blob
-/// store: the data-store id of a binary of at least 16 512 bytes, written
-/// (or, for a run that only hashes, computed); `None` for a shorter one.
-fn create_binary(reader: impl Read, data_store: &DataStore) -> Result<Option<String>> {
-    let mut reader = reader;
+/// Measure the same stream that the store hashes. For a file, reaching
+/// EOF also checks the session's digest before a record can be placed.
+fn stage_binary(mut reader: impl Read, data_store: &DataStore) -> Result<StagedBinary> {
     let wanted = data_store.prefix_length().max(MEDIUM_VALUE_LIMIT as u64);
     let mut prefix = Vec::new();
     (&mut reader).take(wanted).read_to_end(&mut prefix)?;
     if prefix.len() < MEDIUM_VALUE_LIMIT {
-        return Ok(None);
+        return Ok(StagedBinary::Segment(prefix));
     }
-    data_store.identifier(&prefix, &mut reader).map(Some)
+    let mut checksum = Crc32::new();
+    checksum.update(&prefix);
+    let mut measured = Measured {
+        inner: reader,
+        length: prefix.len() as u64,
+        checksum,
+    };
+    let identifier = data_store.identifier(&prefix, &mut measured)?;
+    #[cfg(test)]
+    EXTERNAL_BYTES.set(EXTERNAL_BYTES.get() + measured.length);
+    Ok(StagedBinary::External {
+        identifier,
+        length: measured.length,
+        crc32: measured.checksum.finish(),
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    static EXTERNAL_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Keys borrow the batch input. The overlay can clone or move a property,
+/// so use exact contents for inline inputs and the pinned path for files.
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+pub(super) enum BinaryInput<'source> {
+    File(&'source Path),
+    Inline(&'source [u8]),
+}
+
+impl BinaryInput<'_> {
+    pub(super) fn write<Sink: SegmentSink>(
+        self,
+        writer: &mut RecordWriter<Sink>,
+        files: &BinaryFiles,
+        created: Option<&CreatedBinaries<'_>>,
+    ) -> Result<StoredBinary> {
+        if let Some(staged) = created.and_then(|created| created.values.get(&self)) {
+            return staged.write(writer);
+        }
+        // A conversion can first create a binary at save. Short inputs
+        // are also streamed here so many small files do not accumulate
+        // their contents in memory while applying the operations.
+        let store = created.map(|created| created.store);
+        match self {
+            Self::File(path) => write_binary_value(writer, files.open(path)?, store),
+            Self::Inline(bytes) => write_binary_value(writer, bytes, store),
+        }
+    }
+}
+
+/// Explicit external values created by one save, scoped to that save's
+/// store. Trials, planning and apply each stage and check their own inputs.
+/// The creation log is separate: repeated and overwritten values still
+/// contribute one event per call in operation order (§6.5, §6.7).
+pub(crate) struct CreatedBinaries<'source> {
+    store: &'source DataStore,
+    files: &'source BinaryFiles,
+    values: HashMap<BinaryInput<'source>, StagedBinary>,
+}
+
+impl<'source> CreatedBinaries<'source> {
+    pub(crate) fn new(store: &'source DataStore, files: &'source BinaryFiles) -> Self {
+        Self {
+            store,
+            files,
+            values: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn create(
+        &mut self,
+        operation: &'source Operation,
+        identifiers: &mut Vec<String>,
+    ) -> Result<()> {
+        match operation {
+            Operation::Set { property, .. }
+            | Operation::UserManagement {
+                action: UserAction::SetProperty { property, .. },
+                ..
+            } => self.create_property(property, identifiers),
+            Operation::AddNode { node, .. } => self.create_node(node, identifiers),
+            Operation::RegisterNodeTypes {
+                source: NodeTypeSource::Templates { types, .. },
+            } => self.create_defaults(types, identifiers),
+            _ => Ok(()),
+        }
+    }
+
+    /// Template builders create binary defaults in declaration order.
+    pub(crate) fn create_defaults(
+        &mut self,
+        templates: &'source [NodeTypeTemplate],
+        identifiers: &mut Vec<String>,
+    ) -> Result<()> {
+        for property in templates.iter().flat_map(|template| &template.properties) {
+            if let Some(values) = &property.default_values {
+                self.create_property(values, identifiers)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn create_node(
+        &mut self,
+        node: &'source NodeSpec,
+        identifiers: &mut Vec<String>,
+    ) -> Result<()> {
+        for (_, property) in &node.properties {
+            self.create_property(property, identifiers)?;
+        }
+        for (_, child) in &node.children {
+            self.create_node(child, identifiers)?;
+        }
+        Ok(())
+    }
+
+    fn create_property(
+        &mut self,
+        property: &'source TypedProperty,
+        identifiers: &mut Vec<String>,
+    ) -> Result<()> {
+        for value in property.values() {
+            let (input, staged) = match value {
+                TypedValue::Binary(BinarySource::Inline(bytes)) => (
+                    BinaryInput::Inline(bytes),
+                    stage_binary(bytes.as_slice(), self.store)?,
+                ),
+                TypedValue::Binary(BinarySource::File(path)) => (
+                    BinaryInput::File(path),
+                    stage_binary(self.files.open(path)?, self.store)?,
+                ),
+                _ => continue,
+            };
+            if let StagedBinary::External { identifier, .. } = &staged {
+                identifiers.push(identifier.clone());
+                self.values.insert(input, staged);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A storage-only replay creates values without a subsequent save.
+pub(crate) fn create_binaries(
+    operation: &Operation,
+    data_store: &DataStore,
+    files: &BinaryFiles,
+) -> Result<Vec<String>> {
+    let mut identifiers = Vec::new();
+    CreatedBinaries::new(data_store, files).create(operation, &mut identifiers)?;
+    Ok(identifiers)
 }
 
 /// Whether the store's archives record external binary references — the
@@ -600,6 +679,110 @@ mod tests {
 
     fn content(length: usize) -> Vec<u8> {
         (0..length).map(|index| (index % 251) as u8).collect()
+    }
+
+    #[test]
+    fn external_files_are_streamed_once_per_trial_or_commit() {
+        use crate::writer::content_edit::operation_tests::{
+            Scratch, set_binary_file, write_edit_fixture,
+        };
+        use crate::writer::content_edit::{DataStoreOptions, EditOptions, PreparedEdit};
+
+        let scratch = Scratch::new("external-file-passes");
+        let store = scratch.0.join("store");
+        let records = scratch.0.join("records");
+        let input = scratch.0.join("input.bin");
+        let bytes = content(256 * 1024 + 7);
+        let length = bytes.len() as u64;
+        std::fs::write(&input, &bytes).unwrap();
+        std::fs::create_dir(&records).unwrap();
+        write_edit_fixture(&store);
+        super::EXTERNAL_BYTES.set(0);
+        let prepared = PreparedEdit::prepare(
+            &store,
+            vec![set_binary_file("/content/page", "data", &input)],
+            EditOptions {
+                data_store: Some(DataStoreOptions::new(&records)),
+                ..EditOptions::default()
+            },
+        )
+        .unwrap();
+        // Automatic versioning runs a private trial before each pass.
+        assert_eq!(super::EXTERNAL_BYTES.replace(0), 2 * length);
+        assert_eq!(std::fs::read_dir(&records).unwrap().count(), 0);
+        let planned = prepared.plan().staged.binaries.clone();
+        let applied = prepared.apply().unwrap();
+        assert_eq!(super::EXTERNAL_BYTES.replace(0), 2 * length);
+        assert_eq!(applied.staged.binaries, planned);
+        let [binary] = planned.as_slice() else {
+            panic!("expected the file's binary report");
+        };
+        assert_eq!(binary.length, length);
+        assert_eq!(binary.crc32, crate::checksum::crc32(&bytes));
+        let identifier = binary.blob_identifier.as_ref().unwrap();
+        assert_eq!(
+            applied.staged.created_binaries,
+            std::slice::from_ref(identifier)
+        );
+        let data = super::DataStore::open(&DataStoreOptions::new(records), &[]).unwrap();
+        assert_eq!(
+            crate::writer::content_edit::tree::external_content(Some(&data), identifier).unwrap(),
+            bytes
+        );
+    }
+
+    #[test]
+    fn inline_inputs_keep_repeated_and_overwritten_creation_events() {
+        use crate::writer::content_edit::operation_tests::{Scratch, write_edit_fixture};
+        use crate::writer::content_edit::{
+            BinarySource, ContentPath, DataStoreOptions, EditOptions, Operation, TypedProperty,
+            TypedValue, apply_edit,
+        };
+
+        let scratch = Scratch::new("external-inline-passes");
+        let store = scratch.0.join("store");
+        let records = scratch.0.join("records");
+        std::fs::create_dir(&records).unwrap();
+        write_edit_fixture(&store);
+        let set = |name: &str, byte: u8| Operation::Set {
+            path: ContentPath::parse("/content/page").unwrap(),
+            name: name.to_owned(),
+            property: TypedProperty::single(TypedValue::Binary(BinarySource::Inline(vec![
+                byte;
+                16_512
+            ]))),
+        };
+        super::EXTERNAL_BYTES.set(0);
+        let outcome = apply_edit(
+            &store,
+            vec![set("first", 1), set("first", 2), set("second", 1)],
+            EditOptions {
+                auto_version: false,
+                data_store: Some(DataStoreOptions {
+                    min_record_length: 16_512,
+                    length_in_id: false,
+                    directory: records,
+                }),
+                ..EditOptions::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(super::EXTERNAL_BYTES.replace(0), 2 * 3 * 16_512);
+        let first = format!("0x{}", "01".repeat(16_512));
+        let second = format!("0x{}", "02".repeat(16_512));
+        assert_eq!(
+            outcome.staged.created_binaries,
+            [first.clone(), second.clone(), first.clone()]
+        );
+        for binary in &outcome.staged.binaries {
+            let expected = if binary.property == "first" {
+                &second
+            } else {
+                &first
+            };
+            assert_eq!(binary.blob_identifier.as_ref(), Some(expected));
+        }
+        assert_eq!(outcome.staged.binaries.len(), 2);
     }
 
     #[test]

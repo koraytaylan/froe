@@ -41,8 +41,8 @@ use crate::writer::content_edit::problem::{EditError, EditResult};
 use crate::writer::content_edit::session::values::{GeneratedValue, SessionValues};
 use crate::writer::content_edit::system::{commit, content_root, registration};
 use crate::writer::content_edit::tree::{
-    ChangeScope, CommitWrites, ContentChange, DataStore, EditTree, WrittenBinary, WrittenContent,
-    commit_writes,
+    ChangeScope, CommitWrites, ContentChange, CreatedBinaries, DataStore, EditTree, WrittenBinary,
+    WrittenContent, commit_writes,
 };
 use crate::writer::content_edit::users::UserEvent;
 use crate::writer::content_edit::version::{CheckedIn, VersionClock, VersionEvent};
@@ -249,6 +249,11 @@ impl Batch<'_> {
         }
     }
 
+    fn created_binaries(&self) -> Option<CreatedBinaries<'_>> {
+        self.data_store()
+            .map(|store| CreatedBinaries::new(store, &self.session.binary_files))
+    }
+
     /// A root with the batch's binary policy and session values.
     fn edit_tree(&self, base: RecordIdentifier) -> EditResult<EditTree<'_>> {
         let mut tree = EditTree::new(self.provider, base)?;
@@ -273,32 +278,25 @@ impl Batch<'_> {
         let mut tree = self.edit_tree(base)?;
         tree.set_checked_in_policy(self.checked_in_policy());
         let copied_from = self.copied_from(base, &segment)?;
-        let mut created = self.created.borrow_mut();
+        let mut binaries = self.created_binaries();
         for index in segment {
             let operation = &self.operations[index];
             tree.apply(index, operation)?;
-            if let Some(data_store) = self.data_store() {
-                created.extend(
-                    crate::writer::content_edit::tree::create_binaries(
-                        operation,
-                        data_store,
-                        &self.session.binary_files,
-                    )
-                    .map_err(|error| EditError::from(error).at_operation(index))?,
-                );
+            if let Some(binaries) = &mut binaries {
+                binaries
+                    .create(operation, &mut self.created.borrow_mut())
+                    .map_err(|error| EditError::from(error).at_operation(index))?;
             }
         }
-        drop(created);
         // The save: a name only Java holds is settled as the written state
         // Oak's hooks read settles it.
         tree.settle_java_names()?;
         self.record_checked_in(tree.take_checked_in());
         self.users.borrow_mut().extend(tree.take_user_events());
         self.generated.borrow_mut().extend(tree.take_generated());
-        let data_store = self.data_store();
         let mut writer = new_writer()?;
         let written = tree
-            .write_with_data_store(&mut writer, data_store)
+            .write_with_data_store(&mut writer, binaries.as_ref())
             .map_err(|error| match error {
                 // Oak's segment writer throws while writing a node
                 // (`commit::updated_children`): the commit fails with it.
@@ -362,20 +360,15 @@ impl Batch<'_> {
         new_writer: &mut dyn FnMut() -> Result<RecordWriter<Sink>>,
     ) -> EditResult<Option<SegmentCommit>> {
         let mut tree = self.edit_tree(base)?;
-        let data_store = self.data_store();
+        let mut binaries = self.created_binaries();
         registration::write_step(&mut tree, step)?;
-        if let (Some(store), registration::Step::RegisterTemplates { templates, .. }) =
-            (data_store, step)
+        if let (Some(binaries), registration::Step::RegisterTemplates { templates, .. }) =
+            (&mut binaries, step)
         {
-            crate::writer::content_edit::tree::create_default_binaries(
-                templates,
-                store,
-                &self.session.binary_files,
-                &mut self.created.borrow_mut(),
-            )?;
+            binaries.create_defaults(templates, &mut self.created.borrow_mut())?;
         }
         let mut writer = new_writer()?;
-        let written = tree.write_with_data_store(&mut writer, data_store)?;
+        let written = tree.write_with_data_store(&mut writer, binaries.as_ref())?;
         writer.finish()?;
         let Some(written) = written else {
             return Ok(None);

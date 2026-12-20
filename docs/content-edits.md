@@ -708,7 +708,10 @@ complete before publication. A failed batch can leave records nothing references
 collection removes and a retry reuses. In Oak's layout (`<home>/segmentstore`
 beside a `<home>/blobids` tracker), every created record's id is added to
 the blob-id tracker, in creation order, as `DataStoreBlobStore.writeBlob`
-adds it. `--dry-run` prints each id without writing. froe follows no
+adds it. Each save reuses the identifier, length and checksum from creation
+when writing the segment reference. Versioning trials, planning and application
+verify their own input streams. A dry run can stage records in a private
+temporary directory and leaves the named data store unchanged. froe follows no
 symbolic link below `DIR`, and does not accept a directory holding none of
 the records the store references. When recent archives contain only stale
 references, froe continues through older archives until it finds a match
