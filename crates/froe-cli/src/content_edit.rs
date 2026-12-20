@@ -11,7 +11,9 @@
 //! a one-line batch in the edit format and go through exactly the same path,
 //! so they validate exactly as `apply` does.
 
-use std::fmt::Write as _;
+mod json_report;
+use json_report::{JsonReport, json_string};
+
 use std::io::BufReader;
 use std::path::Path;
 use std::process::ExitCode;
@@ -112,38 +114,6 @@ pub(crate) struct EditFlags {
     /// How to print the outcome.
     #[arg(long, value_enum, default_value = "text")]
     pub(crate) output: EditOutput,
-}
-
-fn is_bidi_format_char(character: char) -> bool {
-    matches!(
-        character,
-        '\u{061c}'
-            | '\u{200e}'
-            | '\u{200f}'
-            | '\u{202a}'..='\u{202e}'
-            | '\u{2066}'..='\u{2069}'
-    )
-}
-
-/// A JSON string literal.
-fn json_string(text: &str) -> String {
-    let mut quoted = String::with_capacity(text.len() + 2);
-    quoted.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => quoted.push_str("\\\""),
-            '\\' => quoted.push_str("\\\\"),
-            '\n' => quoted.push_str("\\n"),
-            '\r' => quoted.push_str("\\r"),
-            '\t' => quoted.push_str("\\t"),
-            control if control.is_control() || is_bidi_format_char(control) => {
-                let _ = write!(quoted, "\\u{:04x}", control as u32);
-            }
-            other => quoted.push(other),
-        }
-    }
-    quoted.push('"');
-    quoted
 }
 
 fn is_valid_json_integer(text: &str) -> bool {
@@ -543,7 +513,12 @@ fn print_staged(staged: &StagedBatch, flags: &EditFlags, warning: Option<&str>) 
     if flags.output == EditOutput::Json {
         report.line(format_args!(
             "{}",
-            json_report(staged, published, flags.dry_run, warning)
+            JsonReport {
+                staged,
+                published,
+                dry_run: flags.dry_run,
+                warning
+            }
         ));
         return;
     }
@@ -691,68 +666,6 @@ fn print_index_lifecycle(staged: &StagedBatch, report: &mut crate::mutation::Rep
     }
 }
 
-/// The `rebuilds` and `index_actions` arrays of the JSON report.
-fn json_index_lifecycle(json: &mut String, staged: &StagedBatch) {
-    json.push_str(",\"rebuilds\":[");
-    for (index, rebuilt) in staged.index.rebuilt.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"owner\":{},\"nodes_visited\":{},\"entries\":{}}}",
-            json_string(&rebuilt.path),
-            json_string(&rebuilt.owner),
-            rebuilt.nodes_visited,
-            rebuilt.entries
-        );
-    }
-    json.push_str("],\"index_actions\":[");
-    for (index, action) in staged.index.actions.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"action\":{}}}",
-            json_string(&action.path),
-            json_string(&action.action)
-        );
-    }
-    json.push(']');
-}
-
-/// Record creation and binary values saved in the tree are separate effects.
-fn json_binaries(json: &mut String, staged: &StagedBatch) {
-    json.push_str(",\"created_binaries\":[");
-    for (index, identifier) in created_records(staged).enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        json.push_str(&json_string(identifier));
-    }
-    json.push(']');
-    json.push_str(",\"binaries\":[");
-    for (index, binary) in staged.binaries.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            *json,
-            "{{\"path\":{},\"property\":{},\"length\":{},\"crc32\":\"{:08x}\",\"blob_id\":{}}}",
-            json_string(binary.path.as_str()),
-            json_string(&binary.property),
-            binary.length,
-            binary.crc32,
-            binary
-                .blob_identifier
-                .as_deref()
-                .map_or_else(|| "null".to_owned(), json_string)
-        );
-    }
-    json.push(']');
-}
-
 /// What `PermissionHook` wrote into the permission store: one line per
 /// principal and access-controlled path (`write-access-control.md` §3).
 fn print_permissions(staged: &StagedBatch, report: &mut crate::mutation::Report) {
@@ -794,167 +707,6 @@ fn print_users(staged: &StagedBatch, report: &mut crate::mutation::Report) {
             sanitize_terminal_text(&event.path)
         ));
     }
-}
-
-/// The JSON `users` array: what the user-management calls reported.
-fn json_users(json: &mut String, staged: &StagedBatch) {
-    json.push_str(",\"users\":[");
-    for (index, event) in staged.users.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let detail = event
-            .detail
-            .as_deref()
-            .map_or_else(|| "null".to_owned(), json_string);
-        let _ = write!(
-            json,
-            "{{\"kind\":{},\"id\":{},\"path\":{},\"detail\":{detail}}}",
-            json_string(event.kind.name()),
-            json_string(&event.id),
-            json_string(&event.path)
-        );
-    }
-    json.push(']');
-}
-
-/// The JSON `permissions` array: what `PermissionHook` wrote and removed.
-fn json_permissions(json: &mut String, staged: &StagedBatch) {
-    json.push_str(",\"permissions\":[");
-    for (index, change) in staged.permissions.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"kind\":{},\"principal\":{},\"path\":{},\"entries\":{}}}",
-            json_string(change.kind.name()),
-            json_string(&change.principal),
-            json_string(&change.path),
-            change.entries
-        );
-    }
-    json.push(']');
-}
-
-/// The JSON `versioning` array: what versioning did, in commit order.
-fn json_versioning(json: &mut String, staged: &StagedBatch) {
-    json.push_str(",\"versioning\":[");
-    for (index, event) in staged.versioning.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let detail = event
-            .detail
-            .as_deref()
-            .map_or_else(|| "null".to_owned(), json_string);
-        let _ = write!(
-            json,
-            "{{\"kind\":{},\"path\":{},\"detail\":{detail}}}",
-            json_string(event.kind.name()),
-            json_string(&event.path)
-        );
-    }
-    json.push(']');
-}
-
-fn json_report(
-    staged: &StagedBatch,
-    published: Option<froe::segment::record::RecordIdentifier>,
-    dry_run: bool,
-    warning: Option<&str>,
-) -> String {
-    let mut json = String::from("{");
-    let _ = write!(
-        json,
-        "\"dry_run\":{dry_run},\"head_before\":\"{}\"",
-        staged.head_before
-    );
-    if let Some(head) = published {
-        let _ = write!(json, ",\"head_after\":\"{head}\"");
-    } else {
-        json.push_str(",\"head_after\":null");
-    }
-    // A staging record belongs to a temporary writer and cannot identify
-    // the future commit. Retain the key for consumers of earlier reports.
-    let _ = write!(
-        json,
-        ",\"would_change\":{},\"would_write_storage\":{},\"planned_head\":null",
-        staged.head_after.is_some(),
-        has_writes(staged)
-    );
-    json.push_str(",\"apply_warning\":");
-    json.push_str(&warning.map_or_else(|| "null".to_owned(), json_string));
-    json.push_str(",\"changes\":[");
-    for (index, change) in staged.changes.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"change\":\"{}\"}}",
-            json_string(change.path.as_str()),
-            scope_name(
-                change.before.is_some(),
-                change.after.is_some(),
-                change.scope
-            )
-        );
-    }
-    json.push_str("],\"indexes\":[");
-    for (index, delta) in staged.index.maintained.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let entries = |entries: &[froe::writer::content_edit::IndexEntry]| {
-            entries
-                .iter()
-                .map(|entry| format!("[{},{}]", json_string(&entry.key), json_string(&entry.path)))
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"added\":[{}],\"removed\":[{}]}}",
-            json_string(&delta.path),
-            entries(&delta.added),
-            entries(&delta.removed)
-        );
-    }
-    json.push_str("],\"lanes\":[");
-    for (index, (path, lane)) in staged.index.on_lane.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"lane\":{}}}",
-            json_string(path),
-            json_string(lane)
-        );
-    }
-    json.push(']');
-    json_index_lifecycle(&mut json, staged);
-    json_binaries(&mut json, staged);
-    json_versioning(&mut json, staged);
-    json_permissions(&mut json, staged);
-    json_users(&mut json, staged);
-    json.push_str(",\"generated\":[");
-    for (index, value) in staged.generated.iter().enumerate() {
-        if index > 0 {
-            json.push(',');
-        }
-        let _ = write!(
-            json,
-            "{{\"path\":{},\"property\":{},\"kind\":{},\"value\":{}}}",
-            json_string(value.path.as_str()),
-            json_string(&value.property),
-            json_string(value.kind.name()),
-            json_string(&value.value)
-        );
-    }
-    json.push_str("]}");
-    json
 }
 
 #[cfg(test)]

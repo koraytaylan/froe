@@ -658,6 +658,10 @@ the starting revision separately.
   $ froe apply STORE edits.jsonl --generated plan.json --expect-head <head_before of plan.json>
   ```
 
+  A complete JSON outcome can exceed 64 MiB. Replay reads it incrementally,
+  validates the entire object and keeps the generated entries for the batch.
+  The 64 MiB line limit still applies to standalone entries and edit operations.
+
   Each time the batch generates a value, it takes the first unused entry of
   the same kind for the same node and property instead of drawing. A node
   name is drawn before its node's path is known, so node names are taken
@@ -835,8 +839,8 @@ line, naming the line and the field (for example
 `line 4: value.values[2]: must be a string`), before the repository is
 read:
 
-- malformed JSON, invalid UTF-8, lone surrogates, a line over 64 MiB, or
-  nesting over 256 levels;
+- malformed JSON, invalid UTF-8, lone surrogates, an edit or standalone generated
+  entry over 64 MiB, or nesting over 256 levels;
 - unknown fields and duplicate keys — a misspelled field must not silently
   drop a constraint;
 - paths that are not absolute and normalized, and names that are empty,

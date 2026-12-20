@@ -114,56 +114,17 @@ impl Reader<'_> {
         Ok(Json::Number(text))
     }
 
-    fn hex4(&mut self) -> Decoded<u32> {
-        let digits = self
-            .bytes
-            .get(self.at..self.at + 4)
-            .ok_or_else(|| self.malformed("truncated \\u escape"))?;
-        if !digits.iter().all(u8::is_ascii_hexdigit) {
-            return Err(self.malformed("invalid \\u escape"));
-        }
-        let text = std::str::from_utf8(digits).map_err(|_| self.malformed("invalid \\u escape"))?;
-        let value =
-            u32::from_str_radix(text, 16).map_err(|_| self.malformed("invalid \\u escape"))?;
-        self.at += 4;
-        Ok(value)
-    }
-
     fn escape(&mut self, text: &mut String) -> Decoded<()> {
-        let byte = *self
-            .bytes
-            .get(self.at)
-            .ok_or_else(|| self.malformed("unterminated string"))?;
-        self.at += 1;
-        let decoded = match byte {
-            b'"' => '"',
-            b'\\' => '\\',
-            b'/' => '/',
-            b'b' => '\u{8}',
-            b'f' => '\u{c}',
-            b'n' => '\n',
-            b'r' => '\r',
-            b't' => '\t',
-            b'u' => {
-                let high = self.hex4()?;
-                let code = if (0xD800..0xDC00).contains(&high) {
-                    if !self.bytes[self.at..].starts_with(b"\\u") {
-                        return Err(self.malformed("unpaired surrogate"));
-                    }
-                    self.at += 2;
-                    let low = self.hex4()?;
-                    if !(0xDC00..0xE000).contains(&low) {
-                        return Err(self.malformed("unpaired surrogate"));
-                    }
-                    0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
-                } else {
-                    high
-                };
-                char::from_u32(code).ok_or_else(|| self.malformed("unpaired surrogate"))?
-            }
-            _ => return Err(self.malformed("invalid escape")),
-        };
-        text.push(decoded);
+        let character = decode_escape(self.at, || {
+            let byte = self
+                .bytes
+                .get(self.at)
+                .copied()
+                .ok_or_else(|| self.malformed("unterminated escape"))?;
+            self.at += 1;
+            Ok(byte)
+        })?;
+        text.push(character);
         Ok(())
     }
 
@@ -265,6 +226,48 @@ impl Reader<'_> {
                 _ => return Err(self.malformed("expected ',' or '}'")),
             }
         }
+    }
+}
+
+/// Decode the bytes after a backslash for both contiguous and buffered JSON.
+pub(super) fn decode_escape(offset: usize, mut next: impl FnMut() -> Decoded<u8>) -> Decoded<char> {
+    let malformed = |details| Located::at("", FormatProblem::MalformedJson { offset, details });
+    let hex4 = |next: &mut dyn FnMut() -> Decoded<u8>| -> Decoded<u32> {
+        let mut code = 0;
+        for _ in 0..4 {
+            let digit = char::from(next()?)
+                .to_digit(16)
+                .ok_or_else(|| malformed("invalid \\u escape"))?;
+            code = code * 16 + digit;
+        }
+        Ok(code)
+    };
+    match next()? {
+        b'"' => Ok('"'),
+        b'\\' => Ok('\\'),
+        b'/' => Ok('/'),
+        b'b' => Ok('\x08'),
+        b'f' => Ok('\x0c'),
+        b'n' => Ok('\n'),
+        b'r' => Ok('\r'),
+        b't' => Ok('\t'),
+        b'u' => {
+            let high = hex4(&mut next)?;
+            let code = if (0xd800..0xdc00).contains(&high) {
+                if next()? != b'\\' || next()? != b'u' {
+                    return Err(malformed("unpaired surrogate"));
+                }
+                let low = hex4(&mut next)?;
+                if !(0xdc00..0xe000).contains(&low) {
+                    return Err(malformed("unpaired surrogate"));
+                }
+                0x10000 + ((high - 0xd800) << 10) + low - 0xdc00
+            } else {
+                high
+            };
+            char::from_u32(code).ok_or_else(|| malformed("unpaired surrogate"))
+        }
+        _ => Err(malformed("invalid escape")),
     }
 }
 
