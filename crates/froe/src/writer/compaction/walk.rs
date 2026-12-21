@@ -374,6 +374,18 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
 /// `FileStore.compactFull` (`JspRun` S0/S1) keeps the later of two `?abc`
 /// entries, a diff record's entry replacing the one its key finds first.
 fn later_of_one_name(entries: Vec<(String, RecordIdentifier)>) -> Vec<(String, RecordIdentifier)> {
+    // Ordinary child maps have unique names. Borrow those names and
+    // keep the existing allocation instead of cloning every child name
+    // and building a second full vector on wide nodes.
+    if entries.len() < 2 {
+        return entries;
+    }
+    {
+        let mut seen = std::collections::HashSet::with_capacity(entries.len());
+        if entries.iter().all(|(name, _)| seen.insert(name.as_str())) {
+            return entries;
+        }
+    }
     let mut positions: std::collections::HashMap<String, usize> =
         std::collections::HashMap::with_capacity(entries.len());
     let mut kept: Vec<(String, RecordIdentifier)> = Vec::with_capacity(entries.len());
@@ -834,6 +846,25 @@ mod tests {
             "the error names the offending record: {details}"
         );
         store.close().expect("close");
+    }
+
+    #[test]
+    fn unique_children_reuse_the_rewritten_vector() {
+        let segment = crate::segment::parsed_segment::tests::data_segment_identifier(3);
+        for count in [1, 8192] {
+            let entries: Vec<_> = (0..count)
+                .map(|number| {
+                    (
+                        format!("child-{number}"),
+                        super::RecordIdentifier::new(segment, number),
+                    )
+                })
+                .collect();
+            let original = entries.as_ptr();
+            let kept = super::later_of_one_name(entries);
+            assert_eq!(kept.as_ptr(), original);
+            assert_eq!(kept.len(), count as usize);
+        }
     }
 
     #[test]
