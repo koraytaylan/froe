@@ -66,3 +66,48 @@ fn explicit_external_records_must_resolve_before_publication() {
         .success
     );
 }
+
+#[test]
+fn check_finds_the_revision_before_a_missing_asset_was_added() {
+    let (directory, store) = edit_store("asset-history");
+    let previous = froe::Repository::open(&store)
+        .unwrap()
+        .head_journal_entry()
+        .revision_text
+        .clone();
+    let root = directory.path.join("blobs");
+    let bucket = root.join("ba/78/16");
+    std::fs::create_dir_all(&bucket).unwrap();
+    let record = bucket.join(NAME);
+    std::fs::write(&record, b"abc").unwrap();
+    let dir = root.to_str().unwrap();
+    let batch = format!(
+        r#"{{"op":"add-node","path":"/content/asset","primaryType":"nt:unstructured","properties":{{"data":{{"type":"Binary","value":{{"external":"{NAME}#3"}}}}}}}}"#
+    );
+    let applied = froe(
+        &["apply", "-", "--yes", "--data-store", dir],
+        &store,
+        Some(&batch),
+    );
+    assert!(applied.success, "{}", applied.stderr);
+    std::fs::remove_file(record).unwrap();
+
+    let check = |path: &str| {
+        froe(
+            &["check", "--data-store", dir, "--path", path],
+            &store,
+            None,
+        )
+    };
+    let parent = check("/content");
+    assert!(parent.success, "{}", parent.stdout);
+    assert!(
+        parent.stdout.contains(&format!(
+            "latest good revision for path /content is {previous}"
+        )),
+        "{}",
+        parent.stdout
+    );
+    assert!(!check("/content/asset").success);
+    assert!(!froe(&["check", "--strict", "--data-store", dir], &store, None).success);
+}

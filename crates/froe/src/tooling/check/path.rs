@@ -7,9 +7,7 @@ use super::{
 };
 
 /// Checks one path at one revision: resolves it under its root,
-/// re-probes the sub-paths found corrupt at newer revisions (each must
-/// exist and pass a shallow check, or the path stays inconsistent and
-/// the full traversal is skipped — Java's `findFirstCorruptedPathInSet`),
+/// re-probes descendants found corrupt at newer revisions when present,
 /// then verifies the whole subtree. Returns a short reason on failure.
 pub(crate) fn check_one_path(
     provider: &dyn SegmentProvider,
@@ -37,12 +35,9 @@ pub(crate) fn check_one_path(
                     ));
                 }
             }
-            Ok(None) => {
-                return Err(format!(
-                    "previously corrupt path {} does not exist",
-                    display_relative(corrupt_path)
-                ));
-            }
+            // The revision may predate this descendant. Only the requested
+            // path must exist. Still verify the entire historical subtree.
+            Ok(None) => {}
             Err(error) => {
                 return Err(format!(
                     "previously corrupt path {}: {error}",
