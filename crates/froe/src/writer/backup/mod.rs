@@ -161,6 +161,20 @@ impl CopySource {
         let directory = std::fs::canonicalize(directory)?;
         let identity = target::directory_identity(&directory)?;
         let repository = Repository::open_regular_with_journal_limit(&directory, limit, observer)?;
+        // A complete journal line can name an ordinary node. Deep copy
+        // preserves that shape, so check the same required roots as the
+        // maintenance health gate before even inspecting a destination.
+        repository.content_root()?;
+        if let Some(checkpoints) = repository.head().child_node("checkpoints")? {
+            let mut entries = checkpoints.child_node_cursor()?;
+            while let Some((name, checkpoint)) = entries.next_entry()? {
+                checkpoint
+                    .child_node("root")?
+                    .ok_or_else(|| Error::InvalidFormat {
+                        details: format!("checkpoint {name} has no snapshot \"root\" child node"),
+                    })?;
+            }
+        }
         Ok(Self {
             repository,
             identity,
@@ -388,6 +402,31 @@ mod tests {
         TestDirectory, assert_content, populate, populate_with_bulk_binary,
     };
     use crate::writer::store_writer::WritableRepository;
+
+    #[test]
+    fn copies_refuse_missing_content_and_checkpoint_roots_before_touching_targets() {
+        let source = TestDirectory::new("missing-roots");
+        let target = TestDirectory::new("missing-roots-target");
+        let absent = TestDirectory::new("missing-roots-absent");
+        populate(&target.path);
+        let journal = target.path.join("journal.log");
+        let before = std::fs::read(&journal).unwrap();
+        let (empty, malformed) = super::test_support::malformed_heads(&source);
+        for (head, reason) in [(empty, "root"), (malformed, "broken")] {
+            std::fs::write(
+                source.path.join("journal.log"),
+                format!("{head} root 123\n"),
+            )
+            .unwrap();
+            for copy in [backup, restore] {
+                let error = copy(&source.path, &target.path).unwrap_err();
+                assert!(error.to_string().contains(reason), "{error}");
+                assert_eq!(std::fs::read(&journal).unwrap(), before);
+                assert!(copy(&source.path, &absent.path).is_err());
+                assert!(!absent.path.exists());
+            }
+        }
+    }
 
     #[test]
     fn a_full_journal_allows_verification_but_no_copy_or_retry_archives() {

@@ -216,3 +216,43 @@ pub(crate) fn populate_with_bulk_binary(directory: &std::path::Path) -> Vec<u8> 
     store.close().expect("close");
     content
 }
+
+/// A content node mistaken for a super-root and a super-root with an
+/// incomplete checkpoint, both readable as ordinary nodes.
+pub(super) fn malformed_heads(
+    source: &TestDirectory,
+) -> (super::RecordIdentifier, super::RecordIdentifier) {
+    let store = WritableRepository::open(&source.path).unwrap();
+    let empty = store
+        .head_node()
+        .child_node("root")
+        .unwrap()
+        .unwrap()
+        .record_identifier();
+    let mut writer = store.record_writer(store.writing_generation().unwrap());
+    let container = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: "broken".into(),
+                node: empty,
+            },
+            &[],
+        )
+        .unwrap();
+    let malformed = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Many(vec![
+                ("checkpoints".into(), container),
+                ("root".into(), empty),
+            ]),
+            &[],
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    store.close().unwrap();
+    (empty, malformed)
+}
