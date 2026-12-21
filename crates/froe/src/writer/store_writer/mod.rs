@@ -58,6 +58,7 @@ pub(crate) use self::repair::{
     AuthorizeVersionTwoWrite, repair_indexless_archive_numbers, survey_indexless_archive_numbers,
     unrepairable_archives_refusal,
 };
+pub(in crate::writer) use self::repository::require_node;
 pub use self::repository::{StoreSink, WritableRepository};
 pub(crate) use self::startup::{RepairedArchive, reject_duplicate_archive_generations};
 pub(crate) use self::sweep::is_reclaimable;

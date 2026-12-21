@@ -567,19 +567,20 @@ impl WritableRepository {
     }
 }
 
+pub(in crate::writer) fn require_node(node: NodeState<'_>, role: &str) -> Result<()> {
+    let identifier = node.record_identifier();
+    let segment = node.provider().segment(identifier.segment)?;
+    if segment.structure.record_type(identifier.record_number) != Some(RecordType::Node) {
+        return Err(Error::InvalidFormat {
+            details: format!("{role} {identifier} does not resolve to a node record"),
+        });
+    }
+    Ok(())
+}
+
 // NodeState is lazy. Check both record types and resolve both templates
 // before trusting the head, without walking the content tree.
 fn validate_head(head: NodeState<'_>) -> Result<()> {
-    let require_node = |node: NodeState<'_>, role: &str| -> Result<()> {
-        let identifier = node.record_identifier();
-        let segment = node.provider().segment(identifier.segment)?;
-        if segment.structure.record_type(identifier.record_number) != Some(RecordType::Node) {
-            return Err(Error::InvalidFormat {
-                details: format!("{role} {identifier} does not resolve to a node record"),
-            });
-        }
-        Ok(())
-    };
     require_node(head, "super-root")?;
     let root = head
         .child_node("root")?

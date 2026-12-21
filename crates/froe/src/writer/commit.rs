@@ -614,6 +614,9 @@ pub fn unreferenced_checkpoint_names(head_node: &NodeState<'_>) -> Result<Vec<St
 /// final step.
 pub fn replace_content_root(store: &WritableRepository, new_root: RecordIdentifier) -> Result<()> {
     let head = store.head();
+    let root = NodeState::new(store, new_root);
+    crate::writer::store_writer::require_node(root, "content root")?;
+    root.template()?;
     let generation = store.writing_generation_at(head)?;
     let mut writer = store.record_writer(generation);
     let mut edits = ChildEdits::new();
@@ -689,6 +692,27 @@ mod tests {
             .expect("read journal")
             .lines()
             .count()
+    }
+
+    #[test]
+    fn replacing_content_rejects_a_value_record_before_publication() {
+        let directory = TestDirectory::new("non-node-root");
+        let store = WritableRepository::open(&directory.path).unwrap();
+        let head = store.head();
+        let mut writer = store.record_writer(store.writing_generation().unwrap());
+        let value = writer.write_string("not a node").unwrap();
+        writer.finish().unwrap();
+        let before = journal_line_count(&directory);
+        assert!(replace_content_root(&store, value).is_err());
+        assert_eq!(store.head(), head);
+        assert_eq!(journal_line_count(&directory), before);
+        store.close().unwrap();
+        Repository::open(&directory.path)
+            .unwrap()
+            .content_root()
+            .unwrap()
+            .template()
+            .unwrap();
     }
 
     #[test]
