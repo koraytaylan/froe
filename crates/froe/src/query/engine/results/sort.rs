@@ -72,7 +72,7 @@ impl<'a> RowOrder<'a> {
     /// `Collections.sort(list, orderBy)` (module docs). The first
     /// comparison that throws ends the sort with its exception; `rows` is
     /// then left as it was.
-    pub(crate) fn sort(&self, rows: &mut Vec<ResultRow>) -> Result<(), QueryError> {
+    pub(crate) fn sort(&self, rows: &mut [ResultRow]) -> Result<(), QueryError> {
         let mut order: Vec<usize> = (0..rows.len()).collect();
         tim_sort::sort(&mut order, |&first, &second| {
             self.compare(&rows[first], &rows[second])
@@ -84,8 +84,19 @@ impl<'a> RowOrder<'a> {
                     .while_iterating()
             }
         })?;
-        let mut taken: Vec<Option<ResultRow>> = rows.drain(..).map(Some).collect();
-        rows.extend(order.iter().filter_map(|&index| taken[index].take()));
+        // order[destination] is the source. Follow each cycle, marking
+        // completed destinations as fixed points. This needs no second
+        // row buffer, even for the repeated sorts of a limited query.
+        for start in 0..order.len() {
+            let mut destination = start;
+            while order[destination] != start {
+                let source = order[destination];
+                rows.swap(destination, source);
+                order[destination] = destination;
+                destination = source;
+            }
+            order[destination] = destination;
+        }
         Ok(())
     }
 }
@@ -152,5 +163,41 @@ impl RowStream for SortRows<'_> {
             self.sorted = Some(self.read()?);
         }
         Ok(self.sorted.as_mut().and_then(Vec::pop))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fixtures::{columns, long, names, row};
+    use super::RowOrder;
+    use crate::query::model::values::conversion::NO_STORE;
+
+    #[test]
+    fn reorders_rows_in_place_across_long_cycles_and_ties() {
+        let columns = columns(&[]);
+        let key = |index: i64| (index * 37) % 127;
+        let mut indices: Vec<_> = (0..1024).collect();
+        let mut rows: Vec<_> = indices
+            .iter()
+            .map(|&index| {
+                row(
+                    &columns,
+                    &format!("/r{index}"),
+                    vec![],
+                    vec![Some(long(key(index)))],
+                )
+            })
+            .collect();
+        indices.sort_by_key(|&index| key(index));
+        RowOrder::new(vec![false], NO_STORE)
+            .sort(&mut rows)
+            .unwrap();
+        assert_eq!(
+            names(&rows),
+            indices
+                .iter()
+                .map(|index| format!("r{index}"))
+                .collect::<Vec<_>>()
+        );
     }
 }
