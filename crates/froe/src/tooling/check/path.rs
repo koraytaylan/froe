@@ -6,21 +6,27 @@ use super::{
     SubtreeChecks, VerifiedNodeCount, verify_subtree,
 };
 
+pub(crate) enum PathFailure {
+    Absent,
+    Read(String),
+}
+
 /// Checks one path at one revision: resolves it under its root,
 /// re-probes descendants found corrupt at newer revisions when present,
-/// then verifies the whole subtree. Returns a short reason on failure.
+/// then verifies the whole subtree. Deterministic absence is distinguished
+/// from read failures so it can be reused for immutable checkpoint records.
 pub(crate) fn check_one_path(
     provider: &dyn SegmentProvider,
-    super_root: &NodeState<'_>,
+    root_parent: &NodeState<'_>,
     path_to_check: &mut PathToCheck,
     checks: SubtreeChecks<'_>,
     verified: &mut PackedRecordSet,
     progress: &mut VerifiedNodeCount<'_>,
-) -> std::result::Result<(), String> {
-    let node = match resolve_path(super_root, &path_to_check.root, &path_to_check.path) {
+) -> std::result::Result<(), PathFailure> {
+    let node = match resolve_path(root_parent, &path_to_check.root, &path_to_check.path) {
         Ok(Some(node)) => node,
-        Ok(None) => return Err("path does not exist".to_owned()),
-        Err(error) => return Err(error.to_string()),
+        Ok(None) => return Err(PathFailure::Absent),
+        Err(error) => return Err(PathFailure::Read(error.to_string())),
     };
     for corrupt_path in &path_to_check.corrupt_paths {
         match resolve_relative(&node, corrupt_path) {
@@ -29,20 +35,20 @@ pub(crate) fn check_one_path(
                     checks.binaries == BinaryCheck::EveryBlock,
                     checks.external,
                 ) {
-                    return Err(format!(
+                    return Err(PathFailure::Read(format!(
                         "previously corrupt path {}: {error}",
                         display_relative(corrupt_path)
-                    ));
+                    )));
                 }
             }
             // The revision may predate this descendant. Only the requested
             // path must exist. Still verify the entire historical subtree.
             Ok(None) => {}
             Err(error) => {
-                return Err(format!(
+                return Err(PathFailure::Read(format!(
                     "previously corrupt path {}: {error}",
                     display_relative(corrupt_path)
-                ));
+                )));
             }
         }
     }
@@ -58,11 +64,11 @@ pub(crate) fn check_one_path(
             if !path_to_check.corrupt_paths.contains(&corrupt.path) {
                 path_to_check.corrupt_paths.push(corrupt.path.clone());
             }
-            Err(format!(
+            Err(PathFailure::Read(format!(
                 "{} at {}",
                 corrupt.reason,
                 display_relative(&corrupt.path)
-            ))
+            )))
         }
     }
 }
@@ -95,17 +101,17 @@ pub(crate) fn display_relative(relative_path: &str) -> &str {
     }
 }
 
-/// Resolves a content path under its root: the head's content root, or a
-/// checkpoint's root snapshot. User paths are always content paths — a
+/// Resolves a content path from the super-root for the head, or from the
+/// checkpoint container for a checkpoint. User paths are always content paths — a
 /// content node literally named `checkpoints` is reachable, unlike Java's
 /// path-hijacking alternatives.
-pub(crate) fn resolve_path<'provider>(
-    super_root: &NodeState<'provider>,
+fn resolve_path<'provider>(
+    root_parent: &NodeState<'provider>,
     root: &PathRoot,
     path: &str,
 ) -> Result<Option<NodeState<'provider>>> {
-    let mut current = match root {
-        PathRoot::Head => match super_root.child_node("root")? {
+    let current = match root {
+        PathRoot::Head => match root_parent.child_node("root")? {
             Some(content_root) => content_root,
             None => {
                 return Err(Error::InvalidFormat {
@@ -114,10 +120,7 @@ pub(crate) fn resolve_path<'provider>(
             }
         },
         PathRoot::Checkpoint(name) => {
-            let Some(checkpoints) = super_root.child_node("checkpoints")? else {
-                return Ok(None);
-            };
-            let Some(checkpoint) = checkpoints.child_node(name)? else {
+            let Some(checkpoint) = root_parent.child_node(name)? else {
                 return Ok(None);
             };
             match checkpoint.child_node("root")? {
@@ -126,11 +129,5 @@ pub(crate) fn resolve_path<'provider>(
             }
         }
     };
-    for name in path.split('/').filter(|segment| !segment.is_empty()) {
-        match current.child_node(name)? {
-            Some(child) => current = child,
-            None => return Ok(None),
-        }
-    }
-    Ok(Some(current))
+    resolve_relative(&current, path)
 }

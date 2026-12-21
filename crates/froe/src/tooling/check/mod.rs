@@ -18,12 +18,14 @@ use std::collections::HashSet;
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
 use crate::error::{Error, Result};
-use crate::journal::{HeadSelection, JournalReader, JournalTipSelection};
+use crate::journal::{HeadSelection, JournalEntry, JournalReader, JournalTipSelection};
 use crate::packed_records::PackedRecordSet;
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, StrideCounter, WorkUnit};
 use crate::segment::record::RecordIdentifier;
 use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
 
+#[cfg(test)]
+mod checkpoint_tests;
 mod path;
 mod subtree;
 #[cfg(test)]
@@ -268,7 +270,8 @@ fn check_revisions(
         ..HeadSelection::default()
     };
     let mut checkpoints = None;
-    let mut paths_to_check = Vec::new();
+    let mut head_paths_to_check = Vec::new();
+    let mut checkpoint_paths_to_check = CheckpointPathChecks::default();
 
     // Walk the journal newest first, pinning each path to the first
     // revision where it verifies; a pinned path is never re-checked.
@@ -300,7 +303,9 @@ fn check_revisions(
             && checkpoints.is_none()
         {
             let names = current_head_checkpoint_names(&provider, head)?;
-            paths_to_check = build_paths_to_check(&base_paths, &names);
+            head_paths_to_check = build_paths_to_check(&base_paths, &names);
+            checkpoint_paths_to_check =
+                CheckpointPathChecks::new(head_paths_to_check.split_off(base_paths.len()));
             checkpoints = Some(names);
         }
         checked_revisions += 1;
@@ -320,31 +325,28 @@ fn check_revisions(
         // for `/` plus checkpoints is the super-root — the same ceiling
         // compact already pays.
         let mut verified_this_revision = PackedRecordSet::new();
-        for path_to_check in &mut paths_to_check {
+        for path_to_check in &mut head_paths_to_check {
             if path_to_check.verdict.latest_good_revision.is_some() {
                 continue;
             }
-            match check_one_path(
+            let outcome = check_one_path(
                 &provider,
                 &super_root,
                 path_to_check,
                 checks,
                 &mut verified_this_revision,
                 &mut nodes,
-            ) {
-                Ok(()) => {
-                    path_to_check.verdict.latest_good_revision = Some(entry.revision_text.clone());
-                    path_to_check.verdict.latest_good_timestamp_milliseconds =
-                        Some(entry.timestamp_milliseconds);
-                }
-                Err(reason) => {
-                    all_pinned = false;
-                    if path_to_check.verdict.newest_failure.is_none() {
-                        path_to_check.verdict.newest_failure = Some(reason);
-                    }
-                }
-            }
+            );
+            all_pinned &=
+                record_path_result(path_to_check, &entry, outcome) == PathCheckStatus::Pinned;
         }
+        all_pinned &= checkpoint_paths_to_check.check_revision(
+            &super_root,
+            &entry,
+            checks,
+            &mut verified_this_revision,
+            &mut nodes,
+        );
         nodes.finish();
         observer.step_ended();
         if all_pinned {
@@ -355,10 +357,11 @@ fn check_revisions(
     }
 
     if checkpoints.is_none() {
-        paths_to_check = build_paths_to_check(&base_paths, &[]);
+        head_paths_to_check = build_paths_to_check(&base_paths, &[]);
     }
     let checkpoints = checkpoints.unwrap_or_default();
-    let (head_paths, checkpoint_paths) = group_verdicts(&checkpoints, paths_to_check);
+    head_paths_to_check.extend(checkpoint_paths_to_check.paths);
+    let (head_paths, checkpoint_paths) = group_verdicts(&checkpoints, head_paths_to_check);
     let report = ConsistencyReport {
         checked_revisions,
         skipped_revisions,
@@ -368,6 +371,121 @@ fn check_revisions(
         overall_revision,
     };
     Ok((report, journal.summary.tip_selection(selection)))
+}
+
+#[derive(PartialEq, Eq)]
+enum PathCheckStatus {
+    Pinned,
+    Absent,
+    Retry,
+}
+
+fn record_path_result(
+    path: &mut PathToCheck,
+    entry: &JournalEntry,
+    outcome: std::result::Result<(), PathFailure>,
+) -> PathCheckStatus {
+    match outcome {
+        Ok(()) => {
+            path.verdict.latest_good_revision = Some(entry.revision_text.clone());
+            path.verdict.latest_good_timestamp_milliseconds = Some(entry.timestamp_milliseconds);
+            PathCheckStatus::Pinned
+        }
+        Err(PathFailure::Absent) => {
+            path.verdict
+                .newest_failure
+                .get_or_insert_with(|| "path does not exist".to_owned());
+            PathCheckStatus::Absent
+        }
+        Err(PathFailure::Read(reason)) => {
+            path.verdict.newest_failure.get_or_insert(reason);
+            PathCheckStatus::Retry
+        }
+    }
+}
+
+/// Checkpoint paths whose absence is established under the last resolved
+/// container need no further resolution while that immutable record is shared
+/// by successive journal entries. Retain only indices needing another attempt,
+/// so a settled container costs one lookup per revision regardless of its
+/// checkpoint count. A different container may contain historical matches.
+#[derive(Default)]
+struct CheckpointPathChecks {
+    paths: Vec<PathToCheck>,
+    outstanding: usize,
+    last_container: Option<RecordIdentifier>,
+    retry: Vec<usize>,
+}
+
+impl CheckpointPathChecks {
+    fn new(paths: Vec<PathToCheck>) -> Self {
+        Self {
+            outstanding: paths.len(),
+            retry: (0..paths.len()).collect(),
+            paths,
+            ..Self::default()
+        }
+    }
+
+    fn check_revision(
+        &mut self,
+        super_root: &NodeState<'_>,
+        entry: &JournalEntry,
+        checks: SubtreeChecks<'_>,
+        verified: &mut PackedRecordSet,
+        nodes: &mut VerifiedNodeCount<'_>,
+    ) -> bool {
+        if self.outstanding == 0 {
+            return true;
+        }
+        let container = match super_root.child_node("checkpoints") {
+            Ok(container) => container,
+            Err(error) => {
+                // The lookup itself failed. Do not cache the failure, and
+                // leave the paths outstanding for older revisions.
+                for path in &mut self.paths {
+                    if path.verdict.latest_good_revision.is_none() {
+                        path.verdict
+                            .newest_failure
+                            .get_or_insert_with(|| error.to_string());
+                    }
+                }
+                return false;
+            }
+        };
+        let identity = container.map(|node| node.record_identifier());
+        if self.last_container != identity {
+            self.last_container = identity;
+            self.retry.clear();
+            self.retry
+                .extend(self.paths.iter().enumerate().filter_map(|(index, path)| {
+                    path.verdict.latest_good_revision.is_none().then_some(index)
+                }));
+        }
+        self.retry.retain(|&index| {
+            let path = &mut self.paths[index];
+            let outcome = match container {
+                Some(container) => check_one_path(
+                    super_root.provider(),
+                    &container,
+                    path,
+                    checks,
+                    verified,
+                    nodes,
+                ),
+                None => Err(PathFailure::Absent),
+            };
+            match record_path_result(path, entry, outcome) {
+                PathCheckStatus::Pinned => {
+                    self.outstanding -= 1;
+                    false
+                }
+                PathCheckStatus::Absent => false,
+                PathCheckStatus::Retry => true,
+            }
+        });
+        self.outstanding == 0
+    }
 }
 
 type CheckpointVerdicts = Vec<(String, Vec<PathVerdict>)>;
