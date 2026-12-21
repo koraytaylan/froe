@@ -34,7 +34,7 @@ use crate::store::{ArchiveSet, Repository};
 use crate::writer::compaction::deep_copy_tree_across_stores_with_progress;
 use crate::writer::repository_lock::RepositoryLock;
 use crate::writer::segment_builder::GarbageCollectionGeneration;
-use crate::writer::store_writer::WritableRepository;
+use crate::writer::store_writer::{WritableRepository, require_node};
 
 mod consistency;
 mod recover;
@@ -164,15 +164,22 @@ impl CopySource {
         // A complete journal line can name an ordinary node. Deep copy
         // preserves that shape, so check the same required roots as the
         // maintenance health gate before even inspecting a destination.
-        repository.content_root()?;
+        require_node(repository.head(), "super-root")?;
+        require_node(repository.content_root()?, "content root")?;
         if let Some(checkpoints) = repository.head().child_node("checkpoints")? {
+            require_node(checkpoints, "checkpoint container")?;
             let mut entries = checkpoints.child_node_cursor()?;
             while let Some((name, checkpoint)) = entries.next_entry()? {
-                checkpoint
-                    .child_node("root")?
-                    .ok_or_else(|| Error::InvalidFormat {
-                        details: format!("checkpoint {name} has no snapshot \"root\" child node"),
-                    })?;
+                require_node(checkpoint, "checkpoint")?;
+                let snapshot =
+                    checkpoint
+                        .child_node("root")?
+                        .ok_or_else(|| Error::InvalidFormat {
+                            details: format!(
+                                "checkpoint {name} has no snapshot \"root\" child node"
+                            ),
+                        })?;
+                require_node(snapshot, "checkpoint snapshot root")?;
             }
         }
         Ok(Self {
@@ -404,15 +411,14 @@ mod tests {
     use crate::writer::store_writer::WritableRepository;
 
     #[test]
-    fn copies_refuse_missing_content_and_checkpoint_roots_before_touching_targets() {
+    fn copies_refuse_invalid_content_and_checkpoint_roots_before_touching_targets() {
         let source = TestDirectory::new("missing-roots");
         let target = TestDirectory::new("missing-roots-target");
         let absent = TestDirectory::new("missing-roots-absent");
         populate(&target.path);
         let journal = target.path.join("journal.log");
         let before = std::fs::read(&journal).unwrap();
-        let (empty, malformed) = super::test_support::malformed_heads(&source);
-        for (head, reason) in [(empty, "root"), (malformed, "broken")] {
+        for (head, reason) in super::test_support::malformed_heads(&source) {
             std::fs::write(
                 source.path.join("journal.log"),
                 format!("{head} root 123\n"),
@@ -821,7 +827,7 @@ mod tests {
         }
     }
 
-    fn populate_with_dangling_root(directory: &std::path::Path) {
+    fn populate_with_dangling_descendant(directory: &std::path::Path) {
         populate(directory);
         {
             let store = WritableRepository::open(directory).expect("reopen source");
@@ -833,13 +839,26 @@ mod tests {
                 .record_identifier();
             let generation = store.writing_generation().expect("generation");
             let mut writer = store.record_writer(generation);
+            // Keep the root readable through preflight. Only traversal
+            // after the target opens should discover the missing child.
+            let root = writer
+                .write_node(
+                    None,
+                    &[],
+                    &crate::writer::ChildNodesToWrite::One {
+                        name: "dangling".into(),
+                        node: old_root,
+                    },
+                    &[],
+                )
+                .unwrap();
             let new_head = writer
                 .write_node(
                     None,
                     &[],
                     &crate::writer::record_writer::ChildNodesToWrite::One {
                         name: "root".to_owned(),
-                        node: old_root,
+                        node: root,
                     },
                     &[],
                 )
@@ -877,7 +896,7 @@ mod tests {
     #[test]
     fn failed_backup_on_fresh_and_existing_targets_closes_and_leaves_no_indexless_archives() {
         let source = TestDirectory::new("failed-backup-source");
-        populate_with_dangling_root(&source.path);
+        populate_with_dangling_descendant(&source.path);
 
         let fresh_target = TestDirectory::new("failed-backup-fresh-target");
         let fresh_err = super::backup_with_progress(
@@ -908,7 +927,7 @@ mod tests {
     #[test]
     fn failed_restore_on_fresh_and_existing_targets_closes_and_leaves_no_indexless_archives() {
         let source = TestDirectory::new("failed-restore-source");
-        populate_with_dangling_root(&source.path);
+        populate_with_dangling_descendant(&source.path);
 
         let fresh_target = TestDirectory::new("failed-restore-fresh-target");
         let fresh_err = super::restore_with_progress(

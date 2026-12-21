@@ -217,11 +217,11 @@ pub(crate) fn populate_with_bulk_binary(directory: &std::path::Path) -> Vec<u8> 
     content
 }
 
-/// A content node mistaken for a super-root and a super-root with an
-/// incomplete checkpoint, both readable as ordinary nodes.
+/// Ordinary nodes mistaken for super-roots and snapshot references
+/// that are either absent or point to values.
 pub(super) fn malformed_heads(
     source: &TestDirectory,
-) -> (super::RecordIdentifier, super::RecordIdentifier) {
+) -> [(super::RecordIdentifier, &'static str); 4] {
     let store = WritableRepository::open(&source.path).unwrap();
     let empty = store
         .head_node()
@@ -230,29 +230,49 @@ pub(super) fn malformed_heads(
         .unwrap()
         .record_identifier();
     let mut writer = store.record_writer(store.writing_generation().unwrap());
-    let container = writer
+    let value = writer.write_string("not a node").unwrap();
+    let invalid_root = writer
         .write_node(
             None,
             &[],
             &ChildNodesToWrite::One {
-                name: "broken".into(),
-                node: empty,
+                name: "root".into(),
+                node: value,
             },
             &[],
         )
         .unwrap();
-    let malformed = writer
-        .write_node(
-            None,
-            &[],
-            &ChildNodesToWrite::Many(vec![
-                ("checkpoints".into(), container),
-                ("root".into(), empty),
-            ]),
-            &[],
-        )
-        .unwrap();
+    let mut with_checkpoint = |checkpoint| {
+        let container = writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::One {
+                    name: "broken".into(),
+                    node: checkpoint,
+                },
+                &[],
+            )
+            .unwrap();
+        writer
+            .write_node(
+                None,
+                &[],
+                &ChildNodesToWrite::Many(vec![
+                    ("checkpoints".into(), container),
+                    ("root".into(), empty),
+                ]),
+                &[],
+            )
+            .unwrap()
+    };
+    let cases = [
+        (empty, "root"),
+        (with_checkpoint(empty), "broken"),
+        (invalid_root, "content root"),
+        (with_checkpoint(invalid_root), "snapshot root"),
+    ];
     writer.finish().unwrap();
     store.close().unwrap();
-    (empty, malformed)
+    cases
 }
