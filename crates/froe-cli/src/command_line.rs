@@ -432,9 +432,9 @@ pub(crate) enum Command {
     Difference {
         /// The segment store directory.
         repository: PathBuf,
-        /// The older revision (a record identifier, or "head").
+        /// The older revision (a super-root record identifier from history's second column, or "head").
         before: String,
-        /// The newer revision (a record identifier, or "head").
+        /// The newer revision (a super-root record identifier from history's second column, or "head").
         after: String,
         /// Refuse a fallback for either symbolic head before printing changes.
         #[arg(long)]
@@ -444,6 +444,10 @@ pub(crate) enum Command {
         path: String,
     },
     /// Show how a node changed across revisions (read-only).
+    ///
+    /// Each row contains the timestamp, revision (super-root record identifier),
+    /// and node record identifier (or "absent"), in that order. Use the second
+    /// column as a revision argument to difference.
     History {
         /// The segment store directory.
         repository: PathBuf,

@@ -144,6 +144,78 @@ fn difference_prints_no_differences_for_identical_revisions() {
 }
 
 #[test]
+fn difference_rejects_content_node_records_as_revisions() {
+    let directory = TestDirectory::new("content-record");
+    let store_path = directory.path.join("segmentstore");
+    let (rev1, rev2) = write_two_revisions(&store_path);
+
+    let history = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+        .args(["history", "--silent"])
+        .arg(&store_path)
+        .arg("/")
+        .output()
+        .expect("run history");
+    assert!(history.status.success());
+    let stdout = String::from_utf8(history.stdout).expect("utf8 history");
+    let row: Vec<_> = stdout
+        .lines()
+        .next()
+        .expect("history row")
+        .split_whitespace()
+        .collect();
+    assert_eq!(row.len(), 3);
+    assert_eq!(row[1], rev2);
+    let content_record = row[2];
+
+    for revisions in [
+        [rev1.as_str(), content_record],
+        [content_record, rev2.as_str()],
+        [content_record, content_record],
+    ] {
+        for path in ["/", "/missing"] {
+            let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+                .args(["difference", "--silent"])
+                .arg(&store_path)
+                .args(revisions)
+                .args(["--path", path])
+                .output()
+                .expect("run difference");
+            assert!(!run.status.success());
+            assert_eq!(run.stdout, b"");
+            let error = String::from_utf8(run.stderr).expect("utf8 stderr");
+            assert!(error.contains("super-root record identifier"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn difference_accepts_missing_paths_under_valid_revisions() {
+    let directory = TestDirectory::new("missing-paths");
+    let store_path = directory.path.join("segmentstore");
+    let (rev1, rev2) = write_two_revisions(&store_path);
+
+    for (path, expected) in [
+        ("/added", "+ /added\n"),
+        ("/removed", "- /removed\n"),
+        ("/missing", "no differences\n"),
+    ] {
+        let run = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["difference", "--silent"])
+            .arg(&store_path)
+            .args([&rev1, &rev2])
+            .args(["--path", path])
+            .output()
+            .expect("run difference");
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert_eq!(String::from_utf8(run.stdout).expect("utf8"), expected);
+    }
+}
+
+#[test]
 fn difference_streams_node_and_property_changes() {
     let directory = TestDirectory::new("changes");
     let store_path = directory.path.join("segmentstore");

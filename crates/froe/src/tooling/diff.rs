@@ -91,7 +91,7 @@ pub enum PathDifference {
 }
 
 /// Computes the differences between two revisions of the content tree
-/// under `filter_path`. The revisions are record identifier strings in
+/// under `filter_path`. The revisions are super-root record identifier strings in
 /// either journal form (`<uuid>:<decimal>`) or diagnostic form
 /// (`<uuid>.<hex8>`); `"head"` resolves to the newest journal revision.
 pub fn diff_revisions(
@@ -598,9 +598,14 @@ fn content_node_at<'provider>(
     filter_path: &str,
 ) -> Result<Option<NodeState<'provider>>> {
     let super_root = NodeState::new(provider, head);
-    let Some(mut current) = super_root.child_node("root")? else {
-        return Ok(None);
-    };
+    let mut current =
+        super_root
+            .child_node("root")?
+            .ok_or_else(|| crate::error::Error::InvalidFormat {
+                details: format!(
+                    "revision {head} has no \"root\" child node; use a super-root record identifier"
+                ),
+            })?;
     for name in filter_path.split('/').filter(|segment| !segment.is_empty()) {
         match current.child_node(name)? {
             Some(child) => current = child,
