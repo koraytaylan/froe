@@ -29,7 +29,7 @@ pub struct NodeHistoryEntry {
 /// newest first. Every path is relative to the content root, including
 /// `/checkpoints`. Use [`HistoryRoot::SuperRoot`] for internal paths. Revisions
 /// whose head segment is absent are skipped. Read errors from indexed heads
-/// are returned.
+/// are returned, including a missing required `root` child in content mode.
 pub fn node_history(directory: &std::path::Path, path: &str) -> Result<Vec<NodeHistoryEntry>> {
     node_history_with_progress(directory, path, &mut DiscardedProgress)
 }
@@ -125,11 +125,7 @@ pub fn visit_node_history_with_diagnostics(
     observer: &mut dyn ProgressObserver,
     mut visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
 ) -> Result<HistoryDiagnostics> {
-    let segments: Vec<_> = (root == HistoryRoot::Content)
-        .then_some("root")
-        .into_iter()
-        .chain(path.split('/').filter(|name| !name.is_empty()))
-        .collect();
+    let segments: Vec<_> = path.split('/').filter(|name| !name.is_empty()).collect();
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let reader = JournalReader::open(&directory.join("journal.log"), true)?;
@@ -145,7 +141,8 @@ pub fn visit_node_history_with_diagnostics(
             diagnostics.missing_revisions += 1;
             return Ok(());
         }
-        let record = navigate(&provider, head, &segments)?.map(|node| node.record_identifier());
+        let record =
+            navigate(&provider, head, root, &segments)?.map(|node| node.record_identifier());
         let entry = line.entry();
         visit(NodeHistoryEntry {
             revision: entry.revision_text,
@@ -163,13 +160,22 @@ pub fn visit_node_history_with_diagnostics(
     Ok(diagnostics)
 }
 
-/// Resolves the same precomputed super-root path in each revision.
+/// Resolves the same precomputed path in each revision.
 fn navigate<'provider>(
     provider: &'provider ArchiveSet,
     head: RecordIdentifier,
+    root: HistoryRoot,
     segments: &[&str],
 ) -> Result<Option<NodeState<'provider>>> {
     let mut current = NodeState::new(provider, head);
+    if root == HistoryRoot::Content {
+        current =
+            current
+                .child_node("root")?
+                .ok_or_else(|| crate::error::Error::InvalidFormat {
+                    details: format!("revision {head} has no \"root\" child node"),
+                })?;
+    }
     for name in segments {
         match current.child_node(name)? {
             Some(child) => current = child,
@@ -363,6 +369,31 @@ mod tests {
         .expect_err("the older record does not exist");
         assert!(error.to_string().contains("999999"), "{error}");
         assert_eq!(seen, [newest.as_str()]);
+    }
+
+    #[test]
+    fn an_invalid_content_head_is_not_reported_as_a_deleted_path() {
+        let directory = TestDirectory::new("missing-root");
+        write_revision(&directory.path, "only");
+        let leaf = node_history(&directory.path, "/content").unwrap()[0]
+            .record
+            .unwrap();
+        std::fs::write(
+            directory.path.join("journal.log"),
+            format!("{leaf} root 1\n"),
+        )
+        .unwrap();
+
+        let error = node_history(&directory.path, "/content").unwrap_err();
+        assert!(error.to_string().contains(&leaf.to_string()), "{error}");
+        let internal = super::node_history_from_root_with_progress(
+            &directory.path,
+            "/root",
+            super::HistoryRoot::SuperRoot,
+            &mut crate::DiscardedProgress,
+        )
+        .unwrap();
+        assert!(internal.entries[0].record.is_none());
     }
 
     #[test]
