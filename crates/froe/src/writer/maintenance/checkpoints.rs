@@ -1,5 +1,4 @@
-//! Planning checkpoint removal, including the asynchronous references
-//! a checkpoint's own subtree still holds.
+//! Planning checkpoint removal while preserving live asynchronous references.
 
 use super::options::{CompactionOptions, MaintenanceTask};
 use super::planning::CheckpointPlan;
@@ -7,7 +6,8 @@ use crate::content::node::PropertyValues;
 use crate::content::property::PropertyValue;
 use crate::error::Result;
 use crate::store::Repository;
-use std::collections::{BTreeSet, HashSet};
+use crate::writer::commit::async_checkpoint_references;
+use std::collections::BTreeSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn plan_checkpoints(
@@ -25,35 +25,23 @@ pub(super) fn plan_checkpoints(
         duration.as_millis().min(i64::MAX as u128) as i64
     });
     let checkpoints = repository.checkpoints()?;
-    let referenced = if options.contains(MaintenanceTask::UnreferencedCheckpoints) {
-        async_checkpoint_references(repository)?
-    } else {
-        HashSet::new()
-    };
+    let referenced = async_checkpoint_references(&repository.head())?;
     let mut expired_names = BTreeSet::new();
     let mut unreferenced_names = BTreeSet::new();
     for (name, checkpoint) in checkpoints {
-        if options.contains(MaintenanceTask::ExpiredCheckpoints) {
-            match checkpoint.property("timestamp")? {
-                Some(property) => match property.values {
-                    PropertyValues::Single(PropertyValue::Long(timestamp)) => {
-                        if now_milliseconds > timestamp {
-                            expired_names.insert(name.clone());
-                        }
-                    }
-                    _ => warnings.push(format!(
-                        "checkpoint {name} has a malformed timestamp and was not selected by expiry"
-                    )),
-                },
-                None => warnings.push(format!(
-                    "checkpoint {name} has no timestamp and was not selected by expiry"
-                )),
+        let expired = options.contains(MaintenanceTask::ExpiredCheckpoints)
+            && is_expired(&checkpoint, &name, now_milliseconds, warnings)?;
+        if let Some(properties) = referenced.get(&name) {
+            if expired {
+                for property in properties {
+                    warnings.push(format!(
+                        "keeping expired checkpoint {name} because /:async/{property} references it"
+                    ));
+                }
             }
-        }
-        if options.contains(MaintenanceTask::UnreferencedCheckpoints)
-            && !referenced.contains(&name)
-            && !expired_names.contains(&name)
-        {
+        } else if expired {
+            expired_names.insert(name);
+        } else if options.contains(MaintenanceTask::UnreferencedCheckpoints) {
             unreferenced_names.insert(name);
         }
     }
@@ -67,25 +55,27 @@ pub(super) fn plan_checkpoints(
     })
 }
 
-pub(super) fn async_checkpoint_references(repository: &Repository) -> Result<HashSet<String>> {
-    let mut referenced = HashSet::new();
-    if let Some(async_state) = repository.content_root()?.child_node(":async")? {
-        for property in async_state.properties()? {
-            match property.values {
-                PropertyValues::Single(PropertyValue::String(value)) => {
-                    referenced.insert(value);
-                }
-                PropertyValues::Multiple(values) => {
-                    referenced.extend(values.into_iter().filter_map(|value| match value {
-                        PropertyValue::String(value) => Some(value),
-                        _ => None,
-                    }));
-                }
-                PropertyValues::Single(_) => {}
-            }
+fn is_expired(
+    checkpoint: &crate::content::node::NodeState<'_>,
+    name: &str,
+    now_milliseconds: i64,
+    warnings: &mut Vec<String>,
+) -> Result<bool> {
+    match checkpoint
+        .property("timestamp")?
+        .map(|property| property.values)
+    {
+        Some(PropertyValues::Single(PropertyValue::Long(timestamp))) => {
+            return Ok(now_milliseconds > timestamp);
         }
+        Some(_) => warnings.push(format!(
+            "checkpoint {name} has a malformed timestamp and was not selected by expiry"
+        )),
+        None => warnings.push(format!(
+            "checkpoint {name} has no timestamp and was not selected by expiry"
+        )),
     }
-    Ok(referenced)
+    Ok(false)
 }
 
 #[cfg(test)]

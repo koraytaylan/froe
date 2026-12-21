@@ -7,8 +7,8 @@
 //! maps are preserved by record identifier, so a commit writes only the
 //! spine of records from the changed nodes up to the super-root.
 //!
-//! Checkpoints follow `LockBasedScheduler.CPCreator` faithfully: creation
-//! first purges expired or corrupt checkpoints, then records `timestamp`
+//! Creation preserves checkpoints referenced by `/:async` even if their
+//! timestamps have expired. It follows Oak's format for `timestamp`
 //! (the expiry, clamped at the 64-bit maximum), `created`, a `properties`
 //! child with the caller's string metadata, and a `root` child that
 //! *shares* the current content root's record — an immutable snapshot at
@@ -30,6 +30,10 @@ use crate::writer::store_writer::WritableRepository;
 /// child with the given node record, `None` removes it.
 pub type ChildEdits = BTreeMap<String, Option<RecordIdentifier>>;
 
+mod checkpoint_cleanup;
+pub use checkpoint_cleanup::{
+    CheckpointCleanup, CheckpointCreationPlan, async_checkpoint_references,
+};
 mod descendants;
 pub use descendants::rewrite_descendants;
 
@@ -361,12 +365,43 @@ fn read_long_property(node: &NodeState<'_>, name: &str) -> Result<Option<i64>> {
 }
 
 /// Creates a checkpoint with the given lifetime and string metadata,
-/// returning its generated name. Expired checkpoints are purged first,
-/// exactly like Oak's checkpoint creator.
+/// returning its generated name. Only unreferenced checkpoints with
+/// expired, missing or malformed timestamps are purged.
 pub fn create_checkpoint(
     store: &WritableRepository,
     lifetime_milliseconds: i64,
     properties: &[(String, String)],
+) -> Result<String> {
+    let head_node = store.head_node();
+    let plan = CheckpointCreationPlan::new(&head_node)?;
+    create_checkpoint_at(store, &head_node, lifetime_milliseconds, properties, plan)
+}
+
+/// Creates a checkpoint and applies only the cleanup approved for this
+/// revision. The new lifetime starts at creation, after any prompt.
+pub fn create_checkpoint_from_plan(
+    store: &WritableRepository,
+    lifetime_milliseconds: i64,
+    properties: &[(String, String)],
+    plan: CheckpointCreationPlan,
+) -> Result<String> {
+    let head_node = store.head_node();
+    if plan.head != head_node.record_identifier()
+        || plan != CheckpointCreationPlan::at(&head_node, plan.cutoff)?
+    {
+        return Err(Error::InvalidFormat {
+            details: "checkpoint base changed since planning creation".to_owned(),
+        });
+    }
+    create_checkpoint_at(store, &head_node, lifetime_milliseconds, properties, plan)
+}
+
+fn create_checkpoint_at(
+    store: &WritableRepository,
+    head_node: &NodeState<'_>,
+    lifetime_milliseconds: i64,
+    properties: &[(String, String)],
+    plan: CheckpointCreationPlan,
 ) -> Result<String> {
     if lifetime_milliseconds <= 0 {
         return Err(Error::InvalidFormat {
@@ -381,7 +416,6 @@ pub fn create_checkpoint(
         i64::MAX
     };
 
-    let head_node = store.head_node();
     let head = head_node.record_identifier();
     let checkpoints_container = head_node.child_node("checkpoints")?;
     let content_root = head_node
@@ -393,14 +427,10 @@ pub fn create_checkpoint(
     let generation = store.writing_generation_at(head)?;
     let mut writer = store.record_writer(generation);
 
-    // Purge expired or corrupt checkpoints while assembling the edits.
-    let mut edits: ChildEdits = ChildEdits::new();
-    if let Some(container) = &checkpoints_container {
-        for (existing_name, checkpoint) in container.child_node_entries()? {
-            let expires = read_long_property(&checkpoint, "timestamp")?;
-            if expires.is_none_or(|expires| now > expires) {
-                edits.insert(existing_name, None);
-            }
+    let mut edits = ChildEdits::new();
+    for candidate in plan.cleanup {
+        if candidate.references.is_empty() {
+            edits.insert(candidate.name, None);
         }
     }
 
@@ -571,34 +601,11 @@ fn remove_unreferenced_checkpoints_at(
 /// Names that unreferenced checkpoint removal would select at this super-root.
 /// The caller must revalidate the revision before acting on a preview.
 pub fn unreferenced_checkpoint_names(head_node: &NodeState<'_>) -> Result<Vec<String>> {
-    use crate::content::node::PropertyValues;
-    use crate::content::property::PropertyValue;
-
-    let mut referenced: std::collections::HashSet<String> = std::collections::HashSet::new();
-    if let Some(content_root) = head_node.child_node("root")?
-        && let Some(async_state) = content_root.child_node(":async")?
-    {
-        for property in async_state.properties()? {
-            match property.values {
-                PropertyValues::Single(PropertyValue::String(value)) => {
-                    referenced.insert(value);
-                }
-                PropertyValues::Multiple(values) => {
-                    for value in values {
-                        if let PropertyValue::String(value) = value {
-                            referenced.insert(value);
-                        }
-                    }
-                }
-                PropertyValues::Single(_) => {}
-            }
-        }
-    }
-
+    let referenced = async_checkpoint_references(head_node)?;
     Ok(list_checkpoints_at(head_node)?
         .into_iter()
         .map(|checkpoint| checkpoint.name)
-        .filter(|name| !referenced.contains(name))
+        .filter(|name| !referenced.contains_key(name))
         .collect())
 }
 

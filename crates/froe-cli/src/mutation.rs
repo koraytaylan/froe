@@ -13,10 +13,12 @@ pub(crate) use report::{Report, diagnostic};
 use std::io::Write;
 use std::path::Path;
 
+use froe::content::node::NodeState;
 use froe::recover_journal_with_progress;
 use froe::writer::backup::{BackupOutcome, CopySource, SourceHeadPolicy};
 use froe::writer::commit::{
-    create_checkpoint, release_checkpoint, remove_all_checkpoints, remove_unreferenced_checkpoints,
+    CheckpointCreationPlan, async_checkpoint_references, create_checkpoint_from_plan,
+    release_checkpoint, remove_all_checkpoints, remove_unreferenced_checkpoints,
 };
 use froe::writer::store_writer::WritableRepository;
 
@@ -258,16 +260,18 @@ pub(crate) fn run_recover_journal(
 /// Bind interactive approval to the displayed revision without holding a
 /// write lock during the prompt. Only explicit `--allow-older-head` may bypass
 /// the independent journal-tip check under the lock.
-fn checkpoint_writer(
+fn checkpoint_writer<Preview>(
     repository: &Path,
     removal: Option<&CheckpointRemoval>,
     write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
-) -> froe::Result<Option<WritableRepository>> {
+    preview: impl FnOnce(&NodeState<'_>) -> froe::Result<Preview>,
+) -> froe::Result<Option<(WritableRepository, Preview)>> {
     let mut observer = reporter.clone();
     if write.yes && !write.allow_older_head {
-        return WritableRepository::open_existing_with_progress(repository, &mut observer)
-            .map(Some);
+        let store = WritableRepository::open_existing_with_progress(repository, &mut observer)?;
+        let plan = reporter.while_suspended(|| preview(&store.head_node()))?;
+        return Ok(Some((store, plan)));
     }
     let snapshot = froe::Repository::open_regular_with_journal_limit(repository, 0, &mut observer)?;
     warn_if_incomplete(&snapshot);
@@ -280,6 +284,7 @@ fn checkpoint_writer(
         });
     }
     let head = snapshot.head_record_identifier();
+    let plan = reporter.while_suspended(|| preview(&snapshot.head()))?;
     let question = if write.yes {
         None
     } else {
@@ -340,7 +345,58 @@ fn checkpoint_writer(
     } else {
         WritableRepository::open_current_at_with_progress(repository, head, &mut observer)
     }
-    .map(Some)
+    .map(|store| Some((store, plan)))
+}
+
+fn preview_creation(head: &NodeState<'_>) -> froe::Result<CheckpointCreationPlan> {
+    let plan = CheckpointCreationPlan::new(head)?;
+    for candidate in plan.cleanup() {
+        let name = crate::output::quote_terminal_text(&candidate.name);
+        let reason = if candidate.expires_milliseconds.is_some() {
+            "expired"
+        } else {
+            "missing or malformed timestamp"
+        };
+        if candidate.references.is_empty() {
+            diagnostic(format_args!(
+                "froe: checkpoint creation will remove checkpoint {name} ({reason})"
+            ));
+        }
+        for property in &candidate.references {
+            diagnostic(format_args!(
+                "froe: keeping checkpoint {name} ({reason}) because {} references it",
+                crate::output::quote_terminal_text(&format!("/:async/{property}"))
+            ));
+        }
+    }
+    Ok(plan)
+}
+
+fn warn_about_referenced_removals(
+    head: &NodeState<'_>,
+    target: &CheckpointRemoval,
+) -> froe::Result<()> {
+    if matches!(target, CheckpointRemoval::Unreferenced) {
+        return Ok(());
+    }
+    let Some(container) = head.child_node("checkpoints")? else {
+        return Ok(());
+    };
+    for (name, properties) in async_checkpoint_references(head)? {
+        if matches!(target, CheckpointRemoval::Named(requested) if requested != &name)
+            || container.child_node(&name)?.is_none()
+        {
+            continue;
+        }
+        for property in properties {
+            diagnostic(format_args!(
+                "froe: warning: removing checkpoint {} will leave a dangling reference at {}",
+                crate::output::quote_terminal_text(&name),
+                crate::output::quote_terminal_text(&format!("/:async/{property}"))
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `froe checkpoint create`: create a checkpoint.
@@ -355,11 +411,13 @@ pub(crate) fn run_checkpoint_create(
             details: "checkpoint lifetime must be positive".to_owned(),
         });
     }
-    let Some(store) = checkpoint_writer(repository, None, write, reporter)? else {
+    let Some((store, plan)) =
+        checkpoint_writer(repository, None, write, reporter, preview_creation)?
+    else {
         return Ok(false);
     };
     let head_before = store.head();
-    let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
+    let name = create_checkpoint_from_plan(&store, lifetime_milliseconds, &[], plan)?;
     let name = crate::output::sanitize_terminal_text(&name);
     finish_checkpoint(store, head_before, format!("created checkpoint {name}"))
 }
@@ -372,7 +430,10 @@ pub(crate) fn run_checkpoint_remove(
     write: crate::command_line::CheckpointWrite,
     reporter: &Reporter,
 ) -> froe::Result<bool> {
-    let Some(store) = checkpoint_writer(repository, Some(target), write, reporter)? else {
+    let Some((store, ())) = checkpoint_writer(repository, Some(target), write, reporter, |head| {
+        warn_about_referenced_removals(head, target)
+    })?
+    else {
         return Ok(false);
     };
     let head_before = store.head();

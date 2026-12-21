@@ -584,9 +584,8 @@ pub(crate) enum Command {
         /// Copy checkpoints whose valid timestamp has passed into the fresh
         /// generation instead of dropping them.
         ///
-        /// Dropping is the default: an expired checkpoint's content is
-        /// otherwise copied into the new generation, where one retained
-        /// generation can never reclaim it.
+        /// Expiry always preserves checkpoints referenced by /:async.
+        /// --remove-unreferenced-checkpoints still applies if selected.
         #[arg(long)]
         keep_expired_checkpoints: bool,
         /// Also drop checkpoints that no string value under /:async
@@ -732,6 +731,9 @@ pub(crate) enum CheckpointAction {
         repository: PathBuf,
     },
     /// Create a checkpoint.
+    ///
+    /// Also remove checkpoints with expired, missing or malformed timestamps
+    /// unless /:async references them. Cleanup is listed before confirmation.
     ///
     /// If repo.lock is absent, safe lock publication requires same-directory
     /// hard-link and durable directory-fsync support.

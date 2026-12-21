@@ -213,7 +213,7 @@ fn print_purge_action(histories: u64, nodes: u64, retained_checkpoints: u64) {
     );
     if retained_checkpoints != 0 {
         println!(
-            "    {} of these histories; that storage returns when the checkpoints expire",
+            "    {} of these histories. Removing those checkpoints allows the space to be reclaimed.",
             count_noun(
                 retained_checkpoints,
                 "retained checkpoint keeps its own snapshot",
@@ -315,12 +315,12 @@ fn print_orphaned_version_history_report(plan: &CompactionPlan, purge_skipped: O
         // A ceiling, not a promise: a record shared between a purged
         // history and one the store keeps retains its blocks (Oak's writer
         // dedups identical frozen subtrees into shared records), and a
-        // retained checkpoint's snapshot can pin blocks until it expires.
+        // retained checkpoint's snapshot can pin blocks until it is removed.
         let checkpoint_caveat = if report.retained_checkpoints == 0 {
             String::new()
         } else {
             format!(
-                "; {} retained checkpoints may pin some until they expire",
+                "; {} retained checkpoints may pin some until they are removed",
                 format_count(report.retained_checkpoints)
             )
         };
@@ -331,7 +331,7 @@ fn print_orphaned_version_history_report(plan: &CompactionPlan, purge_skipped: O
         let node_record_realization = if report.retained_checkpoints == 0 {
             "realized by the copy"
         } else {
-            "mostly deferred until the retained checkpoints expire, whose snapshots keep the purged records alive"
+            "mostly deferred until the retained checkpoints are removed because their snapshots keep the purged records alive"
         };
         println!(
             "  a purge releases up to {} bulk segments ({}{checkpoint_caveat}) and about {} of node records ({node_record_realization})",

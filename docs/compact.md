@@ -5,8 +5,8 @@ and it is the only maintenance command froe has. One run deep-copies the head
 and every retained checkpoint into a fresh garbage-collection generation,
 retires `journal.log` to that single revision, and reclaims everything the new
 head does not reach — orphan segments, whole archives, safe archive leftovers,
-expired checkpoints, and staging files it can prove redundant. It never creates
-or bootstraps a repository.
+expired checkpoints unreferenced by `/:async`, and staging files it can prove
+redundant. It never creates or bootstraps a repository.
 
 Its safety case — scope, mutation ordering, guards, fault coverage, resource
 bounds, and known gaps — is
@@ -185,7 +185,7 @@ The bulk figure is an upper bound, printed as `up to`: a record shared
 between a purged history and one the store keeps — Oak's writer dedups
 identical frozen subtrees into shared records — keeps its blocks alive
 without the plan-time walk being able to see it, and a retained
-checkpoint's snapshot can pin blocks until it expires (the line names the
+checkpoint's snapshot can pin blocks until it is removed (the line names the
 checkpoint count when that applies). The sweep that follows the copy frees
 exactly what is actually unreferenced.
 
@@ -202,8 +202,8 @@ space. Deliberate boundaries:
 
 * **Checkpoint snapshots keep everything they froze.** A purged history
   still resolves through a retained checkpoint, whose own copy of version
-  storage is left intact; its storage returns when the checkpoint expires,
-  and the plan says so. Internally the copy memoizes the affected ancestor
+  storage is left intact. Its storage returns when the checkpoint is retired.
+  Internally the copy memoizes the affected ancestor
   records per scope, so a subtree shared between the head and a checkpoint
   can never leak one scope's shape into the other, whichever the walk
   reaches first.
@@ -243,7 +243,7 @@ therefore can write *more* node records than the pre-purge head reached —
 on a real AEM store, a purge of 31,473 histories under 2 retained
 checkpoints raised the copied node count from 18,796,595 to 18,816,318 —
 and most of the purge's node-record saving is deferred until the
-checkpoints expire, which the report's `(mostly deferred …)` clause
+checkpoints are retired, which the report's `(mostly deferred …)` clause
 states. This is deliberate: rewriting a checkpoint's snapshot would make
 an async indexer diff miss the deletions, leaving stale index entries
 behind.
@@ -317,7 +317,7 @@ it:
 | journal | Discards parser-ignored lines, lines with invalid record identifiers, revisions whose head segment is absent, and unreadable *non-current* historical revisions — and then retires the readable ones too, leaving `journal.log` holding the single line naming the head the copy just published. |
 | reclaim | Sweeps against the generation the copy created, retaining one, and rewrites or unlinks archives holding segments the new head does not reach. What the format will not let it move is reported rather than dropped. |
 | stale archives | Removes superseded archive letters only after authenticating every active TAR entry and reconstructing its segment graph and binary-reference catalog from the indexed segment bytes, plus empty incomplete archives. Non-empty groups without that complete proof are preserved with a warning. |
-| expired checkpoints | Omits checkpoints whose valid millisecond timestamp is strictly earlier than the planning time (`now > timestamp`) from the copy, so their content is never carried into the fresh generation. A missing or malformed timestamp is not selected by expiry and produces a warning, though the separate opt-in unreferenced policy can still select it. `--keep-expired-checkpoints` disables this one stage, for the operator who needs a run that reclaims space without touching checkpoint lifetimes. |
+| expired checkpoints | Omits a checkpoint only when its valid millisecond timestamp is strictly earlier than the planning time (`now > timestamp`) and no string value on `/:async` references it. The plan identifies each protected expired checkpoint and the properties that reference it. Missing or malformed timestamps produce a warning and do not trigger expiry. `--keep-expired-checkpoints` disables this stage. |
 | stale temporaries | Removes only recognized interrupted-operation files whose contents are provably redundant. An ambiguous or non-redundant staging file is retained with a warning. |
 
 Because expiry is realized by omission rather than by a second head update,
@@ -620,10 +620,21 @@ already durable at that point), run `froe check`, and only then compact.
 
 ### Unreferenced checkpoints
 
-`--remove-unreferenced-checkpoints` retires checkpoints whose names do not
-occur as string values under the content tree's `/:async` node. This is more
-application-specific than timestamp expiry, so it requires explicitly asking
-for it:
+The asynchronous indexer needs its checkpoint to resume. Both `compact`
+and `checkpoint create` preserve a checkpoint whenever its name occurs as
+a string on the current content root's `/:async` node. This includes arrays
+and pending-release lists such as `async-temp`.
+
+`checkpoint create` also cleans up unreferenced checkpoints with expired,
+missing or malformed timestamps. It lists those removals before confirmation
+and with `--yes`. A checkpoint that expires during the prompt stays until a
+later cleanup. Explicit `checkpoint remove` and `checkpoint remove-all`
+can still delete referenced checkpoints and warn about the affected properties.
+
+`--remove-unreferenced-checkpoints` extends compaction to **all** unreferenced
+checkpoints regardless of timestamp, even with `--keep-expired-checkpoints`.
+This can include a checkpoint you created for a backup. Preview the selection
+before proceeding.
 
 ```console
 $ froe compact /path/to/segmentstore \

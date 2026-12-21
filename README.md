@@ -117,8 +117,9 @@ head and every retained checkpoint into a fresh garbage-collection
 generation, retires `journal.log` to that one revision, runs a store-wide
 FULL mark/sweep against the generation it just wrote, reclaims every segment
 the new head does not reach, removes superseded archives only after
-reconstructing their full segment graph as proof, drops checkpoints past
-their timestamp, and deletes only staging files it can prove redundant.
+reconstructing their full segment graph as proof, drops expired checkpoints
+unless `/:async` references them, and deletes only staging files it can prove
+redundant.
 Every plan also reports the orphaned version histories no structural sweep
 can touch — reachable subtrees whose versionables were deleted years ago —
 and every confirmed full run purges them, the one content mutation froe
@@ -316,8 +317,8 @@ directory change during the confirmation prompt is refused rather than
 silently replanned. `--dry-run` runs the same planning pass strictly
 read-only, without creating or taking `repo.lock` at all. The conservative defaults preserve
 every readable journal revision while pruning dangling or unreadable journal
-entries, reclaiming eligible segments, removing expired checkpoints, and
-cleaning only proven stale files. See the [compaction guide](docs/compact.md) for
+entries, reclaiming eligible segments, removing unreferenced expired
+checkpoints, and cleaning only proven stale files. See the [compaction guide](docs/compact.md) for
 task selection, retention rules, resource expectations, and failure behavior.
 When a planned checkpoint removal, segment-archive rewrite, or archive-index
 repair needs to write version-two state, the plan also shows the one-way

@@ -174,10 +174,10 @@ fn purge_lines(purge: &PurgeFacts) -> Vec<String> {
     )];
     if purge.retained_checkpoints != 0 {
         lines.push(format!(
-            "  {} of the purged histories until they expire; the copy therefore wrote the \
-             head's rewritten version storage beside those snapshots, which is why it can \
-             report more node records than the head reached before the purge — that overhead \
-             returns when the checkpoints expire",
+            "  {} of the purged histories. The copy wrote the head's rewritten version \
+             storage beside those snapshots, which is why it can report more node records \
+             than the head reached before the purge. That space can be reclaimed once the \
+             checkpoints are removed.",
             count_noun(
                 purge.retained_checkpoints,
                 "retained checkpoint keeps its own snapshot",

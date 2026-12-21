@@ -18,7 +18,7 @@ pub(crate) enum MaintenanceTask {
     Segments,
     /// Remove superseded archive letters and empty incomplete archives.
     StaleArchives,
-    /// Remove checkpoints whose valid timestamp is strictly before `now`.
+    /// Remove unreferenced checkpoints with valid timestamps before `now`.
     ExpiredCheckpoints,
     /// Remove provably redundant interrupted-operation staging files.
     StaleTemporaries,
@@ -292,9 +292,8 @@ impl CompactionOptions {
     /// Carries checkpoints whose valid timestamp has passed into the fresh
     /// generation instead of dropping them.
     ///
-    /// Dropping is the default: an expired checkpoint's content is otherwise
-    /// copied into the new generation, where one retained generation can never
-    /// reclaim it.
+    /// Expiry drops only checkpoints unreferenced by `/:async`. The separate
+    /// unreferenced checkpoint policy still applies if selected.
     #[must_use]
     pub fn keeping_expired_checkpoints(mut self) -> Self {
         self.tasks.remove(&MaintenanceTask::ExpiredCheckpoints);

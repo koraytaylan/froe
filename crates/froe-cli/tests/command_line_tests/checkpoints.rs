@@ -434,3 +434,163 @@ fn complete_historical_tip_allows_checkpoint_creation() {
     let repository = froe::Repository::open(path).expect("reopen");
     assert_eq!(repository.checkpoints().unwrap().len(), 1);
 }
+
+fn expired_lane_checkpoint(path: &Path) -> String {
+    use froe::writer::{
+        PropertyToWrite, PropertyValuesToWrite, create_checkpoint, replace_content_root,
+        sort_properties_for_template,
+    };
+
+    let store = WritableRepository::open(path).unwrap();
+    let name = create_checkpoint(&store, 1, &[]).unwrap();
+    let mut writer = store.record_writer(store.writing_generation().unwrap());
+    let checkpoint = writer.write_string(&name).unwrap();
+    let mut properties = [
+        PropertyToWrite {
+            name: "fulltext-async".to_owned(),
+            property_type: froe::PropertyType::String,
+            values: PropertyValuesToWrite::Single(checkpoint),
+        },
+        PropertyToWrite {
+            name: "async-temp".to_owned(),
+            property_type: froe::PropertyType::String,
+            values: PropertyValuesToWrite::Multiple(vec![checkpoint]),
+        },
+    ];
+    sort_properties_for_template(&mut properties);
+    let lanes = writer
+        .write_node(None, &[], &ChildNodesToWrite::Zero, &properties)
+        .unwrap();
+    let root = writer
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: ":async".to_owned(),
+                node: lanes,
+            },
+            &[],
+        )
+        .unwrap();
+    writer.finish().unwrap();
+    replace_content_root(&store, root).unwrap();
+    store.close().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    name
+}
+
+fn clean_digest(path: &Path) -> Vec<u8> {
+    let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+        .arg("digest")
+        .arg(path)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    output.stdout
+}
+
+#[test]
+fn compact_keeps_expired_lane_checkpoints_and_reports_their_references() {
+    let directory = TestDirectory::new("compact-retains-async");
+    let path = &directory.path;
+    let name = expired_lane_checkpoint(path);
+    let before = clean_digest(path);
+    for args in [
+        &["--dry-run"][..],
+        &["--yes"],
+        &["--yes", "--remove-unreferenced-checkpoints"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_froe"))
+            .arg("compact")
+            .arg(path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("keeping expired checkpoint {name}")),
+            "{stderr}"
+        );
+        assert!(stderr.contains("/:async/fulltext-async"), "{stderr}");
+        assert!(stderr.contains("/:async/async-temp"), "{stderr}");
+        assert_eq!(clean_digest(path), before);
+    }
+}
+
+#[test]
+fn create_discloses_cleanup_and_preserves_expired_lane_checkpoints() {
+    let directory = TestDirectory::new("create-retains-async");
+    let path = &directory.path;
+    let retained = expired_lane_checkpoint(path);
+    let store = WritableRepository::open(path).unwrap();
+    let removed = froe::writer::create_checkpoint(&store, 1, &[]).unwrap();
+    store.close().unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let before = directory_snapshot(path);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+    command.args(["--silent", "checkpoint", "create"]).arg(path);
+    let mut pending = super::InteractiveCleanup::spawn_command(command);
+    pending.expect_prompt(
+        "checkpoint creation",
+        &[
+            "will remove checkpoint",
+            &removed,
+            "keeping checkpoint",
+            &retained,
+            "/:async/fulltext-async",
+            "/:async/async-temp",
+            "Continue?",
+        ],
+    );
+    pending.send(b"n\n", "declining cleanup");
+    assert!(!pending.finish().status.success());
+    assert_eq!(directory_snapshot(path), before);
+
+    let output = checkpoint(path, "create", &["--silent"]);
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(&removed) && stderr.contains(&retained),
+        "{stderr}"
+    );
+    let repository = froe::Repository::open(path).unwrap();
+    let checkpoints = repository.checkpoints().unwrap();
+    assert_eq!(checkpoints.len(), 2);
+    assert!(checkpoints.iter().any(|(name, _)| name == &retained));
+    assert!(checkpoints.iter().all(|(name, _)| name != &removed));
+    clean_digest(path);
+}
+
+#[test]
+fn explicit_checkpoint_removal_warns_about_affected_lanes_and_still_works() {
+    for action in ["remove", "remove-all"] {
+        let directory = TestDirectory::new(&format!("explicit-lane-{action}"));
+        let path = &directory.path;
+        let retained = expired_lane_checkpoint(path);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_froe"));
+        command.args(["--silent", "checkpoint", action]).arg(path);
+        if action == "remove" {
+            command.arg(&retained);
+        }
+        let mut pending = super::InteractiveCleanup::spawn_command(command);
+        pending.expect_prompt(
+            "explicit checkpoint removal",
+            &[
+                "dangling reference",
+                "/:async/fulltext-async",
+                &retained,
+                "Continue?",
+            ],
+        );
+        pending.send(b"y\n", "authorizing explicit removal");
+        assert!(pending.finish().status.success());
+        assert!(
+            froe::Repository::open(path)
+                .unwrap()
+                .checkpoints()
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
