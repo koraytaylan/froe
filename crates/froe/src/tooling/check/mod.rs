@@ -209,6 +209,9 @@ pub fn check_consistency_with_tip(
 /// Like [`check_consistency_with_tip`], additionally reading external
 /// binary content from the supplied `FileDataStore`. SHA-256 records must
 /// match their names. Legacy records are checked for readability and length.
+/// On Unix, a bounded cache reuses successful reads within this call when
+/// the reopened file's identity, length and timestamps match. Each reference
+/// must still declare the correct length if it supplies one.
 pub fn check_consistency_with_data_store(
     directory: &std::path::Path,
     filter_paths: &[String],
@@ -227,11 +230,13 @@ pub fn check_consistency_with_data_store(
             })
         })
         .transpose()?;
-    let verify = |identifier: &str| DataStore::verify_reference(store.as_ref(), identifier, None);
+    let verify = store.as_ref().map(DataStore::reference_checker);
     let checks = SubtreeChecks {
         binaries: binary_check,
         stable_identifiers: false,
-        external: if store.is_some() { Some(&verify) } else { None },
+        external: verify
+            .as_ref()
+            .map(|check| check as &crate::content::node::ExternalCheck<'_>),
     };
     check_revisions(directory, filter_paths, checks, revision_limit, observer)
 }

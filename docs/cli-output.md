@@ -373,8 +373,11 @@ line, invalid or missing head, or any unverified path exits 1. Add `--binaries`
 to read inline binary blocks. Add `--data-store DIR` to verify external
 references under the same paths and checkpoints. For example, use
 `froe check STORE --strict --binaries --data-store DIR` to require both.
-This reads each external record, checks any declared length and verifies
-SHA-256 record names against their content. Legacy SHA-1 records get
+This checks every declared length and verifies SHA-256 record names
+against their content. On Unix a single check can reuse successful reads
+within a 16 MiB cache. Each reference reopens the record and compares
+file identity, size, modification time and change time before reuse.
+Other platforms read the content for every reference. Legacy SHA-1 records get
 readability and length checks. In-memory IDs must contain valid hex.
 A plain check or digest can succeed even when an external file is missing.
 To recover a missing record, restore it from the matching data-store backup

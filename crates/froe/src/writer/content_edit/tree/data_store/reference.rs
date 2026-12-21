@@ -1,12 +1,21 @@
-//! Explicit references are assertions by the operator. Unlike an existing
-//! property carried through a rewrite, they need independent verification.
+//! Verifying external references in consistency checks and explicit edits.
 
 use super::{
     DataStore, Error, ExternalBlobProblem, Result, open_verified_record, record_name,
     verify_record_digest,
 };
 use crate::writer::content_edit::tree::BinaryFiles;
+use std::fs::{File, Metadata};
 use std::io::Read as _;
+use std::path::PathBuf;
+
+#[cfg(unix)]
+mod cache;
+
+#[cfg(all(test, unix))]
+thread_local! {
+    static CONTENT_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 fn invalid(details: &str) -> Error {
     Error::InvalidFormat {
@@ -15,6 +24,23 @@ fn invalid(details: &str) -> Error {
 }
 
 impl DataStore {
+    /// One checker per revision walk. Reopen every reference and validate
+    /// its length before considering a previously verified record.
+    pub(crate) fn reference_checker(&self) -> impl Fn(&str) -> Result<()> {
+        #[cfg(unix)]
+        let records = cache::VerifiedRecords::new();
+        move |identifier| {
+            let Some(mut record) = Record::open(Some(self), identifier)? else {
+                return Ok(());
+            };
+            #[cfg(unix)]
+            return records.verify(&mut record);
+            // Without reliable file identity, always read the content.
+            #[cfg(not(unix))]
+            record.verify(None)
+        }
+    }
+
     /// Validate a supplied reference, including records created earlier
     /// in the same batch. Do not expose inline data in diagnostics.
     pub(crate) fn verify_reference(
@@ -22,6 +48,23 @@ impl DataStore {
         identifier: &str,
         inputs: Option<&BinaryFiles>,
     ) -> Result<()> {
+        if let Some(mut record) = Record::open(store, identifier)? {
+            record.verify(inputs)?;
+        }
+        Ok(())
+    }
+}
+
+struct Record<'a> {
+    name: &'a str,
+    path: PathBuf,
+    file: File,
+    metadata: Metadata,
+}
+
+impl<'a> Record<'a> {
+    /// An in-memory identifier is already fully verified on return.
+    fn open(store: Option<&DataStore>, identifier: &'a str) -> Result<Option<Self>> {
         let (name, declared) = match identifier.split_once('#') {
             Some((name, length)) => {
                 if !length.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -42,20 +85,38 @@ impl DataStore {
             if !hex.len().is_multiple_of(2) || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 return Err(invalid("invalid in-memory binary identifier"));
             }
-            return verify_length(declared, (hex.len() / 2) as u64);
+            verify_length(declared, (hex.len() / 2) as u64)?;
+            return Ok(None);
         }
         if record_name(name).is_none() {
             return Err(invalid("external identifier is not a FileDataStore record"));
         }
-        let (path, mut file, metadata) =
+        let (path, file, metadata) =
             open_verified_record(store, identifier).map_err(|problem| match problem {
                 ExternalBlobProblem::NoDataStore(details)
                 | ExternalBlobProblem::NotFound(details)
                 | ExternalBlobProblem::Unreadable(details) => Error::InvalidFormat { details },
             })?;
         verify_length(declared, metadata.len())?;
+        Ok(Some(Self {
+            name,
+            path,
+            file,
+            metadata,
+        }))
+    }
+
+    fn verify(&mut self, inputs: Option<&BinaryFiles>) -> Result<()> {
+        #[cfg(all(test, unix))]
+        CONTENT_READS.set(CONTENT_READS.get() + 1);
+        let Self {
+            name,
+            path,
+            file,
+            metadata,
+        } = self;
         if name.len() == 64 {
-            verify_record_digest(&path, &mut file, name, metadata.len())?;
+            verify_record_digest(path, file, name, metadata.len())?;
         } else {
             // Legacy SHA-1 records have no SHA-256 name to compare against.
             let mut digest = crate::sha256::Sha256::new();
@@ -68,7 +129,7 @@ impl DataStore {
             verify_length(Some(metadata.len()), read)?;
             if let Some(inputs) = inputs {
                 // Bind legacy content to both the reviewed plan and its replay.
-                inputs.check(&path, digest.finish())?;
+                inputs.check(path, digest.finish())?;
             }
         }
         Ok(())
