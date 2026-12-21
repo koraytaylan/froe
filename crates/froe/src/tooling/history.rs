@@ -125,7 +125,7 @@ pub fn visit_node_history_with_diagnostics(
     observer: &mut dyn ProgressObserver,
     mut visit: impl FnMut(NodeHistoryEntry) -> Result<()>,
 ) -> Result<HistoryDiagnostics> {
-    let segments: Vec<_> = path.split('/').filter(|name| !name.is_empty()).collect();
+    let mut navigation = HistoryPath::new(root, path);
     let archives = open_regular_archives_no_follow_with_progress(directory, observer)?;
     let provider = ArchiveSet::new(archives);
     let reader = JournalReader::open(&directory.join("journal.log"), true)?;
@@ -141,8 +141,11 @@ pub fn visit_node_history_with_diagnostics(
             diagnostics.missing_revisions += 1;
             return Ok(());
         }
-        let record =
-            navigate(&provider, head, root, &segments)?.map(|node| node.record_identifier());
+        let record = navigation.resolve(head, |parent, name| {
+            Ok(NodeState::new(&provider, parent)
+                .child_node(name)?
+                .map(|node| node.record_identifier()))
+        })?;
         let entry = line.entry();
         visit(NodeHistoryEntry {
             revision: entry.revision_text,
@@ -160,29 +163,63 @@ pub fn visit_node_history_with_diagnostics(
     Ok(diagnostics)
 }
 
-/// Resolves the same precomputed path in each revision.
-fn navigate<'provider>(
-    provider: &'provider ArchiveSet,
-    head: RecordIdentifier,
+/// A fixed path across revisions of one archive set. An unchanged parent
+/// record at the same depth implies an identical remaining path, including
+/// absence. Retain only the last walk, regardless of journal length.
+struct HistoryPath<'a> {
     root: HistoryRoot,
-    segments: &[&str],
-) -> Result<Option<NodeState<'provider>>> {
-    let mut current = NodeState::new(provider, head);
-    if root == HistoryRoot::Content {
-        current =
-            current
-                .child_node("root")?
-                .ok_or_else(|| crate::error::Error::InvalidFormat {
-                    details: format!("revision {head} has no \"root\" child node"),
-                })?;
-    }
-    for name in segments {
-        match current.child_node(name)? {
-            Some(child) => current = child,
-            None => return Ok(None),
+    steps: Vec<(&'a str, Option<RecordIdentifier>)>,
+    result: Option<RecordIdentifier>,
+}
+
+impl<'a> HistoryPath<'a> {
+    fn new(root: HistoryRoot, path: &'a str) -> Self {
+        let steps = (root == HistoryRoot::Content)
+            .then_some("root")
+            .into_iter()
+            .chain(path.split('/').filter(|name| !name.is_empty()))
+            .map(|name| (name, None))
+            .collect();
+        Self {
+            root,
+            steps,
+            result: None,
         }
     }
-    Ok(Some(current))
+
+    /// As with the journal scan, a read error ends the walk.
+    fn resolve(
+        &mut self,
+        head: RecordIdentifier,
+        mut child: impl FnMut(RecordIdentifier, &str) -> Result<Option<RecordIdentifier>>,
+    ) -> Result<Option<RecordIdentifier>> {
+        let mut current = head;
+        for (depth, (name, previous)) in self.steps.iter_mut().enumerate() {
+            if *previous == Some(current) {
+                return Ok(self.result);
+            }
+            *previous = Some(current);
+            let Some(next) = child(current, name)? else {
+                if depth == 0 && self.root == HistoryRoot::Content {
+                    return Err(crate::error::Error::InvalidFormat {
+                        details: format!("revision {head} has no \"root\" child node"),
+                    });
+                }
+                // A later walk can reach a previously shared suffix again.
+                // It must not inherit this shorter walk's negative result.
+                for (_, stale) in &mut self.steps[depth + 1..] {
+                    if stale.take().is_none() {
+                        break;
+                    }
+                }
+                self.result = None;
+                return Ok(None);
+            };
+            current = next;
+        }
+        self.result = Some(current);
+        Ok(self.result)
+    }
 }
 
 #[cfg(test)]
@@ -277,6 +314,32 @@ mod tests {
         };
         assert_eq!(internal("/root/checkpoints"), content);
         assert!(internal("/checkpoints")[0].record.is_none());
+    }
+
+    #[test]
+    fn shared_subtrees_reuse_hits_and_misses_without_reviving_stale_results() {
+        let id = |number| {
+            crate::segment::record::RecordIdentifier::new(
+                crate::segment::identifier::SegmentIdentifier::new(1, 2),
+                number,
+            )
+        };
+        let mut path = super::HistoryPath::new(super::HistoryRoot::Content, "/a/b");
+        let mut walk = |head, children: &[Option<u32>]| {
+            let mut answers = children.iter();
+            let result = path
+                .resolve(id(head), |_, _| {
+                    Ok(answers.next().expect("unexpected child lookup").map(id))
+                })
+                .unwrap();
+            assert!(answers.next().is_none());
+            result
+        };
+        assert_eq!(walk(1, &[Some(10), Some(20), Some(30)]), Some(id(30)));
+        assert_eq!(walk(2, &[Some(10)]), Some(id(30)));
+        assert_eq!(walk(3, &[Some(11), None]), None);
+        assert_eq!(walk(4, &[Some(11)]), None);
+        assert_eq!(walk(5, &[Some(10), Some(20), Some(30)]), Some(id(30)));
     }
 
     #[test]
