@@ -5,10 +5,23 @@
 //! export format.
 
 use std::fmt::Write;
+use std::io::{BufWriter, IsTerminal as _, StdoutLock};
 use std::path::Path;
 
 #[cfg(unix)]
 use std::os::unix::ffi::OsStrExt as _;
+
+/// Preserve line-at-a-time terminal output and batch short lines for
+/// files and pipes. Callers must flush on every successful exit.
+pub(crate) fn listing_stdout() -> BufWriter<StdoutLock<'static>> {
+    let output = std::io::stdout().lock();
+    let terminal = output.is_terminal();
+    listing_writer(output, terminal)
+}
+
+fn listing_writer<W: std::io::Write>(output: W, terminal: bool) -> BufWriter<W> {
+    BufWriter::with_capacity(if terminal { 0 } else { 64 * 1024 }, output)
+}
 
 /// Renders repository-controlled text for plain terminal output. Terminal
 /// controls and Unicode bidirectional formatting characters become visible
@@ -195,6 +208,22 @@ mod tests {
         escape_terminal_bytes, format_timestamp, quote_terminal_text, sanitize_terminal_diagnostic,
         sanitize_terminal_path, sanitize_terminal_text,
     };
+
+    #[test]
+    fn only_redirected_listings_batch_lines_until_flush() {
+        use std::io::Write as _;
+        let expected = b"line one\nline two\n".repeat(50);
+        for terminal in [true, false] {
+            let mut output = super::listing_writer(Vec::new(), terminal);
+            for _ in 0..50 {
+                writeln!(output, "line one").unwrap();
+                writeln!(output, "line two").unwrap();
+            }
+            assert_eq!(output.get_ref().is_empty(), !terminal);
+            output.flush().unwrap();
+            assert_eq!(output.get_ref(), &expected);
+        }
+    }
 
     #[test]
     fn formats_known_timestamps() {

@@ -69,7 +69,7 @@ pub(crate) fn print_summary(repository: &Repository) -> froe::Result<()> {
 
 /// `froe journal`: the revisions, newest first.
 pub(crate) fn print_journal(repository: &Repository) -> froe::Result<()> {
-    let mut output = std::io::stdout().lock();
+    let mut output = crate::output::listing_stdout();
     for entry in repository.iter_journal_entries() {
         let validity = match entry.record_identifier() {
             Some(identifier) if repository.contains_segment(identifier.segment) => "",
@@ -121,7 +121,7 @@ pub(crate) fn print_archives(repository: &Repository) -> froe::Result<()> {
 
 /// `froe segments`: every segment, in archive probe order.
 pub(crate) fn print_segments(repository: &Repository) -> froe::Result<()> {
-    let mut output = std::io::stdout().lock();
+    let mut output = crate::output::listing_stdout();
     for archive in repository.archives() {
         for identifier in archive.segment_identifiers() {
             let kind = if identifier.is_bulk_segment() {
