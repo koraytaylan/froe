@@ -1,5 +1,6 @@
 //! Guard the input used to judge a digest, including aliases of that input.
 
+use super::DigestSummary;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -192,8 +193,8 @@ pub(super) fn write_digest_via_temp<T>(
     output_path: &Path,
     baseline: Option<&File>,
     publication: Publication,
-    write: impl FnOnce(&mut std::fs::File) -> froe::Result<T>,
-) -> froe::Result<T> {
+    write: impl FnOnce(&mut std::fs::File) -> froe::Result<(DigestSummary, T)>,
+) -> froe::Result<(DigestSummary, T)> {
     validate_digest_output_path(repository_path, output_path)?;
     if let Some(source) = baseline {
         protect_baseline(source, output_path)?;
@@ -208,23 +209,24 @@ pub(super) fn write_digest_via_temp<T>(
     if let Some(source) = baseline {
         protect_baseline(source, output_path)?;
     }
-    match publication {
-        Publication::CreateOnly => {
-            // A concurrent creator can claim the output name after preflight.
-            // A hard link publishes the complete digest only if the name is free.
-            std::fs::hard_link(&guard.path, output_path).map_err(|error| {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    older_head_replacement_error(output_path)
-                } else {
-                    error.into()
-                }
-            })?;
+    // A complete rendering may still have failed its internal checks.
+    // Keep the diagnostic bytes only at a fresh name, even if another
+    // process creates the destination while we are rendering.
+    if publication == Publication::Replace && value.0.is_clean() {
+        validate_digest_output_path(repository_path, output_path)?;
+        std::fs::rename(&guard.path, output_path)?;
+        guard.armed = false;
+    } else if let Err(error) = std::fs::hard_link(&guard.path, output_path) {
+        if error.kind() != io::ErrorKind::AlreadyExists {
+            return Err(error.into());
         }
-        Publication::Replace => {
-            validate_digest_output_path(repository_path, output_path)?;
-            std::fs::rename(&guard.path, output_path)?;
-            guard.armed = false;
+        if value.0.is_clean() {
+            return Err(older_head_replacement_error(output_path));
         }
+        eprintln!(
+            "froe: digest consistency checks failed. Preserved {}. Use a fresh --output path to save this diagnostic digest.",
+            crate::output::sanitize_terminal_path(output_path)
+        );
     }
     Ok(value)
 }
@@ -244,7 +246,7 @@ mod tests {
             write_digest_via_temp(&store, &output, None, Publication::CreateOnly, |file| {
                 std::fs::write(&output, b"concurrent result")?;
                 file.write_all(b"fallback result")?;
-                Ok(())
+                Ok((super::DigestSummary::default(), ()))
             });
         assert!(
             result

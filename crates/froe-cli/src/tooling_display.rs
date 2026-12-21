@@ -449,7 +449,7 @@ fn stream_digest(
     exclude_property_prefixes: &[String],
 ) -> froe::Result<Option<DigestSummary>> {
     if let Some(path) = output_path {
-        let summary =
+        let (summary, ()) =
             write_digest_via_temp(repository.directory(), path, None, publication, |file| {
                 let mut buffered = io::BufWriter::new(file);
                 let summary = digest_repository_excluding(
@@ -459,7 +459,7 @@ fn stream_digest(
                     &mut buffered,
                 )?;
                 buffered.flush()?;
-                Ok(summary)
+                Ok((summary, ()))
             })?;
         return Ok(Some(summary));
     }

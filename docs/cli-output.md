@@ -169,6 +169,12 @@ For digest and Parquet output, the same replacement rules apply to a
 fallback head and to a resolvable tip with incomplete fields or no line
 terminator. Both commands warn even under `--silent`.
 
+If a digest detects lookup failures or dangling async checkpoint references,
+it exits 1 and preserves any existing output, even with `--allow-older-head`.
+Use a fresh `--output` path on a filesystem supporting hard links to save
+the diagnostic digest. A difference from the baseline alone still permits
+replacement when the journal policy allows it.
+
 A digest can still match a baseline and exit zero.
 A fresh output file can be
 created from this revision on a filesystem supporting hard links.

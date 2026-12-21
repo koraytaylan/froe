@@ -146,6 +146,7 @@ fn digest_baseline_reports_identical_and_differing_outputs_via_stdout_and_file()
         &[("key=String:part", PropertyType::String, "end")],
     );
     let after_path = directory.path.join("after.digest");
+    std::fs::write(&after_path, b"previous digest").unwrap();
     let diff = std::process::Command::new(env!("CARGO_BIN_EXE_froe"))
         .args([
             "digest",
@@ -434,4 +435,80 @@ fn empty_exclusions_cannot_hide_all_changes_or_replace_output() {
         result.stdout,
         b"#froe-digest\t3\n#excluded\t/\n#super-root\n"
     );
+}
+
+#[test]
+fn internal_digest_failures_preserve_existing_output_with_or_without_comparison() {
+    let directory = TestDirectory::new("dirty");
+    let store = directory.path.join("store");
+    let baseline = directory.path.join("clean.digest");
+    let output = directory.path.join("rolling.digest");
+    let diagnostic = directory.path.join("diagnostic.digest");
+    WritableRepository::open(&store).unwrap().close().unwrap();
+    let digest = |path: &std::path::Path, compare: bool| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_froe"));
+        command
+            .arg("digest")
+            .arg(&store)
+            .arg("--strict")
+            .arg("--output")
+            .arg(path);
+        if compare {
+            command.arg("--baseline").arg(&baseline);
+        }
+        command.output().unwrap()
+    };
+    assert!(digest(&baseline, false).status.success());
+    let clean = std::fs::read(&baseline).unwrap();
+    std::fs::write(&output, &clean).unwrap();
+
+    let writer = WritableRepository::open(&store).unwrap();
+    let mut records = writer.record_writer(writer.writing_generation().unwrap());
+    let missing = "01234567-89ab-4def-8123-456789abcdef";
+    let reference = records.write_string(missing).unwrap();
+    let lane = records
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::Zero,
+            &[PropertyToWrite {
+                name: "async".into(),
+                property_type: PropertyType::String,
+                values: PropertyValuesToWrite::Single(reference),
+            }],
+        )
+        .unwrap();
+    let root = records
+        .write_node(
+            None,
+            &[],
+            &ChildNodesToWrite::One {
+                name: ":async".into(),
+                node: lane,
+            },
+            &[],
+        )
+        .unwrap();
+    records.finish().unwrap();
+    froe::writer::commit::replace_content_root(&writer, root).unwrap();
+    writer.close().unwrap();
+
+    for compare in [false, true] {
+        let result = digest(&output, compare);
+        let message = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(), Some(1), "{message}");
+        assert!(
+            message.contains(missing) && message.contains("Preserved"),
+            "{message}"
+        );
+        assert_eq!(std::fs::read(&output).unwrap(), clean);
+        assert_eq!(std::fs::read(&baseline).unwrap(), clean);
+    }
+    assert_eq!(digest(&diagnostic, false).status.code(), Some(1));
+    assert!(
+        std::fs::read_to_string(diagnostic)
+            .unwrap()
+            .contains(missing)
+    );
+    assert_eq!(std::fs::read_dir(&directory.path).unwrap().count(), 4);
 }

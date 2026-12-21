@@ -402,7 +402,10 @@ pub(crate) enum Command {
     Digest {
         /// The segment store directory.
         repository: PathBuf,
-        /// Write the digest here instead of to standard output.
+        /// Write the digest here instead of to standard output. A digest
+        /// with lookup failures or dangling async checkpoint references
+        /// can only be saved to a fresh path. A baseline difference alone
+        /// still allows replacement.
         #[arg(long)]
         output: Option<PathBuf>,
         /// Compare against a digest written earlier and report the paths
