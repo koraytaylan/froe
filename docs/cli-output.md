@@ -353,11 +353,11 @@ because that is the first thing that takes time on a large store — except
 | `query` | No progress, even for the archive scan. Standard output carries the column names and the rows. Standard error carries any [older head warning](#older-journal-heads) and any exception as `<class>: <message>` after the rows (exit code 3), refusal as `<rule>: <message>` (exit code 4), or froe's own failure (exit code 1). The exception text keeps its line breaks and tabs, as the caller's `toString()` has them, and escapes every other control and bidirectional formatting character as `\uXXXX`. See [`query.md`](query.md) |
 | `summary`, `journal`, `archives`, `segments`, `segment`, `node`, `tree`, `checkpoints`, `debug` | the archive scan only — these do no other work worth waiting for |
 
-`get`, `node`, `tree`, `query` and JSON lines export to standard output
-scan the journal backwards in blocks and stop at the first resolvable
-revision. They still warn about skipped newer entries and an unparsed
-tail. The 64 MiB size limit applies to the whole journal. Only scanned
-lines count toward the short-line limit for these reads.
+`get`, `node`, `tree`, `query`, `checkpoints`, `checkpoint list`, and JSON
+lines export to standard output scan the journal backwards in blocks and
+stop at the first resolvable revision. They still warn about skipped newer
+entries and an unparsed tail. The 64 MiB size limit applies to the whole
+journal. Only scanned lines count toward the short-line limit for these reads.
 
 `summary`, `journal --limit N`, file exports and maintenance still scan
 the full journal. The journal command retains only the requested entries.

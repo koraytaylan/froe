@@ -6,7 +6,7 @@ use std::io::Write as _;
 use froe::content::PropertyValues;
 use froe::content::property::PropertyValue;
 use froe::segment::identifier::SegmentIdentifier;
-use froe::store::Repository;
+use froe::store::{Repository, RepositoryHead};
 
 use crate::output::{format_timestamp, sanitize_terminal_path};
 
@@ -212,7 +212,7 @@ pub(crate) fn print_segment(
 }
 
 /// `froe checkpoints`: name and metadata of every checkpoint.
-pub(crate) fn print_checkpoints(repository: &Repository) -> froe::Result<()> {
+pub(crate) fn print_checkpoints(repository: &RepositoryHead) -> froe::Result<()> {
     let mut output = std::io::stdout().lock();
     let checkpoints = repository.checkpoints()?;
     if checkpoints.is_empty() {

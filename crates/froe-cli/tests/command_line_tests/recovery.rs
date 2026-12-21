@@ -61,6 +61,12 @@ fn content_reads_stop_at_the_head_but_still_warn_about_the_tail() {
         run("node", &["/content"]),
         run("tree", &["/content"]),
         run("export", &[]),
+        run("checkpoints", &[]),
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", "checkpoint", "list"])
+            .arg(&store.path)
+            .output()
+            .unwrap(),
     ] {
         assert!(output.status.success(), "{output:?}");
         assert_ne!(output.stdout, b"");

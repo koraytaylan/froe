@@ -281,7 +281,10 @@ pub(crate) fn run_inspection_command(
             )?;
         }
         Command::Checkpoints { repository } => {
-            inspection::print_checkpoints(&open_repository(&repository, reporter)?)?;
+            inspection::print_checkpoints(&head::open_content(
+                &repository,
+                &mut reporter.clone(),
+            )?)?;
         }
         Command::Query {
             language,
@@ -637,7 +640,10 @@ pub(crate) fn run_checkpoint(action: CheckpointAction, reporter: &Reporter) -> f
         CheckpointAction::List { repository } => {
             // Read-only, exactly like `froe checkpoints`: listing must
             // never take the lock or touch the manifest.
-            inspection::print_checkpoints(&open_repository(&repository, reporter)?)?;
+            inspection::print_checkpoints(&head::open_content(
+                &repository,
+                &mut reporter.clone(),
+            )?)?;
             Ok(true)
         }
         CheckpointAction::Create {
