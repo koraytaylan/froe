@@ -5,6 +5,17 @@ use std::fmt;
 /// Convenient result alias used throughout the crate.
 pub type Result<Value> = std::result::Result<Value, Error>;
 
+/// A change that reached the journal before the store failed to close.
+#[derive(Debug)]
+pub struct CommittedChange {
+    /// The previous journal head, absent when copying into a fresh store.
+    pub head_before: Option<crate::RecordIdentifier>,
+    /// The revision appended and synced by this operation.
+    pub head_after: crate::RecordIdentifier,
+    /// The checkpoint change or copy operation, including its source revision.
+    pub receipt: String,
+}
+
 /// The error type for every fallible operation in this crate.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -18,6 +29,14 @@ pub enum Error {
         head_before: crate::segment::record::RecordIdentifier,
         /// The head the writer attempted to publish.
         candidate: crate::segment::record::RecordIdentifier,
+        /// The close failure.
+        source: Box<Error>,
+    },
+    /// A checkpoint change, backup or restore committed before close failed.
+    /// The archive may still need recovery. Inspect the store before retrying.
+    CommittedButCloseFailed {
+        /// The change already recorded in the journal.
+        change: Box<CommittedChange>,
         /// The close failure.
         source: Box<Error>,
     },
@@ -177,6 +196,29 @@ impl fmt::Display for Error {
                 candidate.segment,
                 candidate.record_number
             ),
+            Error::CommittedButCloseFailed { change, source } => {
+                let head = change.head_after;
+                write!(
+                    formatter,
+                    "{}. Committed head {}:{} (",
+                    change.receipt, head.segment, head.record_number
+                )?;
+                if let Some(before) = change.head_before {
+                    write!(
+                        formatter,
+                        "previous head {}:{}",
+                        before.segment, before.record_number
+                    )?;
+                } else {
+                    formatter.write_str("no previous journal head")?;
+                }
+                write!(
+                    formatter,
+                    ") but closing the store failed with {source}. Do not retry blindly. \
+                     Run `froe check --strict STORE` and inspect `froe journal STORE` and \
+                     `froe checkpoints STORE` before retrying."
+                )
+            }
             Error::CommittedButVerificationFailed {
                 head_before,
                 head_after,
@@ -316,6 +358,7 @@ impl std::error::Error for Error {
         match self {
             Error::InputOutput(source) => Some(source),
             Error::PublicationUncertain { source, .. }
+            | Error::CommittedButCloseFailed { source, .. }
             | Error::CommittedButVerificationFailed { source, .. } => Some(source.as_ref()),
             Error::InvalidFormat { .. }
             | Error::IndexingStopped { .. }

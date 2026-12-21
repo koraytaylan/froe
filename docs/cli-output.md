@@ -102,12 +102,18 @@ Reporting is deliberately conservative about the terminal:
 
 ## Publication errors
 
-Content edits, `froe index reindex` and `froe index import` can exit 1 even
-when the new revision is on disk. Check the diagnostic on standard error
-before retrying, including when using `--silent` or JSON output.
+Content edits, `froe index reindex`, `froe index import`, checkpoint changes,
+backup and restore can exit 1 even when the new revision is on disk.
+Check the diagnostic on standard error before retrying, including when
+using `--silent` or JSON output.
 
 * **Publication uncertain** means closing the store failed. The diagnostic
   names the previous head and the candidate. Either may be visible.
+* **Committed head … but closing the store failed** means the journal
+  already records the checkpoint change, backup or restore. The archive
+  may still need recovery. For checkpoint changes, compare the reported
+  name or removal count with `froe checkpoints STORE`. Repeating creation
+  can create a second checkpoint.
 * **Committed head … but verification failed** means the writer committed
   the reported revision and the subsequent reopen or verification failed.
   The writer did not roll back the change.
@@ -118,9 +124,10 @@ the affected content or index before any further write. If the check
 fails or the head is unexpected, investigate before proceeding. Replaying
 a committed operation can duplicate its effects.
 
-Library callers can match `froe::Error::PublicationUncertain` and
-`froe::Error::CommittedButVerificationFailed`. Content edits wrap them in
-`EditError::Store`. Both variants retain the underlying failure.
+Library callers can match `froe::Error::PublicationUncertain`,
+`froe::Error::CommittedButCloseFailed` and
+`froe::Error::CommittedButVerificationFailed`. All three retain the
+underlying failure. Content edits wrap publication errors in `EditError::Store`.
 
 ## Older journal heads
 

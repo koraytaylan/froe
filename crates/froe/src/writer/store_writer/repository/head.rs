@@ -25,6 +25,11 @@ impl WritableRepository {
         self.lock_write_state().head
     }
 
+    /// A fresh copy target has an in-memory bootstrap head but no journal entry.
+    pub(in crate::writer) fn persisted_head(&self) -> Option<RecordIdentifier> {
+        self.lock_write_state().persisted_head
+    }
+
     /// Moves the in-memory head without flushing. A separate flush can
     /// publish a different caller's head. For a durable conditional commit
     /// use [`Self::compare_and_flush_head`].

@@ -105,6 +105,16 @@ was never written. A retry runs normal recovery under the lock, keeps
 the original archive as a `.bak` file and writes a fresh copy. The next
 run can then verify the backup without writing another revision.
 
+If closing the target fails after the journal was synced, backup and
+restore exit 1 and report the source revision, the committed target head
+and the previous target head, if any. The copy has already committed.
+Keep the target offline and run `froe check --strict TARGET`. Compare
+`froe journal TARGET` with the reported revisions and inspect the copied
+content and checkpoints before retrying. A restore always publishes
+another revision. See [publication errors](cli-output.md#publication-errors).
+
 The library's `froe::writer::backup::CopySource::backup_to_with_outcome`
 returns `BackupOutcome::Unchanged` for a verified match and
-`BackupOutcome::Copied` after a successful copy and close.
+`BackupOutcome::Copied` after a successful copy and close. Both backup
+and restore return `froe::Error::CommittedButCloseFailed` if the journal
+commit succeeded but closing the target failed.

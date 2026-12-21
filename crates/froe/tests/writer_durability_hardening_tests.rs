@@ -35,6 +35,14 @@ fn publication_errors_retain_the_underlying_store_error_for_callers() {
             candidate: head_after,
             source: Box::new(Error::InputOutput(std::io::Error::other("close"))),
         },
+        Error::CommittedButCloseFailed {
+            change: Box::new(froe::error::CommittedChange {
+                head_before: Some(head_before),
+                head_after,
+                receipt: "created checkpoint test".to_owned(),
+            }),
+            source: Box::new(Error::InputOutput(std::io::Error::other("trailer"))),
+        },
         Error::CommittedButVerificationFailed {
             head_before,
             head_after,

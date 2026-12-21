@@ -16,6 +16,8 @@ mod export;
 mod index;
 mod index_reindex;
 mod index_transport;
+#[cfg(unix)]
+mod publication;
 mod recovery;
 mod reporting;
 mod support;

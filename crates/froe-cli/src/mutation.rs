@@ -358,15 +358,10 @@ pub(crate) fn run_checkpoint_create(
     let Some(store) = checkpoint_writer(repository, None, write, reporter)? else {
         return Ok(false);
     };
+    let head_before = store.head();
     let name = create_checkpoint(&store, lifetime_milliseconds, &[])?;
-    let head = store.head();
-    store.close()?;
-    let mut report = Report::Completed(format!("created checkpoint {name} at {head}"));
-    report.line(format_args!(
-        "created checkpoint {}",
-        crate::output::sanitize_terminal_text(&name)
-    ));
-    Ok(true)
+    let name = crate::output::sanitize_terminal_text(&name);
+    finish_checkpoint(store, head_before, format!("created checkpoint {name}"))
 }
 
 /// `froe checkpoint remove`: remove a checkpoint by name, all, or
@@ -380,6 +375,7 @@ pub(crate) fn run_checkpoint_remove(
     let Some(store) = checkpoint_writer(repository, Some(target), write, reporter)? else {
         return Ok(false);
     };
+    let head_before = store.head();
     let result = match target {
         CheckpointRemoval::Named(name) => {
             let removed = release_checkpoint(&store, name)?;
@@ -399,10 +395,31 @@ pub(crate) fn run_checkpoint_remove(
             format!("removed {removed} unreferenced checkpoints")
         }
     };
-    // Seal the archive, including its index, before reporting success.
-    let head = store.head();
-    store.close()?;
-    let mut report = Report::Completed(format!("{result} at {head}"));
+    finish_checkpoint(store, head_before, result)
+}
+
+/// A checkpoint change has already synced the journal. A no-op removal
+/// leaves the head unchanged and must not claim a commit on a close error.
+fn finish_checkpoint(
+    store: WritableRepository,
+    head_before: froe::RecordIdentifier,
+    result: String,
+) -> froe::Result<bool> {
+    let head_after = store.head();
+    if let Err(source) = store.close() {
+        if head_before == head_after {
+            return Err(source);
+        }
+        return Err(froe::Error::CommittedButCloseFailed {
+            change: Box::new(froe::error::CommittedChange {
+                head_before: Some(head_before),
+                head_after,
+                receipt: result,
+            }),
+            source: Box::new(source),
+        });
+    }
+    let mut report = Report::Completed(format!("{result} at {head_after}"));
     report.line(format_args!("{result}"));
     Ok(true)
 }

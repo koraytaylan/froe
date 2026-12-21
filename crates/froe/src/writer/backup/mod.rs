@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::content::node::NodeState;
 use crate::content::provider::SegmentProvider;
-use crate::error::{Error, Result};
+use crate::error::{CommittedChange, Error, Result};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::record::RecordIdentifier;
@@ -125,6 +125,12 @@ pub enum BackupOutcome {
     Unchanged,
 }
 
+#[derive(Clone, Copy)]
+enum CopyOperation {
+    Backup,
+    Restore,
+}
+
 /// The read-only source of a backup or restore. Hold this across confirmation
 /// so the copy uses exactly the archives and head the caller inspected, even
 /// when the source journal advances in the meantime.
@@ -214,7 +220,7 @@ impl CopySource {
             return Ok(BackupOutcome::Unchanged);
         }
         let destination = WritableRepository::open_locked(target, observer, lock)?;
-        self.copy_repository_head(destination, "b", observer)?;
+        self.copy_repository_head(destination, CopyOperation::Backup, observer)?;
         Ok(BackupOutcome::Copied)
     }
 
@@ -230,7 +236,7 @@ impl CopySource {
             self.inspect_target(target, observer)?;
         }
         let destination = WritableRepository::open_locked(target, observer, lock)?;
-        self.copy_repository_head(destination, "r", observer)
+        self.copy_repository_head(destination, CopyOperation::Restore, observer)
     }
 
     fn lock_target(&self, target: &Path, policy: SourceHeadPolicy) -> Result<RepositoryLock> {
@@ -264,24 +270,43 @@ impl CopySource {
     fn copy_repository_head(
         &self,
         target: WritableRepository,
-        writer_identifier: &str,
+        operation: CopyOperation,
         observer: &mut dyn ProgressObserver,
     ) -> Result<()> {
+        let (operation, writer_identifier) = match operation {
+            CopyOperation::Backup => ("backup", "b"),
+            CopyOperation::Restore => ("restore", "r"),
+        };
         let source = &self.repository;
-        let head_before = target.head();
-        let copied = copy_head_between(
+        let original = target.head();
+        let head_before = target.persisted_head();
+        if let Err(error) = copy_head_between(
             source,
             source.head_record_identifier(),
             &target,
             writer_identifier,
             observer,
-        );
-        if copied.is_err() {
-            target.replace_head(head_before);
+        ) {
+            target.replace_head(original);
+            let _ = target.close();
+            return Err(error);
         }
-        let closed = target.close();
-        copied?;
-        closed
+        // finish_commit already synced the journal. A trailer write failure
+        // cannot undo the copy, even if the new archive needs recovery.
+        let head_after = target.head();
+        target
+            .close()
+            .map_err(|source_error| Error::CommittedButCloseFailed {
+                change: Box::new(CommittedChange {
+                    head_before,
+                    head_after,
+                    receipt: format!(
+                        "{operation} (source revision {})",
+                        source.head_journal_entry().revision_text
+                    ),
+                }),
+                source: Box::new(source_error),
+            })
     }
 }
 
