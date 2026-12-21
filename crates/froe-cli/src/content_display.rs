@@ -4,7 +4,7 @@ use froe::content::PropertyValues;
 use froe::content::path::normalized_path;
 use froe::content::property::PropertyValue;
 use froe::journal::parse_record_identifier_text;
-use froe::store::Repository;
+use froe::store::RepositoryHead;
 use froe::writer::content_edit::{
     ContentPath, MAXIMUM_LINE_BYTES, node_at, node_spec, print_node_spec, print_snapshot_property,
 };
@@ -16,7 +16,7 @@ use crate::output::sanitize_terminal_text;
 
 /// `froe node`: one node's properties and child names.
 pub(crate) fn print_node(
-    repository: &Repository,
+    repository: &RepositoryHead,
     path: &str,
     limit: Option<usize>,
 ) -> froe::Result<bool> {
@@ -71,7 +71,7 @@ pub(crate) fn print_node(
 /// cyclic pointer returns `Error::InvalidFormat` instead of looping,
 /// while legitimate shared subtrees (DAGs) still render normally.
 pub(crate) fn print_tree(
-    repository: &Repository,
+    repository: &RepositoryHead,
     path: &str,
     depth: usize,
     limit: Option<usize>,
@@ -157,7 +157,7 @@ fn refuse(message: &str) -> ExitCode {
 
 /// Resolve the snapshot once and emit each requested item in the edit format.
 pub(crate) fn print_get<'a>(
-    repository: &Repository,
+    repository: &RepositoryHead,
     targets: impl Iterator<Item = (&'a str, Option<&'a str>)>,
     depth: usize,
     source: &ReadSource,

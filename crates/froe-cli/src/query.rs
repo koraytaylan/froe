@@ -25,7 +25,6 @@ use froe::java_number::{BigDecimal, parse_double, parse_long_str};
 use froe::query::model::values::{BinaryReference, PropertyValue, Value};
 use froe::query::value_factory::ValueFactory;
 use froe::query::{Language, QueryError, QueryRequest, WithDataStore};
-use froe::store::Repository;
 
 use crate::query_output::{
     OutputFormat, OutputSink, SinkFailure, ValueFailure, sanitize_exception_text,
@@ -227,12 +226,8 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         }
     }
     // Read-only, without the lock or progress.
-    let repository = Repository::open_with_journal_limit(
-        &command_line.repository,
-        0,
-        &mut froe::DiscardedProgress,
-    )?;
-    crate::head::warn_if_older_head(&repository);
+    let repository =
+        crate::head::open_content(&command_line.repository, &mut froe::DiscardedProgress)?;
     // The caller's order (docs/query.md, *Bind variables*): setLimit,
     // setOffset, then createValue for every binding, then `run`, which
     // raises what each bindValue, in order, and `execute` raise.
@@ -264,7 +259,7 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         data_store: command_line.data_store.clone(),
     };
     // The sink reads a column's external binaries from the same data store.
-    let provider = WithDataStore::new(&repository, command_line.data_store.as_deref());
+    let provider = WithDataStore::new(repository.provider(), command_line.data_store.as_deref());
     let stdout = std::io::stdout();
     let mut sink = OutputSink::new(
         command_line.format,
@@ -272,7 +267,7 @@ fn answer(command_line: QueryCommandLine) -> froe::Result<ExitCode> {
         Some(&provider),
     )
     .with_max_row_bytes(command_line.max_row_bytes);
-    let outcome = froe::query::run(&repository, &head, &request, &mut sink);
+    let outcome = froe::query::run(repository.provider(), &head, &request, &mut sink);
     // Rows already printed reach standard output before the exception.
     let (_, failure) = sink.finish();
     match failure {

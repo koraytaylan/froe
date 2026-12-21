@@ -167,8 +167,8 @@ pub(crate) fn run_json_lines_export(
     output: Option<&Path>,
     reporter: &Reporter,
 ) -> froe::Result<ExportRun> {
-    let repository = open_repository(repository_path, reporter)?;
     if let Some(output_path) = output {
+        let repository = open_repository(repository_path, reporter)?;
         let stage = froe_export::output_file::StagedExport::create(repository_path, output_path)?;
         let _step = ReportedStep::exporting(reporter);
         let mut sink = progress::ProgressSink::new(
@@ -186,6 +186,7 @@ pub(crate) fn run_json_lines_export(
         stage.publish()?;
         Ok(ExportRun::Exported { nodes, elapsed })
     } else {
+        let repository = head::open_content(repository_path, &mut reporter.clone())?;
         let standard_output = std::io::stdout();
         // An export streaming to a terminal shares the screen with the
         // report, and a live line drawn across it would corrupt both. A
@@ -203,13 +204,13 @@ pub(crate) fn run_json_lines_export(
             )),
             reporter.clone(),
         );
-        let written = froe_export::export_subtree(&repository, path, depth, &mut sink)?;
-        Ok(match written {
-            Some(nodes) => ExportRun::Exported {
-                nodes,
-                elapsed: sink.elapsed(),
-            },
-            None => ExportRun::Missing,
+        let Some(root) = repository.node_at_path(path)? else {
+            return Ok(ExportRun::Missing);
+        };
+        let nodes = froe_export::export_node(root, path, depth, &mut sink)?;
+        Ok(ExportRun::Exported {
+            nodes,
+            elapsed: sink.elapsed(),
         })
     }
 }

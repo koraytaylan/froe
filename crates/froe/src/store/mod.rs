@@ -29,7 +29,7 @@ use crate::content::provider::SegmentProvider;
 use crate::content::template::{CachedTemplate, Template, read_template};
 use crate::content::value::read_string;
 use crate::error::{Error, Result};
-use crate::journal::{JournalEntry, JournalLine, JournalReader};
+use crate::journal::{JournalEntry, JournalLine, JournalReader, JournalScan};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
@@ -71,7 +71,9 @@ pub struct Repository {
     /// Retained lines in newest-first order, capped by the journal byte limit.
     journal_snapshot: Box<[u8]>,
     journal_entries: OnceLock<Vec<JournalEntry>>,
-    journal_entry_count: usize,
+    // Only full scans expose journal_entry_count. The head-only view
+    // keeps the inner provider private and exposes no history or count.
+    journal_entries_scanned: usize,
     has_unparsed_journal_tail: bool,
     has_complete_journal_tip: bool,
     head_entry: JournalEntry,
@@ -102,7 +104,7 @@ impl Repository {
 
     /// Opens the store like [`Self::open_with_progress`], retaining at most
     /// the newest `limit` entries for [`Self::journal_entries`] and
-    /// [`Self::iter_journal_entries`]. Use zero for head-only reads.
+    /// [`Self::iter_journal_entries`]. Use zero to discard all entries.
     /// Validation, head resolution and the journal count always cover the
     /// entire journal, even when the head lies beyond the retained entries.
     pub fn open_with_journal_limit(
@@ -110,7 +112,7 @@ impl Repository {
         limit: usize,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
-        Self::open_with_progress_mode(directory, observer, false, limit)
+        Self::open_with_progress_mode(directory, observer, false, JournalScan::Full { limit })
     }
 
     /// Regular-file open for writers that need a head and count, but no history.
@@ -142,14 +144,14 @@ impl Repository {
         limit: usize,
         observer: &mut dyn ProgressObserver,
     ) -> Result<Self> {
-        Self::open_with_progress_mode(directory, observer, true, limit)
+        Self::open_with_progress_mode(directory, observer, true, JournalScan::Full { limit })
     }
 
     fn open_with_progress_mode(
         directory: &Path,
         observer: &mut dyn ProgressObserver,
         require_regular_files: bool,
-        journal_limit: usize,
+        scan: JournalScan,
     ) -> Result<Self> {
         if !directory.is_dir() {
             return Err(Error::InvalidFormat {
@@ -179,18 +181,21 @@ impl Repository {
             }
         }
 
-        let reader = JournalReader::open(&directory.join("journal.log"), require_regular_files)?;
-        let mut snapshot =
-            Vec::with_capacity(reader.byte_len().min(journal_limit.saturating_mul(64)));
+        let mut reader =
+            JournalReader::open(&directory.join("journal.log"), require_regular_files)?;
+        let mut snapshot = Vec::with_capacity(
+            reader
+                .byte_len()
+                .min(scan.retention_limit().saturating_mul(64)),
+        );
         let (summary, selection, entry) = reader.select_head(
+            scan,
             |record| segment_locations.contains_key(&record.segment),
-            |index, bytes| {
-                if index < journal_limit {
-                    if !snapshot.is_empty() {
-                        snapshot.push(b'\n');
-                    }
-                    snapshot.extend_from_slice(bytes);
+            |bytes| {
+                if !snapshot.is_empty() {
+                    snapshot.push(b'\n');
                 }
+                snapshot.extend_from_slice(bytes);
             },
         )?;
         let head_entry_index = selection.invalid_revisions + selection.missing_revisions;
@@ -213,7 +218,7 @@ impl Repository {
             segment_locations,
             journal_snapshot: snapshot.into_boxed_slice(),
             journal_entries: OnceLock::new(),
-            journal_entry_count: summary.count,
+            journal_entries_scanned: summary.count,
             has_unparsed_journal_tail: summary.has_unparsed_tail,
             has_complete_journal_tip: summary.tip_selection(selection).has_complete_tip,
             head_entry,
@@ -257,7 +262,7 @@ impl Repository {
     /// Number of entries in the entire journal, including any beyond the limit.
     #[must_use]
     pub fn journal_entry_count(&self) -> usize {
-        self.journal_entry_count
+        self.journal_entries_scanned
     }
 
     /// Whether any nonempty line without a space follows the newest
@@ -405,6 +410,75 @@ impl Repository {
         load_through_cache(&self.template_cache, &record_identifier, || {
             read_template(self, record_identifier).map(CachedTemplate::new)
         })
+    }
+}
+
+/// A read-only content view that stops scanning the journal once the head
+/// resolves. The file size limit applies to the entire journal. The short
+/// line budget applies to the scanned suffix only. For history, counts or
+/// validation of older entries use [`Repository`].
+#[derive(Debug)]
+pub struct RepositoryHead(Repository);
+
+impl RepositoryHead {
+    /// Open the store read-only and report the archive scan to `observer`.
+    pub fn open_with_progress(
+        directory: &Path,
+        observer: &mut dyn ProgressObserver,
+    ) -> Result<Self> {
+        Repository::open_with_progress_mode(directory, observer, false, JournalScan::HeadOnly)
+            .map(Self)
+    }
+
+    /// The segment provider for queries against this snapshot.
+    #[must_use]
+    pub fn provider(&self) -> &dyn SegmentProvider {
+        &self.0
+    }
+
+    /// The exact entry that supplied the head, including its timestamp.
+    #[must_use]
+    pub fn head_journal_entry(&self) -> &JournalEntry {
+        self.0.head_journal_entry()
+    }
+
+    /// Newer entries with invalid identifiers or missing segments.
+    #[must_use]
+    pub fn skipped_journal_entries(&self) -> usize {
+        self.0.skipped_journal_entries()
+    }
+
+    /// Whether a nonempty line without a space follows the newest entry.
+    #[must_use]
+    pub fn has_unparsed_journal_tail(&self) -> bool {
+        self.0.has_unparsed_journal_tail()
+    }
+
+    /// The selected super-root.
+    #[must_use]
+    pub fn head(&self) -> NodeState<'_> {
+        self.0.head()
+    }
+
+    /// The root of the content tree.
+    pub fn content_root(&self) -> Result<NodeState<'_>> {
+        self.0.content_root()
+    }
+
+    /// Resolve a path relative to the content root.
+    pub fn node_at_path(&self, path: &str) -> Result<Option<NodeState<'_>>> {
+        self.0.node_at_path(path)
+    }
+
+    /// The repository's checkpoints as name and node pairs.
+    pub fn checkpoints(&self) -> Result<Vec<(String, NodeState<'_>)>> {
+        self.0.checkpoints()
+    }
+
+    /// Read an explicit revision or another node record in this snapshot.
+    #[must_use]
+    pub fn node(&self, record: RecordIdentifier) -> NodeState<'_> {
+        self.0.node(record)
     }
 }
 

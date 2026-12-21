@@ -1,5 +1,6 @@
 //! An unavailable journal tip must not silently change the source of a copy.
 
+use std::io::{Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -35,6 +36,81 @@ fn assert_warned(output: &Output, revision: &str) {
     assert!(
         stderr.contains("skipping 2 newer journal entries"),
         "{stderr}"
+    );
+}
+
+#[test]
+fn content_reads_stop_at_the_head_but_still_warn_about_the_tail() {
+    let store = TestDirectory::new("content-head-only");
+    let revision = populate_with_older_head(&store.path);
+    // Only a scan that continues past the resolved head exceeds the budget.
+    let journal = store.path.join("journal.log");
+    let mut history = b" \n".repeat(65_537);
+    history.extend(std::fs::read(&journal).unwrap());
+    std::fs::write(journal, history).unwrap();
+    let run = |name: &str, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_froe"))
+            .args(["--silent", name])
+            .arg(&store.path)
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    for output in [
+        run("get", &["/content"]),
+        run("node", &["/content"]),
+        run("tree", &["/content"]),
+        run("export", &[]),
+    ] {
+        assert!(output.status.success(), "{output:?}");
+        assert_ne!(output.stdout, b"");
+        assert_warned(&output, &revision);
+        assert!(String::from_utf8_lossy(&output.stderr).contains("unparsed journal tail"));
+    }
+    // Even a syntax error must reach the query engine after the warnings.
+    let query = run("query", &["select * fro"]);
+    assert_eq!(query.status.code(), Some(3), "{query:?}");
+    assert_warned(&query, &revision);
+    assert!(String::from_utf8_lossy(&query.stderr).contains("unparsed journal tail"));
+    for output in [run("summary", &[]), run("journal", &["--limit", "1"])] {
+        assert!(!output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("lines shorter than 39 bytes"));
+    }
+}
+
+#[test]
+fn head_only_reads_enforce_the_scanned_line_budget_and_whole_file_size_limit() {
+    let store = TestDirectory::new("head-only-limits");
+    populate(&store.path);
+    let journal = store.path.join("journal.log");
+    let original = std::fs::read(&journal).unwrap();
+    let read = || {
+        froe::store::RepositoryHead::open_with_progress(&store.path, &mut froe::DiscardedProgress)
+    };
+    let mut bytes = original.clone();
+    bytes.extend(b" \n".repeat(65_536));
+    std::fs::write(&journal, &bytes).unwrap();
+    assert_eq!(read().unwrap().skipped_journal_entries(), 65_536);
+    bytes.extend_from_slice(b" \n");
+    std::fs::write(&journal, &bytes).unwrap();
+    assert!(
+        read()
+            .unwrap_err()
+            .to_string()
+            .contains("lines shorter than 39 bytes")
+    );
+
+    // Put a good head at the end so the size check alone can reject it.
+    let mut file = std::fs::File::create(&journal).unwrap();
+    file.seek(SeekFrom::Start(64 * 1024 * 1024 - original.len() as u64))
+        .unwrap();
+    file.write_all(b"\n").unwrap();
+    file.write_all(&original).unwrap();
+    assert!(
+        read()
+            .unwrap_err()
+            .to_string()
+            .contains("exceeds maximum size")
     );
 }
 

@@ -189,8 +189,11 @@ fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<Ex
             path,
             limit,
         } => {
-            if !content_display::print_node(&open_repository(&repository, reporter)?, &path, limit)?
-            {
+            if !content_display::print_node(
+                &head::open_content(&repository, &mut reporter.clone())?,
+                &path,
+                limit,
+            )? {
                 eprintln!("froe: no node at {}", output::sanitize_terminal_text(&path));
                 return Ok(ExitCode::FAILURE);
             }
@@ -209,7 +212,7 @@ fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<Ex
                 (None, None) => content_display::ReadSource::Head,
             };
             return content_display::print_get(
-                &open_repository(&repository, reporter)?,
+                &head::open_content(&repository, &mut reporter.clone())?,
                 std::iter::once(target.parts())
                     .chain(additional_paths.iter().map(|path| target.parts_for(path))),
                 depth,
@@ -223,7 +226,7 @@ fn run_content_command(command: Command, reporter: &Reporter) -> froe::Result<Ex
             limit,
         } => {
             if !content_display::print_tree(
-                &open_repository(&repository, reporter)?,
+                &head::open_content(&repository, &mut reporter.clone())?,
                 &path,
                 depth,
                 limit,

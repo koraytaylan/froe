@@ -17,7 +17,7 @@
 use std::path::Path;
 
 mod reader;
-pub(crate) use reader::JournalReader;
+pub(crate) use reader::{JournalReader, JournalScan};
 
 use crate::error::{Error, Result};
 use crate::segment::identifier::SegmentIdentifier;

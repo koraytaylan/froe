@@ -3,6 +3,7 @@
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use super::{
@@ -11,6 +12,23 @@ use super::{
 use crate::error::Result;
 
 const BLOCK_BYTES: usize = 64 * 1024;
+
+/// Only commands that do not need a count or historical validation can
+/// stop at the first available revision.
+#[derive(Clone, Copy)]
+pub(crate) enum JournalScan {
+    HeadOnly,
+    Full { limit: usize },
+}
+
+impl JournalScan {
+    pub(crate) fn retention_limit(self) -> usize {
+        match self {
+            Self::HeadOnly => 0,
+            Self::Full { limit } => limit,
+        }
+    }
+}
 
 pub(crate) struct JournalReader {
     file: File,
@@ -69,12 +87,13 @@ impl JournalReader {
         self.remaining
     }
 
-    /// Resolve the head once, even when the caller retains no journal lines.
-    /// Continue validating the tail of history after finding the head.
+    /// Resolve the head once. The summary counts only scanned entries,
+    /// including the resolved head if we stop there.
     pub(crate) fn select_head(
-        self,
+        &mut self,
+        scan: JournalScan,
         mut available: impl FnMut(super::RecordIdentifier) -> bool,
-        mut retain: impl FnMut(usize, &[u8]),
+        mut retain: impl FnMut(&[u8]),
     ) -> Result<(
         JournalSummary,
         super::HeadSelection,
@@ -82,15 +101,20 @@ impl JournalReader {
     )> {
         let mut selection = super::HeadSelection::default();
         let mut entry = None;
-        let summary = self.scan(|index, line| {
-            retain(index, line.bytes);
+        let summary = self.scan_lines(|index, line| {
+            if index < scan.retention_limit() {
+                retain(line.bytes);
+            }
             if selection.record.is_none() {
                 selection.consider(line.record_identifier(), &mut available);
                 if selection.record.is_some() {
                     entry = Some(line.entry());
+                    if matches!(scan, JournalScan::HeadOnly) {
+                        return Ok(ControlFlow::Break(()));
+                    }
                 }
             }
-            Ok(())
+            Ok(ControlFlow::Continue(()))
         })?;
         selection.has_unparsed_tail = summary.has_unparsed_tail;
         Ok((summary, selection, entry))
@@ -100,9 +124,12 @@ impl JournalReader {
     /// Skip lines without spaces before charging the short-line budget.
     pub(crate) fn scan(
         mut self,
-        visit: impl FnMut(usize, JournalLine<'_>) -> Result<()>,
+        mut visit: impl FnMut(usize, JournalLine<'_>) -> Result<()>,
     ) -> Result<JournalSummary> {
-        self.scan_lines(visit)
+        self.scan_lines(|index, line| {
+            visit(index, line)?;
+            Ok(ControlFlow::Continue(()))
+        })
     }
 
     /// Validate before the first externally visible operation, then replay
@@ -111,7 +138,7 @@ impl JournalReader {
     /// replacement can change the revisions between these two passes.
     pub(crate) fn validated(mut self) -> Result<ValidatedJournal> {
         let size = self.byte_len();
-        let summary = self.scan_lines(|_, _| Ok(()))?;
+        let summary = self.scan_lines(|_, _| Ok(ControlFlow::Continue(())))?;
         self.remaining = size;
         self.end = 0;
         Ok(ValidatedJournal {
@@ -122,7 +149,7 @@ impl JournalReader {
 
     fn scan_lines(
         &mut self,
-        mut visit: impl FnMut(usize, JournalLine<'_>) -> Result<()>,
+        mut visit: impl FnMut(usize, JournalLine<'_>) -> Result<ControlFlow<()>>,
     ) -> Result<JournalSummary> {
         let mut budget = JournalLineBudget::default();
         let mut summary = JournalSummary::default();
@@ -135,8 +162,11 @@ impl JournalReader {
                     summary.has_incomplete_tip = !terminated || !line.has_complete_fields();
                 }
                 budget.charge(bytes.len())?;
-                visit(summary.count, line)?;
+                let action = visit(summary.count, line)?;
                 summary.count += 1;
+                if action.is_break() {
+                    break;
+                }
             } else if summary.count == 0 && !bytes.is_empty() {
                 summary.has_unparsed_tail = true;
             }
@@ -212,9 +242,44 @@ impl ValidatedJournal {
 
 #[cfg(test)]
 mod tests {
-    use super::JournalReader;
+    use super::{BLOCK_BYTES, JournalReader, JournalScan};
     use crate::journal::{collect_journal, parse_journal_bytes, tests::TestDirectory};
     use std::io::Write as _;
+
+    #[test]
+    fn head_only_reads_one_block_regardless_of_the_history_before_the_head() {
+        let directory = TestDirectory::new("head-only");
+        let path = directory.path.join("journal.log");
+        let revision = "12345678-1234-1234-a123-123456789012:1";
+        let suffix = format!(
+            "\n{revision} root 47\r\ninvalid root 48\n\
+             11111111-1111-4111-a111-111111111111:2 root 49\ntorn"
+        );
+        // Pin the total length, then observe the actual number of blocks read.
+        // This detects extra I/O even if older lines never reach the parser.
+        for size in [BLOCK_BYTES * 2, crate::journal::MAX_JOURNAL_BYTES as usize] {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.set_len((size - suffix.len()) as u64).unwrap();
+            std::io::Seek::seek(&mut file, std::io::SeekFrom::End(0)).unwrap();
+            file.write_all(suffix.as_bytes()).unwrap();
+            let mut reader = JournalReader::open(&path, false).unwrap();
+            let (summary, selection, entry) = reader
+                .select_head(
+                    JournalScan::HeadOnly,
+                    |record| record.record_number == 1,
+                    |_| panic!("head-only reads retain no history"),
+                )
+                .unwrap();
+            assert_eq!(size - reader.remaining, BLOCK_BYTES);
+            assert_eq!(summary.count, 3);
+            assert!(selection.has_unparsed_tail);
+            assert_eq!(selection.invalid_revisions, 1);
+            assert_eq!(selection.missing_revisions, 1);
+            let head = entry.unwrap();
+            assert_eq!(head.revision_text, revision);
+            assert_eq!(head.timestamp_milliseconds, 47);
+        }
+    }
 
     #[test]
     fn mixed_terminators_and_split_fields_match_the_byte_parser_at_every_block_size() {

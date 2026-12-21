@@ -572,8 +572,9 @@ fn resolve_revision(
         } else {
             let (summary, selection, _) =
                 JournalReader::open(&directory.join("journal.log"), true)?.select_head(
+                    crate::journal::JournalScan::Full { limit: 0 },
                     |record| provider.contains_segment(record.segment),
-                    |_, _| {},
+                    |_| {},
                 )?;
             let tip = summary.tip_selection(selection);
             *journal_head = Some(tip);

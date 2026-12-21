@@ -1,5 +1,19 @@
 //! Warnings for commands that use the resolved journal head.
 
+/// Open a read-only content view and report any rewind, even when silent.
+pub(crate) fn open_content(
+    directory: &std::path::Path,
+    observer: &mut dyn froe::ProgressObserver,
+) -> froe::Result<froe::store::RepositoryHead> {
+    let repository = froe::store::RepositoryHead::open_with_progress(directory, observer)?;
+    warn(
+        &repository.head_journal_entry().revision_text,
+        repository.skipped_journal_entries(),
+        repository.has_unparsed_journal_tail(),
+    );
+    Ok(repository)
+}
+
 /// Publications also require a complete tip when the record itself resolves.
 pub(crate) fn warn_if_incomplete(repository: &froe::Repository) {
     warn_if_older_head(repository);
