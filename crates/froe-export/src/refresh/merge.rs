@@ -337,11 +337,11 @@ fn decode_next_row<R>(
     next_result: Option<::parquet::errors::Result<::parquet::record::Row>>,
     failure: &RefCell<Option<String>>,
     source: RowSource,
-    decode: impl FnOnce(&::parquet::record::Row) -> Option<R>,
+    decode: impl FnOnce(::parquet::record::Row) -> Option<R>,
 ) -> Option<froe::Result<R>> {
     match next_result? {
         Ok(row) => {
-            if let Some(decoded) = decode(&row) {
+            if let Some(decoded) = decode(row) {
                 Some(Ok(decoded))
             } else {
                 record_read_failure(

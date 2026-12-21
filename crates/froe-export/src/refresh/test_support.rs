@@ -262,7 +262,7 @@ pub(crate) fn node_rows(output: &Path) -> Vec<NodeRow> {
     let mut rows: Vec<NodeRow> = reader
         .get_row_iter(None)
         .expect("rows")
-        .map(|row| NodeRow::decode(&row.expect("row")).expect("decode"))
+        .map(|row| NodeRow::decode(row.expect("row")).expect("decode"))
         .collect();
     rows.sort_by(|first, second| first.path.cmp(&second.path));
     rows
@@ -279,7 +279,7 @@ pub(crate) fn property_rows(output: &Path) -> Vec<PropertyRow> {
     let mut rows: Vec<PropertyRow> = reader
         .get_row_iter(None)
         .expect("rows")
-        .map(|row| PropertyRow::decode(&row.expect("row")).expect("decode"))
+        .map(|row| PropertyRow::decode(row.expect("row")).expect("decode"))
         .collect();
     rows.sort_by(|first, second| {
         (&first.path, &first.name, first.position).cmp(&(
