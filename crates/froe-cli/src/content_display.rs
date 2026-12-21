@@ -24,13 +24,7 @@ pub(crate) fn print_node(
         return Ok(false);
     };
     let mut output = crate::output::listing_stdout();
-    writeln!(
-        output,
-        "path              {}",
-        sanitize_terminal_text(&normalized_path(path))
-    )?;
-    writeln!(output, "record            {}", node.record_identifier())?;
-    writeln!(output, "stable identifier {}", node.stable_identifier()?)?;
+    write_node_header(&mut output, path, node)?;
     let mut values = String::new();
     node.visit_properties(|property| {
         values.clear();
@@ -63,6 +57,23 @@ pub(crate) fn print_node(
     }
     output.flush()?;
     Ok(true)
+}
+
+fn write_node_header(
+    output: &mut impl std::io::Write,
+    path: &str,
+    node: froe::content::NodeState<'_>,
+) -> froe::Result<()> {
+    writeln!(
+        output,
+        "path              {}",
+        sanitize_terminal_text(&normalized_path(path))
+    )?;
+    writeln!(output, "record            {}", node.record_identifier())?;
+    writeln!(output, "stable identifier {}", node.stable_identifier()?)?;
+    // Make the identity visible to pipes before decoding large properties.
+    output.flush()?;
+    Ok(())
 }
 
 /// `froe tree`: the tree under a path, one indented line per node.
@@ -201,4 +212,19 @@ pub(crate) fn print_get<'a>(
     }
     output.flush()?;
     Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn redirected_node_header_reaches_the_reader_before_properties() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = froe::writer::store_writer::WritableRepository::open(directory.path()).unwrap();
+        let mut output = std::io::BufWriter::new(Vec::new());
+        super::write_node_header(&mut output, "/", store.head_node()).unwrap();
+        let header = std::str::from_utf8(output.get_ref()).unwrap();
+        assert_eq!(header.lines().count(), 3);
+        assert!(header.contains("stable identifier "));
+        store.close().unwrap();
+    }
 }
