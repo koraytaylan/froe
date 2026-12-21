@@ -165,8 +165,12 @@ froe digest STORE --strict --expect-head "$before_head" --output before.digest
 froe digest STORE --strict --expect-head "$after_head" --baseline before.digest --output after.digest
 ```
 
-By default, a digest from a fallback head warns even under `--silent`.
-A matching baseline can still exit zero. A fresh output file can be
+For digest and Parquet output, the same replacement rules apply to a
+fallback head and to a resolvable tip with incomplete fields or no line
+terminator. Both commands warn even under `--silent`.
+
+A digest can still match a baseline and exit zero.
+A fresh output file can be
 created from this revision on a filesystem supporting hard links.
 Replacing an existing output from a fallback requires `--allow-older-head`,
 even when `--expect-head` matches the selected record. Verify the revision

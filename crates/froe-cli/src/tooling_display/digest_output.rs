@@ -32,7 +32,8 @@ pub(super) fn publication_for_head(
             .into(),
         });
     }
-    if repository.head_requires_confirmation() && !flags.allow_older_head {
+    if !crate::mutation::source_head_policy(flags.allow_older_head).permits_replacement(repository)
+    {
         return Ok(Publication::CreateOnly);
     }
     Ok(Publication::Replace)
@@ -41,7 +42,7 @@ pub(super) fn publication_for_head(
 fn older_head_replacement_error(output: &Path) -> froe::Error {
     froe::Error::InvalidFormat {
         details: format!(
-            "refusing to replace {} from an older journal head. Pass --allow-older-head to accept this revision",
+            "refusing to replace {} from an older head or incomplete journal tip. Pass --allow-older-head to accept this revision",
             output.display()
         ),
     }

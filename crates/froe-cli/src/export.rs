@@ -255,29 +255,28 @@ pub(crate) fn run_parquet_export(
 ) -> froe::Result<ExportRun> {
     let repository =
         Repository::open_regular_with_journal_limit(repository_path, 0, &mut reporter.clone())?;
-    head::warn_if_older_head(&repository);
+    head::warn_if_incomplete(&repository);
     froe_export::create_export_directory(repository_path, output_directory)?;
-    let reason =
-        if repository.head_requires_confirmation() && policy == SourceHeadPolicy::RequireNewest {
-            RebuildReason::FreshOnly
-        } else {
-            match mode {
-                ParquetExportMode::RefreshInPlace { verify_rows } => {
-                    return refresh_or_rebuild_parquet(
-                        &repository,
-                        path,
-                        depth,
-                        output_directory,
-                        froe_export::ParquetRefreshChecks {
-                            source_head: policy,
-                            verify_rows,
-                        },
-                        reporter,
-                    );
-                }
-                ParquetExportMode::Rebuild => RebuildReason::OperatorRequested,
+    let reason = if policy.permits_replacement(&repository) {
+        match mode {
+            ParquetExportMode::RefreshInPlace { verify_rows } => {
+                return refresh_or_rebuild_parquet(
+                    &repository,
+                    path,
+                    depth,
+                    output_directory,
+                    froe_export::ParquetRefreshChecks {
+                        source_head: policy,
+                        verify_rows,
+                    },
+                    reporter,
+                );
             }
-        };
+            ParquetExportMode::Rebuild => RebuildReason::OperatorRequested,
+        }
+    } else {
+        RebuildReason::FreshOnly
+    };
     let FullExport::Completed(run) = run_full_parquet_export(
         &repository,
         path,
@@ -622,7 +621,7 @@ fn require_absent_parquet_tables(directory: &Path) -> froe::Result<()> {
             Ok(_) => {
                 return Err(froe::Error::InvalidFormat {
                     details: format!(
-                        "refusing to replace {name} from an older head; pass --allow-older-head to accept this revision"
+                        "refusing to replace {name} from an older head or incomplete journal tip. Pass --allow-older-head to accept this revision"
                     ),
                 });
             }

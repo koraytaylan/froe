@@ -250,12 +250,10 @@ pub fn refresh_parquet_export_with_checks(
     checks: ParquetRefreshChecks,
     on_node: &mut dyn FnMut(u64),
 ) -> froe::Result<(ParquetRefresh, u64)> {
-    if checks.source_head == froe::writer::backup::SourceHeadPolicy::RequireNewest
-        && repository.head_requires_confirmation()
-    {
+    if !checks.source_head.permits_replacement(repository) {
         return Err(froe::Error::InvalidFormat {
             details: format!(
-                "refusing to refresh from older head {}",
+                "refusing to refresh from an older head or incomplete journal tip at {}",
                 repository.head_record_identifier()
             ),
         });

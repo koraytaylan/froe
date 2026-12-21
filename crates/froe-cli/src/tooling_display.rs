@@ -337,7 +337,7 @@ pub(crate) fn print_digest(
     }
     let repository =
         Repository::open_with_journal_limit(repository_path, 0, &mut froe::DiscardedProgress)?;
-    crate::head::warn_if_older_head(&repository);
+    crate::head::warn_if_incomplete(&repository);
     let publication = digest_output::publication_for_head(&repository, head)?;
 
     // Streamed straight to its destination unless it has to be compared.

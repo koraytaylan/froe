@@ -417,7 +417,7 @@ revision stamps. A current export normally skips row decoding. Pass
 `--verify-rows` to decode every row in both tables before accepting it as
 current. This reads the full export under the output directory lock and
 automatically rebuilds it if the rows are unreadable. Swapped tables or
-unexpected columns require an explicit `--full` rebuild. If the source journal falls back to an older revision and
+unexpected columns require an explicit `--full` rebuild. If the journal tip is incomplete or resolves only by falling back, and
 either table already exists, pass `--allow-older-head` to authorize a
 refresh or a full rebuild. Normally froe compares the stamped revision to the head,
 skips unchanged subtrees and stops at the requested depth. For a wide,

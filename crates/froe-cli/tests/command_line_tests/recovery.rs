@@ -279,7 +279,10 @@ fn backup_preserves_a_newer_target_until_the_operator_accepts_the_fallback() {
     let copied = backup(&["--yes"]);
     assert!(copied.status.success(), "{copied:?}");
     let before = directory_snapshot(&target);
+    let revision = older.split_whitespace().next().unwrap();
     for tail in [
+        &format!("{revision} root 123")[..],
+        &format!("{revision} root \n"),
         "invalid root 456",
         "00000000-0000-0007-a000-000000000007:0 root 999",
         "torn",
@@ -312,7 +315,10 @@ fn parquet_replacement_requires_permission_for_an_unresolved_head_even_with_full
     super::revise(&source.path);
     super::parquet_export(&source.path, &target, &[]);
     let before = directory_snapshot(&target);
+    let revision = older.split_whitespace().next().unwrap();
     for tail in [
+        &format!("{revision} root 123")[..],
+        &format!("{revision} root \n"),
         "invalid root 456",
         "00000000-0000-0007-a000-000000000007:0 root 999",
         "torn",
@@ -713,12 +719,35 @@ fn strict_diagnostics_reject_truncated_and_malformed_fields_even_for_resolvable_
                 );
             }
         }
-        let refused = run(
-            "digest",
-            &["--output", digest_path.to_str().unwrap()],
-            &["--strict", "--expect-head", revision],
-        );
-        assert_eq!(refused.status.code(), Some(1), "{fields:?}: {refused:?}");
-        assert_eq!(std::fs::read(&digest_path).unwrap(), b"previous digest");
+        let arguments = ["--output", digest_path.to_str().unwrap()];
+        for flags in [
+            &["--strict", "--expect-head", revision][..],
+            &["--expect-head", revision],
+        ] {
+            let refused = run("digest", &arguments, flags);
+            assert_eq!(refused.status.code(), Some(1), "{fields:?}: {refused:?}");
+            assert_eq!(std::fs::read(&digest_path).unwrap(), b"previous digest");
+            let message = String::from_utf8_lossy(&refused.stderr);
+            assert!(
+                message.contains("warning: incomplete journal tip"),
+                "{message}"
+            );
+            if !flags.contains(&"--strict") {
+                assert!(message.contains("--allow-older-head"), "{message}");
+            }
+        }
     }
+    let fresh = destination.path.join("fresh.digest");
+    let created = run("digest", &["--output", fresh.to_str().unwrap()], &[]);
+    assert!(created.status.success(), "{created:?}");
+    let accepted = run(
+        "digest",
+        &["--output", digest_path.to_str().unwrap()],
+        &["--allow-older-head"],
+    );
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert_eq!(
+        std::fs::read(digest_path).unwrap(),
+        std::fs::read(fresh).unwrap()
+    );
 }

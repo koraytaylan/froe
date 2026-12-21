@@ -62,7 +62,7 @@ pub(crate) struct DigestHeadFlags {
     /// Require the selected revision to equal this record identifier.
     #[arg(long, value_name = "RECORD", value_parser = parse_digest_head)]
     pub(crate) expect_head: Option<froe::RecordIdentifier>,
-    /// Permit replacing an existing output file from an older journal head.
+    /// Permit replacing an existing output file from an older head or incomplete journal tip.
     #[arg(long, requires = "output", conflicts_with = "strict")]
     pub(crate) allow_older_head: bool,
 }
@@ -361,7 +361,7 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "full")]
         verify_rows: bool,
         /// Permit replacing existing Parquet tables when the source journal
-        /// falls back to an older revision. Required even with --full.
+        /// tip is incomplete or falls back to an older revision. Required even with --full.
         #[arg(long)]
         allow_older_head: bool,
     },

@@ -100,12 +100,20 @@ pub fn restore_with_progress(
 /// Which source revision may replace the target's head.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SourceHeadPolicy {
-    /// For backup and restore, require a complete, resolved source journal
-    /// tip before opening the target.
+    /// Require a complete, resolved source journal tip before replacement.
     RequireNewest,
     /// Accept the resolved head even when the tip is incomplete or newer
     /// journal entries were skipped.
     AllowOlder,
+}
+
+impl SourceHeadPolicy {
+    /// Whether this snapshot may replace existing output, including an
+    /// existing backup, restore destination, Parquet export or digest.
+    #[must_use]
+    pub fn permits_replacement(self, source: &Repository) -> bool {
+        self == Self::AllowOlder || source.has_complete_journal_tip()
+    }
 }
 
 /// Whether a backup needed to publish a revision.
@@ -227,7 +235,7 @@ impl CopySource {
 
     fn lock_target(&self, target: &Path, policy: SourceHeadPolicy) -> Result<RepositoryLock> {
         let source = &self.repository;
-        if policy == SourceHeadPolicy::RequireNewest && !source.has_complete_journal_tip() {
+        if !policy.permits_replacement(source) {
             return Err(Error::InvalidFormat {
                 details: format!(
                     "refusing to copy source head {} because the journal tip is unresolved or incomplete (skipped journal entries: {}, unparsed journal tail: {})",

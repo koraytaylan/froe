@@ -20,7 +20,7 @@ use froe::writer::commit::{
 };
 use froe::writer::store_writer::WritableRepository;
 
-use crate::head::warn_if_older_head;
+use crate::head::warn_if_incomplete;
 use crate::progress::Reporter;
 
 /// Whether a mutating command asks the operator before it writes.
@@ -127,13 +127,7 @@ fn permit_copy(snapshot: &CopySource, policy: SourceHeadPolicy, operation: &str)
     if repository.has_complete_journal_tip() {
         return true;
     }
-    warn_if_older_head(repository);
-    if !repository.head_requires_confirmation() {
-        eprintln!(
-            "froe: warning: incomplete journal tip at revision {}",
-            repository.head_journal_entry().revision_text
-        );
-    }
+    warn_if_incomplete(repository);
     if policy == SourceHeadPolicy::RequireNewest {
         eprintln!(
             "froe: {operation} refused. Use --allow-older-head to accept the selected revision."
@@ -276,7 +270,7 @@ fn checkpoint_writer(
             .map(Some);
     }
     let snapshot = froe::Repository::open_regular_with_journal_limit(repository, 0, &mut observer)?;
-    warn_if_older_head(&snapshot);
+    warn_if_incomplete(&snapshot);
     if !snapshot.has_complete_journal_tip() && !write.allow_older_head {
         return Err(froe::Error::InvalidFormat {
             details: format!(
@@ -284,12 +278,6 @@ fn checkpoint_writer(
                 snapshot.head_journal_entry().revision_text
             ),
         });
-    }
-    if !snapshot.has_complete_journal_tip() && !snapshot.head_requires_confirmation() {
-        eprintln!(
-            "froe: warning: incomplete journal tip. Using revision {}",
-            snapshot.head_journal_entry().revision_text
-        );
     }
     let head = snapshot.head_record_identifier();
     let question = if write.yes {

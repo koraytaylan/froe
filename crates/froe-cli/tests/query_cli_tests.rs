@@ -22,6 +22,7 @@ use froe::writer::store_writer::WritableRepository;
 mod support;
 
 #[path = "../src/head.rs"]
+#[allow(dead_code, reason = "query only uses the read-only head diagnostics")]
 mod head;
 
 #[path = "../src/query_output.rs"]
