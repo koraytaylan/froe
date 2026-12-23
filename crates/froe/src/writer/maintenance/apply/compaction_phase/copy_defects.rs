@@ -174,13 +174,27 @@ fn a_compaction_walks_five_times_with_every_worker() {
 /// sealed with an index that every later run refuses.
 #[test]
 fn a_write_that_fails_among_several_workers_leaves_a_store_that_compacts() {
-    let directory = TestDirectory::new("interrupted-copy");
+    assert_compacts_after_a_failed_write("interrupted-copy", 5);
+}
+
+/// The new archive then holds no segment at all. Without one, neither an
+/// index nor a recovery scan could make it readable.
+#[test]
+fn a_first_write_that_fails_leaves_a_store_that_compacts() {
+    assert_compacts_after_a_failed_write("interrupted-first", 0);
+}
+
+fn assert_compacts_after_a_failed_write(name: &str, complete_segments: usize) {
+    let directory = TestDirectory::new(name);
     build_wide_store(&directory, 200);
     let before = journal(&directory.path);
-    crate::writer::tar_writer::interrupted_append::arm(&directory.path, 5);
+    crate::writer::tar_writer::interrupted_append::arm(&directory.path, complete_segments);
     let error = compact(&directory.path, options()).expect_err("the write fails");
     assert!(matches!(error, crate::Error::InputOutput(_)), "{error}");
     assert_eq!(journal(&directory.path), before, "nothing was published");
+    WritableRepository::open(&directory.path)
+        .and_then(WritableRepository::close)
+        .expect("the store still opens for writing");
 
     let outcome = compact(&directory.path, options()).expect("the next run compacts");
     let repository = Repository::open(&directory.path).expect("reader");

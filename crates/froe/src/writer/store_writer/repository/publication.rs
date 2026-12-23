@@ -200,15 +200,20 @@ impl WritableRepository {
         state: &mut WriteState,
         head: Option<RecordIdentifier>,
     ) -> Result<Option<FinalizedSessionCertificate>> {
+        if let (Some(cause), true) = (&state.rotation_failure, head.is_some()) {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "an archive of this session could not be finished ({cause}); the session publishes no further head"
+                ),
+            });
+        }
         let finalized_session_certificate = if self.seal_archive_before_head && head.is_some() {
             // Cleanup is an offline maintenance transaction. Its newly
             // checkpoint-free head must never become durable while its TAR
             // still lacks graph/catalog/index trailers. Consume and fully
             // close the writer, persist the directory entry, then traverse
             // the exact head through fresh on-disk archive readers.
-            if let Some(tar_writer) = state.tar_writer.take() {
-                self.close_archive_writer(tar_writer)?;
-            }
+            self.finish_open_archive(state)?;
             sync_directory_strict(&self.directory)?;
             self.directory_needs_sync
                 .store(false, std::sync::atomic::Ordering::Release);

@@ -108,6 +108,15 @@ fn a_failed_rotation_ends_the_session_before_another_archive_starts() {
         writer.finish().map(|_| ())
     };
     write(&store, "in the open archive").expect("first");
+    let durable = store.head();
+    let head = {
+        let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+        let children = crate::writer::record_writer::ChildNodesToWrite::Zero;
+        let head = writer.write_node(None, &[], &children, &[]).expect("head");
+        writer.finish().expect("finish");
+        head
+    };
+    let journal = std::fs::read(directory.path.join("journal.log")).expect("journal");
     store.maximum_archive_size = 1;
     // The finished archive is reopened by its path, which is gone.
     std::fs::remove_file(directory.path.join("data00000a.tar")).expect("unlink");
@@ -118,4 +127,15 @@ fn a_failed_rotation_ends_the_session_before_another_archive_starts() {
         "{refusal}"
     );
     assert!(!directory.path.join("data00001a.tar").exists());
+
+    // The head was complete before the failure, but its archive is not.
+    assert!(store.compare_and_set_head(durable, head));
+    let refusal = store.flush().expect_err("the head is not durable");
+    assert!(
+        refusal.to_string().contains("publishes no further head"),
+        "{refusal}"
+    );
+    store.close().expect_err("nor does closing publish it");
+    let after = std::fs::read(directory.path.join("journal.log")).expect("journal");
+    assert_eq!(after, journal);
 }

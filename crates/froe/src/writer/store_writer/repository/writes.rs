@@ -317,10 +317,11 @@ impl WritableRepository {
                 ),
             });
         }
-        if state.rotation_failed {
+        if let Some(cause) = &state.rotation_failure {
             return Err(Error::InvalidFormat {
-                details: "an earlier archive of this session could not be finished; the session accepts no further segments"
-                    .to_owned(),
+                details: format!(
+                    "an earlier archive of this session could not be finished ({cause}); the session accepts no further segments"
+                ),
             });
         }
         if state.tar_writer.is_none() {
@@ -374,13 +375,8 @@ impl WritableRepository {
                 .store(true, std::sync::atomic::Ordering::Release);
         }
         let length = write_result?;
-        let finished = (length >= self.maximum_archive_size)
-            .then(|| state.tar_writer.take())
-            .flatten();
-        if let Some(finished) = finished {
-            state.rotation_failed = true;
-            self.close_archive_writer(finished)?;
-            state.rotation_failed = false;
+        if length >= self.maximum_archive_size {
+            self.finish_open_archive(state)?;
         }
 
         self.session_segments
@@ -569,6 +565,17 @@ impl WritableRepository {
             })?;
         }
         Ok(())
+    }
+
+    /// Finishes the archive being written. If that fails, the session can
+    /// neither write nor publish anything more: the segments of that archive
+    /// may not be durable, and the archive has no index.
+    pub(super) fn finish_open_archive(&self, state: &mut WriteState) -> Result<()> {
+        let Some(finished) = state.tar_writer.take() else {
+            return Ok(());
+        };
+        self.close_archive_writer(finished)
+            .inspect_err(|error| state.rotation_failure = Some(error.to_string()))
     }
 
     /// Finalizes one session TAR and, for prepared cleanup sessions, copies

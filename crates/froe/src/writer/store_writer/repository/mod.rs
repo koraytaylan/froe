@@ -340,7 +340,7 @@ impl WritableRepository {
                 // Placeholder until binding below.
                 head: RecordIdentifier::new(SegmentIdentifier::new(0, 0), 0),
                 persisted_head: None,
-                rotation_failed: false,
+                rotation_failure: None,
             }),
             directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
         };
@@ -467,7 +467,7 @@ impl WritableRepository {
                 next_archive_number: Some(certified_next_archive_number),
                 head: persisted,
                 persisted_head: Some(persisted),
-                rotation_failed: false,
+                rotation_failure: None,
             }),
             directory_needs_sync: std::sync::atomic::AtomicBool::new(false),
         };

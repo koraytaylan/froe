@@ -22,7 +22,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use crate::checksum::crc32;
@@ -71,11 +71,10 @@ pub struct TarArchiveWriter {
     /// Cleanup uses this for next-generation archives: an occupied path is
     /// recovery evidence and must never be truncated in place.
     create_new: bool,
-    /// Set while a segment entry is only partly in the file, so it stays set
-    /// when a write fails. The file position is then past `length`: another
-    /// entry would be indexed at an offset where it does not lie. `close`
-    /// still indexes the entries before it.
-    entry_incomplete: bool,
+    /// Why a segment entry is only partly in the file. The file position is
+    /// then past `length`: another entry would be indexed at an offset where
+    /// it does not lie. `close` still indexes the entries before it.
+    failed_entry: Option<std::io::Error>,
     closed: bool,
 }
 
@@ -121,7 +120,7 @@ impl TarArchiveWriter {
             graph_edges: BTreeMap::new(),
             binary_references: BTreeMap::new(),
             create_new: true,
-            entry_incomplete: false,
+            failed_entry: None,
             closed: false,
         }
     }
@@ -154,7 +153,7 @@ impl TarArchiveWriter {
             graph_edges: BTreeMap::new(),
             binary_references: BTreeMap::new(),
             create_new,
-            entry_incomplete: false,
+            failed_entry: None,
             closed: false,
         }
     }
@@ -257,13 +256,16 @@ impl TarArchiveWriter {
                 details: format!("archive {} is already closed", self.file_name),
             });
         }
-        if self.entry_incomplete {
-            return Err(Error::InvalidFormat {
-                details: format!(
-                    "an earlier segment write to archive {} failed; it accepts no further segments",
+        if let Some(cause) = &self.failed_entry {
+            // With several writers this refusal can be the error that is
+            // reported, so it says what the operator has to know.
+            return Err(Error::InputOutput(std::io::Error::new(
+                cause.kind(),
+                format!(
+                    "{cause}; archive {} accepts no further segments after a failed write",
                     self.file_name
                 ),
-            });
+            )));
         }
         let padding = padding_size(content.len());
         let new_length = self
@@ -292,15 +294,19 @@ impl TarArchiveWriter {
         let file = self.file.as_mut().ok_or_else(|| Error::InvalidFormat {
             details: "the archive file disappeared after creation".to_owned(),
         })?;
-        self.entry_incomplete = true;
-        file.write_all(&header)?;
         let data_offset = self.length + BLOCK_SIZE as u64;
-        #[cfg(test)]
-        interrupted_append::interrupt_if_armed(&self.path, self.index_entries.len(), file)?;
-        file.write_all(content)?;
-        file.write_all(&vec![0u8; padding])?;
+        let mut append = || {
+            file.write_all(&header)?;
+            #[cfg(test)]
+            interrupted_append::interrupt_if_armed(&self.path, self.index_entries.len(), file)?;
+            file.write_all(content)?;
+            file.write_all(&vec![0u8; padding])
+        };
+        if let Err(error) = append() {
+            self.failed_entry = Some(std::io::Error::new(error.kind(), error.to_string()));
+            return Err(error.into());
+        }
         self.length = new_length;
-        self.entry_incomplete = false;
         #[cfg(test)]
         if self.index_entries.len() == 4 {
             crate::writer::fault_injection::crash_if_armed(FIFTH_SEGMENT_APPENDED);
@@ -390,8 +396,10 @@ impl TarArchiveWriter {
     }
 
     /// Finalizes the archive: binary references, graph, index, the two
-    /// terminating zero blocks, and an fsync. Returns whether a file was
-    /// written at all.
+    /// terminating zero blocks, and an fsync. Returns whether the archive
+    /// holds a segment. One whose first segment failed is left empty, which
+    /// every reader skips; an index without entries would be refused, and
+    /// repair would find nothing to rebuild it from.
     pub fn close(mut self) -> Result<bool> {
         self.closed = true;
         #[cfg(test)]
@@ -401,6 +409,16 @@ impl TarArchiveWriter {
         let Some(mut file) = self.file.take() else {
             return Ok(false);
         };
+        if self.failed_entry.is_some() {
+            // The trailers belong behind the last complete entry, and a full
+            // disk has room for them only once the partial one is gone.
+            file.set_len(self.length)?;
+            file.seek(SeekFrom::Start(self.length))?;
+            if self.index_entries.is_empty() {
+                file.sync_all()?;
+                return Ok(false);
+            }
+        }
 
         let references_payload = self.serialize_binary_references();
         write_trailer_entry(
@@ -744,6 +762,10 @@ mod tests {
         write(&mut writer, 2).expect_err("interrupted");
         let refusal = write(&mut writer, 3).expect_err("no entry may follow a partial one");
         assert!(refusal.to_string().contains("accepts no further segments"));
+        let crate::error::Error::InputOutput(refusal) = refusal else {
+            panic!("the refusal carries the cause");
+        };
+        assert_eq!(refusal.kind(), std::io::ErrorKind::StorageFull);
         writer.close().expect("close");
 
         let reader = TarArchiveReader::open(&directory.path.join("data00000a.tar")).expect("open");
@@ -753,6 +775,18 @@ mod tests {
             reader.segment_data(data_identifier(1)).expect("first"),
             &content[..]
         );
+
+        // The partial entry is gone, so the file is the one that a writer
+        // of the first segment alone leaves.
+        let mut alone = TarArchiveWriter::new(&directory.path, "data00001a.tar");
+        write(&mut alone, 1).expect("alone");
+        alone.close().expect("close");
+        let length = |name| {
+            std::fs::metadata(directory.path.join(name))
+                .expect(name)
+                .len()
+        };
+        assert_eq!(length("data00000a.tar"), length("data00001a.tar"));
     }
 
     #[test]
