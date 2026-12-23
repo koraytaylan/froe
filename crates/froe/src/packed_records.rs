@@ -69,7 +69,7 @@ impl SegmentInterner {
     /// Packs a record whose segment is already interned. `None` means no
     /// record in that segment has ever been packed, so no table built on this
     /// interner can hold it.
-    fn pack_existing(&self, record: RecordIdentifier) -> Option<u64> {
+    pub(crate) fn pack_existing(&self, record: RecordIdentifier) -> Option<u64> {
         self.existing_index_of(record.segment)
             .map(|index| u64::from(index) << 32 | u64::from(record.record_number))
     }
@@ -185,6 +185,107 @@ impl PackedRecordSet {
     #[cfg(test)]
     pub(crate) fn occupied_slots(&self) -> usize {
         self.keys.iter().filter(|key| **key != 0).count()
+    }
+}
+
+/// Slots in a fresh table. Grown geometrically, so this only sets the floor.
+/// Probing masks with `slots - 1`, so a non-power-of-two would silently make
+/// part of the table unreachable; nothing else holds that property.
+pub(crate) const INITIAL_MEMO_SLOTS: usize = 1024;
+
+const _: () = assert!(INITIAL_MEMO_SLOTS.is_power_of_two());
+
+/// Source node to its rewritten copy, exactly and without eviction.
+///
+/// Copying each distinct node once is an invariant, not an optimization: a
+/// miss does not cost one extra copy, it re-walks the whole subtree, and
+/// misses nest. So this is an open-addressed table over two `Vec<u64>` —
+/// no per-entry overhead, no eviction queue, and sixteen bytes a slot
+/// against the ~110 a `HashMap<RecordIdentifier, RecordIdentifier>` measures.
+/// A packed key of zero marks an empty slot, which [`SegmentInterner`]
+/// guarantees no real record can collide with.
+pub(crate) struct RewrittenNodes {
+    pub(crate) keys: Vec<u64>,
+    pub(crate) values: Vec<u64>,
+    pub(crate) len: usize,
+}
+
+impl RewrittenNodes {
+    pub(crate) fn new() -> Self {
+        Self {
+            keys: vec![0; INITIAL_MEMO_SLOTS],
+            values: vec![0; INITIAL_MEMO_SLOTS],
+            len: 0,
+        }
+    }
+
+    /// Fibonacci hashing over the packed key, which is dense in the low bits
+    /// (record numbers count up) and in the high bits (segment indices count
+    /// up), so the multiply is what spreads both across the probe sequence.
+    pub(crate) fn slot_of(&self, key: u64) -> usize {
+        let mixed = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        (mixed >> 32) as usize & (self.keys.len() - 1)
+    }
+
+    /// Counts the slots actually holding an entry, independently of `len`.
+    pub(crate) fn occupied_slots(&self) -> usize {
+        self.keys.iter().filter(|key| **key != 0).count()
+    }
+
+    pub(crate) fn get(&self, key: u64) -> Option<u64> {
+        let mut slot = self.slot_of(key);
+        loop {
+            match self.keys[slot] {
+                0 => return None,
+                found if found == key => return Some(self.values[slot]),
+                _ => slot = (slot + 1) & (self.keys.len() - 1),
+            }
+        }
+    }
+
+    pub(crate) fn insert(&mut self, key: u64, value: u64) {
+        // Grow at ~70% load, before probe sequences get long.
+        if (self.len + 1) * 10 >= self.keys.len() * 7 {
+            self.grow();
+        }
+        self.insert_without_growing(key, value);
+        self.len += 1;
+    }
+
+    /// Places a key known to be absent. Open addressing has no natural
+    /// duplicate check — a second insert of the same key would occupy a
+    /// second slot, leaving `len` counting one node twice while `get` still
+    /// answered correctly, so the drift would be silent. The walk cannot
+    /// produce one (it probes before inserting, and only inserts on the
+    /// single path out of a miss), which is exactly why a violation here
+    /// means a logic error rather than bad input, and must be loud.
+    pub(crate) fn insert_without_growing(&mut self, key: u64, value: u64) {
+        let mut slot = self.slot_of(key);
+        while self.keys[slot] != 0 {
+            assert_ne!(
+                self.keys[slot], key,
+                "a source record was memoized twice; the memo probe or the \
+                 path set is broken"
+            );
+            slot = (slot + 1) & (self.keys.len() - 1);
+        }
+        self.keys[slot] = key;
+        self.values[slot] = value;
+    }
+
+    pub(crate) fn grow(&mut self) {
+        let occupied: Vec<(u64, u64)> = self
+            .keys
+            .iter()
+            .zip(&self.values)
+            .filter(|(key, _)| **key != 0)
+            .map(|(key, value)| (*key, *value))
+            .collect();
+        self.keys = vec![0; self.keys.len() * 2];
+        self.values = vec![0; self.values.len() * 2];
+        for (key, value) in occupied {
+            self.insert_without_growing(key, value);
+        }
     }
 }
 

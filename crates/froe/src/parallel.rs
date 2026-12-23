@@ -14,3 +14,14 @@ pub(crate) fn worker_count(work_items: usize) -> usize {
         .map_or(1, std::num::NonZeroUsize::get)
         .min(work_items.max(1))
 }
+
+/// Workers for a walk over one node graph.
+///
+/// Capped, because each worker holds private caches: the cap is what keeps a
+/// walk's memory a constant rather than a function of the host.
+pub(crate) fn graph_walk_worker_count() -> usize {
+    worker_count(MAXIMUM_GRAPH_WALK_WORKERS)
+}
+
+/// The most workers one graph walk starts.
+pub(crate) const MAXIMUM_GRAPH_WALK_WORKERS: usize = 8;

@@ -122,7 +122,7 @@ evidence.
 
 ## Changes whose safety argument moved
 
-Four decisions in the maintenance path no longer rest where they used to, and
+Five decisions in the maintenance path no longer rest where they used to, and
 a reviewer should check the *new* place rather than the old one.
 
 * **One retained generation.** `RETAINED_GENERATIONS` is 1, the value Oak's own
@@ -147,6 +147,16 @@ a reviewer should check the *new* place rather than the old one.
   not removed from the live head and then compacted; it is simply never carried
   into the fresh generation. That keeps the head moving exactly once, but it
   means expiry and compaction can no longer be authorized separately.
+* **Several writers fill one generation.** The sequential copy wrote each
+  segment after those it references because one writer produced them in that
+  order. The shared copy has one writer per thread, so the order now rests on
+  the publication rule in `graph_walk`: a result leaves its worker only after
+  its segment reached the sink, and a suspended node that carries unpublished
+  results cannot become complete. The exact shared memo keeps each distinct
+  node copied once. What follows the copy did not move: the full verification
+  through the open session, the reopen of the finished archives, and only then
+  the journal. A copy that stops early leaves unreferenced segments of an
+  unpublished generation, as a sequential copy did.
 
 ## Verify portability deliberately
 

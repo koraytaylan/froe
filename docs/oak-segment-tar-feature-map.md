@@ -98,7 +98,8 @@ after which a normal AEM start consumes the result cleanly.
 | Post-compaction cleanup / reclaim predicate | `Reclaimers`, `DefaultCleanupStrategy`, `FileReaper` | `WritableRepository::reclaim_old_generations` (Oak's `newOldReclaimer` with one retained generation) | **Implemented** |
 | Reclamation and repository hygiene | `FileStore.cleanup`, journal/checkpoint maintenance | `plan_compaction`, `PreparedCompaction`, and `froe compact` (FULL policy with **one** retained generation — Oak's own offline value — unconditional journal retirement, and confirmed-by-default recovery-backup removal) | **Implemented** (merged into compaction: there is no separate cleanup command) |
 | Orphaned version-history purge | *(none — Oak's `VersionGarbageCollector` is DocumentNodeStore-only; segment stores have no offline equivalent)* | always-on detection in every plan; removal is part of every confirmed full run (`--skip-purging-orphaned-version-histories` keeps them, `--purged-history-minimum-age-days` bounds the removal) | **Implemented** (froe extension; full compaction required, checkpoint snapshots and `nt:configuration` histories kept) |
-| Online GC, estimation, parallel/checkpoint compactors, memory barrier | `GarbageCollector`, `ParallelCompactor` | — | **Planned** (throughput optimizations; the offline deep copy produces an equivalent result) |
+| Parallel compaction | `ParallelCompactor` | the copy and full-tree verification of `froe compact` use up to eight threads; the public `deep_copy_*` functions, backup and restore stay sequential | **Implemented** (froe's own scheduling; same content, different record placement) |
+| Online GC, estimation, checkpoint compactor, memory barrier | `GarbageCollector`, `CheckpointCompactor` | — | **Planned** (the offline deep copy produces an equivalent result) |
 
 ## 3. Tooling (oak-run segment commands)
 

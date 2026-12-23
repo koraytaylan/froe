@@ -27,11 +27,13 @@ use crate::store::{ArchiveSet, open_regular_archives_no_follow_with_progress};
 #[cfg(test)]
 mod checkpoint_tests;
 mod path;
+mod shared;
 mod subtree;
 #[cfg(test)]
 mod test_support;
 
 pub(crate) use path::*;
+pub(crate) use shared::verify_node_tree_shared;
 pub use subtree::*;
 
 /// One checked path's verdict.

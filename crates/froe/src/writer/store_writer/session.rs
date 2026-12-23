@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::segment::identifier::SegmentIdentifier;
 use crate::segment::parsed_segment::ParsedSegment;
 use crate::segment::record::RecordIdentifier;
-use crate::writer::segment_builder::GarbageCollectionGeneration;
+use crate::writer::segment_builder::{BuiltSegment, GarbageCollectionGeneration};
 use crate::writer::tar_writer::TarArchiveWriter;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -50,6 +50,25 @@ pub(super) struct SessionSegment {
     /// separately proves against the payload — together exactly the
     /// guarantee the retained byte copy used to give.
     pub(super) payload_crc: u32,
+}
+
+/// A segment ready to append: everything that reads its whole payload is
+/// done, so appending it needs the write lock only for the append.
+pub(super) struct PreparedSegment {
+    pub(super) segment: BuiltSegment,
+    pub(super) structure: Arc<ParsedSegment>,
+    /// Names the archive entry and becomes [`SessionSegment::payload_crc`].
+    pub(super) payload_crc: u32,
+}
+
+impl PreparedSegment {
+    pub(super) fn of(segment: BuiltSegment) -> Result<Self> {
+        Ok(Self {
+            structure: Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?),
+            payload_crc: crate::checksum::crc32(&segment.bytes),
+            segment,
+        })
+    }
 }
 
 /// The mutable write-side state, serialized behind one mutex.

@@ -773,6 +773,19 @@ filesystem or remove it manually to recover space. Never delete an active
 `data*.tar` archive or glob all `.cleaning.*` files; retain ambiguous residue as
 recovery evidence. Then reopen/verify the repository and rerun the preview.
 
+The copy, the verification of the copy, the pre-publication check of the
+finished archives, and the final verification use one thread per available
+processor, up to eight. The first verification of the head during planning
+uses one thread, because it also collects facts in tree order. The number of
+threads changes which record goes into which segment. It does not change the
+content, the stable identifiers, or the number of copied nodes. Two runs over
+the same store can therefore write archives that differ in bytes and slightly
+in size. The threads divide the deduplication caches of a sequential copy
+between them; each also has read caches of at most 72 MiB. A node that waits for a child
+in another thread stays in memory until that child is complete. If a tree fails
+the parallel verification, froe verifies it again with one thread and reports
+the first defect in tree order.
+
 Planning is repository-wide rather than streaming. It memory-maps the active
 archives and builds an in-memory segment-location table plus reachability,
 history-protection, reference, and reclaim sets whose size grows with the

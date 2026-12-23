@@ -678,13 +678,52 @@ pub(in crate::writer::maintenance) fn verify_exact_super_root(
     head: RecordIdentifier,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
-    verify_exact_super_root_counting_nodes(repository, head, observer).map(|_| ())
+    crate::progress::observe(
+        observer,
+        &Step::new("verifying the current head", WorkUnit::Nodes),
+        |observer| verify_exact_super_root_shared(repository, head, observer),
+    )
 }
 
-/// Verifies exactly like [`verify_exact_super_root`], returning how many
-/// distinct node records the head reaches. The walk happens either way, so
-/// the count is free; it is what the plan reports as the size of the tree a
-/// copy would rewrite.
+/// Verifies a super-root's whole node tree with several threads, then its
+/// shape. For walks that only verify; one that collects content needs the
+/// serial walk's order.
+pub(in crate::writer::maintenance) fn verify_exact_super_root_shared(
+    provider: &(dyn crate::content::provider::SegmentProvider + Sync),
+    head: RecordIdentifier,
+    observer: &mut dyn ProgressObserver,
+) -> Result<()> {
+    require_node_record(provider, head)?;
+    crate::tooling::verify_node_tree_shared(
+        provider,
+        head,
+        crate::parallel::graph_walk_worker_count(),
+        observer,
+    )?;
+    require_super_root_shape(provider, head)
+}
+
+/// The head the plan verified, with the certificates of that walk. A later
+/// revision check through the same repository starts from them, so it walks
+/// only what the head does not share with that revision.
+pub(in crate::writer) struct VerifiedHead<'repository> {
+    pub(in crate::writer::maintenance) head: RecordIdentifier,
+    pub(in crate::writer::maintenance) verifier: NodeTreeVerifier<'repository>,
+}
+
+impl<'repository> VerifiedHead<'repository> {
+    /// A head some other walk verified, whose certificates are gone.
+    pub(in crate::writer::maintenance) fn without_certificates(
+        repository: &'repository Repository,
+        head: RecordIdentifier,
+    ) -> Self {
+        Self {
+            head,
+            verifier: NodeTreeVerifier::new(repository),
+        }
+    }
+}
+
 /// Verifies the exact head for planning, with the census riding the walks
 /// in an order that makes its classifications exact by construction:
 ///
@@ -705,13 +744,13 @@ pub(in crate::writer::maintenance) fn verify_exact_super_root(
 /// The reported node total is the verifier's running count across all
 /// three walks: exactly the distinct records the super-root reaches, the
 /// same figure a single-walk verification reports.
-pub(in crate::writer::maintenance) fn verify_head_for_planning(
-    repository: &Repository,
+pub(in crate::writer::maintenance) fn verify_head_for_planning<'repository>(
+    repository: &'repository Repository,
     head: RecordIdentifier,
     census: &mut super::PlanningContentCensus,
     collect_internal_identifiers: bool,
     observer: &mut dyn ProgressObserver,
-) -> Result<u64> {
+) -> Result<VerifiedHead<'repository>> {
     let view = repository.segment(head.segment)?;
     if view.structure.record_type(head.record_number) != Some(RecordType::Node) {
         return Err(Error::InvalidFormat {
@@ -782,47 +821,7 @@ pub(in crate::writer::maintenance) fn verify_head_for_planning(
                 })?;
         }
     }
-    Ok(verifier.verified_nodes())
-}
-
-pub(in crate::writer::maintenance) fn verify_exact_super_root_counting_nodes(
-    repository: &Repository,
-    head: RecordIdentifier,
-    observer: &mut dyn ProgressObserver,
-) -> Result<u64> {
-    verify_exact_super_root_collecting(
-        repository,
-        head,
-        &mut crate::tooling::DiscardedVerifiedContent,
-        observer,
-    )
-}
-
-/// Verifies exactly like [`verify_exact_super_root_counting_nodes`], handing
-/// every distinct node the walk certifies to `content` — the one pass the
-/// planning census rides, so plan-time facts about the content never cost a
-/// second walk.
-pub(in crate::writer::maintenance) fn verify_exact_super_root_collecting(
-    repository: &Repository,
-    head: RecordIdentifier,
-    content: &mut dyn crate::tooling::VerifiedContentObserver,
-    observer: &mut dyn ProgressObserver,
-) -> Result<u64> {
-    crate::progress::observe(
-        observer,
-        &Step::new("verifying the current head", WorkUnit::Nodes),
-        |observer| {
-            let mut verifier = NodeTreeVerifier::new(repository);
-            verify_exact_super_root_collecting_with_verifier(
-                repository,
-                head,
-                &mut verifier,
-                content,
-                observer,
-            )?;
-            Ok(verifier.verified_nodes())
-        },
-    )
+    Ok(VerifiedHead { head, verifier })
 }
 
 pub(in crate::writer::maintenance) fn verify_exact_super_root_with_verifier(
@@ -847,13 +846,29 @@ pub(in crate::writer::maintenance) fn verify_exact_super_root_collecting_with_ve
     content: &mut dyn crate::tooling::VerifiedContentObserver,
     observer: &mut dyn ProgressObserver,
 ) -> Result<()> {
+    require_node_record(provider, head)?;
+    verifier.verify_collecting_with_progress(head, content, observer)?;
+    require_super_root_shape(provider, head)
+}
+
+fn require_node_record(
+    provider: &dyn crate::content::provider::SegmentProvider,
+    head: RecordIdentifier,
+) -> Result<()> {
     let view = provider.segment(head.segment)?;
     if view.structure.record_type(head.record_number) != Some(RecordType::Node) {
         return Err(Error::InvalidFormat {
             details: format!("current journal head {head} is not a node record"),
         });
     }
-    verifier.verify_collecting_with_progress(head, content, observer)?;
+    Ok(())
+}
+
+/// A super-root holds `root`, and so does every checkpoint it holds.
+fn require_super_root_shape(
+    provider: &dyn crate::content::provider::SegmentProvider,
+    head: RecordIdentifier,
+) -> Result<()> {
     let super_root = crate::content::node::NodeState::new(provider, head);
     super_root
         .child_node("root")?

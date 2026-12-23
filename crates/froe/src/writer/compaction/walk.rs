@@ -68,10 +68,7 @@ pub(crate) struct Compactor<'writer, Sink: SegmentSink> {
     /// Source record to its rewritten copy — exact, so each distinct node is
     /// copied once and `compacted_nodes` equals the distinct reachable count.
     pub(crate) rewritten_nodes: RewrittenNodes,
-    /// One source, destination generation and bulk-sharing policy per walk.
-    /// Omission scope changes node children only. The type matters because
-    /// a string like "001" can also be read and rewritten as the long 1.
-    pub(super) rewritten_values: BoundedCache<(RecordIdentifier, PropertyType), RewrittenValue>,
+    pub(super) rewritten_values: RewrittenValues,
     /// The records currently being expanded — the ancestor path, packed the
     /// same way the memo packs. Exact and unbounded: it carries termination,
     /// so it is never budgeted. One entry per live level, not per node.
@@ -256,6 +253,51 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         within_checkpoints: bool,
         child_entries: Vec<(String, RecordIdentifier)>,
     ) -> Result<RecordIdentifier> {
+        let rewritten = NodeRewriter {
+            source: self.source,
+            writer: self.writer,
+            bulk_sharing: self.bulk_sharing,
+            rewritten_values: &mut self.rewritten_values,
+        }
+        .rewrite_node(source_node, child_entries)?;
+        self.nodes_on_path.remove(&packed_source);
+        let packed_rewritten = self.segments.pack(rewritten);
+        if self.context_dependent_records.contains(&source_node) {
+            self.scoped_rewrites[Self::scope_index(within_checkpoints)]
+                .insert(packed_source, packed_rewritten);
+        } else {
+            self.rewritten_nodes.insert(packed_source, packed_rewritten);
+        }
+        self.compacted_nodes += 1;
+        if self.compacted_nodes - self.reported_nodes >= COPIED_NODE_REPORT_STRIDE {
+            self.reported_nodes = self.compacted_nodes;
+            self.observer.step_advanced(self.compacted_nodes);
+        }
+        Ok(rewritten)
+    }
+}
+
+/// Rewrites single nodes: the part of a copy that does not depend on the
+/// order of the walk, so the serial and the shared walk both use it.
+pub(super) struct NodeRewriter<'copy, Sink: SegmentSink> {
+    pub(super) source: &'copy dyn SegmentProvider,
+    pub(super) writer: &'copy mut RecordWriter<Sink>,
+    pub(super) bulk_sharing: BulkBlockSharing,
+    pub(super) rewritten_values: &'copy mut RewrittenValues,
+}
+
+/// One source, destination generation and bulk-sharing policy per walk.
+/// Omission scope changes node children only. The type matters because
+/// a string like "001" can also be read and rewritten as the long 1.
+pub(super) type RewrittenValues = BoundedCache<(RecordIdentifier, PropertyType), RewrittenValue>;
+
+impl<Sink: SegmentSink> NodeRewriter<'_, Sink> {
+    /// Writes one node whose children have all been rewritten.
+    pub(super) fn rewrite_node(
+        &mut self,
+        source_node: RecordIdentifier,
+        child_entries: Vec<(String, RecordIdentifier)>,
+    ) -> Result<RecordIdentifier> {
         let mut child_entries = later_of_one_name(child_entries);
         let node = NodeState::new(self.source, source_node);
         let template = node.template()?;
@@ -281,7 +323,7 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
         })?;
         sort_properties_for_template(&mut properties);
 
-        let rewritten = self.writer.write_node_with_types(
+        self.writer.write_node_with_types(
             template.primary_type.as_deref(),
             template
                 .has_mixin_types
@@ -289,21 +331,7 @@ impl<Sink: SegmentSink> Compactor<'_, Sink> {
             &children,
             &properties,
             Some(stable_identifier),
-        )?;
-        self.nodes_on_path.remove(&packed_source);
-        let packed_rewritten = self.segments.pack(rewritten);
-        if self.context_dependent_records.contains(&source_node) {
-            self.scoped_rewrites[Self::scope_index(within_checkpoints)]
-                .insert(packed_source, packed_rewritten);
-        } else {
-            self.rewritten_nodes.insert(packed_source, packed_rewritten);
-        }
-        self.compacted_nodes += 1;
-        if self.compacted_nodes - self.reported_nodes >= COPIED_NODE_REPORT_STRIDE {
-            self.reported_nodes = self.compacted_nodes;
-            self.observer.step_advanced(self.compacted_nodes);
-        }
-        Ok(rewritten)
+        )
     }
 
     fn rewrite_property(

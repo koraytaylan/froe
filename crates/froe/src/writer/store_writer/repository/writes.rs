@@ -292,17 +292,18 @@ impl WritableRepository {
     /// Persists one built segment: appends it to the current archive
     /// (rotating past the size threshold) and makes it readable.
     pub fn persist_segment(&self, segment: BuiltSegment) -> Result<()> {
-        let structure = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
-
-        self.persist_locked(&mut self.lock_write_state(), segment, structure)
+        // Prepared before the lock is taken: a shared copy's workers would
+        // otherwise queue behind each other's parsing and checksums.
+        let prepared = PreparedSegment::of(segment)?;
+        self.persist_locked(&mut self.lock_write_state(), prepared)
     }
 
-    fn persist_locked(
-        &self,
-        state: &mut WriteState,
-        segment: BuiltSegment,
-        structure: Arc<ParsedSegment>,
-    ) -> Result<()> {
+    fn persist_locked(&self, state: &mut WriteState, prepared: PreparedSegment) -> Result<()> {
+        let PreparedSegment {
+            segment,
+            structure,
+            payload_crc,
+        } = prepared;
         if self
             .session_segments
             .read()
@@ -354,9 +355,10 @@ impl WritableRepository {
             }
         };
         let was_created = tar_writer.is_created();
-        let write_result = tar_writer.write_segment(
+        let write_result = tar_writer.write_checksummed_segment(
             segment.identifier,
             &segment.bytes,
+            payload_crc,
             tar_generation,
             &segment.referenced_segments,
             &segment.binary_reference_identifiers,
@@ -380,7 +382,7 @@ impl WritableRepository {
                 segment.identifier,
                 SessionSegment {
                     generation: stored_segment_generation(segment.identifier, &structure),
-                    payload_crc: crate::checksum::crc32(&segment.bytes),
+                    payload_crc,
                 },
             );
         // The payload goes to the read-back cache, not to permanent session
@@ -546,12 +548,16 @@ impl WritableRepository {
                     details: format!("cleanup head {head} is not a finalized node record"),
                 });
             }
-            crate::tooling::verify_node_tree(&provider, head).map_err(|error| {
-                Error::InvalidFormat {
-                    details: format!(
-                        "finalized cleanup head {head} failed its pre-journal health traversal: {error}"
-                    ),
-                }
+            crate::tooling::verify_node_tree_shared(
+                &provider,
+                head,
+                crate::parallel::graph_walk_worker_count(),
+                &mut crate::progress::DiscardedProgress,
+            )
+            .map_err(|error| Error::InvalidFormat {
+                details: format!(
+                    "finalized cleanup head {head} failed its pre-journal health traversal: {error}"
+                ),
             })?;
         }
         Ok(())

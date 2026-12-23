@@ -250,7 +250,7 @@ pub(crate) fn survey_repository_state(
     directory: &Path,
     repository: &Repository,
     options: &super::options::CompactionOptions,
-    current_head: RecordIdentifier,
+    verified_head: &mut VerifiedHead<'_>,
     now: SystemTime,
     warnings: &mut Vec<String>,
     observer: &mut dyn ProgressObserver,
@@ -259,7 +259,7 @@ pub(crate) fn survey_repository_state(
     let journal_analysis = analyze_journal(
         repository,
         &raw_journal,
-        current_head,
+        verified_head,
         options.journal_revision_retention,
         observer,
     )?;
@@ -503,21 +503,21 @@ fn journal_convergence_of(
 
 /// Verifies the exact head while the content census rides the same walk,
 /// so the plan's content facts cost no second pass.
-fn verify_head_and_census(
-    repository: &Repository,
+fn verify_head_and_census<'repository>(
+    repository: &'repository Repository,
     current_head: RecordIdentifier,
     options: &CompactionOptions,
     observer: &mut dyn ProgressObserver,
-) -> Result<(u64, PlanningContentCensus)> {
+) -> Result<(VerifiedHead<'repository>, PlanningContentCensus)> {
     let mut content_census = PlanningContentCensus::default();
-    let head_nodes = verify_head_for_planning(
+    let verified_head = verify_head_for_planning(
         repository,
         current_head,
         &mut content_census,
         options.purges_orphaned_version_histories(),
         observer,
     )?;
-    Ok((head_nodes, content_census))
+    Ok((verified_head, content_census))
 }
 
 /// Everything a plan is assembled from, gathered by the walks and surveys
@@ -567,18 +567,22 @@ fn gather_plan_facts(
     // Repository::open deliberately binds by segment existence, matching
     // Oak. Cleanup's gate is stronger: the exact selected record and every
     // descendant (including binary blocks and checkpoints) must traverse.
-    let (head_nodes, content_census) =
+    let (mut verified_head, content_census) =
         verify_head_and_census(&repository, current_head, options, observer)?;
+    let head_nodes = verified_head.verifier.verified_nodes();
 
     let state = survey_repository_state(
         directory,
         &repository,
         options,
-        current_head,
+        &mut verified_head,
         now,
         warnings,
         observer,
     )?;
+    // The certificates cost memory in proportion to the store, and no later
+    // step walks an old revision.
+    drop(verified_head);
     let version_history_purge_selection = select_version_history_purge(
         &repository,
         options,

@@ -108,6 +108,7 @@ pub mod content;
 pub mod error;
 pub(crate) mod external_sort;
 pub mod gc_journal;
+pub(crate) mod graph_walk;
 pub mod hashing;
 pub mod index;
 mod java;

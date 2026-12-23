@@ -8,7 +8,7 @@ use super::{
     rewrite_journal_atomically, scan_raw_journal, sync_directory_strict, verify_exact_super_root,
 };
 use crate::writer::maintenance::journal::{JournalRewriteCounts, install_journal_atomically};
-use crate::writer::maintenance::planning::file_fingerprint;
+use crate::writer::maintenance::planning::{VerifiedHead, file_fingerprint};
 
 /// The compacted head cannot be appended without making the journal
 /// unreadable. Retire the original lines at publication, while every
@@ -91,7 +91,7 @@ pub(crate) fn rewrite_journal_for_run(
         let analysis = analyze_journal(
             &repository,
             &raw,
-            head,
+            &mut VerifiedHead::without_certificates(&repository, head),
             options.journal_revision_retention,
             observer,
         )?;

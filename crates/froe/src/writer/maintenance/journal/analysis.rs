@@ -2,7 +2,7 @@
 //! the retention boundary falls.
 
 use super::super::plan::{JournalLineRemoval, JournalRemovalReason};
-use super::super::planning::{JournalPlan, verify_exact_super_root_with_verifier};
+use super::super::planning::{JournalPlan, VerifiedHead, verify_exact_super_root_with_verifier};
 use crate::error::{Error, Result};
 use crate::progress::{DiscardedProgress, ProgressObserver, Step, WorkUnit};
 use crate::segment::record::RecordIdentifier;
@@ -42,7 +42,7 @@ pub(in crate::writer::maintenance) fn journal_line_removal(
 pub(in crate::writer::maintenance) fn analyze_journal(
     repository: &Repository,
     raw: &RawJournal,
-    current_head: RecordIdentifier,
+    verified_head: &mut VerifiedHead<'_>,
     retention: Option<NonZeroUsize>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<JournalAnalysis> {
@@ -50,7 +50,7 @@ pub(in crate::writer::maintenance) fn analyze_journal(
         observer,
         &Step::new("analyzing journal revisions", WorkUnit::JournalLines)
             .with_total(crate::progress::count(raw.lines().len())),
-        |observer| analyze_journal_lines(repository, raw, current_head, retention, observer),
+        |observer| analyze_journal_lines(repository, raw, verified_head, retention, observer),
     )
 }
 
@@ -127,17 +127,18 @@ struct JournalTally {
 pub(in crate::writer::maintenance) fn analyze_journal_lines(
     repository: &Repository,
     raw: &RawJournal,
-    current_head: RecordIdentifier,
+    verified_head: &mut VerifiedHead<'_>,
     retention: Option<NonZeroUsize>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<JournalAnalysis> {
+    let current_head = verified_head.head;
+    let verifier = &mut verified_head.verifier;
     reject_head_disagreement(repository, raw, current_head)?;
 
     let mut validity: HashMap<RecordIdentifier, bool> = HashMap::new();
     validity.insert(current_head, true);
-    let mut verifier = NodeTreeVerifier::new(repository);
     let retention_boundary = retention.and_then(|bound| {
-        journal_retention_boundary(repository, raw, bound, &mut validity, &mut verifier)
+        journal_retention_boundary(repository, raw, bound, &mut validity, verifier)
     });
 
     let tally = classify_journal_lines(
@@ -145,7 +146,7 @@ pub(in crate::writer::maintenance) fn analyze_journal_lines(
         raw,
         retention_boundary,
         &mut validity,
-        &mut verifier,
+        verifier,
         observer,
     );
 

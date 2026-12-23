@@ -316,6 +316,18 @@ pub(crate) struct VerificationFrame {
     pub(crate) parent_path_length: usize,
 }
 
+/// The checks a node must pass by itself, before its children are looked at.
+pub(super) fn check_node(node: &NodeState<'_>, checks: SubtreeChecks<'_>) -> Result<()> {
+    node.verify_properties_with_external(
+        checks.binaries == BinaryCheck::EveryBlock,
+        checks.external,
+    )?;
+    if checks.stable_identifiers {
+        node.stable_identifier_bytes()?;
+    }
+    Ok(())
+}
+
 /// Checks one node and enumerates its children. `None` means the memo
 /// already holds it, so the subtree needs no walking.
 pub(crate) fn open(
@@ -346,23 +358,7 @@ pub(crate) fn open(
     }
     ancestors.insert(record);
     let node = NodeState::new(provider, record);
-    if let Err(error) = node.verify_properties_with_external(
-        checks.binaries == BinaryCheck::EveryBlock,
-        checks.external,
-    ) {
-        return Err(CorruptLocation {
-            path: path.to_owned(),
-            reason: error.to_string(),
-        });
-    }
-    if checks.stable_identifiers
-        && let Err(error) = node.stable_identifier_bytes()
-    {
-        return Err(CorruptLocation {
-            path: path.to_owned(),
-            reason: error.to_string(),
-        });
-    }
+    check_node(&node, checks).map_err(|error| corrupt_here(error.to_string()))?;
     let properties = if content.needs_properties() {
         node.properties_matching(|name, ty| content.wants_property(name, ty))
             .map_err(|error| corrupt_here(error.to_string()))?

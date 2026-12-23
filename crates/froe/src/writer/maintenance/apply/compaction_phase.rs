@@ -11,6 +11,7 @@ use super::{
     retained_compacted_head_line, scan_raw_journal, sync_directory_strict, verify_exact_super_root,
     verify_retained_journal_lines, verify_retained_journal_roots,
 };
+use crate::writer::maintenance::planning::VerifiedHead;
 use crate::writer::store_writer::archive_file_bytes;
 
 /// What the compaction phase of a merged run did.
@@ -165,26 +166,27 @@ fn run_compaction_session(
         .as_ref()
         .map(|purge| purge.context_dependent_records.iter().copied().collect())
         .unwrap_or_default();
-    let mut writer = store.record_writer_with_identifier(target_generation, "c");
+    let subtree_omissions = crate::writer::compaction::SubtreeOmissions {
+        omitted_subtree_records: &omitted_subtree_records,
+        context_dependent_records: &context_dependent_records,
+    };
     let (new_head, copied_nodes) = crate::progress::observe(
         observer,
         &Step::new("copying nodes into a fresh generation", WorkUnit::Nodes),
         |observer| {
-            crate::writer::compaction::deep_copy_super_root_omitting_subtrees(
+            crate::writer::compaction::deep_copy_within_store(
                 store,
-                &mut writer,
+                target_generation,
                 plan.current_head,
-                &omitted_checkpoints,
-                &crate::writer::compaction::SubtreeOmissions {
-                    omitted_subtree_records: &omitted_subtree_records,
-                    context_dependent_records: &context_dependent_records,
+                crate::writer::compaction::CopyOmissions {
+                    checkpoints: &omitted_checkpoints,
+                    subtrees: &subtree_omissions,
                 },
-                crate::writer::record_writer::BulkBlockSharing::WithinOneStore,
+                crate::parallel::graph_walk_worker_count(),
                 observer,
             )
         },
     )?;
-    writer.finish()?;
 
     // The one window in which a defective copy costs nothing: the fresh
     // segments are readable through the open session, the head has not
@@ -248,12 +250,9 @@ fn verify_compacted_copy(
         observer,
         &Step::new("verifying the compacted copy", WorkUnit::Nodes),
         |observer| {
-            let mut verifier = crate::tooling::NodeTreeVerifier::new(store);
-            crate::writer::maintenance::planning::verify_exact_super_root_collecting_with_verifier(
+            crate::writer::maintenance::planning::verify_exact_super_root_shared(
                 store,
                 compacted_head,
-                &mut verifier,
-                &mut crate::tooling::DiscardedVerifiedContent,
                 observer,
             )
         },
@@ -365,7 +364,7 @@ pub(crate) fn verify_applied_state(state: &mut AppliedState<'_>) -> Result<Recor
     let mut final_journal_analysis = analyze_journal(
         &final_repository,
         &final_raw_journal,
-        head_after,
+        &mut VerifiedHead::without_certificates(&final_repository, head_after),
         options.journal_revision_retention,
         observer,
     )?;

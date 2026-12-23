@@ -17,8 +17,8 @@ use super::reclaim::{
 };
 use super::reclaim::{ReclaimPolicy, ReclaimRule};
 use super::session::{
-    DEFAULT_MAXIMUM_ARCHIVE_SIZE, FinalizedSessionCertificate, SessionSegment, SessionSegmentWrite,
-    SharedSegment, WriteState, session_cache_budget_bytes,
+    DEFAULT_MAXIMUM_ARCHIVE_SIZE, FinalizedSessionCertificate, PreparedSegment, SessionSegment,
+    SessionSegmentWrite, SharedSegment, WriteState, session_cache_budget_bytes,
 };
 use super::startup::{check_and_update_manifest, initialize_archives_for_writing};
 #[cfg(test)]

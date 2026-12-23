@@ -223,6 +223,28 @@ impl TarArchiveWriter {
         referenced_segments: &[SegmentIdentifier],
         binary_reference_identifiers: &[String],
     ) -> Result<u64> {
+        self.write_checksummed_segment(
+            identifier,
+            content,
+            crc32(content),
+            generation,
+            referenced_segments,
+            binary_reference_identifiers,
+        )
+    }
+
+    /// Writes one segment entry whose CRC32 the caller already computed, so
+    /// a caller that serializes its writes need not compute it inside. A
+    /// wrong checksum makes an entry no reader accepts.
+    pub(crate) fn write_checksummed_segment(
+        &mut self,
+        identifier: SegmentIdentifier,
+        content: &[u8],
+        checksum: u32,
+        generation: GarbageCollectionGeneration,
+        referenced_segments: &[SegmentIdentifier],
+        binary_reference_identifiers: &[String],
+    ) -> Result<u64> {
         if self.closed {
             return Err(Error::InvalidFormat {
                 details: format!("archive {} is already closed", self.file_name),
@@ -242,7 +264,7 @@ impl TarArchiveWriter {
                 ),
             });
         };
-        let entry_name = format!("{identifier}.{:08x}", crc32(content));
+        let entry_name = format!("{identifier}.{checksum:08x}");
         let header = entry_header(&entry_name, content.len() as u64)?;
         if self.file.is_none() {
             let mut options = std::fs::OpenOptions::new();

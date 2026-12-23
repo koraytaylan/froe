@@ -15,6 +15,7 @@ pub mod provider;
 pub mod template;
 pub mod traversal;
 pub mod value;
+pub(crate) mod walk_provider;
 
 pub use map::MapEntry;
 pub use node::{NodeState, PropertyState, PropertyValues};

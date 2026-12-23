@@ -155,8 +155,7 @@ impl WritableRepository {
             let entry = self.journal_append(&state, new_head)?;
             entry.require_space()?;
             if let Some(segment) = pending {
-                let parsed = Arc::new(ParsedSegment::parse(segment.identifier, &segment.bytes)?);
-                self.persist_locked(&mut state, segment, parsed)?;
+                self.persist_locked(&mut state, PreparedSegment::of(segment)?)?;
             }
             let certificate = self.prepare_segments(&mut state, Some(new_head))?;
             Self::append_locked(&mut state, &entry, certificate.as_ref())?;

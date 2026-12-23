@@ -48,12 +48,14 @@ use crate::writer::store_writer::{
 
 mod gc_log;
 mod memo;
+mod shared_copy;
 #[cfg(test)]
 mod test_support;
 mod walk;
 
 pub(crate) use gc_log::*;
 pub(crate) use memo::*;
+pub(crate) use shared_copy::*;
 #[cfg(test)]
 pub(crate) use test_support::*;
 pub(crate) use walk::*;
@@ -485,5 +487,7 @@ pub(crate) fn append_gc_log(
     append_garbage_collection_log_entry(store.directory(), &line)
 }
 
+#[cfg(test)]
+mod shared_copy_tests;
 #[cfg(test)]
 mod tests;
