@@ -9,7 +9,9 @@
 //! When another worker is idle, it hands over half of the unvisited children
 //! of its shallowest unfinished node. A node whose children are not all done
 //! when its own stack returns to it is *suspended* into a [`Join`]; whichever
-//! worker supplies the last child finishes it.
+//! worker supplies the last child finishes it. A suspended node keeps its
+//! identity and not its children, so what the waiting nodes occupy depends on
+//! their number and on the children they still wait for, not on their width.
 //!
 //! **Visiting once.** A shared exact memo records every node as claimed or
 //! done. A worker that meets a node another worker has claimed does not wait:
@@ -24,7 +26,7 @@
 //! **Publication.** A visitor's result may live in a buffer only its worker
 //! can see. Such a result stays with its worker until the visitor says it is
 //! published, and only then reaches the memo or another worker's join. A
-//! suspended node that carries such results is held back the same way. For
+//! suspended node with such a child is held back the same way. For
 //! the copy this is what keeps the sink's contract that a segment is written
 //! after every segment it references.
 
@@ -76,7 +78,9 @@ pub(crate) trait WalkVisitor {
 
     fn memo_scope(&self, visit: &Visit<Self::Place>) -> MemoScope;
 
-    /// Enumerates the children to visit before `visit` itself.
+    /// Enumerates the children to visit before `visit` itself. Asked a second
+    /// time, and must answer the same, for a node that had to wait for a
+    /// child in another worker.
     fn children(
         &mut self,
         visit: &Visit<Self::Place>,
@@ -125,7 +129,17 @@ pub(crate) fn walk<Visitor: WalkVisitor + Send>(
     root: Visit<Visitor::Place>,
     observer: &mut dyn ProgressObserver,
 ) -> Result<WalkOutcome> {
+    #[cfg(test)]
+    WORKERS_OF_WALKS.with_borrow_mut(|walks| walks.push(visitors.len()));
     walk_on_threads(visitors, root, observer, |_| std::thread::Builder::new())
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// How many workers each walk this thread started was given, so a test
+    /// can prove that a command's phases do use the shared walk.
+    pub(crate) static WORKERS_OF_WALKS: std::cell::RefCell<Vec<usize>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// [`walk`], with the thread each additional worker is started on.

@@ -4,7 +4,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::error::Error;
@@ -385,4 +386,133 @@ fn progress_never_decreases_and_ends_at_the_exact_count() {
         counts.0.last().copied(),
         Some(reachable(&graph, 19_999).len() as u64)
     );
+}
+
+/// An edge that knows how many of its kind exist.
+struct CountedEdge<'counts>(&'counts EdgeCounts);
+
+#[derive(Default)]
+struct EdgeCounts {
+    live: AtomicUsize,
+    peak: AtomicUsize,
+}
+
+impl EdgeCounts {
+    fn edge(&self) -> CountedEdge<'_> {
+        let live = self.live.fetch_add(1, Ordering::Relaxed) + 1;
+        self.peak.fetch_max(live, Ordering::Relaxed);
+        CountedEdge(self)
+    }
+}
+
+impl Drop for CountedEdge<'_> {
+    fn drop(&mut self) {
+        self.0.live.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// The nodes of a store whose many parents share one wide child map, one
+/// child of which is a deep chain.
+const PARENTS: usize = 2_000;
+const SHARED_WIDTH: usize = 500;
+const CHAIN: usize = 2_000;
+const FIRST_PARENT: usize = CHAIN + SHARED_WIDTH;
+
+/// Stops at the end of the chain until other workers have met it from many
+/// parents, so those parents all wait at once in every run.
+struct WideMapVisitor<'counts> {
+    edges: &'counts EdgeCounts,
+    parents_met: &'counts AtomicUsize,
+    /// Nodes this visitor finished.
+    nodes: usize,
+}
+
+impl<'counts> WalkVisitor for WideMapVisitor<'counts> {
+    type Place = ();
+    type Edge = CountedEdge<'counts>;
+
+    fn memo_scope(&self, _visit: &Visit<()>) -> MemoScope {
+        MemoScope::SHARED
+    }
+
+    fn children(&mut self, visit: &Visit<()>) -> Result<ChildVisits<(), Self::Edge>> {
+        let node = visit.record.record_number as usize;
+        let children: Vec<usize> = match node {
+            0 => {
+                let deadline = Instant::now() + Duration::from_secs(60);
+                while self.parents_met.load(Ordering::Relaxed) < PARENTS / 4 {
+                    assert!(Instant::now() < deadline, "no other worker received work");
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Vec::new()
+            }
+            1..CHAIN => {
+                // A worker hands work over only while it walks, and only to a
+                // thread that already waits. Threads can start late, so the
+                // chain is walked slowly until a second parent is met.
+                if self.parents_met.load(Ordering::Relaxed) < 2 {
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                vec![node - 1]
+            }
+            CHAIN..FIRST_PARENT => Vec::new(),
+            _ if node < FIRST_PARENT + PARENTS => {
+                self.parents_met.fetch_add(1, Ordering::Relaxed);
+                (CHAIN - 1..FIRST_PARENT).rev().collect()
+            }
+            _ => (FIRST_PARENT..FIRST_PARENT + PARENTS).collect(),
+        };
+        Ok(children
+            .into_iter()
+            .map(|child| (self.edges.edge(), super::tests::visit(child)))
+            .collect())
+    }
+
+    fn finish(
+        &mut self,
+        visit: &Visit<()>,
+        children: Vec<(Self::Edge, RecordIdentifier)>,
+    ) -> Result<RecordIdentifier> {
+        assert!(children.len() <= PARENTS);
+        self.nodes += 1;
+        Ok(visit.record)
+    }
+
+    fn publication_epoch(&self) -> u64 {
+        self.nodes as u64
+    }
+
+    fn publish(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Hundreds of nodes wait for the chain, each as wide as the shared map. What
+/// they occupy must not be their number times that width.
+#[test]
+fn waiting_nodes_do_not_keep_their_children_and_idle_workers_receive_work() {
+    const WORKERS: usize = 4;
+    let edges = EdgeCounts::default();
+    let parents_met = AtomicUsize::new(0);
+    let visitors = (0..WORKERS)
+        .map(|_| WideMapVisitor {
+            edges: &edges,
+            parents_met: &parents_met,
+            nodes: 0,
+        })
+        .collect();
+    let outcome = walk(
+        visitors,
+        visit(FIRST_PARENT + PARENTS),
+        &mut DiscardedProgress,
+    );
+    let WalkOutcome::Completed { nodes, .. } = outcome.expect("walk") else {
+        panic!("an acyclic graph completes");
+    };
+    assert_eq!(nodes as usize, FIRST_PARENT + PARENTS + 1);
+    assert_eq!(edges.live.load(Ordering::Relaxed), 0);
+    // The root, the chain, and one shared map for each worker's own path.
+    let own_paths = PARENTS + CHAIN + WORKERS * 2 * (SHARED_WIDTH + 1);
+    let peak = edges.peak.load(Ordering::Relaxed);
+    assert!(peak <= own_paths, "{peak} children were kept at once");
 }

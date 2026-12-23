@@ -14,33 +14,33 @@ const IDLE_REPORT_INTERVAL: Duration = Duration::from_millis(100);
 
 /// Children of one node, handed to whichever worker is free. Each result is
 /// already counted as outstanding in `join`.
-pub(super) struct Task<Place, Edge> {
-    pub(super) join: Arc<Join<Place, Edge>>,
+pub(super) struct Task<Place> {
+    pub(super) join: Arc<Join<Place>>,
     /// Slot index and node, last to visit first.
     pub(super) children: Vec<(usize, Visit<Place>)>,
 }
 
-struct QueueState<Place, Edge> {
-    tasks: Vec<Task<Place, Edge>>,
+struct QueueState<Place> {
+    tasks: Vec<Task<Place>>,
     /// Workers that run or will run; the walk is out of work when all idle.
     workers: usize,
     idle_workers: usize,
     failure: Option<Error>,
 }
 
-pub(super) struct Shared<Place, Edge> {
-    queue: Mutex<QueueState<Place, Edge>>,
+pub(super) struct Shared<Place> {
+    queue: Mutex<QueueState<Place>>,
     changed: Condvar,
     /// More workers are idle than there are tasks for them.
     hungry: AtomicBool,
     /// The walk is over: complete, failed, or out of work.
     stopped: AtomicBool,
     pub(super) finished_nodes: AtomicU64,
-    pub(super) memo: SharedMemo<Place, Edge>,
+    pub(super) memo: SharedMemo<Place>,
 }
 
-impl<Place, Edge> Shared<Place, Edge> {
-    pub(super) fn new(workers: usize, first: Task<Place, Edge>) -> Self {
+impl<Place> Shared<Place> {
+    pub(super) fn new(workers: usize, first: Task<Place>) -> Self {
         Self {
             queue: Mutex::new(QueueState {
                 tasks: vec![first],
@@ -56,11 +56,11 @@ impl<Place, Edge> Shared<Place, Edge> {
         }
     }
 
-    fn queue(&self) -> MutexGuard<'_, QueueState<Place, Edge>> {
+    fn queue(&self) -> MutexGuard<'_, QueueState<Place>> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn update_hunger(&self, queue: &QueueState<Place, Edge>) {
+    fn update_hunger(&self, queue: &QueueState<Place>) {
         self.hungry
             .store(queue.idle_workers > queue.tasks.len(), Ordering::Relaxed);
     }
@@ -80,7 +80,7 @@ impl<Place, Edge> Shared<Place, Edge> {
         self.queue().workers -= 1;
     }
 
-    pub(super) fn hand_over(&self, task: Task<Place, Edge>) {
+    pub(super) fn hand_over(&self, task: Task<Place>) {
         let mut queue = self.queue();
         queue.tasks.push(task);
         self.update_hunger(&queue);
@@ -88,7 +88,7 @@ impl<Place, Edge> Shared<Place, Edge> {
         self.changed.notify_one();
     }
 
-    pub(super) fn try_take(&self) -> Option<Task<Place, Edge>> {
+    pub(super) fn try_take(&self) -> Option<Task<Place>> {
         let mut queue = self.queue();
         let task = queue.tasks.pop();
         self.update_hunger(&queue);
@@ -101,7 +101,7 @@ impl<Place, Edge> Shared<Place, Edge> {
     pub(super) fn wait_for_task(
         &self,
         mut report: Option<&mut dyn FnMut(u64)>,
-    ) -> Option<Task<Place, Edge>> {
+    ) -> Option<Task<Place>> {
         let mut queue = self.queue();
         queue.idle_workers += 1;
         loop {
@@ -161,9 +161,9 @@ impl<Place, Edge> Shared<Place, Edge> {
 
 /// Ends the walk when a worker panics. The others would otherwise sleep
 /// forever and the scope would never join them to pass the panic on.
-pub(super) struct StopOnUnwind<'shared, Place, Edge>(pub(super) &'shared Shared<Place, Edge>);
+pub(super) struct StopOnUnwind<'shared, Place>(pub(super) &'shared Shared<Place>);
 
-impl<Place, Edge> Drop for StopOnUnwind<'_, Place, Edge> {
+impl<Place> Drop for StopOnUnwind<'_, Place> {
     fn drop(&mut self) {
         if std::thread::panicking() {
             self.0.stop();

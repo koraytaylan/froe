@@ -29,22 +29,32 @@ pub(super) enum Claim {
     Done(RecordIdentifier),
 }
 
-struct Shard<Place, Edge> {
+struct Shard<Place> {
     /// Claimed and not yet published, with the parents waiting: the live
     /// paths, one publication's worth of nodes per worker, and every node
     /// suspended behind a child that is still being visited elsewhere.
-    claimed: HashMap<MemoKey, Vec<ParentLink<Place, Edge>>>,
+    claimed: HashMap<MemoKey, Vec<ParentLink<Place>>>,
     done: RewrittenNodes,
     /// Done nodes outside the shared scope, of which there are few.
     done_in_scope: HashMap<MemoKey, u64>,
 }
 
-pub(super) struct SharedMemo<Place, Edge> {
-    segments: RwLock<SegmentInterner>,
-    shards: Vec<Mutex<Shard<Place, Edge>>>,
+impl<Place> Shard<Place> {
+    fn done(&self, key: MemoKey) -> Option<u64> {
+        if key.scope == MemoScope::SHARED {
+            self.done.get(key.packed)
+        } else {
+            self.done_in_scope.get(&key).copied()
+        }
+    }
 }
 
-impl<Place, Edge> SharedMemo<Place, Edge> {
+pub(super) struct SharedMemo<Place> {
+    segments: RwLock<SegmentInterner>,
+    shards: Vec<Mutex<Shard<Place>>>,
+}
+
+impl<Place> SharedMemo<Place> {
     pub(super) fn new() -> Self {
         Self {
             segments: RwLock::new(SegmentInterner::new()),
@@ -88,7 +98,7 @@ impl<Place, Edge> SharedMemo<Place, Edge> {
             .unpack(packed)
     }
 
-    fn shard(&self, key: MemoKey) -> MutexGuard<'_, Shard<Place, Edge>> {
+    fn shard(&self, key: MemoKey) -> MutexGuard<'_, Shard<Place>> {
         // The top bits of the same mix whose middle bits place the key in the
         // shard's own table, so the two choices stay independent.
         let mixed = key.packed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -100,18 +110,9 @@ impl<Place, Edge> SharedMemo<Place, Edge> {
     /// Claims a node, or registers `waiter` with the visit that has it.
     /// `waiter` runs under the shard's lock, so the result cannot be
     /// published between the answer and the registration.
-    pub(super) fn claim(
-        &self,
-        key: MemoKey,
-        waiter: impl FnOnce() -> ParentLink<Place, Edge>,
-    ) -> Claim {
+    pub(super) fn claim(&self, key: MemoKey, waiter: impl FnOnce() -> ParentLink<Place>) -> Claim {
         let mut shard = self.shard(key);
-        let done = if key.scope == MemoScope::SHARED {
-            shard.done.get(key.packed)
-        } else {
-            shard.done_in_scope.get(&key).copied()
-        };
-        if let Some(packed) = done {
+        if let Some(packed) = shard.done(key) {
             drop(shard);
             return Claim::Done(self.unpack(packed));
         }
@@ -123,12 +124,18 @@ impl<Place, Edge> SharedMemo<Place, Edge> {
         Claim::Fresh
     }
 
+    /// The published result of a node, if it has one.
+    pub(super) fn done(&self, key: MemoKey) -> Option<RecordIdentifier> {
+        let packed = self.shard(key).done(key);
+        packed.map(|packed| self.unpack(packed))
+    }
+
     /// Records a published result and returns the parents that wait for it.
     pub(super) fn complete(
         &self,
         key: MemoKey,
         result: RecordIdentifier,
-    ) -> Vec<ParentLink<Place, Edge>> {
+    ) -> Vec<ParentLink<Place>> {
         let packed = self.pack(result);
         let mut shard = self.shard(key);
         let waiters = shard

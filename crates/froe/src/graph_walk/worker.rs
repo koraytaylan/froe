@@ -27,12 +27,12 @@ struct Frame<Place, Edge> {
     next: usize,
     end: usize,
     /// Present once any child is resolved by another visit.
-    join: Option<Arc<Join<Place, Edge>>>,
+    join: Option<Arc<Join<Place>>>,
 }
 
 impl<Place, Edge> Frame<Place, Edge> {
     /// The join that receives results this worker does not produce itself.
-    fn expect_from_elsewhere(&mut self, children: usize) -> Arc<Join<Place, Edge>> {
+    fn expect_from_elsewhere(&mut self, children: usize) -> Arc<Join<Place>> {
         let join = self.join.get_or_insert_with(|| Arc::new(Join::awaiting(0)));
         join.expect(children);
         Arc::clone(join)
@@ -42,7 +42,7 @@ impl<Place, Edge> Frame<Place, Edge> {
 enum Level<Place, Edge> {
     Node(Frame<Place, Edge>),
     /// Children of a node some other worker visited.
-    Handed(Task<Place, Edge>),
+    Handed(Task<Place>),
 }
 
 /// What the top of the stack asks for next.
@@ -52,12 +52,11 @@ enum Next<Place> {
     Empty,
 }
 
-type NodeOf<Visitor> =
-    DetachedNode<<Visitor as WalkVisitor>::Place, <Visitor as WalkVisitor>::Edge>;
-type LinkOf<Visitor> = ParentLink<<Visitor as WalkVisitor>::Place, <Visitor as WalkVisitor>::Edge>;
+type NodeOf<Visitor> = DetachedNode<<Visitor as WalkVisitor>::Place>;
+type LinkOf<Visitor> = ParentLink<<Visitor as WalkVisitor>::Place>;
 
 pub(super) struct Worker<'walk, Visitor: WalkVisitor> {
-    shared: &'walk Shared<Visitor::Place, Visitor::Edge>,
+    shared: &'walk Shared<Visitor::Place>,
     visitor: Visitor,
     observer: Option<&'walk mut dyn ProgressObserver>,
     stack: Vec<Level<Visitor::Place, Visitor::Edge>>,
@@ -68,7 +67,7 @@ pub(super) struct Worker<'walk, Visitor: WalkVisitor> {
     /// Suspended nodes that carry results finished here. Whichever worker
     /// supplies the last child finishes such a node, so it must not become
     /// complete before those results are published.
-    held: Vec<Arc<Join<Visitor::Place, Visitor::Edge>>>,
+    held: Vec<Arc<Join<Visitor::Place>>>,
     /// Nodes off the stack whose children are all done.
     ready: Vec<NodeOf<Visitor>>,
     epoch: u64,
@@ -78,7 +77,7 @@ pub(super) struct Worker<'walk, Visitor: WalkVisitor> {
 
 impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
     pub(super) fn new(
-        shared: &'walk Shared<Visitor::Place, Visitor::Edge>,
+        shared: &'walk Shared<Visitor::Place>,
         visitor: Visitor,
         observer: Option<&'walk mut dyn ProgressObserver>,
     ) -> Self {
@@ -167,16 +166,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
             Claim::Waiting => {}
             Claim::Done(result) => self.resolve_in_level(index, result),
             Claim::Fresh => {
-                let slots: Vec<_> = self
-                    .visitor
-                    .children(&visit)?
-                    .into_iter()
-                    .map(|(edge, visit)| Slot {
-                        edge,
-                        visit,
-                        result: None,
-                    })
-                    .collect();
+                let slots = self.enumerate(&visit)?;
                 self.stack.push(Level::Node(Frame {
                     key,
                     visit,
@@ -189,6 +179,34 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
             }
         }
         Ok(())
+    }
+
+    fn enumerate(
+        &mut self,
+        visit: &Visit<Visitor::Place>,
+    ) -> Result<Vec<Slot<Visitor::Place, Visitor::Edge>>> {
+        Ok(self
+            .visitor
+            .children(visit)?
+            .into_iter()
+            .map(|(edge, visit)| Slot {
+                edge,
+                visit,
+                result: None,
+            })
+            .collect())
+    }
+
+    /// The result of a child whose parent is complete: published, or finished
+    /// by this very worker (see [`Join::deliver_if_last`]).
+    fn result_of(&self, visit: &Visit<Visitor::Place>) -> RecordIdentifier {
+        let scope = self.visitor.memo_scope(visit);
+        let key = self.shared.memo.key(scope, visit.record);
+        self.unpublished
+            .get(&key)
+            .copied()
+            .or_else(|| self.shared.memo.done(key))
+            .expect("a node completes after every child")
     }
 
     /// Hands the result of child `index` to the level on top of the stack.
@@ -213,7 +231,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
     /// last one missing, this worker finishes that node and may use the
     /// result at once; otherwise it has to be published first.
     fn resolve_elsewhere(&mut self, link: LinkOf<Visitor>, result: RecordIdentifier) {
-        match link.join.deliver_if_last(link.index, result) {
+        match link.join.deliver_if_last() {
             Some(node) => self.ready.push(node),
             None => self.undelivered.push((link, result)),
         }
@@ -225,7 +243,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
         };
         if let Some(join) = frame.join.take() {
             if join.is_outstanding() {
-                self.suspend(frame, &join);
+                self.suspend(&frame, &join);
                 return Ok(());
             }
             join.collect_into(&mut frame.slots);
@@ -239,8 +257,8 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
     /// which makes it a result its own parent now waits for.
     fn suspend(
         &mut self,
-        frame: Frame<Visitor::Place, Visitor::Edge>,
-        join: &Arc<Join<Visitor::Place, Visitor::Edge>>,
+        frame: &Frame<Visitor::Place, Visitor::Edge>,
+        join: &Arc<Join<Visitor::Place>>,
     ) {
         if frame.slots.iter().any(|slot| slot.result.is_some()) {
             join.expect(1);
@@ -257,7 +275,6 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
         self.ready.extend(join.suspend(DetachedNode {
             key: frame.key,
             visit: frame.visit,
-            slots: frame.slots,
             parent: ParentLink {
                 join: parent,
                 index: frame.index_in_parent,
@@ -266,7 +283,15 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
     }
 
     fn finish_detached(&mut self, node: NodeOf<Visitor>) -> Result<()> {
-        let result = self.finish(node.key, &node.visit, node.slots)?;
+        let slots = self
+            .enumerate(&node.visit)?
+            .into_iter()
+            .map(|mut slot| {
+                slot.result = Some(self.result_of(&slot.visit));
+                slot
+            })
+            .collect();
+        let result = self.finish(node.key, &node.visit, slots)?;
         self.resolve_elsewhere(node.parent, result);
         Ok(())
     }

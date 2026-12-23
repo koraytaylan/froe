@@ -14,32 +14,37 @@ pub(super) struct Slot<Place, Edge> {
 }
 
 /// A place in a parent that expects one child's result.
-pub(super) struct ParentLink<Place, Edge> {
-    pub(super) join: Arc<Join<Place, Edge>>,
+pub(super) struct ParentLink<Place> {
+    pub(super) join: Arc<Join<Place>>,
     pub(super) index: usize,
 }
 
 /// A node whose own worker is done with it while children are outstanding,
 /// or one whose last child just arrived.
-pub(super) struct DetachedNode<Place, Edge> {
+///
+/// It does not keep its children. Any number of nodes can wait at once, and
+/// nodes that share one wide child map would each keep a copy of it; the
+/// worker that finishes the node enumerates them again.
+pub(super) struct DetachedNode<Place> {
     pub(super) key: MemoKey,
     pub(super) visit: Visit<Place>,
-    pub(super) slots: Vec<Slot<Place, Edge>>,
-    pub(super) parent: ParentLink<Place, Edge>,
+    pub(super) parent: ParentLink<Place>,
 }
 
-struct JoinState<Place, Edge> {
+struct JoinState<Place> {
     outstanding: usize,
+    /// Results for a node still on its worker's stack. A suspended node needs
+    /// only their number.
     deliveries: Vec<(usize, RecordIdentifier)>,
-    suspended: Option<DetachedNode<Place, Edge>>,
+    suspended: Option<DetachedNode<Place>>,
 }
 
 /// Collects results for one node from other workers.
-pub(super) struct Join<Place, Edge> {
-    state: Mutex<JoinState<Place, Edge>>,
+pub(super) struct Join<Place> {
+    state: Mutex<JoinState<Place>>,
 }
 
-impl<Place, Edge> Join<Place, Edge> {
+impl<Place> Join<Place> {
     pub(super) fn awaiting(outstanding: usize) -> Self {
         Self {
             state: Mutex::new(JoinState {
@@ -50,7 +55,7 @@ impl<Place, Edge> Join<Place, Edge> {
         }
     }
 
-    fn state(&self) -> MutexGuard<'_, JoinState<Place, Edge>> {
+    fn state(&self) -> MutexGuard<'_, JoinState<Place>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -63,8 +68,9 @@ impl<Place, Edge> Join<Place, Edge> {
         self.state().outstanding != 0
     }
 
-    /// Moves every delivered result into its slot.
-    pub(super) fn collect_into(&self, slots: &mut [Slot<Place, Edge>]) {
+    /// Moves every delivered result into its slot, for a node that never had
+    /// to be suspended.
+    pub(super) fn collect_into<Edge>(&self, slots: &mut [Slot<Place, Edge>]) {
         for (index, result) in self.state().deliveries.drain(..) {
             slots[index].result = Some(result);
         }
@@ -77,12 +83,10 @@ impl<Place, Edge> Join<Place, Edge> {
 
     /// Parks a node until its last result arrives. Returns it instead when
     /// that has already happened.
-    pub(super) fn suspend(
-        &self,
-        node: DetachedNode<Place, Edge>,
-    ) -> Option<DetachedNode<Place, Edge>> {
+    pub(super) fn suspend(&self, node: DetachedNode<Place>) -> Option<DetachedNode<Place>> {
         let mut state = self.state();
         state.suspended = Some(node);
+        state.deliveries = Vec::new();
         state.take_if_complete()
     }
 
@@ -91,16 +95,18 @@ impl<Place, Edge> Join<Place, Edge> {
         &self,
         index: usize,
         result: RecordIdentifier,
-    ) -> Option<DetachedNode<Place, Edge>> {
+    ) -> Option<DetachedNode<Place>> {
         let mut state = self.state();
         state.outstanding -= 1;
-        state.deliveries.push((index, result));
+        if state.suspended.is_none() {
+            state.deliveries.push((index, result));
+        }
         state.take_if_complete()
     }
 
     /// Lifts the hold a worker placed with [`Join::expect`] when it suspended
-    /// a node whose slots carried results it had not published.
-    pub(super) fn lift_hold(&self) -> Option<DetachedNode<Place, Edge>> {
+    /// a node some of whose children it had finished and not published.
+    pub(super) fn lift_hold(&self) -> Option<DetachedNode<Place>> {
         let mut state = self.state();
         state.outstanding -= 1;
         state.take_if_complete()
@@ -109,37 +115,28 @@ impl<Place, Edge> Join<Place, Edge> {
     /// Delivers a result its worker has not published, which is allowed only
     /// when the same worker goes on to finish the parent. Returns `None`,
     /// delivering nothing, when it would not.
-    pub(super) fn deliver_if_last(
-        &self,
-        index: usize,
-        result: RecordIdentifier,
-    ) -> Option<DetachedNode<Place, Edge>> {
+    pub(super) fn deliver_if_last(&self) -> Option<DetachedNode<Place>> {
         let mut state = self.state();
         if state.outstanding != 1 || state.suspended.is_none() {
             return None;
         }
         state.outstanding = 0;
-        state.deliveries.push((index, result));
         state.take_if_complete()
     }
 }
 
-impl<Place, Edge> JoinState<Place, Edge> {
-    fn take_if_complete(&mut self) -> Option<DetachedNode<Place, Edge>> {
+impl<Place> JoinState<Place> {
+    fn take_if_complete(&mut self) -> Option<DetachedNode<Place>> {
         if self.outstanding != 0 {
             return None;
         }
-        let mut node = self.suspended.take()?;
-        for (index, result) in self.deliveries.drain(..) {
-            node.slots[index].result = Some(result);
-        }
-        Some(node)
+        self.suspended.take()
     }
 }
 
 /// Suspended nodes chain through their parents, as deep as the tree. An
 /// abandoned walk must release that chain without recursing along it.
-impl<Place, Edge> Drop for Join<Place, Edge> {
+impl<Place> Drop for Join<Place> {
     fn drop(&mut self) {
         let mut next = take_parent(self);
         while let Some(join) = next {
@@ -148,7 +145,7 @@ impl<Place, Edge> Drop for Join<Place, Edge> {
     }
 }
 
-fn take_parent<Place, Edge>(join: &mut Join<Place, Edge>) -> Option<Arc<Join<Place, Edge>>> {
+fn take_parent<Place>(join: &mut Join<Place>) -> Option<Arc<Join<Place>>> {
     join.state
         .get_mut()
         .unwrap_or_else(PoisonError::into_inner)
