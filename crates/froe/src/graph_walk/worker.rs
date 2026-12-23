@@ -174,6 +174,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
             Claim::Waiting => {}
             Claim::Done(result) => self.resolve_in_level(index, result),
             Claim::Fresh => {
+                self.visitor.check(&visit)?;
                 let slots = self.enumerate(&visit)?;
                 self.stack.push(Level::Node(Frame {
                     key,

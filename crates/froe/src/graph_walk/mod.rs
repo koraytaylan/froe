@@ -78,6 +78,11 @@ pub(crate) trait WalkVisitor {
 
     fn memo_scope(&self, visit: &Visit<Self::Place>) -> MemoScope;
 
+    /// Checks a node by itself, once, before its children are enumerated.
+    fn check(&mut self, _visit: &Visit<Self::Place>) -> Result<()> {
+        Ok(())
+    }
+
     /// Enumerates the children to visit before `visit` itself. Asked a second
     /// time, and must answer the same, for a node that had to wait for a
     /// child in another worker.

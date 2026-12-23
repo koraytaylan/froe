@@ -37,6 +37,7 @@ struct Ledger {
     node_of_result: Mutex<HashMap<RecordIdentifier, usize>>,
     published: Mutex<HashSet<RecordIdentifier>>,
     finishes: Mutex<HashMap<usize, usize>>,
+    checks: Mutex<HashMap<usize, usize>>,
 }
 
 struct GraphVisitor<'graph> {
@@ -67,6 +68,13 @@ impl WalkVisitor for GraphVisitor<'_> {
 
     fn memo_scope(&self, _visit: &Visit<()>) -> MemoScope {
         MemoScope::SHARED
+    }
+
+    fn check(&mut self, visit: &Visit<()>) -> Result<()> {
+        let node = visit.record.record_number as usize;
+        let mut checks = self.ledger.checks.lock().expect("ledger");
+        *checks.entry(node).or_default() += 1;
+        Ok(())
     }
 
     fn children(&mut self, visit: &Visit<()>) -> Result<ChildVisits<(), usize>> {
@@ -227,6 +235,8 @@ fn assert_walks_completely(graph: &[Vec<usize>], workers: usize) {
     let finishes = ledger.finishes.lock().expect("ledger");
     assert_eq!(finishes.keys().copied().collect::<HashSet<_>>(), expected);
     assert!(finishes.values().all(|&count| count == 1), "finished once");
+    let checks = ledger.checks.lock().expect("ledger");
+    assert_eq!(*checks, *finishes, "checked once, even after a wait");
     assert_eq!(
         ledger.published.lock().expect("ledger").len(),
         expected.len(),

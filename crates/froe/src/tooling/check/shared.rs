@@ -68,17 +68,20 @@ impl WalkVisitor for VerifyVisitor<'_> {
         MemoScope::SHARED
     }
 
-    fn children(&mut self, visit: &Visit<()>) -> Result<Vec<((), Visit<()>)>> {
-        let node = NodeState::new(&self.provider, visit.record);
+    fn check(&mut self, visit: &Visit<()>) -> Result<()> {
         check_node(
-            &node,
+            &NodeState::new(&self.provider, visit.record),
             SubtreeChecks {
                 binaries: BinaryCheck::EveryBlock,
                 stable_identifiers: true,
                 external: None,
             },
-        )?;
-        node.children()?
+        )
+    }
+
+    fn children(&mut self, visit: &Visit<()>) -> Result<Vec<((), Visit<()>)>> {
+        NodeState::new(&self.provider, visit.record)
+            .children()?
             .map(|child| {
                 let record = child?.1.record_identifier();
                 Ok(((), Visit { record, place: () }))
