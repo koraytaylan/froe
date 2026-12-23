@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use super::join::{DetachedNode, Join, ParentLink, Slot};
-use super::memo::{Claim, MemoKey};
+use super::memo::{Claim, MemoKey, SegmentLookup};
 use super::queue::{Shared, Task};
 use super::{Visit, WalkVisitor};
 use crate::error::Result;
@@ -70,6 +70,7 @@ pub(super) struct Worker<'walk, Visitor: WalkVisitor> {
     held: Vec<Arc<Join<Visitor::Place>>>,
     /// Nodes off the stack whose children are all done.
     ready: Vec<NodeOf<Visitor>>,
+    segments: SegmentLookup,
     epoch: u64,
     visits: u64,
     finished: u64,
@@ -91,6 +92,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
             undelivered: Vec::new(),
             held: Vec::new(),
             ready: Vec::new(),
+            segments: SegmentLookup::new(),
             epoch,
             visits: 0,
             finished: 0,
@@ -148,20 +150,26 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
             }
         }
         let scope = self.visitor.memo_scope(&visit);
-        let key = self.shared.memo.key(scope, visit.record);
+        let key = self
+            .shared
+            .memo
+            .key(&mut self.segments, scope, visit.record);
         if let Some(&result) = self.unpublished.get(&key) {
             self.resolve_in_level(index, result);
             return Ok(());
         }
         let level = self.stack.last_mut().expect("a visit has a level above it");
-        let claim = self.shared.memo.claim(key, || ParentLink {
-            join: match level {
-                Level::Node(frame) => frame.expect_from_elsewhere(1),
-                // Handed-over children were counted when they were handed.
-                Level::Handed(task) => Arc::clone(&task.join),
-            },
-            index,
-        });
+        let claim = self
+            .shared
+            .memo
+            .claim(&mut self.segments, key, || ParentLink {
+                join: match level {
+                    Level::Node(frame) => frame.expect_from_elsewhere(1),
+                    // Handed-over children were counted when they were handed.
+                    Level::Handed(task) => Arc::clone(&task.join),
+                },
+                index,
+            });
         match claim {
             Claim::Waiting => {}
             Claim::Done(result) => self.resolve_in_level(index, result),
@@ -199,13 +207,16 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
 
     /// The result of a child whose parent is complete: published, or finished
     /// by this very worker (see [`Join::deliver_if_last`]).
-    fn result_of(&self, visit: &Visit<Visitor::Place>) -> RecordIdentifier {
+    fn result_of(&mut self, visit: &Visit<Visitor::Place>) -> RecordIdentifier {
         let scope = self.visitor.memo_scope(visit);
-        let key = self.shared.memo.key(scope, visit.record);
+        let key = self
+            .shared
+            .memo
+            .key(&mut self.segments, scope, visit.record);
         self.unpublished
             .get(&key)
             .copied()
-            .or_else(|| self.shared.memo.done(key))
+            .or_else(|| self.shared.memo.done(&mut self.segments, key))
             .expect("a node completes after every child")
     }
 
@@ -323,7 +334,7 @@ impl<'walk, Visitor: WalkVisitor> Worker<'walk, Visitor> {
     fn release_published(&mut self) {
         self.epoch = self.visitor.publication_epoch();
         for (key, result) in self.unpublished.drain() {
-            for waiter in self.shared.memo.complete(key, result) {
+            for waiter in self.shared.memo.complete(&mut self.segments, key, result) {
                 self.ready.extend(waiter.join.deliver(waiter.index, result));
             }
         }
