@@ -328,10 +328,14 @@ logical content, which is the only thing Oak requires (§6).
 froe implements a parallel path with its own scheduling
 (`writer/compaction/shared_copy.rs` over `graph_walk`). There is no
 breadth-first exploration phase: a depth-first worker hands subtrees to idle
-workers, and an exact shared memo keeps every distinct source node copied
-once. Each worker owns a segment writer (`c.0000`, `c.0001`, …), and a
-rewritten node becomes visible to other workers only after its segment was
-appended, so a segment still follows every segment it references.
+workers, and an exact shared memo copies every distinct source node once. A
+purge can copy a node once for each scope (content, checkpoints, the filtered
+container) in which its omissions differ. Each worker owns a segment writer
+(`c.0000`, `c.0001`, …), and a rewritten node becomes visible to other workers
+only after its segment was appended, so a segment still follows every segment
+it references. The workers share one value memo, one template memo and one
+memo of rewritten values under the same rule, as Oak's pooled writers share
+one `WriterCacheManager`.
 
 ### 3.4 Deduplication semantics — required vs optional
 

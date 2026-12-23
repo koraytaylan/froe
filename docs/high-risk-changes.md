@@ -152,11 +152,17 @@ a reviewer should check the *new* place rather than the old one.
   order. The shared copy has one writer per thread, so the order now rests on
   the publication rule in `graph_walk`: a result leaves its worker only after
   its segment reached the sink, and a suspended node that carries unpublished
-  results cannot become complete. The exact shared memo keeps each distinct
-  node copied once. What follows the copy did not move: the full verification
-  through the open session, the reopen of the finished archives, and only then
-  the journal. A copy that stops early leaves unreferenced segments of an
-  unpublished generation, as a sequential copy did.
+  results cannot become complete. The same rule holds for the values and
+  templates the writers share (`record_writer/reuse.rs`). The exact shared
+  memo copies each distinct node once, or once for each position whose
+  omissions change it. One archive now has several writers waiting for it, so
+  an append or a rotation that fails must end the session for all of them.
+  What follows the copy did not move: the full verification through the open
+  session, the reopen of the finished archives, and only then the journal. A
+  copy that stops early leaves unreferenced segments of an unpublished
+  generation, as a sequential copy did. The safety case, with its mutation and
+  guard tables, is
+  [`parallel-compaction-safety.md`](parallel-compaction-safety.md).
 
 ## Verify portability deliberately
 

@@ -774,15 +774,26 @@ filesystem or remove it manually to recover space. Never delete an active
 recovery evidence. Then reopen/verify the repository and rerun the preview.
 
 The copy, the verification of the copy, the pre-publication check of the
-finished archives, and the final verification use one thread per available
-processor, up to eight. The first verification of the head during planning
+finished archives, the check before old generations are reclaimed, and the
+final verification use one thread per available processor, up to eight. The first verification of the head during planning
 uses one thread, because it also collects facts in tree order. The number of
 threads changes which record goes into which segment. It does not change the
 content, the stable identifiers, or the number of copied nodes. Two runs over
-the same store can therefore write archives that differ in bytes and slightly
-in size. The threads divide the deduplication caches of a sequential copy
-between them; each also has read caches of at most 72 MiB. A node that waits for a child
-in another thread stays in memory until that child is complete. If a tree fails
+the same store can therefore write archives that differ in bytes and in size.
+
+The threads share the deduplication caches of a sequential copy, but a thread
+can use a record of another thread only after its segment is written. Two
+threads that meet the same value at about the same time can thus both write
+it. In synthetic stores of 300,000 to one million nodes with many repeated
+values, a copy with eight threads was 4 to 14 percent larger than a copy with
+one; in an AEM-like store of 1.4 million nodes it was 0.2 percent larger. A thread that waits for the result of another thread writes its segment
+before it is full. Long chains of nodes that share children cause many such
+waits: a store of 120,000 nodes of that shape needed about 490 segments instead
+of 42, and 4 percent more bytes.
+
+Each thread also has read caches of at most 72 MiB. A node that waits for a
+child in another thread stays in memory, without its list of children, until
+that child is complete. If a tree fails
 the parallel verification, froe verifies it again with one thread and reports
 the first defect in tree order.
 
