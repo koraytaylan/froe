@@ -95,3 +95,27 @@ fn retiring_base_archives_clears_cached_locations() {
         Err(Error::SegmentNotFound { segment_identifier }) if segment_identifier == identifier
     ));
 }
+
+/// An archive that rotation could not finish has no index. Starting the next
+/// archive beside it would make it look damaged rather than merely unfinished.
+#[test]
+fn a_failed_rotation_ends_the_session_before_another_archive_starts() {
+    let directory = TestDirectory::new("failed-rotation");
+    let mut store = WritableRepository::open(&directory.path).expect("open");
+    let write = |store: &WritableRepository, text: &str| {
+        let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+        writer.write_string(text).expect("value");
+        writer.finish().map(|_| ())
+    };
+    write(&store, "in the open archive").expect("first");
+    store.maximum_archive_size = 1;
+    // The finished archive is reopened by its path, which is gone.
+    std::fs::remove_file(directory.path.join("data00000a.tar")).expect("unlink");
+    write(&store, "the write that rotates").expect_err("the archive cannot be reopened");
+    let refusal = write(&store, "a queued write").expect_err("the session is over");
+    assert!(
+        refusal.to_string().contains("accepts no further segments"),
+        "{refusal}"
+    );
+    assert!(!directory.path.join("data00001a.tar").exists());
+}

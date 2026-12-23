@@ -317,6 +317,12 @@ impl WritableRepository {
                 ),
             });
         }
+        if state.rotation_failed {
+            return Err(Error::InvalidFormat {
+                details: "an earlier archive of this session could not be finished; the session accepts no further segments"
+                    .to_owned(),
+            });
+        }
         if state.tar_writer.is_none() {
             let archive_number = state.next_archive_number.take().ok_or_else(|| {
                 Error::InvalidFormat {
@@ -372,7 +378,9 @@ impl WritableRepository {
             .then(|| state.tar_writer.take())
             .flatten();
         if let Some(finished) = finished {
+            state.rotation_failed = true;
             self.close_archive_writer(finished)?;
+            state.rotation_failed = false;
         }
 
         self.session_segments

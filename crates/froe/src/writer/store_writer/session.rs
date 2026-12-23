@@ -81,6 +81,10 @@ pub(super) struct WriteState {
     pub(super) next_archive_number: Option<u32>,
     pub(super) head: RecordIdentifier,
     pub(super) persisted_head: Option<RecordIdentifier>,
+    /// An archive could not be finished, so it has no index. A later archive
+    /// beside it would make it look like damage rather than like the newest
+    /// archive of a writer that stopped, which is what recovery expects.
+    pub(super) rotation_failed: bool,
 }
 
 #[derive(Clone)]

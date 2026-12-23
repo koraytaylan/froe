@@ -71,6 +71,11 @@ pub struct TarArchiveWriter {
     /// Cleanup uses this for next-generation archives: an occupied path is
     /// recovery evidence and must never be truncated in place.
     create_new: bool,
+    /// Set while a segment entry is only partly in the file, so it stays set
+    /// when a write fails. The file position is then past `length`: another
+    /// entry would be indexed at an offset where it does not lie. `close`
+    /// still indexes the entries before it.
+    entry_incomplete: bool,
     closed: bool,
 }
 
@@ -116,6 +121,7 @@ impl TarArchiveWriter {
             graph_edges: BTreeMap::new(),
             binary_references: BTreeMap::new(),
             create_new: true,
+            entry_incomplete: false,
             closed: false,
         }
     }
@@ -148,6 +154,7 @@ impl TarArchiveWriter {
             graph_edges: BTreeMap::new(),
             binary_references: BTreeMap::new(),
             create_new,
+            entry_incomplete: false,
             closed: false,
         }
     }
@@ -250,6 +257,14 @@ impl TarArchiveWriter {
                 details: format!("archive {} is already closed", self.file_name),
             });
         }
+        if self.entry_incomplete {
+            return Err(Error::InvalidFormat {
+                details: format!(
+                    "an earlier segment write to archive {} failed; it accepts no further segments",
+                    self.file_name
+                ),
+            });
+        }
         let padding = padding_size(content.len());
         let new_length = self
             .length
@@ -267,25 +282,7 @@ impl TarArchiveWriter {
         let entry_name = format!("{identifier}.{checksum:08x}");
         let header = entry_header(&entry_name, content.len() as u64)?;
         if self.file.is_none() {
-            let mut options = std::fs::OpenOptions::new();
-            options.read(true).write(true);
-            if self.create_new {
-                options.create_new(true);
-            } else {
-                options.create(true).truncate(true);
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt as _;
-                options.custom_flags(libc::O_NOFOLLOW);
-            }
-            let opened = options.open(&self.path)?;
-            if !opened.metadata()?.file_type().is_file() {
-                return Err(Error::InvalidFormat {
-                    details: format!("{} is not a regular file", self.path.display()),
-                });
-            }
-            self.file = Some(opened);
+            self.file = Some(self.create_file()?);
             #[cfg(test)]
             if self.path.file_name() != Some(std::ffi::OsStr::new(&self.file_name)) {
                 crate::writer::fault_injection::fail_if_armed("sweep.staging-write-after-create")?;
@@ -295,11 +292,19 @@ impl TarArchiveWriter {
         let file = self.file.as_mut().ok_or_else(|| Error::InvalidFormat {
             details: "the archive file disappeared after creation".to_owned(),
         })?;
+        self.entry_incomplete = true;
         file.write_all(&header)?;
         let data_offset = self.length + BLOCK_SIZE as u64;
+        #[cfg(test)]
+        interrupted_append::interrupt_if_armed(&self.path, self.index_entries.len(), file)?;
         file.write_all(content)?;
         file.write_all(&vec![0u8; padding])?;
         self.length = new_length;
+        self.entry_incomplete = false;
+        #[cfg(test)]
+        if self.index_entries.len() == 4 {
+            crate::writer::fault_injection::crash_if_armed(FIFTH_SEGMENT_APPENDED);
+        }
 
         let position = self.index_entries.len();
         self.index_entries.push(PendingIndexEntry {
@@ -337,6 +342,29 @@ impl TarArchiveWriter {
             }
         }
         Ok(self.length)
+    }
+
+    /// Creates the archive file, refusing anything but a regular one.
+    fn create_file(&self) -> Result<File> {
+        let mut options = std::fs::OpenOptions::new();
+        options.read(true).write(true);
+        if self.create_new {
+            options.create_new(true);
+        } else {
+            options.create(true).truncate(true);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_NOFOLLOW);
+        }
+        let opened = options.open(&self.path)?;
+        if !opened.metadata()?.file_type().is_file() {
+            return Err(Error::InvalidFormat {
+                details: format!("{} is not a regular file", self.path.display()),
+            });
+        }
+        Ok(opened)
     }
 
     /// Reads a segment back from the open file.
@@ -553,6 +581,56 @@ fn read_at_position(file: &File, position: u64, target: &mut [u8]) -> Result<()>
     }
 }
 
+/// The crash point inside a copy, once its archive holds several segments.
+#[cfg(test)]
+pub(crate) const FIFTH_SEGMENT_APPENDED: &str = "archive.fifth-segment-appended";
+
+/// A segment write that fails after part of its entry reached the file, as on
+/// a full disk. Armed per store directory rather than per thread, because the
+/// thread that writes a shared copy's segment is any of its workers.
+#[cfg(test)]
+pub(crate) mod interrupted_append {
+    use std::io::Write as _;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, PoisonError};
+
+    static ARMED: Mutex<Vec<(PathBuf, usize)>> = Mutex::new(Vec::new());
+
+    /// Fails, once, the write that follows `segments` complete ones in any
+    /// archive of `directory`.
+    pub(crate) fn arm(directory: &Path, segments: usize) {
+        ARMED.lock().unwrap_or_else(PoisonError::into_inner).push((
+            directory.canonicalize().expect("the store exists"),
+            segments,
+        ));
+    }
+
+    pub(super) fn interrupt_if_armed(
+        archive: &Path,
+        segments: usize,
+        file: &mut std::fs::File,
+    ) -> std::io::Result<()> {
+        let mut armed = ARMED.lock().unwrap_or_else(PoisonError::into_inner);
+        if armed.is_empty() {
+            return Ok(());
+        }
+        let store = archive.parent().map(Path::canonicalize).transpose()?;
+        let Some(position) = armed
+            .iter()
+            .position(|(directory, at)| store.as_ref() == Some(directory) && *at == segments)
+        else {
+            return Ok(());
+        };
+        armed.remove(position);
+        drop(armed);
+        // Whole blocks, so the entries that would follow still look like tar
+        // entries; and time for other workers to queue behind this write.
+        file.write_all(&[0x5A; 4 * super::BLOCK_SIZE])?;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        Err(std::io::Error::from(std::io::ErrorKind::StorageFull))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::TarArchiveWriter;
@@ -650,6 +728,30 @@ mod tests {
         assert_eq!(
             references.generations[0].segments[0].1,
             vec!["blob-reference-one"]
+        );
+    }
+
+    #[test]
+    fn a_failed_write_ends_the_archive_but_keeps_what_precedes_it() {
+        let directory = TestDirectory::new("interrupted");
+        let mut writer = TarArchiveWriter::new(&directory.path, "data00000a.tar");
+        let content = vec![0x33u8; 700];
+        let write = |writer: &mut TarArchiveWriter, seed| {
+            writer.write_segment(data_identifier(seed), &content, test_generation(), &[], &[])
+        };
+        write(&mut writer, 1).expect("first");
+        super::interrupted_append::arm(&directory.path, 1);
+        write(&mut writer, 2).expect_err("interrupted");
+        let refusal = write(&mut writer, 3).expect_err("no entry may follow a partial one");
+        assert!(refusal.to_string().contains("accepts no further segments"));
+        writer.close().expect("close");
+
+        let reader = TarArchiveReader::open(&directory.path.join("data00000a.tar")).expect("open");
+        assert!(!reader.is_recovered(), "the index is valid");
+        assert_eq!(reader.segment_count(), 1);
+        assert_eq!(
+            reader.segment_data(data_identifier(1)).expect("first"),
+            &content[..]
         );
     }
 
