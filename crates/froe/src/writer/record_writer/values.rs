@@ -62,7 +62,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             return Ok(existing);
         }
         let written = self.write_value_bytes(bytes)?;
-        self.value_cache.insert_shared(bytes.into(), written);
+        self.value_cache
+            .insert(bytes.into(), written, self.segment_sequence);
         Ok(written)
     }
 
@@ -374,7 +375,7 @@ mod tests {
             + size_of::<RecordIdentifier>()
             + 2 * size_of::<usize>()
             + 1000;
-        writer.value_cache = crate::cache::BoundedCache::new(budget);
+        writer.value_cache = super::super::RecordReuse::own(budget);
         let text = "x".repeat(1000);
         let first = writer.write_string(&text).expect("fits exactly");
         assert_eq!(writer.value_cache.used_bytes(), budget);

@@ -245,7 +245,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
         }
         let written =
             self.write_template_record(primary_type, mixin_types, child_nodes, properties)?;
-        self.template_cache.insert_shared(key.into(), written);
+        self.template_cache
+            .insert(key.into(), written, self.segment_sequence);
         Ok(written)
     }
 
@@ -538,7 +539,7 @@ mod tests {
             + "mix:b".len()
             + "child".len()
             + 2048;
-        writer.template_cache = crate::cache::BoundedCache::new(budget);
+        writer.template_cache = super::super::RecordReuse::own(budget);
         let mut write = |primary| {
             writer
                 .write_template(Some(primary), &mixins, &children, &properties)

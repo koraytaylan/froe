@@ -4,14 +4,15 @@
 //! they say (`write-compaction.md` §3.3), and so does this. Each worker has
 //! its own [`RecordWriter`], so workers never share a segment; what they
 //! share is the sink, which takes one finished segment at a time, and the
-//! exact memo of [`crate::graph_walk`], which keeps every distinct node
-//! copied once.
+//! exact memo of [`crate::graph_walk`], which copies every distinct node
+//! once, or once for each position whose omissions change it. They also share
+//! the memos of values and templates they wrote ([`SharedRecords`]).
 //!
 //! The sink's contract is that a segment is written after every segment it
 //! references. A worker therefore reveals a rewritten node to the others
-//! only once the segment holding it has reached the sink. Everything a
-//! worker's own segment names is then either in the sink already or in that
-//! same segment.
+//! only once the segment holding it has reached the sink, and a value or
+//! template likewise. Everything a worker's own segment names is then either
+//! in the sink already or in that same segment.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -20,10 +21,11 @@ use super::{
     BulkBlockSharing, Error, NodeState, ProgressObserver, RecordIdentifier, RecordWriter, Result,
     SegmentSink, SubtreeOmissions, deep_copy_super_root_omitting_subtrees,
 };
-use crate::cache::BoundedCache;
 use crate::content::walk_provider::WalkProvider;
 use crate::graph_walk::{MemoScope, Visit, WalkOutcome, WalkVisitor, walk};
-use crate::writer::record_writer::{TEMPLATE_DEDUP_BUDGET_BYTES, VALUE_DEDUP_BUDGET_BYTES};
+use crate::writer::record_writer::{
+    RecordReuse, SharedRecords, TEMPLATE_DEDUP_BUDGET_BYTES, VALUE_DEDUP_BUDGET_BYTES,
+};
 use crate::writer::segment_builder::GarbageCollectionGeneration;
 use crate::writer::store_writer::{StoreSink, WritableRepository};
 
@@ -61,24 +63,7 @@ pub(crate) fn deep_copy_within_store(
         writer.finish()?;
         return Ok(copied);
     }
-    let visitors: Vec<CopyVisitor<'_, StoreSink<'_>>> = (0..workers)
-        .map(|worker| {
-            // Oak's pooled writers are named the same way
-            // (`write-segment-buffer.md` §7, `getWriterId`).
-            let mut writer =
-                store.record_writer_with_identifier(generation, &format!("c.{worker:04}"));
-            // The budgets of one serial copy, divided: a copy's memory must
-            // not grow with the number of threads.
-            writer.value_cache = BoundedCache::new(VALUE_DEDUP_BUDGET_BYTES / workers);
-            writer.template_cache = BoundedCache::new(TEMPLATE_DEDUP_BUDGET_BYTES / workers);
-            CopyVisitor {
-                source: WalkProvider::new(store),
-                writer,
-                rewritten_values: BoundedCache::new(REWRITTEN_VALUE_BUDGET_BYTES / workers),
-                omissions,
-            }
-        })
-        .collect();
+    let visitors = copy_visitors(store, generation, omissions, workers);
     let root = Visit {
         record: super_root,
         place: CopyPlace::SuperRoot,
@@ -95,9 +80,39 @@ pub(crate) fn deep_copy_within_store(
     }
 }
 
+/// One visitor per worker, each with its own segment writer.
+pub(super) fn copy_visitors<'store>(
+    store: &'store WritableRepository,
+    generation: GarbageCollectionGeneration,
+    omissions: CopyOmissions<'store>,
+    workers: usize,
+) -> Vec<CopyVisitor<'store, StoreSink<'store>>> {
+    // One memo of each kind for all workers, with the budget of a serial copy:
+    // neither the size of the copy nor its memory may grow with the threads.
+    let values = SharedRecords::new(VALUE_DEDUP_BUDGET_BYTES);
+    let templates = SharedRecords::new(TEMPLATE_DEDUP_BUDGET_BYTES);
+    let rewritten_values = SharedRecords::new(REWRITTEN_VALUE_BUDGET_BYTES);
+    (0..workers)
+        .map(|worker| {
+            // Oak's pooled writers are named the same way
+            // (`write-segment-buffer.md` §7, `getWriterId`).
+            let mut writer =
+                store.record_writer_with_identifier(generation, &format!("c.{worker:04}"));
+            writer.value_cache = RecordReuse::shared(&values);
+            writer.template_cache = RecordReuse::shared(&templates);
+            CopyVisitor {
+                source: WalkProvider::new(store),
+                writer,
+                rewritten_values: RecordReuse::shared(&rewritten_values),
+                omissions,
+            }
+        })
+        .collect()
+}
+
 /// Where the copy met a node, as far as omissions depend on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum CopyPlace {
+pub(super) enum CopyPlace {
     SuperRoot,
     /// The super-root's own `checkpoints` child, whose children are filtered.
     CheckpointsContainer,
@@ -122,7 +137,7 @@ const CHECKPOINT_SCOPE: MemoScope = MemoScope(2);
 /// record.
 const FILTERED_CONTAINER_SCOPE: MemoScope = MemoScope(3);
 
-struct CopyVisitor<'store, Sink: SegmentSink> {
+pub(super) struct CopyVisitor<'store, Sink: SegmentSink> {
     source: WalkProvider<'store>,
     writer: RecordWriter<Sink>,
     rewritten_values: RewrittenValues,

@@ -50,7 +50,7 @@ mod gc_log;
 mod memo;
 mod shared_copy;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 mod walk;
 
 pub(crate) use gc_log::*;
@@ -267,7 +267,9 @@ pub fn deep_copy_super_root_omitting_subtrees<Sink: SegmentSink>(
         bulk_sharing,
         segments: SegmentInterner::new(),
         rewritten_nodes: RewrittenNodes::new(),
-        rewritten_values: crate::cache::BoundedCache::new(REWRITTEN_VALUE_BUDGET_BYTES),
+        rewritten_values: crate::writer::record_writer::RecordReuse::own(
+            REWRITTEN_VALUE_BUDGET_BYTES,
+        ),
         nodes_on_path: std::collections::HashSet::new(),
         compacted_nodes: 0,
         reported_nodes: 0,

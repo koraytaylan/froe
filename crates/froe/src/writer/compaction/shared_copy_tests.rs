@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::*;
+use crate::graph_walk::{Visit, WalkVisitor as _};
 use crate::progress::DiscardedProgress;
 use crate::segment::SegmentIdentifier;
 use crate::store::Repository;
@@ -419,4 +420,192 @@ impl crate::content::provider::SegmentProvider for HidingProvider<'_> {
     ) -> Result<std::sync::Arc<crate::content::template::Template>> {
         crate::content::template::read_template(self, record).map(std::sync::Arc::new)
     }
+}
+
+/// What one worker wrote serves the others, so the copy holds a repeated
+/// value once however many workers meet it, and only from a segment that is
+/// already in the store.
+#[test]
+fn the_workers_of_a_copy_share_the_records_they_wrote() {
+    let directory = TestDirectory::new("shared-memos");
+    let store = WritableRepository::open(&directory.path).expect("open");
+    let nothing = HashSet::new();
+    let subtrees = SubtreeOmissions {
+        omitted_subtree_records: &nothing,
+        context_dependent_records: &nothing,
+    };
+    let retired = BTreeSet::new();
+    let omissions = CopyOmissions {
+        checkpoints: &retired,
+        subtrees: &subtrees,
+    };
+    let generation = store.writing_generation().expect("generation");
+    let mut visitors = shared_copy::copy_visitors(&store, generation, omissions, 2);
+    // Two nodes of different types. The long values are over the limit of the
+    // memo by content, so only their source records find their copies.
+    let source_node = |kind: &str| {
+        let mut writer = store.record_writer(generation);
+        let mut property = |name: &str, text: &str| PropertyToWrite {
+            name: name.to_owned(),
+            property_type: crate::content::property::PropertyType::String,
+            values: PropertyValuesToWrite::Single(writer.write_string(text).expect("value")),
+        };
+        let mut properties = vec![
+            property("long", &kind.repeat(2_000)),
+            property("short", kind),
+        ];
+        crate::writer::record_writer::sort_properties_for_template(&mut properties);
+        let node = writer.write_node(Some(kind), &[], &ChildNodesToWrite::Zero, &properties);
+        writer.finish().expect("finish");
+        node.expect("node")
+    };
+    let mut copy = |worker: usize, record| {
+        let place = shared_copy::CopyPlace::Content;
+        let visit = Visit { record, place };
+        let copied = visitors[worker].finish(&visit, Vec::new()).expect("copy");
+        visitors[worker].publish().expect("publish");
+        copied
+    };
+    let (repeated, other) = (source_node("repeated"), source_node("other"));
+    // Equal content in records of its own, so only the content finds it again.
+    let twin = source_node("repeated");
+    assert_ne!(repeated, twin);
+    let first = copy(0, repeated);
+    // Its first record of the next segment publishes those of the last.
+    copy(0, other);
+    let second = copy(1, repeated);
+    let twin = copy(1, twin);
+    assert_ne!(first, second);
+
+    let template_and_values = |node| {
+        let node = NodeState::new(&store, node);
+        let mut records = vec![node.template_identifier().expect("template")];
+        node.visit_stored_property_records(&node.template().expect("template"), |_, record| {
+            records.push(record);
+            Ok(())
+        })
+        .expect("properties");
+        records
+    };
+    assert_eq!(template_and_values(first), template_and_values(second));
+    assert_eq!(template_and_values(first).len(), 3);
+    let written = template_and_values(first);
+    let mut of_twin = template_and_values(twin);
+    of_twin.retain(|record| written.contains(record));
+    assert_eq!(of_twin.len(), 2, "the template and the short value");
+}
+
+/// Writes nodes from the leaves up; the last one is the head.
+fn write_nodes(store: &WritableRepository, nodes: &[&[(&str, usize)]]) -> Vec<RecordIdentifier> {
+    let mut writer = store.record_writer(store.writing_generation().expect("generation"));
+    let mut written: Vec<RecordIdentifier> = Vec::new();
+    for children in nodes {
+        let named = |&(name, node): &(&str, usize)| (name.to_owned(), written[node]);
+        let children = match children {
+            [] => ChildNodesToWrite::Zero,
+            [child] => {
+                let (name, node) = named(child);
+                ChildNodesToWrite::One { name, node }
+            }
+            _ => ChildNodesToWrite::Many(children.iter().map(named).collect()),
+        };
+        let node = writer.write_node(None, &[], &children, &[]).expect("node");
+        written.push(node);
+    }
+    writer.finish().expect("finish");
+    written
+}
+
+/// The container loses its retired checkpoints. Content that happens to be
+/// the same record does not, whichever the walk meets first.
+#[test]
+fn a_filtered_checkpoint_container_is_no_other_nodes_copy() {
+    let directory = TestDirectory::new("copy-mirrored-container");
+    let store = WritableRepository::open(&directory.path).expect("open");
+    let written = write_nodes(
+        &store,
+        &[
+            &[],
+            &[("root", 0)],
+            &[("retained", 1), ("retired", 1)],
+            &[("mirror", 2)],
+            &[("checkpoints", 2), ("root", 3)],
+        ],
+    );
+    assert!(store.compare_and_set_head(store.head(), written[4]));
+    store.close().expect("close");
+
+    let retired = BTreeSet::from(["retired".to_owned()]);
+    let nothing = HashSet::new();
+    let (head, _) = copy_with(&directory, &retired, &nothing, &nothing, 4);
+    let reader = Repository::open(&directory.path).expect("reader");
+    let child = |node: &NodeState<'_>, name: &str| {
+        let child = node.child_node(name).expect("child").expect("present");
+        child.record_identifier()
+    };
+    let head = reader.node(head);
+    let checkpoints = child(&head, "checkpoints");
+    let mirror = child(&reader.node(child(&head, "root")), "mirror");
+    assert_eq!(child_names(&reader.node(checkpoints)), ["retained"]);
+    let mut mirrored = child_names(&reader.node(mirror));
+    mirrored.sort();
+    assert_eq!(mirrored, ["retained", "retired"]);
+}
+
+/// A shared walk only notices that work ran out. The error still names the
+/// record that closes the cycle.
+#[test]
+fn a_copy_of_a_cyclic_tree_names_the_cycle() {
+    let directory = TestDirectory::new("copy-cyclic");
+    let store = WritableRepository::open(&directory.path).expect("open");
+    let written = write_nodes(&store, &[&[], &[("loop", 0)], &[("root", 1)]]);
+    let (looping, head) = (written[1], written[2]);
+
+    // The same segment again, in which the node's only child is itself.
+    let view = store.segment(looping.segment).expect("segment");
+    let position = view.record_position(looping.record_number).expect("node");
+    let mut bytes = view.bytes.to_vec();
+    let slot: &mut [u8; 6] = (&mut bytes[position + 12..position + 18])
+        .try_into()
+        .expect("the child slot");
+    crate::writer::segment_builder::SegmentBufferBuilder::write_record_identifier_bytes(
+        0,
+        looping.record_number,
+        slot,
+    );
+    let generation = store.writing_generation().expect("generation");
+    let segment = crate::writer::identifier_generator::new_data_segment_identifier();
+    store
+        .persist_segment(crate::writer::segment_builder::BuiltSegment {
+            identifier: segment,
+            bytes,
+            generation,
+            referenced_segments: Vec::new(),
+            binary_reference_identifiers: Vec::new(),
+        })
+        .expect("persist");
+
+    let nothing = HashSet::new();
+    let subtrees = SubtreeOmissions {
+        omitted_subtree_records: &nothing,
+        context_dependent_records: &nothing,
+    };
+    let retired = BTreeSet::new();
+    let omissions = CopyOmissions {
+        checkpoints: &retired,
+        subtrees: &subtrees,
+    };
+    let head = RecordIdentifier::new(segment, head.record_number);
+    let error = deep_copy_within_store(
+        &store,
+        generation,
+        head,
+        omissions,
+        4,
+        &mut DiscardedProgress,
+    )
+    .expect_err("cyclic");
+    let error = error.to_string();
+    assert!(error.contains("at /root/loop"), "{error}");
+    assert!(error.contains("contained in its own subtree"), "{error}");
 }

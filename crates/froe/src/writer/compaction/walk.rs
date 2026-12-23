@@ -6,6 +6,7 @@ use crate::cache::{BoundedCache, CacheWeight};
 use crate::content::node::decoded_property_value_bytes;
 use crate::content::property::read_property_value;
 use crate::content::template::PropertyTemplate;
+use crate::writer::record_writer::{RecordReuse, ReuseKey};
 
 use super::{
     BinaryValue, BulkBlockSharing, ChildNodesToWrite, Error, NodeState, ProgressObserver,
@@ -289,7 +290,19 @@ pub(super) struct NodeRewriter<'copy, Sink: SegmentSink> {
 /// One source, destination generation and bulk-sharing policy per walk.
 /// Omission scope changes node children only. The type matters because
 /// a string like "001" can also be read and rewritten as the long 1.
-pub(super) type RewrittenValues = BoundedCache<(RecordIdentifier, PropertyType), RewrittenValue>;
+pub(super) type RewrittenValues = RecordReuse<RewrittenValueKey, RewrittenValue>;
+
+pub(super) type RewrittenValueKey = (RecordIdentifier, PropertyType);
+
+impl ReuseKey for RewrittenValueKey {
+    fn insert_into<Value: Clone + CacheWeight>(
+        self,
+        cache: &mut BoundedCache<Self, Value>,
+        value: Value,
+    ) {
+        cache.insert(self, value);
+    }
+}
 
 impl<Sink: SegmentSink> NodeRewriter<'_, Sink> {
     /// Writes one node whose children have all been rewritten.
@@ -390,7 +403,8 @@ impl<Sink: SegmentSink> NodeRewriter<'_, Sink> {
             target,
             decoded_bytes: decoded_property_value_bytes(&value),
         };
-        self.rewritten_values.insert(key, written);
+        self.rewritten_values
+            .insert(key, written, self.writer.segment_sequence);
         Ok(written)
     }
 }

@@ -650,7 +650,7 @@ impl<'provider> NodeState<'provider> {
         view.read_record_identifier(self.record_identifier.record_number, 0, 2)
     }
 
-    fn template_identifier(&self) -> Result<RecordIdentifier> {
+    pub(crate) fn template_identifier(&self) -> Result<RecordIdentifier> {
         let view = self.provider.segment(self.record_identifier.segment)?;
         view.read_record_identifier(self.record_identifier.record_number, 0, 1)
     }

@@ -21,7 +21,6 @@
 
 use std::sync::Arc;
 
-use crate::cache::BoundedCache;
 use crate::content::property::PropertyType;
 use crate::error::{Error, Result};
 use crate::hashing::{compare_utf16_strings, map_entry_hash};
@@ -37,11 +36,13 @@ use crate::writer::segment_builder::{
 
 mod collections;
 mod nodes;
+mod reuse;
 #[cfg(test)]
 pub(crate) mod test_support;
 mod values;
 
 pub use nodes::*;
+pub(crate) use reuse::{RecordReuse, ReuseKey, SharedRecords};
 pub(crate) use values::*;
 
 /// Receives finished segments in write order.
@@ -58,7 +59,8 @@ pub struct RecordWriter<Sink: SegmentSink> {
     pub(crate) writer_identifier: String,
     pub(crate) segment_sequence: u32,
     pub(crate) current: SegmentBufferBuilder,
-    /// Value records already written by this writer, keyed by their bytes.
+    /// Value records already written by this writer, or by those it shares
+    /// the memo with, keyed by their bytes.
     ///
     /// Oak's `SegmentWriter` carries the same dedup (`WriterCacheManager`,
     /// 15000 strings / 3000 templates by default) and a port without it
@@ -72,9 +74,9 @@ pub struct RecordWriter<Sink: SegmentSink> {
     /// the added reference before it commits, rolling the segment when the
     /// table is full. A miss simply writes the record again, so any budget
     /// including zero stays correct.
-    pub(crate) value_cache: BoundedCache<Arc<[u8]>, RecordIdentifier>,
-    /// Template records already written by this writer, keyed by shape.
-    pub(crate) template_cache: BoundedCache<Arc<TemplateKey>, RecordIdentifier>,
+    pub(crate) value_cache: RecordReuse<Arc<[u8]>, RecordIdentifier>,
+    /// The same for template records, keyed by shape.
+    pub(crate) template_cache: RecordReuse<Arc<TemplateKey>, RecordIdentifier>,
     /// Whether each new data segment must order after the one before it
     /// (`SegmentId.compareTo`), so records order as they are written:
     /// set by [`Self::order_segments_after`].
@@ -121,8 +123,8 @@ impl<Sink: SegmentSink> RecordWriter<Sink> {
             writer_identifier: writer_identifier.to_owned(),
             segment_sequence: 0,
             current: SegmentBufferBuilder::new(new_data_segment_identifier(), generation),
-            value_cache: BoundedCache::new(VALUE_DEDUP_BUDGET_BYTES),
-            template_cache: BoundedCache::new(TEMPLATE_DEDUP_BUDGET_BYTES),
+            value_cache: RecordReuse::own(VALUE_DEDUP_BUDGET_BYTES),
+            template_cache: RecordReuse::own(TEMPLATE_DEDUP_BUDGET_BYTES),
             ordered_segments: false,
             segment_floor: None,
         };
