@@ -484,6 +484,7 @@ pub(crate) fn verify_subtree_pruned_with_cache(
 
 #[cfg(test)]
 mod tests {
+    use super::super::shared::assert_shared_walk_refuses_alike;
     use super::{NodeTreeVerifier, verify_node_tree};
     use crate::content::node::NodeState;
     use crate::content::provider::SegmentProvider;
@@ -855,6 +856,7 @@ mod tests {
         assert!(provider.reads_of(root.segment) > first_reads);
         assert_eq!(first.to_string(), second.to_string());
         assert_eq!(verifier.verified_subtrees.len(), 0);
+        assert_shared_walk_refuses_alike(&memory, root);
         store.close().expect("close");
     }
 
@@ -909,6 +911,7 @@ mod tests {
             details.contains("not found in any archive"),
             "the missing block reason is retained: {details}"
         );
+        assert_shared_walk_refuses_alike(&provider, root);
         store.close().expect("close");
     }
 
@@ -973,6 +976,7 @@ mod tests {
             details.contains("record 4294967295 does not exist"),
             "the stable-id failure reason is retained: {details}"
         );
+        assert_shared_walk_refuses_alike(&provider, root);
         store.close().expect("close");
     }
 }

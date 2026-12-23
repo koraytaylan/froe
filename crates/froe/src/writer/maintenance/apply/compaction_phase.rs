@@ -188,6 +188,9 @@ fn run_compaction_session(
         },
     )?;
 
+    #[cfg(test)]
+    let new_head = copy_defects::inject(store, target_generation, new_head, Boundary::AfterCopy)?;
+
     // The one window in which a defective copy costs nothing: the fresh
     // segments are readable through the open session, the head has not
     // moved, the journal has not been touched, and not one source archive
@@ -197,6 +200,13 @@ fn run_compaction_session(
     // would discover the same defect only once the generation that could
     // repair it is gone.
     verify_compacted_copy(store, new_head, observer)?;
+    #[cfg(test)]
+    let new_head = copy_defects::inject(
+        store,
+        target_generation,
+        new_head,
+        Boundary::AfterVerification,
+    )?;
     #[cfg(test)]
     probe_compacted_copy_publication_boundary("cleanup.before-compacted-head-publication")?;
 
@@ -258,6 +268,11 @@ fn verify_compacted_copy(
         },
     )
 }
+
+#[cfg(test)]
+mod copy_defects;
+#[cfg(test)]
+use copy_defects::Boundary;
 
 #[cfg(test)]
 std::thread_local! {

@@ -104,3 +104,16 @@ impl WalkVisitor for VerifyVisitor<'_> {
         Ok(())
     }
 }
+
+/// The shared walk refuses a defective tree with the serial walk's error.
+#[cfg(test)]
+pub(super) fn assert_shared_walk_refuses_alike(
+    provider: &(dyn SegmentProvider + Sync),
+    root: RecordIdentifier,
+) {
+    let serial = super::verify_node_tree(provider, root).expect_err("the serial walk refuses");
+    let shared =
+        verify_node_tree_shared(provider, root, 4, &mut crate::progress::DiscardedProgress)
+            .expect_err("the shared walk refuses");
+    assert_eq!(serial.to_string(), shared.to_string());
+}
